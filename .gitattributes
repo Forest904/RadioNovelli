@@ -1,0 +1,18 @@
+* text=auto
+
+# Engineering documents and CAD/manufacturing files use Git LFS.
+*.[pP][dD][fF] filter=lfs diff=lfs merge=lfs -text
+*.[dD][oO][cC][xX] filter=lfs diff=lfs merge=lfs -text
+*.[xX][lL][sS][xX] filter=lfs diff=lfs merge=lfs -text
+*.[dD][xX][fF] filter=lfs diff=lfs merge=lfs -text
+*.[dD][sS][nN] filter=lfs diff=lfs merge=lfs -text
+*.[gG][bB][lL] filter=lfs diff=lfs merge=lfs -text
+*.[nN][cC][dD] filter=lfs diff=lfs merge=lfs -text
+*.[gG][pP][fF] filter=lfs diff=lfs merge=lfs -text
+*.[oO][pP][jJ] filter=lfs diff=lfs merge=lfs -text
+*.[nN][eE][tT] filter=lfs diff=lfs merge=lfs -text
+*.[zZ][iI][pP] filter=lfs diff=lfs merge=lfs -text
+*.[tT][gG][zZ] filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]4 filter=lfs diff=lfs merge=lfs -text
+*.[mM]4[vV] filter=lfs diff=lfs merge=lfs -text
+*.[aA][vV][iI] filter=lfs diff=lfs merge=lfs -text

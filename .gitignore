@@ -1,0 +1,12 @@
+# Firmware evidence is local-only.
+/firmware/**
+
+# Raw download and partial-download material must not enter Git.
+/*.zip
+/*.xz
+/*.part
+
+# Common local noise.
+Thumbs.db
+.DS_Store
+

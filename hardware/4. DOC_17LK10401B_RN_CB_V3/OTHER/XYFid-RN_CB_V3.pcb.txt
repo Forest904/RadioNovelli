@@ -1,0 +1,5 @@
+.units um
+FiducialName X Y Side
+'001-FID-BRD_c127m200k250' '1,5' '1,5' 'TOP'
+'001-FID-BRD_c127m200k250' '2,6' '22,6' 'TOP'
+'001-FID-BRD_c127m200k250' '108,5' '1,4' 'TOP'
