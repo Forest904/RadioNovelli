@@ -121,9 +121,9 @@ This is direct unit/cable history rather than a conclusion based only on wire co
 
 ## Serial-access result and next gate
 
-One cold boot has now been received successfully on Windows COM8 at 115200 baud, 8 data bits, no parity, one stop bit and no flow control, using the documented three-wire connection. The raw log remains outside Git and is summarized in [runtime-baseline.md](runtime-baseline.md). This verifies the board-to-PC receive path; a current interactive U-Boot exchange is not yet captured.
+Cold-boot receive and interactive U-Boot access have now succeeded on Windows COM8 at 115200 baud, 8 data bits, no parity, one stop bit and no flow control, using the documented three-wire connection. The raw logs remain outside Git and are summarized in [runtime-baseline.md](runtime-baseline.md). Snapshot 2 verifies both the board-to-PC receive path and PC-to-board command path through J62.
 
-For the next session, retain black/GND on J62 pin 1, green/adapter TXD on pin 4, white/adapter RXD on pin 5, and keep red/supply disconnected. Start a fresh PuTTY log, cold-boot, interrupt the three-second U-Boot countdown, and initially run only `version`, `printenv`, `help` and `bdinfo`. Do not use `saveenv`, recovery/update variables, erase/write/partitioning commands or fastboot.
+The first U-Boot inventory ran only `version`, `printenv`, `help` and `bdinfo`. It confirmed that the installed development build uses a two-second delay and a custom eMMC rescue path. No MMC/USB enumeration, saved-environment operation, recovery/update variable, erase/write/partitioning command or fastboot operation was run. Retain black/GND on J62 pin 1, green/adapter TXD on pin 4, white/adapter RXD on pin 5, and keep red/supply disconnected for any later serial session.
 
 ## Source correlation
 

@@ -64,7 +64,7 @@ The two Linux kernels/DTBs present on the unit are custom experimental images in
 | Console is `115200 8N1` on physical UART4 at `0x021f0000` | High | schematic, production firmware and successful unit capture agree; Linux suffix depends on the active DTB aliases |
 | Production design marks J52 unpopulated, with 3.3 V on pin 1; unit `000160` has J52 populated | High | schematic/BOM establish intended population and nets; photographs establish the as-built exception |
 | External USB-A sockets and DVD J8 are downstream host ports | High | two hub schematics, RN_CB routing, BOM and host-mode DTB agree |
-| Retained production U-Boot can load kernel/DTB from USB partition 2 EXT4 | High as artifact capability; unknown on installed build | exact production environment is known, but unit `000160` runs a different development U-Boot whose environment has not yet been captured |
+| Retained production and installed development U-Boot environments describe a USB partition 2 EXT4 alternate boot | High as captured configuration; unverified as operation | both environments contain the essential load/boot variables, but no USB enumeration, socket mapping or alternate boot has been attempted |
 | Production USB package overwrites eMMC partitions | High | decoded package scripts contain explicit raw `dd` targets |
 | Current carrier has no complete Ethernet port | High | current BOM/schematic versus old revision comparison |
 | Unit `000160` is i.MX6 DualLite revision 1.3 and reports 2 GiB RAM | High as runtime identity | installed U-Boot and rescue kernel agree; the current normal DTB exposes only 1 GiB, which remains a documented discrepancy |
@@ -114,34 +114,33 @@ The phrase merges two paths. U-Boot's alternate boot requires partition 2 EXT4. 
 1. Exact SoM schematic, PCB revision, RAM/eMMC package decoding and Ethernet PHY identity. CPU type/revision and runtime-reported RAM capacity are now known.
 2. Exact eMMC partition offsets, types, labels, filesystem identities and artifact hashes. Runtime capacity and partition numbers are now known.
 3. Actual display, camera and optical-drive labels. The speaker label and normal-DTB touchscreen response are partly established, but model/functionality remain incomplete.
-4. Whether the installed development U-Boot retains the production USB boot variables, which external/internal socket it enumerates as `usb 0`, and which Linux block device that media becomes.
+4. Which external/internal socket the installed development U-Boot enumerates as `usb 0`, whether its configured USB partition 2 path works, and which Linux block device that media becomes. Snapshot 2 confirms the variables exist but does not execute them.
 5. Whether the current SW3/MUTE state invokes `recovery_cmd` on this U-Boot build.
 6. Exact fitted Ethernet PHY, its strap/center-tap requirements, and whether a purpose-built TP102–TP111-to-MagJack adapter can negotiate a stable link.
 7. Electrical documentation or measurement of the Prolific cable's TX voltage. J62 pin 1 and the working black/green/white mapping are now physically established for this unit/cable pair.
-8. Current bootloader environment, active DTB hashes, completed root filesystem state and console authentication. Bootloader/kernel identities and the rescue-to-normal path are now partly established.
+8. Active DTB/kernel/initramfs hashes, Linux console authentication and root-shell availability. Snapshot 2 now captures the bootloader environment and exact rescue artifact paths; a missed-interrupt attempt directly confirms a working display and responding touchscreen but not console login or root access.
 9. Whether a USB-Ethernet chipset already present to the user has a driver in the installed or future test kernel.
 
 ## Simplest useful next investigation
 
-The next session should be observational and reversible. J62 visibility and one passive boot are already established:
+The first interactive U-Boot inventory is complete and remains observational. The simplest next session should stay reversible:
 
-1. Start a fresh PuTTY log on COM8 at 115200 8N1 with no flow control.
-2. Cold-boot the radio and interrupt U-Boot during its three-second countdown.
-3. At the prompt, capture only `version`, `printenv`, `help` and `bdinfo` first.
+1. Preserve the Snapshot 2 raw log outside Git; its canonical hash is recorded in [runtime-baseline.md](runtime-baseline.md#snapshot-2---interactive-u-boot-inventory-2026-09-02).
+2. Continue complete cold-boot captures toward the three-repeat stability criterion; do not count the intentionally interrupted Snapshot 2 as a completed normal boot.
+3. Do not extend the completed U-Boot inventory to MMC/USB commands without a separately reviewed read-only command set.
 4. Do not run `saveenv`, recovery/update variables, erase/write/partitioning commands or fastboot.
-5. End and hash that raw log outside Git before considering separately audited `mmc` or `usb` inventory commands.
-6. Later, if an interactive normal-system shell is available, collect the read-only Linux inventory listed in [runtime-baseline.md](runtime-baseline.md).
+5. If an interactive normal-system shell is available, collect the read-only Linux inventory listed in [runtime-baseline.md](runtime-baseline.md).
 
 Those observations will resolve more uncertainty than soldering Ethernet or running the production updater, while leaving the original system unchanged.
 
 ## Not yet verified
 
 - No electrical waveform or voltage measurement of the serial adapter, although a working serial boot capture exists.
-- No U-Boot USB enumeration or alternate USB boot. Linux has enumerated both carrier USB2514B hubs.
+- No U-Boot USB enumeration or alternate USB boot. Snapshot 2 confirms the installed variables only; Linux has enumerated both carrier USB2514B hubs.
 - No recorded continuity measurement; J62 pin 1 was identified from its physical dot and a previously working cable arrangement.
 - No full eMMC image, partition offsets/types or artifact hashes; runtime capacity and partition numbers are known.
 - No Ethernet electrical measurement.
 - No native visual render of the XLSX sheets.
 - No interactive rendering of the 3D PDF or decoding of historical presentation videos.
 
-[Access paths](access-paths.md) now contains both the original sourced bench plan and the explicitly labelled successful unit-specific J62 result. It is not evidence that interactive U-Boot, an interactive Linux root shell, alternate USB boot or recovery has succeeded.
+[Access paths](access-paths.md) now contains both the original sourced bench plan and the successful unit-specific J62 results. Interactive U-Boot is functionally verified; an interactive Linux root shell, alternate USB boot and recovery remain unverified.

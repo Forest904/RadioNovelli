@@ -3,11 +3,11 @@
 
 ## Current progress - 2026-09-02
 
-- Phase 1 is partially complete for unit `RDNBOARDV4G 000160`: J62 pin 1 was identified by its physical dot; a prior successful three-wire cable photograph established the black/green/white mapping; and one cold boot was captured at 115200 8N1 on Windows COM8.
-- The raw first log remains outside Git. Its SHA-256 and scrubbed findings are recorded in [runtime-baseline.md](runtime-baseline.md).
+- Phase 1 is partially complete for unit `RDNBOARDV4G 000160`: J62 pin 1 was identified by its physical dot; a prior successful three-wire cable photograph established the black/green/white mapping; and cold-boot receive plus interactive U-Boot captures were made at 115200 8N1 on Windows COM8.
+- The raw logs remain outside Git. Their SHA-256 values and scrubbed findings are recorded in [runtime-baseline.md](runtime-baseline.md).
 - The installed bootloader is a clearly identified development replacement, not the retained production build. The observed path is development U-Boot -> custom rescue Linux -> `kexec` -> custom normal Linux. The two custom kernels/DTBs are experimental Wi-Fi bring-up artifacts that may be faulty; they are evidence to diagnose, not a final stack or authoritative hardware description.
-- Phase 1 is not accepted yet: only one of three cold boots is recorded, the first capture ends early in the normal kernel, and terminal/login state is not captured.
-- Phase 2 is next: start a fresh PuTTY log, interrupt U-Boot, and run only `version`, `printenv`, `help` and `bdinfo`. Interactive transmission has historical user evidence but has not yet been recorded in the current evidence set.
+- Phase 1 is not accepted yet: the three-repeat cold-boot criterion is not complete, and no Linux login or root shell is captured. A missed-interrupt attempt did visibly reach a working display and responding touchscreen, but its serial stream again ended early because of the normal DTB console mismatch.
+- Phase 2 is partially complete: Snapshot 2 records an interactive U-Boot prompt and successful `version`, `printenv`, `help` and `bdinfo` commands. The installed build has a two-second delay and defaults to a custom rescue loader from eMMC device 1, partition 6. No MMC/USB inventory, Linux root shell or persisted change was attempted; the unit then powered off normally using its established long-press hardware control while idle at the prompt.
 
 ## Summary and trust model
 
@@ -45,7 +45,7 @@ The old `VSC Repository\Radio4G` remains isolated. Its contents may identify exp
 ## Phase 2 — Obtain an interactive, non-persistent root shell
 
 - After the TX-level gate passes, connect adapter TX → J62 pin 4 (`UART4_RX`); keep the supply wire disconnected.
-- Interrupt U-Boot during its three-second delay and capture only read-only state first:
+- Interrupt U-Boot during its captured two-second delay (the retained production build uses three seconds) and capture only read-only state first:
   - version and build identity;
   - `printenv`;
   - board/DRAM information;

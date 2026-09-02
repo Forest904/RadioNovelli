@@ -5,7 +5,7 @@
 | Rank | Path | Value now | Risk / limitation |
 | ---: | --- | --- | --- |
 | 1 | J62 3.3 V TTL serial console | Boot log, U-Boot prompt and Linux console without changing storage; receive path verified on unit `000160` | Pin 1 is marked by the physically observed dot; wrong voltage or powering the board through the adapter can still damage hardware |
-| 2 | Retained production U-Boot USB alternate path | Can test a kernel/DTB/root filesystem without overwriting eMMC | Installed development U-Boot environment, USB numbering and root-device assumption are not yet verified on this unit |
+| 2 | Configured U-Boot USB alternate path | Could test a kernel/DTB/root filesystem without overwriting eMMC | Installed variables now confirm the path is configured, but USB enumeration, socket mapping, root-device naming and boot success are not verified |
 | 3 | Existing Android/Linux inspection over console | Inventory `/proc`, `/sys`, USB, MMC, network and GPIO state | Requires a bootable installed system and possibly credentials |
 | 4 | External USB-Ethernet adapter under a known OS | Easiest practical network interface if a supported driver is present | Not useful until USB host and the driver are working |
 | 5 | J52 UART4 pads/header | Electrically the same useful console as J62 | BOM says not fitted, but unit `000160` has it populated; pin 1 carries 3.3 V auxiliary power |
@@ -45,7 +45,7 @@ The production DTB's `/chosen/stdout-path` resolves to UART at `0x021f0000`; its
 
 Evidence: `firmware/UBOOT.zip`, member `uboot/u-boot.imx.emmc_LNK001R3-LLAD0061-prod_132315a723`, strings at file offsets `0x49dbc`, `0x49dc8`, `0x49df9` and `0x4a14e`; `firmware/release/sw/kernel/imx6dl-lnk001.dtb_LNK001_v1.0`, `/chosen`, `/aliases` and UART node `serial@021f0000`.
 
-The installed bootloader on unit `000160` is instead the development build `U-Boot 2015.04_LNK001-R3-LLAD00A1-devel-md_d455535600` built 31 Oct 2018. One cold boot confirmed 115200 serial output and a three-second countdown. Its environment is not assumed to equal the retained production environment until `printenv` is captured. The custom rescue kernel assigns UART `0x021f0000` to `ttymxc3`; the custom normal DTB assigns the same hardware UART to `ttymxc0` while still requesting `console=ttymxc3`. That is a current DTB alias/command-line discrepancy, not a change in J62 wiring.
+The installed bootloader on unit `000160` is instead the development build `U-Boot 2015.04_LNK001-R3-LLAD00A1-devel-md_d455535600` built 31 Oct 2018. A read-only interactive capture on 2026-09-02 confirmed its live environment and a two-second `bootdelay`, not the retained production build's three seconds. Its default `bootcmd` calls a custom rescue loader from eMMC device 1, partition 6. The custom rescue kernel assigns UART `0x021f0000` to `ttymxc3`; the custom normal DTB assigns the same hardware UART to `ttymxc0` while still requesting `console=ttymxc3`. That is a current DTB alias/command-line discrepancy, not a change in J62 wiring. See [runtime baseline, Snapshot 2](runtime-baseline.md#snapshot-2---interactive-u-boot-inventory-2026-09-02).
 
 Use **115200 baud, 8 data bits, no parity, 1 stop bit, no hardware flow control**.
 
@@ -55,7 +55,7 @@ Use **115200 baud, 8 data bits, no parity, 1 stop bit, no hardware flow control*
 2. Identify J62 pin 1 physically; verify ground with continuity, not only the drawing orientation.
 3. Connect only adapter GND to J62 pin 1 and adapter RXD to J62 pin 5. Leave adapter VCC/5 V/3.3 V and TXD disconnected.
 4. Open a `115200 8N1` terminal, then power the radio. A boot log validates voltage, ground, baud and board TX without letting the PC drive the board.
-5. Power down. If interactive access is desired, add adapter TXD to J62 pin 4 and boot again. Press a key within the documented three-second U-Boot delay.
+5. Power down. If interactive access is desired, add adapter TXD to J62 pin 4 and boot again. On this installed development build, press a key within its captured two-second U-Boot delay; the retained production artifact uses three seconds.
 6. At the U-Boot prompt, begin with read-only inspection such as `version`, `printenv` and `help`. Do not run variables containing `update`, `erase`, `write`, `zero`, `recovery` or `fastboot` until separately audited.
 
 Do not connect an adapter supply pin. The radio powers itself, and J62 has no documented supply pin in any case.
@@ -120,7 +120,9 @@ recovery_cmd=run usb_test
 
 This expects U-Boot USB storage device 0, partition 2 formatted EXT4, containing `/boot/uImage` and `/boot/imx6dl-lnk001.dtb`. The kernel command line then expects its root filesystem at `/dev/sdb2`. Loading kernel and DTB into RAM and booting them does not itself write eMMC.
 
-The main uncertainty is enumeration: the radio already has hubs, an optical drive, microSD bridge and modem, and Linux `/dev/sdb2` is an order-dependent name. After serial access, inspect `help`, then use the available read-only USB commands (normally `usb start`, `usb tree`, `usb storage`, partition listing and `ext4ls`) to establish which physical socket U-Boot calls `usb 0` before attempting `run usb_boot`.
+The installed development environment captured in Snapshot 2 retains the same essential `loadk_usb`, `loadfdt_usb`, `usb_boot`, `usb_test`, `usbroot=/dev/sdb2` and `recovery_cmd=run usb_test` structure. It also exposes separate raw eMMC update variables, which must not be run. This confirms configuration parity for the alternate-boot variables; it does not demonstrate USB initialization, storage enumeration, socket mapping, filesystem readability or a successful boot.
+
+The main uncertainty is enumeration: the radio already has hubs, an optical drive, microSD bridge and modem, and Linux `/dev/sdb2` is an order-dependent name. No MMC or USB command was run during the first installed-environment inventory. Any later read-only enumeration must be separately reviewed before use, and `run usb_boot` remains outside the present discovery step.
 
 U-Boot strings report a “USB Recovery key.” A historical 2018 procedure says to hold the MUTE push-button at reboot, making SW3 the probable trigger, but no current source code or live test proves that mapping. Issuing a known command at the serial prompt avoids relying on this inference.
 
