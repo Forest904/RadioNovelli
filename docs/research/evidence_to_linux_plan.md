@@ -3,28 +3,33 @@
 
 ## Current progress - 2026-09-02
 
-- Phase 1 is partially complete for unit `RDNBOARDV4G 000160`: J62 pin 1 was identified by its physical dot; a prior successful three-wire cable photograph established the black/green/white mapping; and cold-boot receive plus interactive U-Boot captures were made at 115200 8N1 on Windows COM8.
+- Phase 1 is partially complete for the inspected unit: J62 pin 1 was identified by its physical dot; a prior successful three-wire cable photograph established the black/green/white mapping; and cold-boot receive plus interactive U-Boot captures were made at 115200 8N1 on Windows COM8.
 - The raw logs remain outside Git. Their SHA-256 values and scrubbed findings are recorded in [runtime-baseline.md](runtime-baseline.md).
 - The installed bootloader is a clearly identified development replacement, not the retained production build. The observed path is development U-Boot -> custom rescue Linux -> `kexec` -> custom normal Linux. The two custom kernels/DTBs are experimental Wi-Fi bring-up artifacts that may be faulty; they are evidence to diagnose, not a final stack or authoritative hardware description.
 - Phase 1 is not accepted yet: the three-repeat cold-boot criterion is not complete, and no Linux login or root shell is captured. A missed-interrupt attempt did visibly reach a working display and responding touchscreen, but its serial stream again ended early because of the normal DTB console mismatch.
 - Phase 2 is partially complete: Snapshot 2 records an interactive U-Boot prompt and successful `version`, `printenv`, `help` and `bdinfo` commands. The installed build has a two-second delay and defaults to a custom rescue loader from eMMC device 1, partition 6. No MMC/USB inventory, Linux root shell or persisted change was attempted; the unit then powered off normally using its established long-press hardware control while idle at the prompt.
+- The initial offline artifact audit is complete. Exact off-unit copies were located for the three rescue artifacts, the active normal Linux 6.6.142 kernel/DTB and the p4 installation payload. The installed rescue `/init` was extracted read-only and found to mount p4 read-only only long enough to load the normal artifacts, then `kexec` a normal kernel which requests p4 read-write; it is not an inert preservation shell.
+- The preserved working-radio eMMC acquisition was independently checked offline: the 7,818,182,656-byte concatenated user-area image matches SHA-256 `33ae1e8d6d3d8b4e342f638a2a20e9696243a24e2da2811a174472900ae6e777`, contains the disk beginning and expected MBR/EBR partition set, and has separate all-zero boot0/boot1 captures. RPMB was not captured. This establishes a captured and structurally inspectable image, not a tested restoration.
+- Four exact DTB binaries have now been decompiled and compared in [the DTB evidence matrix](dtb-evidence-matrix.md). No existing DTB is accepted wholesale. [The peripheral matrix](peripheral-matrix.md) records the independent design, physical, detection, binding, functional and control stages.
+- Hold further boots of the installed normal system: its command line requests p4 read-write, so an observational boot can change the filesystem automatically. Continue offline architecture work and prepare a reviewed RAM-only path before the next Linux session.
 
 ## Summary and trust model
 
 The audit can be trusted at these levels:
 
-- **High confidence — documented design truth:** v4 schematic topology, revision identity, J62 console mapping, U-Boot settings, USB routing, RN_CB population, cable definitions, and firmware contents. These support safe observation plans.
+- **High confidence — documented design truth:** v4 schematic topology, revision identity, J62 console mapping, U-Boot settings, USB routing, RN_CB design population, cable definitions, and firmware contents. These support safe observation plans.
 - **Medium confidence — strong inference:** onboard SoM Ethernet PHY, eMMC attachment, Ethernet-adapter feasibility, and some peripheral identities inferred from interfaces.
-- **Partially verified - actual-unit/runtime truth:** unit `000160` reports i.MX6DL revision 1.3, 2 GiB RAM and a 7.28-GiB `8GSD4R` eMMC; its J62 orientation, first boot path, two USB2514B hubs and SDIO Wi-Fi enumeration are captured. Exact package variants, active artifact hashes, completed normal boot and most functional peripheral behavior remain unverified.
-- The contradictory RN_BOARD BOM is unsuitable as final as-built evidence until the relevant footprints or manufacturing records are checked.
+- **Partially verified - actual-unit/runtime truth:** the inspected unit reports i.MX6DL revision 1.3, 2 GiB RAM and a 7.28-GiB `8GSD4R` eMMC; its J62 orientation, first boot path, two USB2514B hubs and SDIO Wi-Fi enumeration are captured. Exact package variants, active artifact hashes, completed normal boot and most functional peripheral behavior remain unverified.
+- The RN_BOARD `BOM_R&D` quantity column is unsuitable as a complete placement count. Reference-level `BOM_XY` resolves intended manufacturing population for the disputed MOSFET and resistor groups, but only physical evidence can establish actual-unit population.
 
-A fact becomes authoritative for the v4 radio only when its applicable evidence agrees:
+A fact becomes authoritative for the v4 radio only when its applicable evidence agrees. Record the layers separately:
 
-1. current schematic/BOM;
-2. physical v4 inspection;
-3. captured runtime behavior.
+1. **design intent:** current schematic and netlist;
+2. **manufacturing placement:** reference-level BOM/placement output;
+3. **actual-unit population:** photographs, labels or direct inspection;
+4. **runtime behavior:** captured command/kernel output for the observed path.
 
-The old `VSC Repository\Radio4G` remains isolated. Its contents may identify experiments worth repeating, but no code, credentials, status, DTB, or conclusion is imported. Every old claim is labelled `legacy-unverified` until reproduced on the v4 radio.
+The old `VSC Repository\Radio4G` remains untrusted as a source of hardware truth. Its ignored/off-unit artifacts may be used to establish what experimental bytes were built or installed when hashes, returned captures or installation records agree. Its source comments, architectural claims, credentials and success labels are not imported as conclusions. Every claim from that repository remains `legacy-unverified` until corroborated by RadioNovelli design evidence, preserved working-radio evidence, direct physical inspection or captured runtime behavior.
 
 ## Phase 1 — Establish safe J62 visibility
 
@@ -72,10 +77,11 @@ From the root shell, collect a read-only, redacted baseline:
 
 Do not run indiscriminate I²C scans, GPIO writes, regulator changes, modem commands, tuner commands, audio playback, or storage write tests during this phase.
 
-Create three durable knowledge artifacts:
+Maintain four durable knowledge artifacts:
 
 - `unit-photo-inspection-2026-09-02.md`: as-built v4 markings, photo-derived observations and exact inspected-unit identity;
 - `runtime-baseline.md`: scrubbed observations with raw-capture hashes and reproduction commands;
+- `dtb-evidence-matrix.md`: exact DTB properties compared with design, physical and runtime evidence, including the observation required to resolve each conflict;
 - `peripheral-matrix.md`: one row per peripheral with design, population, runtime, driver, control and functional-test status.
 
 Use only these states:
@@ -93,15 +99,30 @@ A DTB node alone cannot advance a peripheral beyond `design-confirmed`.
 
 ## Phase 4 — Resolve physical and BOM uncertainties
 
-- Visually inspect Q49, Q66, Q69, Q71 and Q74 to resolve BOM row 126’s five-designator/quantity-four conflict. This is especially important because the group includes switched peripheral-power paths.
-- Use macro photographs to classify the disputed resistor footprints from row 137 as fitted or empty where possible. If markings/population cannot be resolved visually, leave them unknown and request an approved assembly BOM or placement record.
+- Treat the intended manufacturing population of Q49, Q66, Q69, Q71 and Q74 as resolved: `BOM_XY` assigns a fitted FDN336P to all five despite `BOM_R&D` row 126 saying Qty 4. Photographs remain useful only to establish the population on the inspected unit, especially because the group includes switched peripheral-power paths.
+- Treat all 51 references in `BOM_R&D` row 137 as intended fitted 10 kΩ parts because `BOM_XY` assigns each a part despite Qty 41. Use macro photographs only where actual-unit population matters; do not infer an unphotographed unit from manufacturing data.
 - Record exact labels for the SoM, display, touch controller, camera, DVD drive, speakers, antennas, modem and Keystone module.
-- Verify the full raw 8-GB backup offline:
-  - hash and byte size;
-  - partition table and filesystem identities;
-  - presence of the disk start and all normal partitions;
-  - comparison with the runtime eMMC geometry.
+- Preserve the verified metadata for the working-radio acquisition. The user-area image size/hash, disk beginning, MBR/EBR partitions and filesystem identities have been checked offline. Keep its status `captured/structurally inspectable`, not `restorable`, until a credible procedure is reviewed and tested on disposable media; boot0/boot1 are separate all-zero captures and RPMB is absent.
 - Preserve the working U-Boot until an independent replacement/recovery boot path has been proven, even though the Android application itself need not be preserved.
+
+## Device-tree research track
+
+The DTB is a hardware contract, but it is not the only prerequisite for working peripherals. A correct node still depends on the selected kernel's driver and binding, pinctrl, clocks/DMA, regulators, firmware and a validated userspace control path. The project therefore does not select one of the four existing DTBs as a base.
+
+Use [the DTB evidence matrix](dtb-evidence-matrix.md) as the property-level source of truth and proceed in this order:
+
+1. Minimal cold-boot description: i.MX6DL, verified 2-GiB memory map, interrupt/timer essentials, UART4 at `0x021f0000`, and exactly the `serial3`/`ttymxc3` console mapping.
+2. Read-only storage: USDHC3 as 8-bit non-removable eMMC, without assigning unverified regulator control.
+3. USB topology: both host controllers and one independently checked reset/power control at a time, followed by physical port mapping.
+4. Human interface: panel identity/timing, LVDS, backlight, touch and passive rotary/button input.
+5. Low-risk I2C inventory: RTC, current monitors, battery gauge and LED controller, separating probe/bind from control.
+6. WL1837 in layers: SDIO enumeration, firmware boot, IRQ/power sequence, Wi-Fi function, then Bluetooth UART and audio.
+7. Audio in layers: MAX98089 identity, MCLK/SSI/AUDMUX/DMA, codec routes, mute/amplifier controls, then bounded playback/capture.
+8. Keep Telit, Keystone, camera and remaining driven GPIOs disabled until their fitted identities and power/reset sequences are proven.
+
+For every candidate: retain source and toolchain identity; compile; decompile the result and compare semantics; run `dtbs_check` against the exact kernel tree; reject unexplained enabled nodes and warnings; test one functional block at a time; and record whether the observation came from cold boot or kexec. Kexec evidence cannot by itself validate reset defaults, boot-time sequencing or a cold display/radio initialization.
+
+An exact clean source tree for the active Linux 6.6.142 binaries has not been established in the authorized workspaces. Reacquire and hash the correct kernel source before schema validation or reproducible DTB work is claimed.
 
 ## Phase 5 — Validate peripherals in risk order
 

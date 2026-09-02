@@ -2,16 +2,23 @@
 
 ## How the BOMs were accounted
 
-The current workbooks were read cell-by-cell, including the modification sheets and embedded battery/cable drawings. A designator is counted by the BOM quantity, not by visually estimating the assembly drawing. `NM(...)` is treated as explicitly not mounted.
+The current workbooks were read cell-by-cell, including the modification sheets, reference-level `BOM_XY` placement data and embedded battery/cable drawings. Three different quantities must not be conflated:
 
-| Assembly | Grouped BOM rows | Designator quantity | Populated | Not mounted |
+- a `BOM_R&D` **quantity cell** is a purchasing/group total and can be stale;
+- an explicit **reference token** identifies a designed footprint and carries the row's `NM(...)` classification;
+- a `BOM_XY` **placement record** identifies manufacturing output for a reference, but is still manufacturing evidence rather than proof of the population on the inspected unit.
+
+The current main BOM contains known conflicts between those layers. Consequently no single grand total is presented as an audited as-built component count.
+
+| Assembly / counting method | Grouped BOM rows | Total | Populated | Not mounted |
 | --- | ---: | ---: | ---: | ---: |
-| Main carrier, excluding the PCB itself | 271 | 1,176 | 212 rows / 983 placements | 59 rows / 193 placements |
-| Connector board, excluding the PCB itself | 35 | 69 | 28 rows / 62 placements | 7 rows / 7 placements |
+| Main `BOM_R&D` quantity cells, excluding PCB | 271 | 1,176 | 212 rows / 983 units | 59 rows / 193 units |
+| Main `BOM_R&D` explicit reference tokens | 271 | 1,187 | 994 tokens | 193 tokens |
+| Connector-board `BOM_R&D`; quantity cells and references agree | 35 | 69 | 28 rows / 62 units | 7 rows / 7 units |
 
 Sources: [main BOM](<../../hardware/1. BOM_RN_Board-DA/1.1 BOM_RN_Board-DA.XLSX>), sheets `Header`, `BOM_R&D` and `modifiche`; [connector-board BOM](<../../hardware/2. BOM-RN_CB-CB/2.1 BOM-RN_CB-CB.XLSX>), sheets `BOM_R&D` and `modifiche`.
 
-The main-carrier designator accounting is complete:
+The following main-carrier prefix table counts explicit reference tokens, including suffixed references such as `C150B` and `R252B`. It is a design-footprint inventory, not an as-built count:
 
 | Prefix | Kind | Total | Populated | Not mounted |
 | --- | --- | ---: | ---: | ---: |
@@ -22,17 +29,17 @@ The main-carrier designator accounting is complete:
 | FUS | fuse/polyfuse | 4 | 3 | 1 |
 | J | connector/battery item | 47 | 34 | 13 |
 | L | inductor/ferrite | 72 | 47 | 25 |
-| Q | transistor/MOSFET | 60 | 57 | 3 |
-| R | resistor | 520 | 412 | 108 |
+| Q | transistor/MOSFET | 61 | 58 | 3 |
+| R | resistor | 530 | 422 | 108 |
 | RL | relay | 2 | 2 | 0 |
 | RT | thermistor | 1 | 1 | 0 |
 | SW | switch/encoder | 3 | 3 | 0 |
 | U | integrated circuit/module | 38 | 37 | 1 |
 | X | crystal/oscillator | 4 | 4 | 0 |
 | Z | module/mechanical item | 25 | 24 | 1 |
-| **Total** |  | **1,176** | **983** | **193** |
+| **Total** |  | **1,187** | **994** | **193** |
 
-This table accounts for every designator but intentionally does not duplicate 520 resistor and 353 capacitor references into prose. Their values, tolerances, packages and exact references remain in `BOM_R&D`; the sections below extract every system-defining active part and connector into a readable form.
+`BOM_R&D` row 126 lists five fitted FDN336P references (`Q49,Q66,Q69,Q71,Q74`) but says Qty 4. Row 137 lists 51 fitted 10 kΩ references but says Qty 41. `BOM_XY` assigns an actual part record to every one of those 56 references, resolving the intended manufacturing population while leaving actual-unit population subject to physical confirmation. The workbook has additional quantity/reference irregularities at rows 40, 143, 189 and 193; they do not currently alter an architecture-critical active-device identity. Values, tolerances, packages and exact references remain in the workbook.
 
 ## Main-carrier active parts
 
@@ -64,7 +71,7 @@ This table accounts for every designator but intentionally does not duplicate 52
 | U70 | TPS70612 | 1 | 1.2 V Keystone supply |
 | Z23 | Keystone T4B-6D60CDB | 1 | DAB/DAB+/FM/RDS receiver module |
 
-U12, an optional third TPS2553 USB power switch, is the only not-mounted `U` designator. Sources: main BOM `BOM_R&D` rows 211–232 and 272–274; [current schematic](<../../hardware/10. Board/10.4 rn_board.pdf>).
+U12, an optional third TPS2553 USB power switch, is the only not-mounted `U` designator. Sources: main BOM `BOM_R&D` rows 211–232 and 272–275; [current schematic](<../../hardware/10. Board/10.4 rn_board.pdf>).
 
 ### Antennas and indicators
 
@@ -99,16 +106,16 @@ Source: main BOM `BOM_R&D` rows 5–7, 74–77 and 82.
 | J47 | not mounted | two-pin option |
 | J50 | not mounted | four-pin spare USB header |
 | J51 | populated | VL1220/HFN 3 V, 7 mAh rechargeable coin cell assembly |
-| J52 | not mounted in DA BOM; populated on unit `000160` | four-pin UART4 console alternative; pin 1 carries `3V3_AUX` |
+| J52 | `BOM_R&D` says NM; `BOM_XY` and the inspected unit show populated | four-pin UART4 console alternative; pin 1 carries `3V3_AUX` |
 | J56 | populated | 24-pin DVP camera connector |
 | J59, J60 | populated | two 32-pin Keystone board-to-board connectors |
 | J62 | populated | six-pin FTDI 3.3 V TTL UART4 console connector |
 
 Sources: main BOM `BOM_R&D` rows 78–96, 252–256 and 277; [connector sheet, p. 23](<../../hardware/10. Board/10.4 rn_board.pdf#page=23>).
 
-The DA modification sheet is especially important: it records J52 as added but `NM`, J62 as newly added and populated, J9/J35/J47/J50 as not mounted, and the Keystone interface/module as added. Main BOM `modifiche` rows 25–35 and 84–87.
+The DA modification sheet records J52 as added but `NM`, while `BOM_XY` row 444 assigns it a fitted `M20-9990446`. It also records J62 as newly added and populated, J9/J35/J47/J50 as not mounted, and the Keystone interface/module as added. Sources: main BOM `modifiche` rows 25–35 and 84–87; `BOM_XY` row 444.
 
-The table is a BOM/design baseline, not an assertion that every unit matches it. Photographs of `RDNBOARDV4G 000160` show J52 populated, creating an explicit as-built/BOM contradiction. J62 is populated as documented and has produced a successful 115200 8N1 boot capture. See [unit photo inspection](unit-photo-inspection-2026-09-02.md) and [runtime baseline](runtime-baseline.md).
+The table is a design/manufacturing baseline, not an assertion that every unit matches it. Photographs of the inspected unit show J52 populated, agreeing with `BOM_XY` and contradicting the `NM` value in `BOM_R&D`. J62 is populated as documented and has produced a successful 115200 8N1 boot capture. See [unit photo inspection](unit-photo-inspection-2026-09-02.md) and [runtime baseline](runtime-baseline.md).
 
 ## Connector-board contents
 
@@ -161,7 +168,7 @@ The cable sheet labels CAB6 `Microfono1 (SX)` (left) but labels CAB7 `Microfono2
 
 The retained BOMs cover the two PCBs, battery and cable set; they are not a complete purchasing BOM for the whole enclosure. The following are physically intended but lack an exact production manufacturer/model in the retained records:
 
-- exact i.MX6 SoM, RAM and eMMC purchasing part numbers (unit `000160` runtime identity/capacity is partly established separately);
+- exact i.MX6 SoM, RAM and eMMC purchasing part numbers (the inspected unit's runtime identity/capacity is partly established separately);
 - primary TFT/touch panel (electrical source identifiers exist, but the fitted label is needed);
 - parallel DVP camera;
 - USB optical drive;

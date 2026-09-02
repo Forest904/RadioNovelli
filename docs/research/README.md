@@ -4,8 +4,8 @@ This directory is the readable map of the retained Radio4G engineering evidence.
 
 ## Immediate answers
 
-1. **Use J62 first.** It is a populated six-pin connector explicitly designed for an FTDI `TTL-232R-3V3` cable. It carries the i.MX6 UART4 boot console at `0x021f0000` and 115200 8N1. The retained production and custom rescue DTBs call it `ttymxc3`; the experimental normal DTB currently misaliases the same UART as `ttymxc0` while requesting `ttymxc3`. Unit `000160` has produced successful receive captures and an interactive U-Boot exchange using the established three-wire cable. Never connect an adapter power pin. See [Access paths](access-paths.md#recommended-first-access-j62-console).
-2. **J52 is useful, but second choice.** It exposes the same UART4 and its pin 1 is `3V3_AUX`, so leaving that pin disconnected is important. The production BOM marks it `NM`, but physical unit `RDNBOARDV4G 000160` has J52 populated; see the unit photo inspection.
+1. **Use J62 first.** It is a populated six-pin connector explicitly designed for an FTDI `TTL-232R-3V3` cable. It carries the i.MX6 UART4 boot console at `0x021f0000` and 115200 8N1. The retained production and custom rescue DTBs call it `ttymxc3`; the experimental normal DTB currently misaliases the same UART as `ttymxc0` while requesting `ttymxc3`. The inspected unit has produced successful receive captures and an interactive U-Boot exchange using the established three-wire cable. Never connect an adapter power pin. See [Access paths](access-paths.md#recommended-first-access-j62-console).
+2. **J52 is useful, but second choice.** It exposes the same UART4 and its pin 1 is `3V3_AUX`, so leaving that pin disconnected is important. Main-BOM worksheet `BOM_R&D` marks it `NM`, while the same workbook's `BOM_XY` placement sheet assigns it a fitted part and the inspected unit has it populated. See the unit photo inspection.
 3. **The USB lead/dongle at the optical drive is a normal downstream host connection.** J8 is the populated DVD USB-A port behind hub U13. It can probably host another USB device after the `DVD_EN` power switch is enabled, but the two USB-A sockets on the connector board are easier. None is documented as a direct i.MX USB-device recovery port.
 4. **Both the retained production environment and the captured installed development environment describe a USB alternate boot.** The installed variables use `ext4load` on USB device 0, partition 2, for `/boot/uImage` and `/boot/imx6dl-lnk001.dtb`, with `/dev/sdb2` as root. This is confirmed configuration, not a verified working path: USB enumeration, socket mapping and boot success remain untested.
 5. **The production update package is not an access mechanism or a generic “BIOS updater.”** This radio uses U-Boot. The outer USB filesystem is not required to be EXT4. The updater looks for an encrypted, exactly named package on partition 1; its decrypted payload contains an EXT4 image and scripts which overwrite several eMMC partitions, but the inspected current package does not flash U-Boot itself. Do not test it casually.
@@ -17,9 +17,14 @@ This directory is the readable map of the retained Radio4G engineering evidence.
 - [BOM and cabling](bom-and-cabling.md) — accounted BOM populations, active parts, not-mounted options, battery and every specified harness.
 - [Access paths](access-paths.md) — safe console pinout, USB topology, alternate boot, destructive updater and Ethernet assessment.
 - [Evidence and open questions](evidence-and-open-questions.md) — revision control, verification performed, contradictions, confidence and the next useful observations.
-- [Unit photo inspection, 2026-09-02](unit-photo-inspection-2026-09-02.md) - as-built observations for unit `RDNBOARDV4G 000160`, including J62/J52/J55 findings.
+- [Unit photo inspection, 2026-09-02](unit-photo-inspection-2026-09-02.md) - as-built observations for the inspected unit, including J62/J52/J55 findings.
 - [Runtime baseline](runtime-baseline.md) - scrubbed serial snapshots, detected hardware, boot flow, failures, contradictions and raw-capture hashes.
-- [Next-chat U-Boot handoff](handoff-next-chat-uboot.md) - self-contained prompt and safety boundary for the second serial session.
+- [DTB evidence matrix](dtb-evidence-matrix.md) - property-by-property comparison of the retained production, recovered working-radio, rescue and active normal DTBs against design, physical and runtime evidence.
+- [Peripheral verification matrix](peripheral-matrix.md) - staged progress from design confirmation through repeatable control, without treating DTB presence as functional proof.
+
+## Evidence labels
+
+Architecture claims use four independent evidence layers. **Design intent** comes from the current schematic and electrical netlist. **Manufacturing placement** comes from reference-level BOM/placement data and may contradict a stale quantity or `NM` field. **Actual-unit population** requires a photograph, marking or direct inspection of the specific radio. **Runtime behavior** requires captured command or kernel output and proves only the observed path. Firmware and DTBs are software descriptions; they do not by themselves prove carrier population. When layers disagree, the disagreement remains explicit rather than being silently resolved.
 
 ## Production baseline
 

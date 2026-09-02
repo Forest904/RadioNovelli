@@ -43,16 +43,17 @@ All six retained XLSX files were read as OOXML, with values, formulas, designato
 - battery and seven-harness specifications;
 - old main and old connector-board BOMs.
 
-The embedded battery photograph/dimension drawing and microphone polarity drawing were separately decoded and inspected. A native Excel/LibreOffice workbook renderer and the spreadsheet artifact runtime were unavailable, so visual verification used the workbook XML plus embedded media rather than a native application view. Counts were recomputed from designator quantities and reconciled to 1,176 main-carrier and 69 connector-board component placements (excluding the PCBs).
+The embedded battery photograph/dimension drawing and microphone polarity drawing were separately decoded and inspected. A native Excel/LibreOffice workbook renderer was unavailable, so verification used workbook XML, embedded media and the reference-level `BOM_XY` placement records. The connector-board quantity and reference totals reconcile at 69. The main workbook does not have one valid grand placement total: `BOM_R&D` gives 1,176 quantity units but 1,187 explicit reference tokens. [BOM and cabling](bom-and-cabling.md#how-the-boms-were-accounted) records both bases and the affected rows.
 
 ### Firmware
 
 - The production i.MX6DL DTB was structurally decoded and its nodes/properties traced to schematic interfaces.
+- The exact recovered working-radio, installed rescue and active normal DTB copies were also decompiled with DTC 1.7.0 and compared against the retained production DTB. Sizes, hashes, property-level conflicts and required resolving observations are recorded in [the DTB evidence matrix](dtb-evidence-matrix.md).
 - The production U-Boot binary was extracted from the retained ZIP and searched with byte offsets, not inferred from generic i.MX defaults.
 - The production updater was decrypted only for local, read-only inspection with retained production material. Its tar/EXT4 structure and shell scripts were read. No key or decrypted payload is part of these notes.
 - `docs/original-readme.docx` was checked at OOXML level and contains only an empty paragraph; it holds no missing instructions or hidden inventory.
 
-During the original repository-only audit, no firmware was executed, no storage was written, and no radio was connected. That sentence describes the audit stage only. Unit `RDNBOARDV4G 000160` was subsequently photographed and observed through J62 on 2026-09-02. The first raw serial capture remains outside Git; its hash and scrubbed results are in [runtime-baseline.md](runtime-baseline.md). No storage-writing command was issued in that captured session.
+During the original repository-only audit, no firmware was executed, no storage was written, and no radio was connected. That sentence describes the audit stage only. The inspected unit was subsequently photographed and observed through J62 on 2026-09-02. The first raw serial capture remains outside Git; its hash and scrubbed results are in [runtime-baseline.md](runtime-baseline.md). No storage-writing command was issued in that captured session.
 
 The two Linux kernels/DTBs present on the unit are custom experimental images installed for Wi-Fi/module-path debugging. They may contain faults and are not the final Linux choice. Runtime detections from them can corroborate hardware, but their missing devices, failed probes, memory limit and UART aliasing cannot by themselves establish hardware absence or define the future architecture.
 
@@ -62,13 +63,14 @@ The two Linux kernels/DTBs present on the unit are custom experimental images in
 | --- | --- | --- |
 | J62 is the intended 3.3 V TTL UART4 console | High | explicit FTDI schematic annotation, populated BOM row, U-Boot/DTB console agreement |
 | Console is `115200 8N1` on physical UART4 at `0x021f0000` | High | schematic, production firmware and successful unit capture agree; Linux suffix depends on the active DTB aliases |
-| Production design marks J52 unpopulated, with 3.3 V on pin 1; unit `000160` has J52 populated | High | schematic/BOM establish intended population and nets; photographs establish the as-built exception |
+| J52 carries 3.3 V on pin 1 and is populated on the inspected unit | High | schematic establishes the nets; `BOM_R&D` says NM, `BOM_XY` assigns a fitted part, and the unit photograph agrees with `BOM_XY` |
 | External USB-A sockets and DVD J8 are downstream host ports | High | two hub schematics, RN_CB routing, BOM and host-mode DTB agree |
 | Retained production and installed development U-Boot environments describe a USB partition 2 EXT4 alternate boot | High as captured configuration; unverified as operation | both environments contain the essential load/boot variables, but no USB enumeration, socket mapping or alternate boot has been attempted |
 | Production USB package overwrites eMMC partitions | High | decoded package scripts contain explicit raw `dd` targets |
 | Current carrier has no complete Ethernet port | High | current BOM/schematic versus old revision comparison |
-| Unit `000160` is i.MX6 DualLite revision 1.3 and reports 2 GiB RAM | High as runtime identity | installed U-Boot and rescue kernel agree; the current normal DTB exposes only 1 GiB, which remains a documented discrepancy |
-| Unit `000160` has a 7.28-GiB `8GSD4R` eMMC exposed as `mmcblk2` | High as runtime identity | both captured kernels enumerate the device, its boot areas, RPMB and partition set; exact package/vendor decoding remains pending |
+| The inspected unit is i.MX6 DualLite revision 1.3 and reports 2 GiB RAM | High as runtime identity | installed U-Boot and rescue kernel agree; the current normal DTB exposes only 1 GiB, which remains a documented discrepancy |
+| The inspected unit has a 7.28-GiB `8GSD4R` eMMC exposed as `mmcblk2` | High as runtime identity | both captured kernels enumerate the device, its boot areas, RPMB and partition set; exact package/vendor decoding remains pending |
+| PCA9685 U44 individual I2C address is `0x60`, not DTB `0x70` | High as design correction | current schematic/BOM straps set A5 high and A0-A4 low; the [NXP data sheet](https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf), sections 7.1.1-7.1.2, defines `0x70` as the default all-call address; the normal probe at `0x70` failed |
 | SW3/MUTE triggers automatic USB recovery | Medium-low | historical procedure plus U-Boot button strings; no current source/live test |
 | TP104–TP111 are probably PHY-side Gigabit Ethernet MDI pairs | Medium-high | the same net names route directly to integrated-magnetics J30 in old sheet 24; SoM schematic/live test absent |
 | Ordinary headers or flying wires will provide reliable Ethernet | Low | old design used a Gigabit MagJack and routed four differential pairs; present pad geometry and signal integrity are unverified |
@@ -85,7 +87,7 @@ The RN_CB connector is labelled OTG, but it is downstream of USB2514B U19 and a 
 
 ### UART numbering
 
-The schematic's UART4 console and the retained production DTB correspond to Linux `ttymxc3`. Oceanus uses `ttymxc4`, corresponding to a different UART used in the application/radio area. Linux suffixes are assigned through DT aliases, not directly from the hardware instance number. This matters on unit `000160`: its custom rescue DTB correctly exposes J62 as `ttymxc3`, while its custom normal DTB exposes the same `0x021f0000` UART as `ttymxc0` even though the command line still says `console=ttymxc3`. That is a real active-DTB mismatch, not the older false disagreement between UART4 and zero-based numbering.
+The schematic's UART4 console and the retained production DTB correspond to Linux `ttymxc3`. Oceanus uses `ttymxc4`, corresponding to a different UART used in the application/radio area. Linux suffixes are assigned through DT aliases, not directly from the hardware instance number. This matters on the inspected unit: its custom rescue DTB correctly exposes J62 as `ttymxc3`, while its custom normal DTB exposes the same `0x021f0000` UART as `ttymxc0` even though the command line still says `console=ttymxc3`. That is a real active-DTB mismatch, not the older false disagreement between UART4 and zero-based numbering.
 
 ### Generic SoM device tree versus populated carrier
 
@@ -105,6 +107,10 @@ The 2016 requirements document names a 6-inch touch display, 5 Mpx webcam, two m
 
 None of these discrepancies changes the established functional topology, but none should be silently resolved when fabricating fixtures, boards or replacement antenna assemblies.
 
+### BOM quantity, placement and actual-unit population
+
+The main DA workbook contains three evidence layers which are now kept separate. `BOM_R&D` quantity cells describe grouped purchasing totals; its explicit reference strings describe designed footprints; `BOM_XY` gives reference-level manufacturing placement output. Rows 126 and 137 under-count fitted references by 1 and 10 respectively, while `BOM_XY` assigns parts to all of them. J52 is the opposite kind of conflict: `BOM_R&D`/`modifiche` says NM, `BOM_XY` assigns a fitted part, and the inspected unit is physically populated. Neither worksheet alone proves actual-unit population.
+
 ### “EXT4 USB update”
 
 The phrase merges two paths. U-Boot's alternate boot requires partition 2 EXT4. The running production updater auto-mounts partition 1, reads an encrypted file, and only then loop-mounts an inner EXT4 image before overwriting eMMC. See [Access paths — two USB mechanisms](access-paths.md#two-different-usb-bootupdate-mechanisms).
@@ -112,33 +118,33 @@ The phrase merges two paths. U-Boot's alternate boot requires partition 2 EXT4. 
 ## Unknowns that require the physical unit or missing source
 
 1. Exact SoM schematic, PCB revision, RAM/eMMC package decoding and Ethernet PHY identity. CPU type/revision and runtime-reported RAM capacity are now known.
-2. Exact eMMC partition offsets, types, labels, filesystem identities and artifact hashes. Runtime capacity and partition numbers are now known.
+2. Whether the current unit still has exactly the preserved working-radio partition table and non-p4 contents. The offline working-radio acquisition now supplies exact image size/hash, MBR/EBR offsets, filesystem identities and critical boot-artifact hashes, but the live modified unit has not been compared byte-for-byte and its RPMB was never captured.
 3. Actual display, camera and optical-drive labels. The speaker label and normal-DTB touchscreen response are partly established, but model/functionality remain incomplete.
 4. Which external/internal socket the installed development U-Boot enumerates as `usb 0`, whether its configured USB partition 2 path works, and which Linux block device that media becomes. Snapshot 2 confirms the variables exist but does not execute them.
 5. Whether the current SW3/MUTE state invokes `recovery_cmd` on this U-Boot build.
 6. Exact fitted Ethernet PHY, its strap/center-tap requirements, and whether a purpose-built TP102–TP111-to-MagJack adapter can negotiate a stable link.
 7. Electrical documentation or measurement of the Prolific cable's TX voltage. J62 pin 1 and the working black/green/white mapping are now physically established for this unit/cable pair.
-8. Active DTB/kernel/initramfs hashes, Linux console authentication and root-shell availability. Snapshot 2 now captures the bootloader environment and exact rescue artifact paths; a missed-interrupt attempt directly confirms a working display and responding touchscreen but not console login or root access.
+8. Linux console authentication and root-shell availability. Exact off-unit copies and provenance are now recorded for the rescue and normal kernel/DTB/initramfs payloads, but their hashes were not read directly from the radio. A missed-interrupt attempt confirms a working display and responding touchscreen but not console login or root access.
 9. Whether a USB-Ethernet chipset already present to the user has a driver in the installed or future test kernel.
 
 ## Simplest useful next investigation
 
-The first interactive U-Boot inventory is complete and remains observational. The simplest next session should stay reversible:
+Continue offline. Do not boot the installed normal system again merely to inventory it because its command line requests p4 read-write.
 
-1. Preserve the Snapshot 2 raw log outside Git; its canonical hash is recorded in [runtime-baseline.md](runtime-baseline.md#snapshot-2---interactive-u-boot-inventory-2026-09-02).
-2. Continue complete cold-boot captures toward the three-repeat stability criterion; do not count the intentionally interrupted Snapshot 2 as a completed normal boot.
-3. Do not extend the completed U-Boot inventory to MMC/USB commands without a separately reviewed read-only command set.
-4. Do not run `saveenv`, recovery/update variables, erase/write/partitioning commands or fastboot.
-5. If an interactive normal-system shell is available, collect the read-only Linux inventory listed in [runtime-baseline.md](runtime-baseline.md).
+1. Obtain the high-value label/connector photographs requested in [the DTB evidence matrix](dtb-evidence-matrix.md#highest-value-photographs-still-needed), without moving powered wiring or altering J55.
+2. Reacquire and hash the exact Linux source needed for the candidate kernel so binding-schema checks and reproducible DTB builds are meaningful.
+3. Convert the matrix's first research stage into a minimal, reviewable DTS: CPU, 2-GiB memory candidate, essential SoC services and UART4 with only the `serial3` alias. Do not deploy it yet.
+4. Define an external/RAM-only boot which provides a serial shell, does not automatically mount internal filesystems and forces the eMMC user/boot block devices read-only before inspection.
+5. Review the boot command and expected failure/exit paths before any on-unit session. Keep USB enumeration and U-Boot MMC inventory as separately approved sessions if later needed.
 
-Those observations will resolve more uncertainty than soldering Ethernet or running the production updater, while leaving the original system unchanged.
+The three-repeat cold-boot criterion remains useful, but it is deferred until a non-persistent Linux path exists. `saveenv`, recovery/update variables, erase/write/partitioning commands, fastboot and unreviewed GPIO/regulator operations remain prohibited.
 
 ## Not yet verified
 
 - No electrical waveform or voltage measurement of the serial adapter, although a working serial boot capture exists.
 - No U-Boot USB enumeration or alternate USB boot. Snapshot 2 confirms the installed variables only; Linux has enumerated both carrier USB2514B hubs.
 - No recorded continuity measurement; J62 pin 1 was identified from its physical dot and a previously working cable arrangement.
-- No full eMMC image, partition offsets/types or artifact hashes; runtime capacity and partition numbers are known.
+- The working-radio user-area image is structurally verified offline, but restoration has not been tested, boot0/boot1 are separate all-zero captures, RPMB is absent, and no live comparison proves that every current non-p4 byte is unchanged.
 - No Ethernet electrical measurement.
 - No native visual render of the XLSX sheets.
 - No interactive rendering of the 3D PDF or decoding of historical presentation videos.

@@ -43,9 +43,9 @@ RN_CB design `03_00_05` is the user-accessible edge board. The schematic and BOM
 
 ### i.MX6 SoM
 
-The three 100-pin J42/J43/J44 stacking connectors prove that the CPU, RAM and eMMC are on a separate module; those parts are not in the carrier BOM. [Carrier schematic, p. 7](<../../hardware/10. Board/10.4 rn_board.pdf#page=7>), main BOM `BOM_R&D` row 93.
+The three populated 100-pin J42/J43/J44 stacking connectors establish the separate Leila SoM interface, and the carrier BOM contains no CPU, RAM or eMMC. Photographs and runtime identify those compute/storage parts with the fitted module, but the missing Leila schematic prevents a design-level claim about their exact internal wiring. [Carrier schematic, p. 7](<../../hardware/10. Board/10.4 rn_board.pdf#page=7>), main BOM `BOM_R&D` row 93, [unit photo inspection](unit-photo-inspection-2026-09-02.md), and [runtime baseline](runtime-baseline.md).
 
-The retained production DTB identifies a `MAS i.MX6 DualLite LNK001 board`, compatible with i.MX6 DualLite. It describes two Cortex-A9 CPU nodes, a memory region from `0x10000000` of length `0x40000000` (1 GiB address map), and an eight-bit non-removable USDHC3 interface consistent with eMMC. Unit `000160` subsequently reported i.MX6DL revision 1.3, two CPUs, 2 GiB DRAM in installed U-Boot and the custom rescue kernel, and a 7.28-GiB `8GSD4R` eMMC. Its experimental normal DTB still exposes only 1 GiB, so the 1-GiB value is that DTB's description, not the best-supported runtime capacity. A memory test has not yet independently validated the full reported 2-GiB range. Exact RAM/eMMC package decoding and the SoM schematic/BOM remain unknown. Evidence: `firmware/release/sw/kernel/imx6dl-lnk001.dtb_LNK001_v1.0`, nodes `/`, `/cpus`, `/memory`, and `/soc/aips-bus@02100000/usdhc@02198000`; [runtime baseline](runtime-baseline.md).
+The retained production DTB identifies a `MAS i.MX6 DualLite LNK001 board`, compatible with i.MX6 DualLite. It describes two Cortex-A9 CPU nodes, a memory region from `0x10000000` of length `0x40000000` (1 GiB address map), and an eight-bit non-removable USDHC3 interface consistent with eMMC. The inspected unit subsequently reported i.MX6DL revision 1.3, two CPUs, 2 GiB DRAM in installed U-Boot and the custom rescue kernel, and a 7.28-GiB `8GSD4R` eMMC. Its experimental normal DTB still exposes only 1 GiB, so the 1-GiB value is that DTB's description, not the best-supported runtime capacity. A memory test has not yet independently validated the full reported 2-GiB range. Exact RAM/eMMC package decoding and the SoM schematic/BOM remain unknown. Evidence: `firmware/release/sw/kernel/imx6dl-lnk001.dtb_LNK001_v1.0`, nodes `/`, `/cpus`, `/memory`, and `/soc/aips-bus@02100000/usdhc@02198000`; [runtime baseline](runtime-baseline.md).
 
 ## Power tree
 
@@ -84,7 +84,7 @@ U35 is a TI WL1837MOD with two populated 2JE07d dual-band PCB antennas ANT5/ANT6
 
 ### DAB/FM/RDS
 
-The current design replaced the older USB DAB dongle with a Keystone T4B-6D60CDB module Z23 on J59/J60. It receives 1.2 V and 3.3 V supplies, reset/power control, I2C control, and a UART intended for firmware update; its analog left/right output enters the MAX98089 codec. A schematic note requires `DAB_KEYST_PWRON` to remain asserted for five seconds during power-on. [Carrier schematic, p. 24](<../../hardware/10. Board/10.4 rn_board.pdf#page=24>), main BOM rows 252 and 274 plus `modifiche` rows 30, 86–87.
+The current design replaced the older USB DAB dongle with a Keystone T4B-6D60CDB module Z23 on J59/J60. It receives 1.2 V and 3.3 V supplies, reset/power control, I2C control, and a UART intended for firmware update; its analog left/right output enters the MAX98089 codec. A schematic note requires `DAB_KEYST_PWRON` to remain asserted for five seconds during power-on. [Carrier schematic, p. 24](<../../hardware/10. Board/10.4 rn_board.pdf#page=24>), main BOM rows 252, 274–275 plus `modifiche` rows 30, 86–87.
 
 ### Display, touch and camera
 
@@ -127,8 +127,8 @@ SW2 is the left rotary encoder with an on/off push signal; SW3 is the right rota
 | RN_BOARD | J9 | USB-A DAB-stick option, not mounted |
 | RN_BOARD | J38, J39 | Populated display and touch connectors |
 | RN_BOARD | J56 | Populated DVP camera connector |
-| RN_BOARD | J62 | Populated 3.3 V TTL console connector; receive path verified on unit `000160` |
-| RN_BOARD | J52 | Same console UART alternative; DA BOM says not mounted, unit `000160` is visibly populated |
+| RN_BOARD | J62 | Populated 3.3 V TTL console connector; receive path verified on the inspected unit |
+| RN_BOARD | J52 | Same console UART alternative; `BOM_R&D` says NM, while `BOM_XY` and the inspected unit show populated |
 | RN_BOARD | J35 | JTAG footprint, not mounted |
 | RN_BOARD | J46 | Alternative on-carrier SIM socket, not mounted |
 | RN_BOARD | J59, J60 | Populated Keystone module connectors |

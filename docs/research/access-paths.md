@@ -4,11 +4,11 @@
 
 | Rank | Path | Value now | Risk / limitation |
 | ---: | --- | --- | --- |
-| 1 | J62 3.3 V TTL serial console | Boot log, U-Boot prompt and Linux console without changing storage; receive path verified on unit `000160` | Pin 1 is marked by the physically observed dot; wrong voltage or powering the board through the adapter can still damage hardware |
+| 1 | J62 3.3 V TTL serial console | Boot log, U-Boot prompt and Linux console without changing storage; receive path verified on the inspected unit | Pin 1 is marked by the physically observed dot; wrong voltage or powering the board through the adapter can still damage hardware |
 | 2 | Configured U-Boot USB alternate path | Could test a kernel/DTB/root filesystem without overwriting eMMC | Installed variables now confirm the path is configured, but USB enumeration, socket mapping, root-device naming and boot success are not verified |
 | 3 | Existing Android/Linux inspection over console | Inventory `/proc`, `/sys`, USB, MMC, network and GPIO state | Requires a bootable installed system and possibly credentials |
 | 4 | External USB-Ethernet adapter under a known OS | Easiest practical network interface if a supported driver is present | Not useful until USB host and the driver are working |
-| 5 | J52 UART4 pads/header | Electrically the same useful console as J62 | BOM says not fitted, but unit `000160` has it populated; pin 1 carries 3.3 V auxiliary power |
+| 5 | J52 UART4 pads/header | Electrically the same useful console as J62 | `BOM_R&D` says NM, but `BOM_XY` and the inspected unit show it populated; pin 1 carries 3.3 V auxiliary power |
 | 6 | Current-board Ethernet test pads | Possible future hardware investigation | Not a pin-header job; missing interface documentation and signal-integrity hardware |
 | Avoid initially | Production USB updater | Restores/replaces production images | Deliberately overwrites eMMC partitions |
 
@@ -29,7 +29,7 @@ J62 is populated specifically for an FTDI `TTL-232R-3V3` cable. The connection u
 
 The bottom assembly drawing places J62 near J35, J52 and J51, but a bottom-side drawing can be mirrored relative to the physical view. The retained evidence does not unambiguously establish which visible end is pin 1. Confirm the square pad/silkscreen and, with all power disconnected, continuity from the proposed ground pin to a known ground before attaching the adapter. [Bottom assembly drawing](<../../hardware/3. DOC_17LK10401B_RN_BOARD_V4/3.1 DOC_17LK10401B_RN_BOARD_V4/OTHER/PCB_RN_BOARD_04_assy_bot.pdf>).
 
-On photographed unit `RDNBOARDV4G 000160`, the user directly identified the small dot beside J62 pin 1. A prior successful connection photograph and the 2026-09-02 capture establish this cable mapping on that unit: black/GND to pin 1, green/adapter TXD to pin 4, white/adapter RXD to pin 5, and red/supply disconnected. See [unit photo inspection](unit-photo-inspection-2026-09-02.md) and [runtime baseline](runtime-baseline.md). This unit-specific observation does not make cable colours universal.
+On the photographed unit, the user directly identified the small dot beside J62 pin 1. A prior successful connection photograph and the 2026-09-02 capture establish this cable mapping on that unit: black/GND to pin 1, green/adapter TXD to pin 4, white/adapter RXD to pin 5, and red/supply disconnected. See [unit photo inspection](unit-photo-inspection-2026-09-02.md) and [runtime baseline](runtime-baseline.md). This unit-specific observation does not make cable colours universal.
 
 ### Corroborated console settings
 
@@ -45,7 +45,7 @@ The production DTB's `/chosen/stdout-path` resolves to UART at `0x021f0000`; its
 
 Evidence: `firmware/UBOOT.zip`, member `uboot/u-boot.imx.emmc_LNK001R3-LLAD0061-prod_132315a723`, strings at file offsets `0x49dbc`, `0x49dc8`, `0x49df9` and `0x4a14e`; `firmware/release/sw/kernel/imx6dl-lnk001.dtb_LNK001_v1.0`, `/chosen`, `/aliases` and UART node `serial@021f0000`.
 
-The installed bootloader on unit `000160` is instead the development build `U-Boot 2015.04_LNK001-R3-LLAD00A1-devel-md_d455535600` built 31 Oct 2018. A read-only interactive capture on 2026-09-02 confirmed its live environment and a two-second `bootdelay`, not the retained production build's three seconds. Its default `bootcmd` calls a custom rescue loader from eMMC device 1, partition 6. The custom rescue kernel assigns UART `0x021f0000` to `ttymxc3`; the custom normal DTB assigns the same hardware UART to `ttymxc0` while still requesting `console=ttymxc3`. That is a current DTB alias/command-line discrepancy, not a change in J62 wiring. See [runtime baseline, Snapshot 2](runtime-baseline.md#snapshot-2---interactive-u-boot-inventory-2026-09-02).
+The installed bootloader on the inspected unit is instead the development build `U-Boot 2015.04_LNK001-R3-LLAD00A1-devel-md_d455535600` built 31 Oct 2018. A read-only interactive capture on 2026-09-02 confirmed its live environment and a two-second `bootdelay`, not the retained production build's three seconds. Its default `bootcmd` calls a custom rescue loader from eMMC device 1, partition 6. The custom rescue kernel assigns UART `0x021f0000` to `ttymxc3`; the custom normal DTB assigns the same hardware UART to `ttymxc0` while still requesting `console=ttymxc3`. That is a current DTB alias/command-line discrepancy, not a change in J62 wiring. See [runtime baseline, Snapshot 2](runtime-baseline.md#snapshot-2---interactive-u-boot-inventory-2026-09-02).
 
 Use **115200 baud, 8 data bits, no parity, 1 stop bit, no hardware flow control**.
 
@@ -62,7 +62,7 @@ Do not connect an adapter supply pin. The radio powers itself, and J62 has no do
 
 ## J52: same console, less convenient
 
-J52 is a four-pin alternative on the same UART4. Its connector is `NM(M20-9990446)` in the DA BOM, but it is visibly populated on unit `000160`; the as-built unit therefore contradicts the production BOM on this population point:
+J52 is a four-pin alternative on the same UART4. DA worksheet `BOM_R&D` calls it `NM(M20-9990446)`, while `BOM_XY` row 444 assigns the fitted part and the inspected unit visibly has it populated. The unit therefore agrees with the placement output and contradicts the `NM` field:
 
 | J52 pin | Signal | Use |
 | ---: | --- | --- |
@@ -71,7 +71,7 @@ J52 is a four-pin alternative on the same UART4. Its connector is `NM(M20-999044
 | 3 | `UART4_RX` (board receive) | adapter TXD |
 | 4 | GND | adapter GND |
 
-Source: [current schematic, p. 23](<../../hardware/10. Board/10.4 rn_board.pdf#page=23>), main BOM row 255 and `modifiche` row 27.
+Source: [current schematic, p. 23](<../../hardware/10. Board/10.4 rn_board.pdf#page=23>), main BOM `BOM_R&D` row 255, `modifiche` row 27 and `BOM_XY` row 444.
 
 ### J62/J52 are not the DAB application UART
 

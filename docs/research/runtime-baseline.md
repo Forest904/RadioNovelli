@@ -4,7 +4,7 @@
 
 ### Scope and provenance
 
-This is the first runtime snapshot of photographed unit `RDNBOARDV4G 000160`. It was captured through J62 with a Prolific USB-TTL cable on Windows COM8 at 115200 8N1 with no flow control. The capture began at power-on and contains U-Boot, a custom rescue kernel, and the beginning of a second custom kernel entered with `kexec`.
+This is the first runtime snapshot of the photographed unit. It was captured through J62 with a Prolific USB-TTL cable on Windows COM8 at 115200 8N1 with no flow control. The capture began at power-on and contains U-Boot, a custom rescue kernel, and the beginning of a second custom kernel entered with `kexec`.
 
 Both captured Linux kernels and their DTBs are experimental bring-up artifacts previously installed for Wi-Fi/module-path debugging. They may be faulty, incomplete or internally inconsistent. They are not the original production software, not an authoritative hardware description, and not the final Linux setup selected by this project. Their successful detections are useful runtime evidence; their failures must be separated into possible software-description defects versus possible hardware behavior before any conclusion is promoted.
 
@@ -63,7 +63,24 @@ The normal U-Boot path selected `mmc1(part 0)` and loaded three artifacts:
 - 6,217,348-byte initramfs;
 - 44,745-byte flattened device tree.
 
-Hashes and exact eMMC paths were not captured.
+Hashes were not captured from the radio during this boot. Subsequent offline correlation located exact copies and installation/audit provenance; those results are recorded below. The boot capture itself still does not prove the U-Boot-to-Linux device-number mapping.
+
+## Subsequent offline artifact correlation - 2026-09-02
+
+Read-only inspection of the two explicitly authorized off-unit locations established the following identities. These binaries remain outside Git:
+
+| Active role | Size (bytes) | SHA-256 | Qualification |
+| --- | ---: | --- | --- |
+| rescue kernel | 10,496,976 | `af1e3cdf2712a4caf511f6386c0f23053bac16470cec09a169b6b2f3dcc34875` | exact copy of the rescue installation artifact |
+| rescue initramfs | 6,217,348 | `709ba0290fba022e7590c6ab4ddaac3dcc05e1213586add62ff6189f96a4f400` | exact installed archive; `/init` was inspected read-only |
+| rescue DTB | 44,745 | `cda83dc0a23ed144e9d9dc4d0db3baec4c869483c08940803b7bdb846c5f6df1` | exact copy used for DTB comparison |
+| normal kernel | 9,434,496 | `54ae5867286c776d341d2b3cd85dc32b5373598948da10fc9284aa3230511217` | exact copies exist in returned/off-unit install evidence |
+| normal DTB | 38,309 | `b3bce8497e017a1b08c32e3377d91be90aba578ef4ab88d675f2dd19329cbec2` | exact copies exist in returned/off-unit install evidence |
+| normal p4 installation payload | 57,876,931 | `c31b471ec0bfd9ce3242d3604dcef713b139279bad64bd375d467203e1e40ea4` | gzip/tar integrity passed; this is the install payload, not a current post-boot p4 image |
+
+The exact initramfs `/init` mounts `proc`, `sysfs`, `devtmpfs` and a tmpfs `/run`; scans USB and mounts candidate VFAT media read-write; can export diagnostics and hold only when a special backup marker is present; can invoke a write-capable installer for a recognized recovery request; otherwise mounts `/dev/mmcblk2p4` read-only, loads the normal kernel/DTB, unmounts p4, offlines CPU1 and calls `kexec` with `root=/dev/mmcblk2p4 rootwait rw`. It provides neither a general serial shell nor a general pause and does not force the eMMC block device read-only. It must not be treated as an inert preservation environment.
+
+The retained production DTB, recovered working-radio DTB, rescue DTB and active normal DTB are compared property by property in [dtb-evidence-matrix.md](dtb-evidence-matrix.md). The custom build repository establishes provenance only; its source claims are not hardware truth.
 
 ## Rescue Linux facts
 
@@ -157,6 +174,7 @@ The log confirms that the experimental images did not supply the requested NVS, 
 ## Other warnings requiring triage
 
 - The normal DTB's PCA9685 PWM device at I2C2 `0x70` returned `-ENXIO` during register access.
+- Subsequent schematic/BOM comparison establishes U44's strap-selected individual address as `0x60`; `0x70` is the PCA9685 all-call address. The active DTB's address is therefore wrong, although a future targeted `0x60` probe is still needed to prove live response.
 - The rescue DTB's PCA953x devices at I2C-mux bus 4 addresses `0x30`, `0x32` and `0x34` failed register writes.
 - The rescue DTB's ISL29018 at bus 4 address `0x44` failed with `-6`.
 - The rescue DTB could not claim `MX6DL_PAD_NANDF_ALE` for GPMI NAND because the pin was already owned. Since the unit boots from eMMC, the enabled NAND node may be stale or generic.
@@ -179,7 +197,7 @@ Many rescue-only failures are consistent with a broad or inherited rescue DTB ra
 ### Confidence
 
 - **High:** serial path works bidirectionally in U-Boot; CPU model/revision; consistent 2-GiB U-Boot/rescue RAM report; 7.28-GiB eMMC; partition count; rescue-to-normal kexec design; two USB2514B hubs; normal SDIO enumeration. This is not a full RAM or storage integrity test.
-- **Medium:** normal-DTB memory and alias defects are the cause of the 1-GiB/console discrepancies. The evidence strongly points there, but the active DTBs have not yet been extracted and decompiled.
+- **High:** the normal-DTB memory and alias defects are present in the exact active binary. It describes only `0x40000000` bytes at `0x10000000` and aliases UART `0x021f0000` as both `serial0` and `serial3`; the kernel therefore enumerated it as `ttymxc0` while the command line requested `ttymxc3`.
 - **Low/unknown:** serially captured normal-boot completion and login, root access, most peripheral functional health, Wi-Fi timeout root cause, recovery-key meaning and downstream USB topology. A working display and responding touchscreen were directly observed during a missed-interrupt boot, but not through the serial log.
 
 ## Snapshot 2 - interactive U-Boot inventory, 2026-09-02
@@ -212,7 +230,7 @@ An attachment wrapper created when the log was shared is 9,811 bytes with SHA-25
 | Boot delay | `bootdelay=2`; capture visibly counted from 2 | contradicts the earlier three-second assumption derived from the retained production artifact |
 | Default command | `bootcmd=run bootcmd_rescue` | installed environment differs from the retained production baseline |
 | Rescue source | eMMC device 1, partition 6, using `ext2load` | configuration captured; filesystem type was not independently probed |
-| Rescue artifacts | `/boot/rescue-zImage`, `/boot/rescue.cpio.gz`, `/boot/rescue.dtb` | exact installed paths confirmed by `printenv`; artifact contents and hashes remain unknown |
+| Rescue artifacts | `/boot/rescue-zImage`, `/boot/rescue.cpio.gz`, `/boot/rescue.dtb` | exact installed paths confirmed by `printenv`; matching off-unit artifact hashes and initramfs behavior are now recorded above |
 | Rescue arguments | `console=ttymxc3,115200n8 rdinit=/init` | agrees with Snapshot 1 rescue command line |
 | DRAM bank | starts at `0x10000000`, size `0x80000000` | `bdinfo` describes one 2-GiB bank; this is not a RAM integrity test |
 | Architecture number | `0x00000F8C` | captured board-info value; its board mapping was not independently interpreted |
@@ -247,12 +265,12 @@ Before the successful inventory boot, one controlled missed-interrupt attempt fo
 - MMC inventory, partition table, filesystem reads or U-Boot/Linux device-number mapping.
 - USB initialization, storage enumeration, physical-port mapping or alternate boot.
 - Recovery, fastboot, manufacturing, update or raw-write behavior.
-- Kernel/DTB/initramfs hashes or contents.
+- Hashes read directly from the radio. Exact off-unit copies and installation/audit provenance are now available, but no on-unit hashing command was executed in Snapshot 2.
 - Persistent-environment byte-for-byte comparison before and after the session.
 - Linux serial login or root access.
 
-## Next non-destructive capture
+## Next capture gate
 
-Snapshot 2 completes the initial interactive U-Boot inventory. Stop before MMC/USB commands; any later command set must be reviewed separately. The plan's three-repeat complete-boot acceptance criterion remains unsatisfied: Snapshot 2 intentionally stopped in U-Boot and the normal serial stream in the missed attempt still ended near 1.96 seconds. The current highest-value unresolved access question is whether the normal system offers a safe interactive Linux console or another read-only root-shell route despite the normal DTB alias mismatch.
+Snapshot 2 completes the initial interactive U-Boot inventory. Stop before MMC/USB commands; any later command set must be reviewed separately. Do not boot the installed normal system again merely to collect an inventory: its command line requests p4 read-write and can change the filesystem automatically. The three-repeat complete-boot criterion is deferred until a non-persistent Linux path exists.
 
-If the normal kernel retains an interactive shell despite the alias mismatch, the next read-only Linux snapshot should collect `/proc/cmdline`, `/proc/meminfo`, `/proc/device-tree/model`, `dmesg`, `lsblk`, `mount`, `/proc/partitions`, `/sys/kernel/debug/mmc*` where available, `lsusb -t`, `ip link`, `rfkill`, `iw dev`, `/sys/bus/sdio/devices`, `/sys/bus/platform/drivers`, `/proc/interrupts`, and hashes of the active kernel/DTB. Exact commands should be adapted to the tools present in that custom root filesystem.
+The next Linux capture should come from a reviewed external/RAM-only environment which provides the UART4 console, does not automatically mount internal filesystems, and forces the eMMC user and boot block devices read-only before inspection. From that environment, collect `/proc/cmdline`, `/proc/meminfo`, `/proc/device-tree/model`, `dmesg`, `lsblk`, `mount`, `/proc/partitions`, `/sys/kernel/debug/mmc*` where available, `lsusb -t`, network/rfkill/SDIO state, platform-driver bindings, `/proc/interrupts`, clocks/regulators/pinctrl and active artifact hashes. Exact commands must be adapted to the tools included in the reviewed image.

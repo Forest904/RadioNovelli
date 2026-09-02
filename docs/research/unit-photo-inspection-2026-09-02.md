@@ -13,7 +13,7 @@ States used here follow [evidence_to_linux_plan.md](evidence_to_linux_plan.md). 
 | Observation | State | Confidence | Photo evidence / limits |
 | --- | --- | --- | --- |
 | The carrier silkscreen reads `RN_BOARD_04`. | physically-confirmed | high | Image 9. This agrees with the current v4 design package. |
-| The unit label reads `RDNBOARDV4G 000160`. | physically-confirmed | high | Images 1 and 6. `000160` is recorded as the visible unit/board identifier; its manufacturing meaning is not documented here. |
+| A unit/board identifier is visible on the label. | physically-confirmed | high | Images 1 and 6. The exact identifier is retained with the off-repository photographs, not in Git; its manufacturing meaning is not documented here. |
 | The PCB carries `94V-0` and lead-free/RoHS-style marks. | physically-confirmed | high | Images 1-3. `94V-0` is a flammability marking, not a board revision. |
 | The main carrier is installed in a red enclosure with the photographed component side facing outward. | physically-confirmed | high | Image 1. |
 | No obvious burnt area, fractured PCB or heavily corroded region is visible in the supplied views. | physically-confirmed | medium | All images. This is not an electrical health assessment; large areas are obscured. |
@@ -24,7 +24,7 @@ States used here follow [evidence_to_linux_plan.md](evidence_to_linux_plan.md). 
 ### Connector population and location
 
 - J62 is physically populated with a six-position staggered/alternating-pin male header. It is beside the coin cell, immediately to the left of J52 in images 4-6. The footprint data likewise shows pins 1-6 alternating between two lateral positions rather than forming an ordinary straight 1x6 row. This confirms that the preferred console connector is accessible on this unit, but a generic straight 1x6 plug must not be forced onto it.
-- J52 is also physically populated with a four-position single-row male header beside J62. This contradicts the retained production modification/BOM statement that J52 is `NM` (not mounted). The photographs therefore take precedence for population on unit `000160`.
+- J52 is also physically populated with a four-position single-row male header beside J62. This contradicts `BOM_R&D`/`modifiche`, which say NM, but agrees with the same workbook's `BOM_XY` placement record. The photograph remains the controlling population evidence for the inspected unit.
 - J35, labelled `JTAG`, is an unpopulated pad array above the SoM. It is not the recommended first-access route.
 - J50, labelled `AUX UARTS`, is an unpopulated footprint below the SoM. It must not be confused with the documented UART4 console on J62/J52.
 - The populated headers around J62/J52 are close to the coin-cell holder, the SoM edge and nearby components. Individually insulated female jumper sockets are preferable to a loose unkeyed multiway plug during first access.
@@ -82,7 +82,7 @@ This is direct unit/cable history rather than a conclusion based only on wire co
 | SoM storage candidate | A Samsung package marked approximately `KLM8G1GESD B04P` is visible on the SoM. | physically-confirmed approximate marking; both captured kernels subsequently detect a 7.28-GiB `8GSD4R` eMMC |
 | SoM connectors | The module is seated on the carrier and mechanically retained by at least one visible mounting screw/standoff. | physically-confirmed; connector integrity is not electrically verified |
 | Keystone module | A daughterboard marked `Keystone Semiconductor`, with controller marking `K61100C`, is installed on the carrier connectors. | physically-confirmed |
-| Keystone label | The shield label reads `T4B-6D60CDB-1.2`, with visible identifier `P1281118`. | physically-confirmed; this is the strongest unit-specific DAB-module identification in the photographs |
+| Keystone label | The shield label identifies a `T4B-6D60CDB-1.2`; a second unit-specific marking is retained only with the off-repository photographs. | physically-confirmed; this is the strongest unit-specific DAB-module identification in the photographs |
 | Keystone antenna lead | A coaxial lead is attached at the module's `CON2` end. | physically-confirmed; destination and RF performance are not shown/tested |
 | J55 | The user reports that the two-pin J55 header is populated and shorted by a shunt. | physically-confirmed by direct unit observation; the shunt itself is not unambiguous in the supplied photo angles |
 | J46 | The large outlined J46 position is not populated. | physically-confirmed for the visible side; its intended function should be taken from design evidence, not inferred from shape |
@@ -111,7 +111,7 @@ This is direct unit/cable history rather than a conclusion based only on wire co
 
 ## Contradictions and unknowns
 
-1. **J52 population contradiction:** the unit visibly has J52 installed; the retained modification/BOM evidence says J52 is not mounted. Record this as an as-built deviation, unit-specific build change, or BOM mismatch until manufacturing records explain it.
+1. **J52 source contradiction:** the unit visibly has J52 installed and `BOM_XY` assigns it a fitted part, while `BOM_R&D` and `modifiche` say it is not mounted. Record the worksheet disagreement; no as-built deviation needs to be inferred from the evidence currently available.
 2. **J62 pin-1 orientation resolved by direct inspection:** the user identified the board's pin-1 dot at J62 after the photographic review. The dot, rather than apparent top/bottom orientation, is the unit-specific reference.
 3. **Adapter mapping supported by prior use:** the exact model/level remains incompletely documented, but the user supplied a photograph and direct history of this cable successfully using black/green/white on J62 with red omitted. Reproducing that connection is better supported than identifying it from colour alone.
 4. **Package identity remains incomplete:** runtime now establishes i.MX6DL revision 1.3, two CPUs, a 2-GiB U-Boot/rescue memory report and a 7.28-GiB `8GSD4R` eMMC. The heatsink and limited markings still prevent exact CPU/RAM/eMMC package and SoM-revision claims.
