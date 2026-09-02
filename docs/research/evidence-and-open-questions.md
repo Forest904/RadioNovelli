@@ -57,6 +57,10 @@ During the original repository-only audit, no firmware was executed, no storage 
 
 The two Linux kernels/DTBs present on the unit are custom experimental images installed for Wi-Fi/module-path debugging. They may contain faults and are not the final Linux choice. Runtime detections from them can corroborate hardware, but their missing devices, failed probes, memory limit and UART aliasing cannot by themselves establish hardware absence or define the future architecture.
 
+### Linux 6.6.142 source provenance
+
+All three authorized locations were inventoried with ignored/hidden files included. No Linux 6.6 top-level source `Makefile`, `linux-6.6.142` source tree or source archive was found. Exact rescue and active-normal binaries were hash-correlated with their off-unit installation evidence. Their embedded `IKCONFIG` payloads hash exactly to the two saved configs, proving config provenance and Arm GNU 14.3.1/binutils 2.44 identity. The old repository's wrappers, historical DTS and later patches are partial build evidence only: required source/tool binaries and the transitive include graph are absent, and a current same-config production rebuild does not hash to the active kernel. Full evidence is in [kernel-source-provenance.md](kernel-source-provenance.md).
+
 ## Conclusions by confidence
 
 | Conclusion | Confidence | Why |
@@ -131,10 +135,10 @@ The phrase merges two paths. U-Boot's alternate boot requires partition 2 EXT4. 
 
 Continue offline. Do not boot the installed normal system again merely to inventory it because its command line requests p4 read-write.
 
-1. Obtain the high-value label/connector photographs requested in [the DTB evidence matrix](dtb-evidence-matrix.md#highest-value-photographs-still-needed), without moving powered wiring or altering J55.
-2. Reacquire and hash the exact Linux source needed for the candidate kernel so binding-schema checks and reproducible DTB builds are meaningful.
-3. Convert the matrix's first research stage into a minimal, reviewable DTS: CPU, 2-GiB memory candidate, essential SoC services and UART4 with only the `serial3` alias. Do not deploy it yet.
-4. Define an external/RAM-only boot which provides a serial shell, does not automatically mount internal filesystems and forces the eMMC user/boot block devices read-only before inspection.
+1. Obtain only the row-specific label/connector photographs requested in [the DTB evidence matrix](dtb-evidence-matrix.md#targeted-photographs-still-needed), without moving powered wiring or altering J55.
+2. Reacquire and hash the exact Linux source/tool inputs identified in [the provenance audit](kernel-source-provenance.md#reproducibility-gate) so binding-schema checks and reproducible DTB builds are meaningful.
+3. Review [minimal-dtb-requirements.md](minimal-dtb-requirements.md); do not create a deployable DTS until its offline source/schema gates pass.
+4. Review [ram-rescue-requirements.md](ram-rescue-requirements.md); do not build or boot it until its reproducibility, fail-closed and disposable-media gates pass.
 5. Review the boot command and expected failure/exit paths before any on-unit session. Keep USB enumeration and U-Boot MMC inventory as separately approved sessions if later needed.
 
 The three-repeat cold-boot criterion remains useful, but it is deferred until a non-persistent Linux path exists. `saveenv`, recovery/update variables, erase/write/partitioning commands, fastboot and unreviewed GPIO/regulator operations remain prohibited.

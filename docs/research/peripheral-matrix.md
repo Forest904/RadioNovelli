@@ -64,6 +64,12 @@ Within `design-confirmed`, schematic/netlist evidence records electrical design 
 5. `controllable` requires a reversible control and a captured safe-restoration step. Merely writing a sysfs node or sending an undocumented command is not enough.
 6. Update [the DTB evidence matrix](dtb-evidence-matrix.md) whenever an observation resolves a device-tree contradiction.
 
+## Exact active-kernel driver availability
+
+The active-normal zImage's embedded config exactly matches the retained production config (SHA-256 `c5f80cb01bc0924a406b30f69f275eb3df3cbc4080c9960167c2fc2d41c8fb04`). It builds in i.MX UART, eSDHC/MMC, PFUZE100, i.MX I2C, ChipIdea/EHCI host, i.MX DRM/LVDS, PWM backlight, EDT FT5x06, INA2XX, PCF85063, LTC2941-family gauge, PCA9685 PWM, WL18xx/wlcore SDIO, HCI LL UART, MAX98088-family codec, FSL SSI/AUDMUX/card, simple-card, i.MX media and FEC support. `CONFIG_INPUT_GPIO_ROTARY_ENCODER` and `CONFIG_USB_HUB_USB251XB` are not set.
+
+This source/config discovery changes **no matrix stage**. Compiled support does not prove population, response, binding, safe power ownership or function. Exact paths, binding caveats and the missing-source limitation are in [kernel-source-provenance.md](kernel-source-provenance.md#binding-and-driver-availability-audit).
+
 ## Evidence sources
 
 - [DTB evidence matrix](dtb-evidence-matrix.md).
@@ -71,3 +77,4 @@ Within `design-confirmed`, schematic/netlist evidence records electrical design 
 - [BOM and cabling](bom-and-cabling.md).
 - [Unit photo inspection](unit-photo-inspection-2026-09-02.md).
 - [Runtime baseline](runtime-baseline.md).
+- [Linux source, binding and driver audit](kernel-source-provenance.md).

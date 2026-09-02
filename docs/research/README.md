@@ -10,6 +10,7 @@ This directory is the readable map of the retained Radio4G engineering evidence.
 4. **Both the retained production environment and the captured installed development environment describe a USB alternate boot.** The installed variables use `ext4load` on USB device 0, partition 2, for `/boot/uImage` and `/boot/imx6dl-lnk001.dtb`, with `/dev/sdb2` as root. This is confirmed configuration, not a verified working path: USB enumeration, socket mapping and boot success remain untested.
 5. **The production update package is not an access mechanism or a generic “BIOS updater.”** This radio uses U-Boot. The outer USB filesystem is not required to be EXT4. The updater looks for an encrypted, exactly named package on partition 1; its decrypted payload contains an EXT4 image and scripts which overwrite several eMMC partitions, but the inspected current package does not flash U-Boot itself. Do not test it casually.
 6. **Current hardware has no ready-to-use Ethernet connector.** The carrier retains link/LED test points and four probable PHY-side MDI pairs at TP102–TP111, but the older revision's integrated-magnetics RJ45 circuit was removed. A purpose-built MagJack adapter may be feasible; ordinary pin headers and loose wires are not an adequate Gigabit-Ethernet implementation. A supported USB-Ethernet adapter remains the simpler initial option.
+7. **The active Linux 6.6.142 binaries have exact off-unit copies and exact saved configs, but no reproducible source tree in the authorized locations.** Read-only `IKCONFIG` extraction proves that the retained rescue and production configs exactly match their respective kernels. The kernel source/archive, toolchain binaries, host tools and complete include graph are absent, so schema validation and hash-reproducing rebuilds remain blocked. See [Linux source, binding and driver audit](kernel-source-provenance.md).
 
 ## Research notes
 
@@ -21,6 +22,9 @@ This directory is the readable map of the retained Radio4G engineering evidence.
 - [Runtime baseline](runtime-baseline.md) - scrubbed serial snapshots, detected hardware, boot flow, failures, contradictions and raw-capture hashes.
 - [DTB evidence matrix](dtb-evidence-matrix.md) - property-by-property comparison of the retained production, recovered working-radio, rescue and active normal DTBs against design, physical and runtime evidence.
 - [Peripheral verification matrix](peripheral-matrix.md) - staged progress from design confirmation through repeatable control, without treating DTB presence as functional proof.
+- [Linux source, binding and driver audit](kernel-source-provenance.md) - exact artifact/config correlation, candidate build provenance, missing inputs and per-block Linux 6.6 support audit.
+- [Minimal DTB requirements](minimal-dtb-requirements.md) - evidence classifications and scope for a future UART-only, RAM-first device tree; not a selected DTS.
+- [Inert RAM-rescue requirements](ram-rescue-requirements.md) - fail-closed, reproducible, RAM-only investigation environment and eMMC read-only policy; not an implemented image.
 
 ## Evidence labels
 

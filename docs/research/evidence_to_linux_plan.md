@@ -11,6 +11,8 @@
 - The initial offline artifact audit is complete. Exact off-unit copies were located for the three rescue artifacts, the active normal Linux 6.6.142 kernel/DTB and the p4 installation payload. The installed rescue `/init` was extracted read-only and found to mount p4 read-only only long enough to load the normal artifacts, then `kexec` a normal kernel which requests p4 read-write; it is not an inert preservation shell.
 - The preserved working-radio eMMC acquisition was independently checked offline: the 7,818,182,656-byte concatenated user-area image matches SHA-256 `33ae1e8d6d3d8b4e342f638a2a20e9696243a24e2da2811a174472900ae6e777`, contains the disk beginning and expected MBR/EBR partition set, and has separate all-zero boot0/boot1 captures. RPMB was not captured. This establishes a captured and structurally inspectable image, not a tested restoration.
 - Four exact DTB binaries have now been decompiled and compared in [the DTB evidence matrix](dtb-evidence-matrix.md). No existing DTB is accepted wholesale. [The peripheral matrix](peripheral-matrix.md) records the independent design, physical, detection, binding, functional and control stages.
+- The authorized-location Linux 6.6.142 source audit is complete. Exact rescue/normal zImages and DTBs are retained off-unit, and each zImage's embedded `IKCONFIG` hashes exactly to its saved config. No complete Linux source tree/archive, toolchain binary set or host-tool bundle exists in scope, so neither active kernel is currently reproducible from source. See [kernel-source-provenance.md](kernel-source-provenance.md).
+- Requirements now exist for a future [minimal DTB](minimal-dtb-requirements.md) and [inert RAM-rescue environment](ram-rescue-requirements.md). They are review specifications only; no DTS, initramfs or deployable image has been created.
 - Hold further boots of the installed normal system: its command line requests p4 read-write, so an observational boot can change the filesystem automatically. Continue offline architecture work and prepare a reviewed RAM-only path before the next Linux session.
 
 ## Summary and trust model
@@ -56,8 +58,7 @@ The old `VSC Repository\Radio4G` remains untrusted as a source of hardware truth
   - board/DRAM information;
   - MMC and USB controller inventory without saving the environment.
 - Never run `saveenv`, the production updater, partitioning commands, erase/write commands, or an undocumented recovery command.
-- Boot the current installed Linux normally and test its existing console login. The presently installed experimental images boot from eMMC through a rescue-to-normal `kexec` path; no USB boot has been demonstrated.
-- If normal root access is unavailable, construct a one-boot-only command from the captured boot environment that preserves the existing kernel, DTB, and root device but temporarily requests an init shell. Do not persist the modified boot arguments.
+- **Superseded by the offline preservation gate:** do not boot the current installed normal Linux to test its login. Its captured command line requests p4 read-write, so observation can modify evidence. Any future Linux root-shell test must use the reviewed RAM-only environment and a separately approved non-persistent boot command.
 - Acceptance requires:
   - an interactive U-Boot prompt;
   - an interactive Linux root shell on the physical J62 UART with a consistent DT alias and command line (production/rescue use `ttymxc3`; the current custom normal DTB incorrectly enumerates it as `ttymxc0` while requesting `ttymxc3`);
@@ -111,7 +112,7 @@ The DTB is a hardware contract, but it is not the only prerequisite for working 
 
 Use [the DTB evidence matrix](dtb-evidence-matrix.md) as the property-level source of truth and proceed in this order:
 
-1. Minimal cold-boot description: i.MX6DL, verified 2-GiB memory map, interrupt/timer essentials, UART4 at `0x021f0000`, and exactly the `serial3`/`ttymxc3` console mapping.
+1. Minimal cold-boot description: i.MX6DL, a provisional 2-GiB memory map with upper-memory/reservation validation gates, interrupt/timer essentials, UART4 at `0x021f0000`, and exactly the `serial3`/`ttymxc3` console mapping.
 2. Read-only storage: USDHC3 as 8-bit non-removable eMMC, without assigning unverified regulator control.
 3. USB topology: both host controllers and one independently checked reset/power control at a time, followed by physical port mapping.
 4. Human interface: panel identity/timing, LVDS, backlight, touch and passive rotary/button input.
@@ -122,7 +123,7 @@ Use [the DTB evidence matrix](dtb-evidence-matrix.md) as the property-level sour
 
 For every candidate: retain source and toolchain identity; compile; decompile the result and compare semantics; run `dtbs_check` against the exact kernel tree; reject unexplained enabled nodes and warnings; test one functional block at a time; and record whether the observation came from cold boot or kexec. Kexec evidence cannot by itself validate reset defaults, boot-time sequencing or a cold display/radio initialization.
 
-An exact clean source tree for the active Linux 6.6.142 binaries has not been established in the authorized workspaces. Reacquire and hash the correct kernel source before schema validation or reproducible DTB work is claimed.
+An exhaustive authorized-location audit found no Linux 6.6 top-level source tree and no `linux-6.6.142` source archive. Exact embedded configs, wrapper commands and historical DTS/patch fragments are preserved, but the source/tool binaries are not reproducible inputs. Reacquire and hash them before schema validation or reproducible DTB work is claimed; see [the provenance audit](kernel-source-provenance.md).
 
 ## Phase 5 — Validate peripherals in risk order
 

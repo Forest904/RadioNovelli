@@ -17,6 +17,12 @@ The custom Linux repository is not accepted as an authority for the hardware. It
 
 All four binaries were decompiled with DTC 1.7.0. DTC produced structural warnings for old node naming and bindings; no binary was changed. The working-radio image and custom binaries remain outside Git.
 
+## Exact-kernel source and configuration status
+
+Read-only extraction of `IKCONFIG` from the exact rescue zImage produced SHA-256 `32c4bf6b5e96bb0769acff0f3113df1e4b6975b0a3b04d8355a82a0b05d52919`, exactly matching the retained rescue `config`. Extraction from the exact active-normal zImage produced `c5f80cb01bc0924a406b30f69f275eb3df3cbc4080c9960167c2fc2d41c8fb04`, exactly matching the retained production `config`. This proves the saved configurations belong to those kernels.
+
+It does not make the builds reproducible. No complete Linux 6.6.142 source tree/archive, toolchain binary set or host-tool bundle exists in the three authorized locations. Binding/schema paths, Kconfig availability and legacy-property findings are recorded in [kernel-source-provenance.md](kernel-source-provenance.md). Until the exact source is reacquired, every schema property set is provisional and no `dtbs_check` result may be claimed.
+
 ## Reading the matrix
 
 - `enabled` means the DT node has `status = "okay"` or is present beneath an enabled bus without a disabling status. It does not mean the device exists or works.
@@ -65,7 +71,7 @@ All four binaries were decompiled with DTC 1.7.0. DTC produced structural warnin
 
 This is an order for controlled experiments, not a final DTB strategy:
 
-1. Build a minimal cold-boot candidate containing only CPU, verified 2-GiB memory description, timer/GIC, UART4 with only the `serial3` alias, and required SoM PMIC dependencies.
+1. Review [the minimal-DTB requirements](minimal-dtb-requirements.md) for a future cold-boot candidate containing only CPU, a provisional 2-GiB memory description, timer/GIC, UART4 with only the `serial3` alias, and only demonstrably necessary SoM PMIC dependencies. Do not build it until the source/reproducibility gate passes.
 2. Add USDHC3 as 8-bit non-removable eMMC, initially without taking unverified regulator ownership. Validate read-only enumeration from RAM.
 3. Add the two USB host controllers and hub reset/power controls, then map physical ports one at a time.
 4. Add LVDS, backlight and touch only after the panel/touch labels are photographed. Validate from cold boot, not only kexec.
@@ -74,22 +80,20 @@ This is an order for controlled experiments, not a final DTB strategy:
 7. Add MAX98089 audio in layers: codec identity, clock/DAI, routing, amplifier controls, then bounded functional tests.
 8. Keep Telit, Keystone and camera disabled until their exact control sequences and fitted identities are established.
 
-At every step, compile the DTS, decompile the resulting DTB and compare it semantically with the intended source; run `dtbs_check` against the exact kernel tree; reject unexplained enabled nodes and warnings; and capture the runtime observation named in the final column above.
+After the offline source/reproducibility gate passes, compile the DTS, decompile the resulting DTB and compare it semantically with the intended source; run `dtbs_check` against the exact kernel tree; reject unexplained enabled nodes and warnings; and capture the runtime observation named in the final column above. No compilation or deployment is authorized by this sequence.
 
-## Highest-value photographs still needed
+## Targeted photographs still needed
 
-The following images would resolve several high-impact rows without powering the radio:
+After the offline source/binding audit, these are the photographs that resolve a named matrix uncertainty without powering the radio:
 
-1. Panel rear label, full display FPC markings and both ends of the touch cable.
-2. Touch-controller PCB/IC or FPC label in sharp macro focus.
-3. Camera ribbon at J56 followed to its far-end PCB, including sensor-board markings.
-4. RN_CB front and back, including J1/J2 USB, J7 microSD, J8 audio and all cable endpoints.
-5. Optical-drive manufacturer/model label and its complete USB/power cable path to RN_BOARD J8.
-6. Macro views of U26/Telit markings, SIM path and cellular antenna connectors.
-7. Both speaker labels and the wiring endpoints at J21/J22/J33/J34.
-8. Board underside and sharp reference-designator views around Q49, Q66, Q69, Q71 and Q74, if actual-unit population rather than intended manufacturing placement must be established.
+1. **LVDS display row:** photograph the panel's rear label straight-on, sharp enough to read manufacturer/model/revision, plus one wider view showing the attached display FPC path to RN_BOARD J38. Also capture the complete touch-FPC printing beside J39. This distinguishes the conflicting `P/W/R/N` panel identities/timings without disconnecting either cable.
+2. **FocalTech touch row:** if the touch controller or its flex tail is already visible, take a perpendicular macro view of the controller marking and all FPC label text, with a second wider frame showing its relation to J39. This resolves exact compatible/model evidence and does not require lifting the panel.
+3. **PCA9685 row:** on the RN_BOARD component side, take perpendicular macro frames centered on U44 and the address-strap field R556, R557, R559, R561, R564 and R566, with silkscreen and fitted/not-fitted pads in focus. This establishes actual-unit strap population for the `0x60` versus inherited `0x70` conflict.
+4. **WL1837 row:** on the RN_BOARD component side, take a straight-on macro of U35's full top marking and a wider frame containing R324/R325 and the two antenna connections. This resolves actual-unit module population/variant and visible enable-path placement; it does not prove electrical polarity or function.
+5. **USB hub/downstream rows:** photograph the RN_CB component side straight-on with U3, J1, J2, J7, J8, J9 and J3 legible, then an oblique wider view showing the still-connected J3/J26 harness and optical-drive cable path to RN_BOARD J8. Photograph the optical-drive manufacturer/model label separately. These images establish actual-unit downstream population/cabling, not Linux root-bus mapping.
+6. **Camera row:** without unplugging the ribbon, photograph J56 and the entire visible cable route, then the far-end sensor PCB/label straight-on if already accessible. Include nearby reference designators in a wider frame. This decides whether a camera module/model is physically present and which `W/R` sensor assumption, if either, merits later testing.
 
-Do not remove the SoM heatsink, move J55, unplug live cables or disturb evidence to obtain a photograph.
+Do not remove the SoM heatsink, lift the display, move J55, disconnect wiring, expose a powered board or disturb evidence to obtain these photographs. Skip any requested view that is not already safely visible.
 
 ## Evidence sources
 
