@@ -1,0 +1,32 @@
+#!/bin/sh
+# Explicit RAM-only L/R test. boardctl must already own the verified GPIOs.
+set -eu
+channel=${1:-}
+volume=${2:-21}
+case "$channel" in left|right) ;; *) echo 'usage: speaker-scale-test.sh left|right [15|18|21]'; exit 2;; esac
+case "$volume" in 15|18|21) ;; *) echo 'Use volume 15, 18 or 21'; exit 2;; esac
+test -p /run/board.fifo
+pidof boardctl >/dev/null
+command -v pcm-scale >/dev/null
+safe_audio() {
+    echo 'amp_unmute 0' > /run/board.fifo
+    echo 'amp_fault 1' > /run/board.fifo
+    echo 'amp_power 0' > /run/board.fifo
+    tinymix set 'Speaker Volume' 0 0
+}
+trap safe_audio EXIT
+trap 'exit 130' INT TERM HUP
+safe_audio
+# Relay level 0 selects the internal speaker on both channels.
+echo 'speaker_l 0' > /run/board.fifo
+echo 'speaker_r 0' > /run/board.fifo
+tinymix set 'Speaker Switch' 1 1
+tinymix set 'Left SPK Mixer Left DAC Switch' 1
+tinymix set 'Right SPK Mixer Right DAC Switch' 1
+tinymix set 'Speaker Volume' "$volume" "$volume"
+echo 'amp_power 1' > /run/board.fifo
+sleep 2
+echo 'amp_fault 0' > /run/board.fifo
+sleep 1
+echo 'amp_unmute 1' > /run/board.fifo
+pcm-scale "$channel"

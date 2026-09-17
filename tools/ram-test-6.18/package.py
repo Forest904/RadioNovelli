@@ -1,0 +1,76 @@
+"""Package selected, hash-checked rescue userspace in a new inert initramfs."""
+import argparse
+import gzip
+import hashlib
+import json
+import pathlib
+import stat
+import tarfile
+
+p = argparse.ArgumentParser()
+p.add_argument('--rescue', type=pathlib.Path, required=True)
+p.add_argument('--build', type=pathlib.Path, required=True)
+p.add_argument('--output', type=pathlib.Path, required=True)
+p.add_argument('--extras', type=pathlib.Path)
+a = p.parse_args()
+assert hashlib.sha256(a.rescue.read_bytes()).hexdigest() == '709ba0290fba022e7590c6ab4ddaac3dcc05e1213586add62ff6189f96a4f400'
+data = gzip.decompress(a.rescue.read_bytes())
+pos = 0
+original = {}
+while pos < len(data):
+    assert data[pos:pos + 6] == b'070701'
+    h = [int(data[pos + 6 + i * 8:pos + 14 + i * 8], 16) for i in range(13)]
+    name = data[pos + 110:pos + 110 + h[11] - 1].decode().removeprefix('./')
+    pos = (pos + 110 + h[11] + 3) & ~3
+    content = data[pos:pos + h[6]]
+    pos = (pos + h[6] + 3) & ~3
+    if name == 'TRAILER!!!':
+        break
+    original[name] = (h[1], content)
+
+archive = bytearray()
+inode = 0
+def add(name, mode, content=b'', major=0, minor=0):
+    global inode
+    inode += 1
+    rawname = name.encode() + b'\0'
+    fields = [inode, mode, 0, 0, 1, 0, len(content), 0, 0, major, minor, len(rawname), 0]
+    archive.extend(b'070701' + ''.join(f'{v:08x}' for v in fields).encode() + rawname)
+    archive.extend(b'\0' * (-len(archive) % 4))
+    archive.extend(content)
+    archive.extend(b'\0' * (-len(archive) % 4))
+
+for name in ['bin', 'sbin', 'usr', 'usr/bin', 'usr/sbin', 'lib', 'dev', 'proc', 'sys', 'tmp', 'run', 'root', 'modules']:
+    add(name, stat.S_IFDIR | 0o755)
+for name in ['bin/busybox', 'lib/libc.so', 'lib/ld-musl-armhf.so.1', 'usr/sbin/kexec']:
+    mode, content = original[name]
+    add(name, mode & ~0o6000, content)
+add('bin/sh', stat.S_IFLNK | 0o777, b'busybox')
+add('dev/console', stat.S_IFCHR | 0o600, major=5, minor=1)
+add('dev/null', stat.S_IFCHR | 0o666, major=1, minor=3)
+add('init', stat.S_IFREG | 0o755, pathlib.Path(__file__).with_name('init').read_bytes().replace(b'\r\n', b'\n'))
+for ko in sorted(a.build.glob('drivers/net/wireless/ti/**/*.ko')):
+    add('modules/' + ko.name, stat.S_IFREG | 0o644, ko.read_bytes())
+if a.extras:
+    for entry in sorted(a.extras.rglob('*')):
+        name = entry.relative_to(a.extras).as_posix()
+        if entry.is_dir():
+            if name not in ['usr', 'usr/bin', 'lib']:
+                add(name, stat.S_IFDIR | 0o755)
+        else:
+            add(name, stat.S_IFREG | (0o755 if name.startswith('usr/bin/') else 0o644), entry.read_bytes())
+add('TRAILER!!!', 0)
+a.output.mkdir(parents=True, exist_ok=True)
+(a.output / 'initramfs.cpio.gz').write_bytes(gzip.compress(archive, compresslevel=9, mtime=0))
+for source, name in [(a.build / 'arch/arm/boot/zImage', 'zImage'), (a.build / 'arch/arm/boot/dts/nxp/imx/imx6dl-radionovelli-ram.dtb', 'board.dtb'), (a.build / '.config', 'kernel.config')]:
+    (a.output / name).write_bytes(source.read_bytes())
+manifest = {name: {'bytes': (a.output / name).stat().st_size, 'sha256': hashlib.sha256((a.output / name).read_bytes()).hexdigest()} for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'kernel.config']}
+(a.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+with tarfile.open(a.output / 'payload.tar', 'w', format=tarfile.USTAR_FORMAT) as tf:
+    for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'manifest.json']:
+        info = tf.gettarinfo(str(a.output / name), arcname=name)
+        info.uid = info.gid = info.mtime = 0
+        info.uname = info.gname = ''
+        with (a.output / name).open('rb') as f:
+            tf.addfile(info, f)
+print(json.dumps(manifest, indent=2))

@@ -9,4 +9,9 @@
 # Common local noise.
 Thumbs.db
 .DS_Store
+__pycache__/
+*.pyc
 
+# Investigation scratch space and raw captures belong under ignored firmware/.
+/tmp/
+/logs/

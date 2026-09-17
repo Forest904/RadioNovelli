@@ -4,11 +4,15 @@ Clean engineering baseline for rebuilding the Radio4G software stack on Linux wh
 
 ## Repository contents
 
-- `hardware/` - original `I.Hardware` packages. Internal names and package layouts are unchanged.
-- `docs/` - legacy algorithms, technical documentation, manuals, presentations, and the original DVD checksum catalogue.
-- `firmware/` - local firmware evidence. Its contents are intentionally excluded from Git.
+- `hardware/` - original electrical, manufacturing and mechanical evidence. Internal names and layouts are unchanged.
+- `docs/research/` - five canonical project notes plus three Linux RAM bring-up notes.
+- `docs/original-dvd-checksum.pdf` - retained provenance catalogue for the original archive.
+- `tools/` - reproducible RAM-image, diagnostic and serial-capture sources.
+- `firmware/` - local-only original firmware, RAM artifacts, selected raw evidence and vendor references; intentionally excluded from Git.
 
-The obsolete Android applications, PHP portal, database dumps, APKs, and embedded application credentials are not part of this repository.
+Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/ram-test-6.18/audio-fm-validated.md`](docs/research/ram-test-6.18/audio-fm-validated.md).
+
+Obsolete application material, temporary extractions, build caches and embedded credentials are not part of Git.
 
 ## Source
 

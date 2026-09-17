@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Research image, not a production DT. See README.md for evidence and limits. */
+/dts-v1/;
+#include "imx6dl.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "RadioNovelli i.MX6DL RAM audio and tuner investigation 5";
+	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
+	chosen { stdout-path = "serial3:115200n8"; };
+	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
+	audio_mclk: clock-audio {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <12288000>;
+	};
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "RadioNovelli-RAM";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&codec_dai>;
+		simple-audio-card,frame-master = <&codec_dai>;
+		simple-audio-card,cpu { sound-dai = <&ssi1>; };
+		codec_dai: simple-audio-card,codec {
+			sound-dai = <&codec 0>;
+			system-clock-frequency = <12288000>;
+		};
+	};
+	wifi_pwrseq: wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_wifi_enable>;
+		reset-gpios = <&gpio2 20 GPIO_ACTIVE_LOW>;
+		post-power-on-delay-ms = <200>;
+	};
+};
+
+/* Preserve UART numbering from the SoC include: UART4 is serial3. */
+&uart4 { pinctrl-names = "default"; pinctrl-0 = <&pinctrl_uart4>; status = "okay"; };
+&uart5 {
+	/* SDMA RX loses the short T4B replies on this board; use verified PIO. */
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart5>;
+	status = "okay";
+};
+
+/* Read-only access to the board's 3V3/5V INA226 monitors during tuner tests. */
+&i2c1 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_i2c1>;
+	status = "okay";
+};
+
+&i2c3 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_i2c3>;
+	status = "okay";
+	codec: codec@10 {
+		compatible = "maxim,max98089";
+		reg = <0x10>;
+		#sound-dai-cells = <1>;
+		clocks = <&audio_mclk>;
+		clock-names = "mclk";
+	};
+};
+
+&ssi1 { status = "okay"; };
+&audmux {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_audio>;
+	status = "okay";
+	/* Exact values reconstructed from original imx_max98088_probe:
+	 * SSI1 receives clocks from AUD4 TXC and frames from AUD4 RXFS. */
+	ssi1 { fsl,audmux-port = <0>; fsl,port-config = <0xdcf73800 0x6000>; };
+	aud4 { fsl,audmux-port = <3>; fsl,port-config = <0x800 0>; };
+};
+
+/* SDIO enumeration first. wlcore modules are not automatically loaded. */
+&usdhc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_usdhc1>;
+	bus-width = <4>;
+	max-frequency = <25000000>;
+	non-removable;
+	cap-power-off-card;
+	keep-power-in-suspend;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	wifi@2 { compatible = "ti,wl1837"; reg = <2>; interrupt-parent = <&gpio6>; interrupts = <11 IRQ_TYPE_LEVEL_HIGH>; };
+};
+
+/* The IRQ level shifter is shared with Bluetooth, active-low OE. */
+&gpio6 {
+	translator-enable-hog {
+		gpio-hog;
+		gpios = <9 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "wlan-irq-translator-enable";
+	};
+};
+
+&iomuxc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_translator &pinctrl_test_controls>;
+	pinctrl_audio: audiogrp { fsl,pins = <
+		MX6QDL_PAD_DISP0_DAT23__AUD4_RXD 0x130b0
+		MX6QDL_PAD_DISP0_DAT21__AUD4_TXD 0x110b0
+		MX6QDL_PAD_DISP0_DAT20__AUD4_TXC 0x130b0
+		MX6QDL_PAD_DISP0_DAT18__AUD4_RXFS 0x130b0
+	>; };
+	/* GPIO requests and initial levels are explicit userspace test steps. */
+	pinctrl_test_controls: testcontrolsgrp { fsl,pins = <
+		MX6QDL_PAD_NANDF_D5__GPIO2_IO05 0x130b0
+		MX6QDL_PAD_EIM_OE__GPIO2_IO25 0x130b0
+		MX6QDL_PAD_GPIO_17__GPIO7_IO12 0x1b0b0
+		MX6QDL_PAD_DI0_PIN15__GPIO4_IO17 0x130b0
+		MX6QDL_PAD_DI0_PIN2__GPIO4_IO18 0x130b0
+		MX6QDL_PAD_CSI0_DAT9__GPIO5_IO27 0x130b0
+		MX6QDL_PAD_EIM_A16__GPIO2_IO22 0x130b0
+		MX6QDL_PAD_NANDF_CS3__GPIO6_IO16 0x130b0
+	>; };
+	pinctrl_uart4: uart4grp { fsl,pins = <
+		MX6QDL_PAD_KEY_ROW0__UART4_RX_DATA 0x1b0b1
+		MX6QDL_PAD_KEY_COL0__UART4_TX_DATA 0x1b0b1
+	>; };
+	pinctrl_uart5: uart5grp { fsl,pins = <
+		MX6QDL_PAD_KEY_ROW1__UART5_RX_DATA 0x1b0b1
+		MX6QDL_PAD_KEY_COL1__UART5_TX_DATA 0x1b0b1
+	>; };
+	pinctrl_i2c1: i2c1grp { fsl,pins = <
+		MX6QDL_PAD_EIM_D28__I2C1_SDA 0x4001b8b1
+		MX6QDL_PAD_EIM_D21__I2C1_SCL 0x4001b8b1
+	>; };
+	pinctrl_i2c3: i2c3grp { fsl,pins = <
+		MX6QDL_PAD_GPIO_3__I2C3_SCL 0x4001b8b1
+		MX6QDL_PAD_GPIO_6__I2C3_SDA 0x4001b8b1
+	>; };
+	pinctrl_translator: translatorgrp { fsl,pins = <MX6QDL_PAD_NANDF_WP_B__GPIO6_IO09 0x17059>; };
+	pinctrl_wifi_enable: wifiengrp { fsl,pins = <MX6QDL_PAD_EIM_A18__GPIO2_IO20 0x17059>; };
+	pinctrl_usdhc1: usdhc1grp { fsl,pins = <
+		MX6QDL_PAD_SD1_CMD__SD1_CMD 0x17059
+		MX6QDL_PAD_SD1_CLK__SD1_CLK 0x10059
+		MX6QDL_PAD_SD1_DAT0__SD1_DATA0 0x17059
+		MX6QDL_PAD_SD1_DAT1__SD1_DATA1 0x17059
+		MX6QDL_PAD_SD1_DAT2__SD1_DATA2 0x17059
+		MX6QDL_PAD_SD1_DAT3__SD1_DATA3 0x17059
+		MX6QDL_PAD_NANDF_CS0__GPIO6_IO11 0x17059
+	>; };
+};

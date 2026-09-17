@@ -1,36 +1,62 @@
 # Radio4G Agent Instructions
 
-## Project scope
+## Obiettivo
 
-Radio4G is an existing embedded radio designed by Paolo Novelli. The hardware is to remain unchanged. The long-term goal is to replace the obsolete Android stack with Linux and a new Radio4G application that preserves the original product capabilities.
+Portare rapidamente la Radio4G a un prototipo Linux con tutte le periferiche utili funzionanti, mantenendo invariato l'hardware. Il lavoro deve partire dalle prove gia riuscite e aggiungere una periferica alla volta senza regredire i percorsi validati.
 
-The current phase is discovery. Study the hardware, firmware, boot process, peripherals, and documented behavior before proposing Linux bring-up or application implementation. Do not select a distribution, kernel, driver strategy, UI stack, or application architecture until the evidence supports that decision.
+La baseline RAM Linux 6.18 per antenna FM, Keystone T4B, MAX98089, amplificatore e speaker e patrimonio operativo, non un tentativo storico. Leggere prima:
 
-## Where to research
+1. `README.md`;
+2. `docs/research/README.md`;
+3. `docs/research/peripheral-status.md`;
+4. `docs/research/prototype-roadmap.md`;
+5. per radio/audio, `docs/research/ram-test-6.18/audio-fm-validated.md`.
 
-Read `README.md` first. Before making a hardware or compatibility claim, consult the relevant evidence:
+## Autorita delle fonti
 
-- `hardware/`: BOMs, board revisions, OrCAD designs, schematics, Gerbers, drill and assembly files, and mechanical drawings.
-- `docs/technical/`: architecture, technical descriptions, historical research, and the user manual.
-- `docs/algorithms/`: Crossmedialita Seamless and Live Market Button behavior.
-- `docs/presentations/`: historical features, mock-ups, interaction concepts, and demonstrations.
-- `docs/original-dvd-checksum.pdf`: original file catalogue and checksums.
-- `firmware/`: local-only U-Boot, production images, kernels, and device trees. Treat these as evidence; they are intentionally excluded from Git.
+- `hardware/`: schemi, BOM, fabbricazione e meccanica originali; non rinominare o modificare.
+- `firmware/`: firmware originale, artefatti RAM, riferimenti vendor e catture live locali; escluso da Git e da non alterare senza uno scopo esplicito.
+- `firmware/evidence/serial/`: sessioni selezionate con manifesto SHA-256.
+- `docs/research/`: otto documenti canonici che riassumono stato, limiti e prossime azioni.
+- `tools/`: sorgenti riproducibili per build, diagnostica e cattura.
 
-Search and compare revisions when evidence is unclear. Cite the file and page, schematic, BOM entry, or firmware artifact behind a conclusion. If the repository does not answer a question, mark it unknown and ask the user. Never invent a hardware fact or silently assume compatibility.
+Separare sempre progetto, popolazione prevista, unita osservata, descrizione firmware e comportamento live. Se le fonti non rispondono, segnare l'incognita; non inventare compatibilita o fatti hardware.
 
-## Working rules
+## Golden baseline FM e speaker
 
-- Investigation is the default. Implementation requires an explicit request.
-- Separate confirmed facts, inferences, assumptions, contradictions, and unknowns.
-- Challenge initial conclusions and look for conflicting evidence.
-- Prefer the simplest adequate approach unless the user asks otherwise. Avoid speculative abstractions, dependencies, tooling, and future-proofing.
-- Keep changes small, focused, reversible, and within the requested scope.
-- Do not rename or modify original hardware, documentation, or firmware evidence.
-- Put concise findings and plans under `docs/research/`.
-- Do not flash hardware, alter firmware, choose the final Linux stack, or start product code without explicit approval.
-- Historical Android behavior is product evidence, not the architecture for the replacement.
-- Keep firmware, credentials, and confidential engineering material out of Git.
+Non modificare o reinterpretare senza una nuova prova contraria:
 
-Before finishing, review the full diff, remove accidental complexity, re-check conclusions against the evidence, and run verification proportional to the risk. State what was and was not verified. Report confidence, contradictions, open questions, and the simplest useful next investigation.
+- `CONFIG_COMPAT_32BIT_TIME=y`;
+- UART5 a 115200 8N1 in PIO, senza `dmas` e `dma-names`;
+- patch TinyALSA SYNC_PTR;
+- sequenza T4B Reset/Ready/versione con attese reali;
+- FM tramite `STREAM_Search Forward`, non `DABAutoSearch`;
+- T4B volume 2, speaker raw 16/16 per nuovi ascolti;
+- routing T4B INB1/INB2 verso i mixer speaker;
+- sequenza power/fault/unmute e cleanup inverso;
+- stato sicuro e `tainted=0` a fine prova.
+
+I risultati DAB negativi non svalutano il percorso FM/audio gia verificato.
+
+## Metodo di bring-up
+
+- Partire dal ram6b verificato e apportare una sola modifica circoscritta.
+- Preferire boot interamente in RAM, cattura seriale attiva e storage interno non montato.
+- Verificare identita, driver, funzione minima, ripetibilita e cleanup.
+- Promuovere una periferica soltanto dopo output osservabile live; DTB o probe non bastano.
+- Non flashare, non usare `saveenv`, non scrivere eMMC e non cambiare hardware senza richiesta esplicita.
+- Non eseguire automaticamente la sonda DAB ClearDB: modifica il database interno del tuner.
+- Conservare firmware, log, build, identificativi e materiale riservato sotto `firmware/`, fuori Git.
+
+## Disciplina documentale
+
+Esistono cinque Markdown canonici al primo livello di `docs/research/` e tre in `docs/research/ram-test-6.18/`. Aggiornare il documento pertinente e la matrice periferiche; non creare diari, handoff, review datate o documenti paralleli.
+
+Prima di concludere:
+
+- riesaminare il diff completo;
+- controllare link e riferimenti eliminati;
+- eseguire verifiche proporzionate al rischio;
+- dichiarare cosa e stato verificato live e cosa no;
+- riportare contraddizioni, confidenza e prossimo test discriminante piu semplice.
 
