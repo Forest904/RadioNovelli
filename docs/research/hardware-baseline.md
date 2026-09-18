@@ -4,14 +4,14 @@
 
 L'hardware non deve essere modificato. La baseline di produzione e costituita da:
 
-| Blocco | Evidenza principale | Revisione |
-| --- | --- | --- |
-| carrier RN_BOARD | [schema](../../hardware/10.%20Board/10.4%20rn_board.pdf), [BOM](../../hardware/1.%20BOM_RN_Board-DA/1.1%20BOM_RN_Board-DA.XLSX) | schema `04_00_04`, BOM DA, settembre 2018 |
-| connector board RN_CB | [schema](../../hardware/10.%20Board/10.6%20rn_cb.pdf), [BOM](../../hardware/2.%20BOM-RN_CB-CB/2.1%20BOM-RN_CB-CB.XLSX) | schema `03_00_05`, BOM CB, settembre 2018 |
-| batteria | [specifica](../../hardware/10.%20Board/10.1%2010401-BATTERY-AD.XLSX) | AD |
-| cablaggi | [specifica](../../hardware/10.%20Board/10.2%2010401-CAB-BC_specifica.XLSX) | BC, sette cablaggi |
+| Blocco                | Evidenza principale                                                                                                               | Revisione                                  |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| carrier RN_BOARD      | [schema](<../../hardware/10.%20Board/10.4%20rn_board.pdf>), [BOM](<../../hardware/1.%20BOM_RN_Board-DA/1.1%20BOM_RN_Board-DA.XLSX>) | schema`04_00_04`, BOM DA, settembre 2018 |
+| connector board RN_CB | [schema](<../../hardware/10.%20Board/10.6%20rn_cb.pdf>), [BOM](<../../hardware/2.%20BOM-RN_CB-CB/2.1%20BOM-RN_CB-CB.XLSX>)          | schema`03_00_05`, BOM CB, settembre 2018 |
+| batteria              | [specifica](<../../hardware/10.%20Board/10.1%2010401-BATTERY-AD.XLSX>)                                                             | AD                                         |
+| cablaggi              | [specifica](<../../hardware/10.%20Board/10.2%2010401-CAB-BC_specifica.XLSX>)                                                       | BC, sette cablaggi                         |
 
-Le copie in `hardware/9. Schemi_Elettrici/` sono byte-identiche alle corrispondenti in `hardware/10. Board/`. Le revisioni `RN_BOARD_02_7` e `RN_CB_v1_0` sono storiche: spiegano RJ45, HDMI, mini-PCIe e DAB USB presenti nei progetti precedenti, non la radio corrente.
+`hardware/10. Board/` e l'unica copia operativa degli schemi correnti. La precedente cartella `hardware/9. Schemi_Elettrici/`, byte-identica, e stata rimossa. I pacchetti di fabbricazione RN_BOARD V4 e RN_CB V3 sono estratti nelle rispettive cartelle per accesso diretto; gli ZIP ridondanti sono stati rimossi.
 
 Una voce `NM` esprime la classificazione di quella tabella, non prova da sola l'assenza sull'unita. J52 e un caso noto: `BOM_R&D` lo indica NM, `BOM_XY` assegna un componente e l'unita ispezionata lo ha popolato.
 
@@ -37,21 +37,21 @@ La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC,
 
 ## Mappa delle periferiche
 
-| Funzione | Collegamento e stato hardware |
-| --- | --- |
-| display | LVDS channel 0 su J38; progetto corrente annota famiglia `T070102600` |
-| touch | I2C3, indirizzo `0x38`, famiglia FocalTech |
-| audio | MAX98089 U32 a `0x10`, MCLK 12,288 MHz, SoM su porta fisica S2/AUD4 |
-| amplificatore | TPA3116D2 U33, controllato da GPIO power/fault/mute e rele speaker |
-| tuner | T4B Z23 su J59/J60; UART attraverso R694/R695, opzione I2C non montata |
-| antenna radio | ingresso combinato FM/Band III `CON2`; collegamento seguito visivamente sull'unita |
-| Wi-Fi/Bluetooth | WL1837 U35, SDIO per Wi-Fi e UART per Bluetooth; traslatore IRQ condiviso |
-| cellulare | Telit LE910V2, USB/UART e SIM; non ancora collaudato nel nuovo Linux |
-| microSD | bridge USB; percorso originale osservato ma non collaudato nel baseline RAM |
-| RTC | PCF85063 a `0x51`; comunicazione osservata, retention non qualificata |
-| batteria | LTC2944 a `0x64`; scaling e calibrazione ancora da verificare |
-| monitor rail | INA226: U7 `0x40` sulla 3,3 V, U8 `0x44` sulla 5 V; vecchie etichette Android invertite |
-| LED | PCA9685 U44, indirizzo individuale previsto `0x60` |
+| Funzione        | Collegamento e stato hardware                                                              |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| display         | LVDS channel 0 su J38; progetto corrente annota famiglia`T070102600`                     |
+| touch           | I2C3, indirizzo`0x38`, famiglia FocalTech                                                |
+| audio           | MAX98089 U32 a`0x10`, MCLK 12,288 MHz, SoM su porta fisica S2/AUD4                       |
+| amplificatore   | TPA3116D2 U33, controllato da GPIO power/fault/mute e rele speaker                         |
+| tuner           | T4B Z23 su J59/J60; UART attraverso R694/R695, opzione I2C non montata                     |
+| antenna radio   | ingresso combinato FM/Band III`CON2`; collegamento seguito visivamente sull'unita        |
+| Wi-Fi/Bluetooth | WL1837 U35, SDIO per Wi-Fi e UART per Bluetooth; traslatore IRQ condiviso                  |
+| cellulare       | Telit LE910V2, USB/UART e SIM; non ancora collaudato nel nuovo Linux                       |
+| microSD         | bridge USB; percorso originale osservato ma non collaudato nel baseline RAM                |
+| RTC             | PCF85063 a`0x51`; comunicazione osservata, retention non qualificata                     |
+| batteria        | LTC2944 a`0x64`; scaling e calibrazione ancora da verificare                             |
+| monitor rail    | INA226: U7`0x40` sulla 3,3 V, U8 `0x44` sulla 5 V; vecchie etichette Android invertite |
+| LED             | PCA9685 U44, indirizzo individuale previsto`0x60`                                        |
 
 ## Percorso FM e audio protetto
 
@@ -71,4 +71,3 @@ La prova funzionale completa e in [Golden baseline antenna FM e speaker](ram-tes
 - J52 contraddice il campo NM della BOM principale.
 - La posizione e l'efficienza RF dell'antenna in Band III non sono provate dalla ricezione FM.
 - SoM schematico completo e parametri di calibrazione batteria non sono disponibili.
-
