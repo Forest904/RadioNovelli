@@ -91,6 +91,10 @@ function waitByte(bytes, timeoutMs, label) {
   });
 }
 
+function delay(timeoutMs) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, timeoutMs));
+}
+
 function crc16(data) {
   let crc = 0;
   for (const value of data) {
@@ -168,6 +172,14 @@ rl.on("line", (line) => {
     if (command.op === "send") {
       event({ event: "tx", data: command.data });
       plink.stdin.write(Buffer.from(command.data, "utf8"));
+    } else if (command.op === "send-sensitive") {
+      if (typeof command.data !== "string") throw new Error("send-sensitive requires string data");
+      event({ event: "tx-sensitive", label: command.label || "redacted", bytes: Buffer.byteLength(command.data) });
+      plink.stdin.write(Buffer.from("stty -echo\r", "ascii"));
+      await delay(200);
+      plink.stdin.write(Buffer.from(command.data, "utf8"));
+      await delay(200);
+      plink.stdin.write(Buffer.from("stty echo\r", "ascii"));
     } else if (command.op === "arm-autoboot") {
       autobootArmed = true;
       textTail = "";

@@ -96,11 +96,13 @@
 	wifi@2 { compatible = "ti,wl1837"; reg = <2>; interrupt-parent = <&gpio6>; interrupts = <11 IRQ_TYPE_LEVEL_HIGH>; };
 };
 
-/* The IRQ level shifter is shared with Bluetooth, active-low OE. */
+/* The IRQ/UART level shifter bank is shared with Bluetooth, active-low OE.
+ * RN_BOARD V4 sheet 20 routes its enable from EIM_BCLK/GPIO6_IO31.
+ */
 &gpio6 {
 	translator-enable-hog {
 		gpio-hog;
-		gpios = <9 GPIO_ACTIVE_HIGH>;
+		gpios = <31 GPIO_ACTIVE_HIGH>;
 		output-low;
 		line-name = "wlan-irq-translator-enable";
 	};
@@ -142,7 +144,7 @@
 		MX6QDL_PAD_GPIO_3__I2C3_SCL 0x4001b8b1
 		MX6QDL_PAD_GPIO_6__I2C3_SDA 0x4001b8b1
 	>; };
-	pinctrl_translator: translatorgrp { fsl,pins = <MX6QDL_PAD_NANDF_WP_B__GPIO6_IO09 0x17059>; };
+	pinctrl_translator: translatorgrp { fsl,pins = <MX6QDL_PAD_EIM_BCLK__GPIO6_IO31 0x17059>; };
 	pinctrl_wifi_enable: wifiengrp { fsl,pins = <MX6QDL_PAD_EIM_A18__GPIO2_IO20 0x17059>; };
 	pinctrl_usdhc1: usdhc1grp { fsl,pins = <
 		MX6QDL_PAD_SD1_CMD__SD1_CMD 0x17059

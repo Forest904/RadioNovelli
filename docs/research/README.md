@@ -2,7 +2,7 @@
 
 ## Stato corrente
 
-La radio puo avviare Linux 6.18 interamente in RAM. Console, timer, GPIO di board, codec MAX98089, amplificatore, speaker interni e percorso FM sono stati verificati live e ripetuti da cold boot.
+La radio puo avviare Linux 6.18 interamente in RAM. Console, timer, GPIO di board, codec MAX98089, amplificatore, speaker interni, percorso FM e Wi-Fi/rete sono stati verificati live e ripetuti da cold boot.
 
 La baseline da proteggere e:
 
@@ -18,7 +18,7 @@ La ricerca FM ha prodotto 78 risultati unici fra 87,6 e 107,4 MHz; RDS e stato v
 2. [Bring-up Linux](linux-bringup.md): boot, firmware, DTB e metodo RAM.
 3. [Stato periferiche](peripheral-status.md): unica matrice di avanzamento.
 4. [Roadmap prototipo](prototype-roadmap.md): ordine delle prossime integrazioni.
-5. [Linux 6.18 RAM](ram-test-6.18/README.md): riproduzione del baseline.
+5. [Linux 6.18 RAM](ram-test-6.18/README.md): riproduzione delle baseline FM/audio e Wi-Fi/rete.
 6. [Golden baseline FM e speaker](ram-test-6.18/audio-fm-validated.md): procedura operativa completa.
 7. [Stato DAB](ram-test-6.18/dab-status.md): limite corrente e gate di ripresa.
 

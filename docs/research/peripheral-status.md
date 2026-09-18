@@ -17,7 +17,7 @@ Questa e l'unica matrice di avanzamento. `Verificato` significa prova live del p
 | display LVDS | parziale | output grafico visibile nel sistema sperimentale | cold boot RAM, mode e test pattern |
 | backlight | parziale | illuminazione osservata | mappare PWM/GPIO e range sicuro |
 | touch | verificato limitatamente | input FocalTech a `0x38`, risposta osservata | eventi raw, assi, bordi e orientamento |
-| Wi-Fi WL1837 | non verificato nel nuovo stack | SDIO e firmware originali identificati | enumerazione, IRQ, firmware e associazione |
+| Wi-Fi WL1837 | verificato funzionalmente | due POR RAM: SDIO TI `0097:4076`, WL18xx PG 2.2, firmware `8.9.1.0.3`, IRQ GPIO6_IO11, scan 2,4/5 GHz; WPA2-PSK/CCMP, DHCP, DNS, ping Internet e HTTP riusciti; cleanup `tainted=0` | eventuale qualifica RF/throughput e rete enterprise; aggiungere `regulatory.db` prima di ampliare i canali operativi |
 | Bluetooth/BLE | non verificato nel nuovo stack | hardware e firmware originali identificati | UART/reset, HCI, scan e audio out |
 | microSD | storico soltanto | funzionava nel sistema originale | enumerazione USB e lettura di media test |
 | CD/DVD | storico soltanto | funzionava nel sistema originale | power USB, enumerazione e lettura disco |
@@ -38,4 +38,3 @@ Questa e l'unica matrice di avanzamento. `Verificato` significa prova live del p
 - Registrare separatamente controllo, dati, prestazioni e uso applicativo.
 - Aggiornare questa matrice e il documento specialistico esistente; non creare un nuovo diario.
 - La golden baseline [FM e speaker](ram-test-6.18/audio-fm-validated.md) non deve essere retrocessa a causa del DAB ancora aperto.
-

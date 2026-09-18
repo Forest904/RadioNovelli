@@ -31,6 +31,8 @@ Criterio: ogni endpoint produce o acquisisce il segnale atteso, torna in mute e 
 - enumerare, scansionare, associare a una rete di test e verificare traffico;
 - usare USB-Ethernet come fallback, non tentare un collegamento diretto ai test point FEC.
 
+Stato: criterio raggiunto in due POR con probe WL18xx, scansione, WPA2-PSK/CCMP, DHCP, DNS, ping Internet, HTTP e cleanup `tainted=0`. Le credenziali restano soltanto in `/run`; throughput, qualifica RF, rete enterprise e database regolatorio non fanno parte del collaudo concluso.
+
 Criterio: link ripetibile e trasferimento dati dopo cold boot.
 
 ### 3. Display, touch e controlli
@@ -85,4 +87,3 @@ Il primo prototipo utile deve almeno:
 - leggere un supporto esterno;
 - spegnere e ripristinare in sicurezza radio e amplificatore;
 - riportare esplicitamente DAB e altre funzioni ancora bloccate, senza simulare successo.
-

@@ -6,14 +6,14 @@ L'hardware non deve essere modificato. La baseline di produzione e costituita da
 
 | Blocco                | Evidenza principale                                                                                                               | Revisione                                  |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| carrier RN_BOARD      | [schema](<../../hardware/10.%20Board/10.4%20rn_board.pdf>), [BOM](<../../hardware/1.%20BOM_RN_Board-DA/1.1%20BOM_RN_Board-DA.XLSX>) | schema`04_00_04`, BOM DA, settembre 2018 |
+| carrier RN_BOARD      | [schema](<../../hardware/10.%20Board/10.4%20rn_board.pdf>), [pacchetto V4](<../../hardware/3.%20DOC_17LK10401B_RN_BOARD_V4/RN_BOARD_V4.pdf>) | schema `04_00_04`, PCB V4, settembre 2018 |
 | connector board RN_CB | [schema](<../../hardware/10.%20Board/10.6%20rn_cb.pdf>), [BOM](<../../hardware/2.%20BOM-RN_CB-CB/2.1%20BOM-RN_CB-CB.XLSX>)          | schema`03_00_05`, BOM CB, settembre 2018 |
 | batteria              | [specifica](<../../hardware/10.%20Board/10.1%2010401-BATTERY-AD.XLSX>)                                                             | AD                                         |
 | cablaggi              | [specifica](<../../hardware/10.%20Board/10.2%2010401-CAB-BC_specifica.XLSX>)                                                       | BC, sette cablaggi                         |
 
 `hardware/10. Board/` e l'unica copia operativa degli schemi correnti. La precedente cartella `hardware/9. Schemi_Elettrici/`, byte-identica, e stata rimossa. I pacchetti di fabbricazione RN_BOARD V4 e RN_CB V3 sono estratti nelle rispettive cartelle per accesso diretto; gli ZIP ridondanti sono stati rimossi.
 
-Una voce `NM` esprime la classificazione di quella tabella, non prova da sola l'assenza sull'unita. J52 e un caso noto: `BOM_R&D` lo indica NM, `BOM_XY` assegna un componente e l'unita ispezionata lo ha popolato.
+Una voce `NM` esprime la classificazione di quella tabella, non prova da sola l'assenza sull'unita. J52 e un caso noto: nel pacchetto RN_BOARD V4 `BOM_R&D` lo indica NM, `BOM_XY` assegna un componente e l'unita ispezionata lo ha popolato.
 
 ## Architettura
 
@@ -45,7 +45,7 @@ La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC,
 | amplificatore   | TPA3116D2 U33, controllato da GPIO power/fault/mute e rele speaker                         |
 | tuner           | T4B Z23 su J59/J60; UART attraverso R694/R695, opzione I2C non montata                     |
 | antenna radio   | ingresso combinato FM/Band III`CON2`; collegamento seguito visivamente sull'unita        |
-| Wi-Fi/Bluetooth | WL1837 U35, SDIO per Wi-Fi e UART per Bluetooth; traslatore IRQ condiviso                  |
+| Wi-Fi/Bluetooth | WL1837 U35; Wi-Fi su USDHC1, enable EIM_A18/GPIO2_IO20, IRQ GPIO6_IO11 e OE traslatore attivo basso EIM_BCLK/GPIO6_IO31; Bluetooth su UART3 |
 | cellulare       | Telit LE910V2, USB/UART e SIM; non ancora collaudato nel nuovo Linux                       |
 | microSD         | bridge USB; percorso originale osservato ma non collaudato nel baseline RAM                |
 | RTC             | PCF85063 a`0x51`; comunicazione osservata, retention non qualificata                     |
