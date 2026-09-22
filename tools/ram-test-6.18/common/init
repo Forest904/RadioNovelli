@@ -8,7 +8,14 @@ mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/pts /sys/kernel/debug /tmp /run /root
 mount -t devpts devpts /dev/pts
 mount -t debugfs debugfs /sys/kernel/debug
-echo 'RadioNovelli RAM investigation: no storage mounts or automatic driver loading.'
+if [ -x /usr/bin/boardctl ]; then
+	/usr/bin/boardctl /run/board.fifo >/dev/console 2>&1 &
+	for _ in 1 2 3 4 5; do
+		[ -p /run/board.fifo ] && break
+		sleep 1
+	done
+fi
+echo 'RadioNovelli RAM investigation: no storage mounts or automatic driver loading; safety GPIO controller active.'
 uname -a
 cat /proc/cmdline
 exec /bin/sh </dev/console >/dev/console 2>&1

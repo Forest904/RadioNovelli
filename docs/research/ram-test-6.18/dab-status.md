@@ -30,7 +30,7 @@ Non ripetere una AutoSearch generica senza una nuova condizione di prova.
 6. solo con totale positivo enumerare, selezionare e portare un servizio a Playing;
 7. aprire prima il gate ADC INB1/INB2 e soltanto dopo una breve finestra speaker.
 
-La sonda `tools/ram-test-6.18/t4b-dab-probe.c` esegue `ClearDBandReboot`, modifica il database interno del tuner e deve essere lanciata soltanto manualmente. Non scrive eMMC e non abilita gli speaker.
+La sonda `tools/ram-test-6.18/dab/t4b-dab-probe.c` esegue `ClearDBandReboot`, modifica il database interno del tuner e deve essere lanciata soltanto manualmente. Non scrive eMMC e non abilita gli speaker.
 
 ## Candidati esclusi o indeboliti
 
@@ -78,4 +78,3 @@ Confronto Oceanus e sonda: `firmware/ram-test-6.18/artifacts-ram6d-oceanus-origi
 Ultimo cleanup: Stop ACK, tuner `0/0/1`, amplificatore `0/1/0`, rele `0/0`, volume 0/0, nessun Oceanus o processo sonda residuo e `tainted=0`.
 
 Evidenze: `firmware/evidence/serial/2026-09-17T-dab-clear-db-recheck/` e `firmware/evidence/serial/2026-09-17T-outdoor-dab-final-2/`.
-

@@ -3,10 +3,11 @@
 /dts-v1/;
 #include "imx6dl.dtsi"
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 
 / {
-	model = "RadioNovelli i.MX6DL RAM audio and tuner investigation 5";
+	model = "RadioNovelli i.MX6DL RAM module 3 integrated investigation";
 	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
 	chosen { stdout-path = "serial3:115200n8"; };
 	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
@@ -34,6 +35,57 @@
 		reset-gpios = <&gpio2 20 GPIO_ACTIVE_LOW>;
 		post-power-on-delay-ms = <200>;
 	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm1 0 20000 0>;
+		brightness-levels = <0 1 2 3 5 8 13 21 34 55 100>;
+		default-brightness-level = <0>;
+		status = "okay";
+	};
+
+	rotary-left {
+		compatible = "rotary-encoder";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_rotary_left>;
+		gpios = <&gpio2 3 GPIO_ACTIVE_HIGH>,
+			<&gpio6 7 GPIO_ACTIVE_HIGH>;
+		linux,axis = <REL_DIAL>;
+		rotary-encoder,encoding = "gray";
+		rotary-encoder,relative-axis;
+	};
+
+	rotary-right {
+		compatible = "rotary-encoder";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_rotary_right>;
+		gpios = <&gpio2 2 GPIO_ACTIVE_HIGH>,
+			<&gpio4 19 GPIO_ACTIVE_HIGH>;
+		linux,axis = <REL_DIAL>;
+		rotary-encoder,encoding = "gray";
+		rotary-encoder,relative-axis;
+	};
+
+	control-keys {
+		compatible = "gpio-keys";
+		label = "RadioNovelli controls";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_control_keys>;
+
+		mute-button {
+			label = "right-rotary-mute";
+			linux,code = <KEY_MUTE>;
+			gpios = <&gpio7 10 GPIO_ACTIVE_LOW>;
+			debounce-interval = <10>;
+		};
+
+		power-button {
+			label = "left-rotary-power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpio2 24 GPIO_ACTIVE_LOW>;
+			debounce-interval = <10>;
+		};
+	};
 };
 
 /* Preserve UART numbering from the SoC include: UART4 is serial3. */
@@ -60,6 +112,18 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_i2c3>;
 	status = "okay";
+	touchscreen@38 {
+		compatible = "focaltech,ft6236";
+		reg = <0x38>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_touch>;
+		interrupt-parent = <&gpio2>;
+		interrupts = <19 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&gpio1 29 GPIO_ACTIVE_LOW>;
+		focaltech,max-touch-number = <5>;
+		touchscreen-size-x = <1024>;
+		touchscreen-size-y = <600>;
+	};
 	codec: codec@10 {
 		compatible = "maxim,max98089";
 		reg = <0x10>;
@@ -67,6 +131,12 @@
 		clocks = <&audio_mclk>;
 		clock-names = "mclk";
 	};
+};
+
+&pwm1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_pwm1>;
+	status = "okay";
 };
 
 &ssi1 { status = "okay"; };
@@ -78,6 +148,43 @@
 	 * SSI1 receives clocks from AUD4 TXC and frames from AUD4 RXFS. */
 	ssi1 { fsl,audmux-port = <0>; fsl,port-config = <0xdcf73800 0x6000>; };
 	aud4 { fsl,audmux-port = <3>; fsl,port-config = <0x800 0>; };
+};
+
+/*
+ * First display gate: LVDS only.  Timing and bus format come from the
+ * recovered production DTB and from the Linux 6.6 port that rendered a
+ * readable UI on this radio.  The integrated module-3 image adds backlight,
+ * touch and controls with conservative boot defaults around this validated
+ * display path.
+ */
+&ldb {
+	status = "okay";
+
+	lvds-channel@0 {
+		reg = <0>;
+		fsl,data-mapping = "spwg";
+		fsl,data-width = <18>;
+		status = "okay";
+
+		display-timings {
+			native-mode = <&timing_lvds0>;
+
+			timing_lvds0: timing-1024x600 {
+				clock-frequency = <48000000>;
+				hactive = <1024>;
+				vactive = <600>;
+				hback-porch = <110>;
+				hfront-porch = <110>;
+				vback-porch = <10>;
+				vfront-porch = <10>;
+				hsync-len = <36>;
+				vsync-len = <5>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				de-active = <1>;
+			};
+		};
+	};
 };
 
 /* SDIO enumeration first. wlcore modules are not automatically loaded. */
@@ -110,7 +217,8 @@
 
 &iomuxc {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pinctrl_translator &pinctrl_test_controls>;
+	pinctrl-0 = <&pinctrl_translator &pinctrl_test_controls
+		     &pinctrl_module3_safety>;
 	pinctrl_audio: audiogrp { fsl,pins = <
 		MX6QDL_PAD_DISP0_DAT23__AUD4_RXD 0x130b0
 		MX6QDL_PAD_DISP0_DAT21__AUD4_TXD 0x110b0
@@ -143,6 +251,29 @@
 	pinctrl_i2c3: i2c3grp { fsl,pins = <
 		MX6QDL_PAD_GPIO_3__I2C3_SCL 0x4001b8b1
 		MX6QDL_PAD_GPIO_6__I2C3_SDA 0x4001b8b1
+	>; };
+	pinctrl_pwm1: pwm1grp { fsl,pins = <
+		MX6QDL_PAD_GPIO_9__PWM1_OUT 0x1b0b1
+	>; };
+	pinctrl_touch: touchgrp { fsl,pins = <
+		MX6QDL_PAD_EIM_A19__GPIO2_IO19 0x80000000
+		MX6QDL_PAD_ENET_TXD1__GPIO1_IO29 0x80000000
+	>; };
+	pinctrl_rotary_left: rotaryleftgrp { fsl,pins = <
+		MX6QDL_PAD_NANDF_D3__GPIO2_IO03 0x80000000
+		MX6QDL_PAD_NANDF_CLE__GPIO6_IO07 0x80000000
+	>; };
+	pinctrl_rotary_right: rotaryrightgrp { fsl,pins = <
+		MX6QDL_PAD_NANDF_D2__GPIO2_IO02 0x80000000
+		MX6QDL_PAD_DI0_PIN3__GPIO4_IO19 0x80000000
+	>; };
+	pinctrl_control_keys: controlkeysgrp { fsl,pins = <
+		MX6QDL_PAD_SD4_CLK__GPIO7_IO10 0x80000000
+		MX6QDL_PAD_EIM_CS1__GPIO2_IO24 0xf000
+	>; };
+	/* PCA9685 OE is active-low. boardctl claims GPIO5_IO05 high at boot. */
+	pinctrl_module3_safety: module3safetygrp { fsl,pins = <
+		MX6QDL_PAD_DISP0_DAT11__GPIO5_IO05 0x80000000
 	>; };
 	pinctrl_translator: translatorgrp { fsl,pins = <MX6QDL_PAD_EIM_BCLK__GPIO6_IO31 0x17059>; };
 	pinctrl_wifi_enable: wifiengrp { fsl,pins = <MX6QDL_PAD_EIM_A18__GPIO2_IO20 0x17059>; };

@@ -10,14 +10,14 @@ La baseline RAM Linux 6.18 per antenna FM, Keystone T4B, MAX98089, amplificatore
 2. `docs/research/README.md`;
 3. `docs/research/peripheral-status.md`;
 4. `docs/research/prototype-roadmap.md`;
-5. per radio/audio, `docs/research/ram-test-6.18/audio-fm-validated.md`.
+5. l'indice `docs/research/ram-test-6.18/README.md` e il documento del modulo interessato.
 
 ## Autorita delle fonti
 
 - `hardware/`: schemi, BOM, fabbricazione e meccanica originali; non rinominare o modificare.
 - `firmware/`: firmware originale, artefatti RAM, riferimenti vendor e catture live locali; escluso da Git e da non alterare senza uno scopo esplicito.
 - `firmware/evidence/serial/`: sessioni selezionate con manifesto SHA-256.
-- `docs/research/`: otto documenti canonici che riassumono stato, limiti e prossime azioni.
+- `docs/research/`: documenti canonici sintetici e procedure RAM separate per modulo.
 - `tools/`: sorgenti riproducibili per build, diagnostica e cattura.
 
 Separare sempre progetto, popolazione prevista, unita osservata, descrizione firmware e comportamento live. Se le fonti non rispondono, segnare l'incognita; non inventare compatibilita o fatti hardware.
@@ -40,7 +40,7 @@ I risultati DAB negativi non svalutano il percorso FM/audio gia verificato.
 
 ## Metodo di bring-up
 
-- Partire dal ram6b verificato e apportare una sola modifica circoscritta.
+- Partire dall'ultima baseline che preserva i percorsi gia verificati. Usare modifiche circoscritte o, per moduli interdipendenti, una patch integrata preparata offline con stati sicuri.
 - Preferire boot interamente in RAM, cattura seriale attiva e storage interno non montato.
 - Verificare identita, driver, funzione minima, ripetibilita e cleanup.
 - Promuovere una periferica soltanto dopo output osservabile live; DTB o probe non bastano.
@@ -50,7 +50,7 @@ I risultati DAB negativi non svalutano il percorso FM/audio gia verificato.
 
 ## Disciplina documentale
 
-Esistono cinque Markdown canonici al primo livello di `docs/research/` e tre in `docs/research/ram-test-6.18/`. Aggiornare il documento pertinente e la matrice periferiche; non creare diari, handoff, review datate o documenti paralleli.
+I cinque Markdown al primo livello di `docs/research/` restano sintetici; `docs/research/ram-test-6.18/` contiene un indice e un documento operativo per modulo. Aggiornare il documento pertinente e la matrice periferiche; non creare diari, handoff, review datate o documenti paralleli.
 
 Prima di concludere:
 
@@ -59,4 +59,3 @@ Prima di concludere:
 - eseguire verifiche proporzionate al rischio;
 - dichiarare cosa e stato verificato live e cosa no;
 - riportare contraddizioni, confidenza e prossimo test discriminante piu semplice.
-

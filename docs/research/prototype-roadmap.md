@@ -2,90 +2,74 @@
 
 ## Obiettivo
 
-Arrivare rapidamente a un prototipo Linux con tutte le periferiche utili funzionanti, riusando la baseline RAM verificata e mantenendo invariato l'hardware. La priorita e chiudere percorsi osservabili e ripetibili, non scegliere prematuramente distribuzione, UI o architettura applicativa finale.
+Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verificati e mantenendo invariato l'hardware. Ogni nuovo modulo deve partire dall'ultima baseline RAM valida, lasciare gli altri percorsi funzionanti e concludersi con cleanup e `tainted=0`.
 
-## Metodo di ogni iterazione
+## Metodo
 
-1. Partire da ram6b e dalla golden baseline senza modificarne timer, UART5 PIO o audio.
-2. Aggiungere una sola periferica o dipendenza.
-3. Avviare da RAM, con cattura seriale e storage interno non montato.
-4. Verificare identita, driver, funzione minima e cleanup.
-5. Aggiornare [stato periferiche](peripheral-status.md) e uno dei documenti esistenti.
-6. Conservare raw e artefatti sotto `firmware/`, non in Git.
+1. Consolidare offline schema, DT, kernel e strumenti.
+2. Costruire un artefatto RAM riproducibile con stati iniziali sicuri.
+3. Avviare da POR con cattura seriale; non flashare, non usare `saveenv`, non montare eMMC.
+4. Verificare identita, driver, funzione osservabile, cleanup e regressioni proporzionate.
+5. Aggiornare [stato periferiche](peripheral-status.md) e il documento del modulo.
 
-## Ordine consigliato
+## Moduli chiusi
 
-### 1. Chiudere l'audio locale
+| Modulo | Stato | Percorso qualificato |
+| --- | --- | --- |
+| 1. Audio/FM | verificato, salvo microfoni | T4B UART5 PIO -> FM -> MAX98089 -> amplificatore/cuffie/speaker; [procedura](ram-test-6.18/audio-fm-validated.md) |
+| 2. Wi-Fi/rete | verificato | WL1837 SDIO -> `wl18xx` -> WPA2/DHCP/DNS/IP/HTTP; [procedura](ram-test-6.18/wifi-network-validated.md) |
+| 3. Display/touch/controlli | verificato | LVDS 1024x600, backlight regolabile, touch a cinque punti, encoder, power/mute e anelli LED; [procedura](ram-test-6.18/display-touch-controls-validated.md) |
 
-- cuffie: playback L/R e percorso analogico T4B verificati; detect escluso dal gate per il cablaggio `JACK_SENSE_OLD`/`JACKSNS` documentato;
-- microfono sinistro e destro: capture separata e livelli non clippanti;
-- separazione L/R usando una sorgente nota;
-- nessuna regressione su FM e speaker dopo ogni modifica.
+Limiti accettati del Modulo 3: il backlight resta al minimo finche la radio e alimentata; orientamento UI e canali/colori LED aggiuntivi appartengono all'integrazione applicativa.
 
-Criterio: ogni endpoint produce o acquisisce il segnale atteso, torna in mute e lascia `tainted=0`.
-
-Stato: uscita jack e speaker esterni L/R chiusi. MIC2/J19 e raggiungibile ma il campione live non contiene voce riconoscibile; il solo gate residuo del modulo e il microfono, sospeso finche non sara disponibile un microfono noto o un headset compatibile.
-
-### 2. Wi-Fi e rete
-
-- preservare power sequence SDIO e traslatore IRQ condiviso;
-- identificare firmware/calibration originali senza pubblicare credenziali;
-- enumerare, scansionare, associare a una rete di test e verificare traffico;
-- usare USB-Ethernet come fallback, non tentare un collegamento diretto ai test point FEC.
-
-Stato: criterio raggiunto in due POR con probe WL18xx, scansione, WPA2-PSK/CCMP, DHCP, DNS, ping Internet, HTTP e cleanup `tainted=0`. Le credenziali restano soltanto in `/run`; throughput, qualifica RF, rete enterprise e database regolatorio non fanno parte del collaudo concluso.
-
-Criterio: link ripetibile e trasferimento dati dopo cold boot.
-
-### 3. Display, touch e controlli
-
-- cold boot LVDS dalla baseline RAM, senza affidarsi allo stato lasciato da Android;
-- confermare 1024x600 o correggere solo con evidenza del pannello;
-- test pattern, backlight controllato, eventi touch raw e cinque punti;
-- manopole, pulsanti, mute e LED a duty iniziale basso.
-
-Criterio: immagine stabile, input completo e controlli ripetibili.
+## Prossimi moduli
 
 ### 4. Storage e media
 
-- microSD e lettore CD/DVD: power, enumerazione e lettura di supporti di test;
-- mantenere eMMC fuori dal percorso finche non serve una fase persistente approvata;
-- nessun updater di produzione durante il bring-up.
+- microSD: power, enumerazione e lettura di un supporto di test;
+- CD/DVD: power USB, enumerazione e lettura;
+- eMMC fuori dal percorso finche non viene approvata una fase persistente.
+
+Criterio: supporto esterno leggibile da cold boot RAM, cleanup senza scritture interne.
 
 ### 5. Bluetooth
 
-- mappare UART/reset/enable e ottenere HCI;
-- scan, pairing e uscita audio verso cuffia/speaker esterno, coerente con il comportamento originale;
-- non assumere profilo ingresso audio o microfono headset non osservati.
+- UART/reset/enable e HCI;
+- scan e pairing;
+- uscita audio verso un endpoint noto.
+
+Criterio: identita, link e traffico/profilo osservabili senza regressione audio o Wi-Fi.
 
 ### 6. Camera, RTC e batteria
 
-- identificare sensore camera prima di alimentarlo e ottenere un frame;
+- identificare il sensore camera prima di alimentarlo e acquisire un frame;
 - verificare RTC e retention;
-- validare LTC2944 e INA226 con parametri derivati dallo schema e confronto strumentale quando disponibile.
+- validare LTC2944 e INA226 con parametri da schema e confronto strumentale.
+
+Criterio: dati coerenti e ripetibili, distinguendo driver-bound da funzione verificata.
 
 ### 7. Cellulare
 
-- identificazione Telit e controllo sicuro delle alimentazioni;
-- enumerazione USB/UART e SIM detect;
-- solo dopo, rete e dati con SIM di test.
+- power sequence sicura del Telit;
+- identita USB/UART e SIM detect;
+- registrazione rete e dati con SIM di test.
+
+Criterio: modem identificato, collegato e riportato in stato sicuro.
 
 ### 8. DAB
 
-Non ripetere scansioni identiche. Riprendere soltanto con il gate descritto in [Stato DAB](ram-test-6.18/dab-status.md): ricevitore, antenna o sorgente Band III nota. FM e audio restano il controllo positivo.
+Riprendere solo con ricevitore, antenna o sorgente Band III nota. Non ripetere scansioni identiche e non eseguire automaticamente ClearDB. Vedere [stato DAB](ram-test-6.18/dab-status.md).
 
 ## Gate prima della persistenza
 
-Passare da boot RAM a immagine persistente soltanto quando console, audio, FM, rete, display/touch, controlli e storage esterno sono ripetibili e la matrice distingue chiaramente ciò che resta aperto. La scelta di kernel/distribuzione deve seguire questa evidenza e una verifica di riproducibilita della build.
+Passare dal boot RAM a un'immagine persistente soltanto quando console, audio/FM, rete, display/touch/controlli e storage esterno sono ripetibili. La scelta di distribuzione e UI segue questa evidenza, non la precede.
 
-## Definizione del primo prototipo
+Il primo prototipo utile deve:
 
-Il primo prototipo utile deve almeno:
-
-- avviarsi in modo ripetibile senza dipendere da Android;
-- mostrare una UI minimale e ricevere touch/controlli;
-- riprodurre FM e audio locale senza regressioni;
+- avviarsi senza dipendere da Android;
+- mostrare una UI e ricevere touch/controlli;
+- riprodurre FM e audio locale;
 - avere rete funzionante;
 - leggere un supporto esterno;
-- spegnere e ripristinare in sicurezza radio e amplificatore;
-- riportare esplicitamente DAB e altre funzioni ancora bloccate, senza simulare successo.
+- spegnere e ripristinare radio e amplificatore in sicurezza;
+- dichiarare esplicitamente le funzioni ancora aperte.

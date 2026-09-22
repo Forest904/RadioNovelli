@@ -4,7 +4,7 @@
 
 La piattaforma puo essere controllata da J62, fermata in U-Boot e avviata con un kernel, initramfs e DTB caricati interamente in RAM. Questa e la base piu sicura per il prototipo e non implica ancora la scelta definitiva di distribuzione o kernel di prodotto.
 
-La baseline operativa parte da `6.18.52-radionovelli-ram6-time32`, verificata per console, GPIO di board, MAX98089, playback/capture, amplificatore, speaker e tuner FM. L'estensione ram7 aggiunge il percorso Wi-Fi/rete WL1837 verificato senza modificare la baseline audio/FM. Procedure, hash e limiti sono in [Linux 6.18 RAM](ram-test-6.18/README.md).
+La baseline operativa parte da `6.18.52-radionovelli-ram6-time32`, verificata per console, GPIO di board, MAX98089, playback/capture, amplificatore, speaker e tuner FM. Ram7 aggiunge Wi-Fi/rete; ram10 aggiunge display, touch e controlli senza regredire i percorsi precedenti. Indice, hash e procedure sono in [Linux 6.18 RAM](ram-test-6.18/README.md).
 
 ## Boot originale e firmware
 
@@ -38,7 +38,7 @@ Le descrizioni conservate hanno ruoli diversi:
 | DTB dal clone Android | miglior riferimento software originale, non prova di ogni nodo hardware |
 | DTB rescue 6.6 | avvia console/rescue ma eredita periferiche di altra carrier |
 | DTB normal 6.6 | sperimentale e noto incompleto |
-| DTS ram6b con estensione ram7 | percorso testato per audio, GPIO, T4B/FM e Wi-Fi WL1837 correnti |
+| DTS ram10 | percorso integrato testato per audio, GPIO, T4B/FM, Wi-Fi, display, touch e controlli |
 
 Le due correzioni che non devono essere perse sono `CONFIG_COMPAT_32BIT_TIME=y` e UART5 in PIO senza proprietà DMA. Il MAX98089 richiede inoltre la selezione DAI1 sulla porta fisica S2 e il routing AUDMUX/SSI1 verificato.
 
@@ -48,7 +48,7 @@ Le due correzioni che non devono essere perse sono `CONFIG_COMPAT_32BIT_TIME=y` 
 - DTB e probe confermano una descrizione o un binding, non una funzione completa.
 - Un risultato e funzionalmente verificato soltanto con output osservabile e cleanup documentato.
 - Il funzionamento Android e requisito storico; non prova la compatibilita del nuovo Linux.
-- Ogni nuova periferica parte da ram6b con una sola modifica circoscritta e una cattura dedicata.
+- Ogni nuova periferica parte dall'ultima baseline che contiene tutti i percorsi da preservare. Modifiche integrate sono ammesse quando il modulo e interdipendente, purche gli stati iniziali siano sicuri e i risultati distinguibili.
 
 ## Evidenze selezionate
 
@@ -59,3 +59,4 @@ Le due correzioni che non devono essere perse sono `CONFIG_COMPAT_32BIT_TIME=y` 
 - le due sessioni DAB elencate in [Stato DAB](ram-test-6.18/dab-status.md).
 - `firmware/evidence/serial/2026-09-18T15-34-00-wifi-bringup/` e `-reconnect/`: due POR, probe WL1837, rete e cleanup.
 - `firmware/evidence/serial/2026-09-18T16-29-00-wifi-cleanup-check/`: verifica finale di route, resolver e `tainted=0`.
+- `firmware/evidence/serial/2026-09-22T-module3-ram10-resume/`: display, touch, controlli, LED e regressioni finali.

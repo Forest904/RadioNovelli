@@ -39,7 +39,8 @@ for entry in sorted(a.payload_dir.rglob('*')):
     if entry.is_dir():
         replacements[name] = (stat.S_IFDIR | 0o755, b'', 0, 0)
     elif entry.is_file():
-        executable = name.startswith(('usr/bin/', 'system/bin/')) and not name.endswith('.txt')
+        executable = (name == 'init' or
+                      name.startswith(('usr/bin/', 'system/bin/'))) and not name.endswith('.txt')
         replacements[name] = (stat.S_IFREG | (0o755 if executable else 0o644), entry.read_bytes(), 0, 0)
 
 archive = bytearray()
@@ -85,6 +86,7 @@ with tarfile.open(a.output / 'payload.tar', 'w', format=tarfile.USTAR_FORMAT) as
         info = tf.gettarinfo(str(a.output / name), arcname=name)
         info.uid = info.gid = info.mtime = 0
         info.uname = info.gname = ''
+        info.mode = 0o644
         with (a.output / name).open('rb') as f:
             tf.addfile(info, f)
 print(json.dumps(manifest, indent=2))

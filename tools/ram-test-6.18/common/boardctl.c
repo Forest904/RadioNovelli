@@ -22,6 +22,8 @@ static struct control lines[] = {
     {"dab_enable", "20a0000.gpio", 5, 0, -1},
     {"dab_power", "20a0000.gpio", 25, 0, -1},
     {"dab_reset_n", "20b4000.gpio", 12, 1, -1},
+    /* PCA9685 OE is active-low: physical high keeps every LED output off. */
+    {"pca_oe", "20ac000.gpio", 5, 1, -1},
 };
 
 static int chip_open(const char *label)

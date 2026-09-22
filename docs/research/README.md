@@ -2,7 +2,7 @@
 
 ## Stato corrente
 
-La radio puo avviare Linux 6.18 interamente in RAM. Console, timer, GPIO di board, codec MAX98089, amplificatore, speaker interni, percorso FM e Wi-Fi/rete sono stati verificati live e ripetuti da cold boot.
+La radio puo avviare Linux 6.18 interamente in RAM. Sono verificati live console, timer, GPIO di board, audio/FM, Wi-Fi/rete e il Modulo 3 display/touch/controlli.
 
 La baseline da proteggere e:
 
@@ -18,9 +18,14 @@ La ricerca FM ha prodotto 78 risultati unici fra 87,6 e 107,4 MHz; RDS e stato v
 2. [Bring-up Linux](linux-bringup.md): boot, firmware, DTB e metodo RAM.
 3. [Stato periferiche](peripheral-status.md): unica matrice di avanzamento.
 4. [Roadmap prototipo](prototype-roadmap.md): ordine delle prossime integrazioni.
-5. [Linux 6.18 RAM](ram-test-6.18/README.md): riproduzione delle baseline FM/audio e Wi-Fi/rete.
-6. [Golden baseline FM e speaker](ram-test-6.18/audio-fm-validated.md): procedura operativa completa.
-7. [Stato DAB](ram-test-6.18/dab-status.md): limite corrente e gate di ripresa.
+5. [Linux 6.18 RAM](ram-test-6.18/README.md): indice e contratto comune delle baseline.
+
+Documenti operativi per modulo:
+
+- [Audio, FM e speaker](ram-test-6.18/audio-fm-validated.md)
+- [Wi-Fi e rete](ram-test-6.18/wifi-network-validated.md)
+- [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
+- [DAB](ram-test-6.18/dab-status.md)
 
 ## Autorita delle fonti
 
@@ -39,9 +44,9 @@ Uno schema prova il progetto, una BOM la popolazione prevista, una fotografia l'
 
 - Partire dai risultati gia dimostrati e non ripetere troubleshooting superato.
 - Usare ram6b come baseline di prova, non come scelta automatica dello stack finale.
-- Una modifica circoscritta e una periferica per volta.
+- Usare una modifica circoscritta per periferiche isolate; per moduli interdipendenti preparare offline una patch integrata con stati sicuri e diagnostica separabile.
 - Preferire boot RAM e azioni reversibili; niente flash, `saveenv` o scrittura eMMC senza richiesta esplicita.
-- Aggiornare questi cinque documenti e i tre documenti RAM; non creare nuovi diari o handoff datati.
+- Aggiornare la matrice, la roadmap e il documento del modulo; non creare diari o handoff datati.
 - Conservare log, build, firmware e materiale riservato sotto `firmware/`, escluso da Git.
 - Promuovere una funzione a verificata soltanto dopo test live ripetibile e cleanup controllato.
 
