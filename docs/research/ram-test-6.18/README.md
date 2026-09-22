@@ -16,7 +16,7 @@ I file eseguibili e di build sono in `tools/ram-test-6.18/`:
 - `build.sh`, `check-dt.sh`, `package.py` e repacker initramfs;
 - patch MAX98089 e TinyALSA;
 - `boardctl`, prove PCM e capture e sonda DAB manuale;
-- script speaker con cleanup;
+- script speaker, cuffie e capture microfono esplorativa con cleanup;
 - `build-wifi-tools.sh`, profilo `wpa_supplicant.config` e script Wi-Fi/DHCP con cleanup.
 
 Usare `RADIONOVELLI_BUILD_ROOT` per indicare il workspace Linux. Gli artefatti e ogni dipendenza riservata restano sotto `firmware/`, escluso da Git.

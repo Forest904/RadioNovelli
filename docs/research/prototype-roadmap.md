@@ -17,12 +17,14 @@ Arrivare rapidamente a un prototipo Linux con tutte le periferiche utili funzion
 
 ### 1. Chiudere l'audio locale
 
-- cuffie: detect e playback prudente;
+- cuffie: playback L/R e percorso analogico T4B verificati; detect escluso dal gate per il cablaggio `JACK_SENSE_OLD`/`JACKSNS` documentato;
 - microfono sinistro e destro: capture separata e livelli non clippanti;
 - separazione L/R usando una sorgente nota;
 - nessuna regressione su FM e speaker dopo ogni modifica.
 
 Criterio: ogni endpoint produce o acquisisce il segnale atteso, torna in mute e lascia `tainted=0`.
+
+Stato: uscita jack e speaker esterni L/R chiusi. MIC2/J19 e raggiungibile ma il campione live non contiene voce riconoscibile; il solo gate residuo del modulo e il microfono, sospeso finche non sara disponibile un microfono noto o un headset compatibile.
 
 ### 2. Wi-Fi e rete
 

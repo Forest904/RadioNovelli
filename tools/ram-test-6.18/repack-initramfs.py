@@ -11,6 +11,10 @@ p = argparse.ArgumentParser()
 p.add_argument('--base', type=pathlib.Path, required=True)
 p.add_argument('--payload-dir', type=pathlib.Path, required=True)
 p.add_argument('--output', type=pathlib.Path, required=True)
+p.add_argument('--kernel-build', type=pathlib.Path,
+               help='optional fresh kernel build tree; defaults to the base artifact directory')
+p.add_argument('--board-dtb', type=pathlib.Path,
+               help='optional validated DTB override when the hypothesis does not change DT')
 a = p.parse_args()
 
 base_dir = a.base.parent
@@ -63,8 +67,15 @@ add('TRAILER!!!', 0)
 
 a.output.mkdir(parents=True, exist_ok=True)
 (a.output / 'initramfs.cpio.gz').write_bytes(gzip.compress(archive, compresslevel=9, mtime=0))
-for name in ['zImage', 'board.dtb', 'kernel.config']:
-    (a.output / name).write_bytes((base_dir / name).read_bytes())
+kernel_sources = {
+    'zImage': a.kernel_build / 'arch/arm/boot/zImage',
+    'board.dtb': a.kernel_build / 'arch/arm/boot/dts/nxp/imx/imx6dl-radionovelli-ram.dtb',
+    'kernel.config': a.kernel_build / '.config',
+} if a.kernel_build else {name: base_dir / name for name in ['zImage', 'board.dtb', 'kernel.config']}
+if a.board_dtb:
+    kernel_sources['board.dtb'] = a.board_dtb
+for name, source in kernel_sources.items():
+    (a.output / name).write_bytes(source.read_bytes())
 manifest = {name: {'bytes': (a.output / name).stat().st_size,
                    'sha256': hashlib.sha256((a.output / name).read_bytes()).hexdigest()}
             for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'kernel.config']}

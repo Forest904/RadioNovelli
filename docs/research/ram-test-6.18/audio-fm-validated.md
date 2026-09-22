@@ -183,12 +183,45 @@ nessun lettore UART, tinycap o probe residuo
 tainted=0
 ```
 
+## Uscita cuffie verificata
+
+Il 22 settembre 2026 il jack e stato collaudato dalla baseline ram6b con `headphone-jack-test.sh`:
+
+- raw `15/31`, 303.424 frame e 6,323 s per canale, due passaggi uditi L/R;
+- sull'unita osservata i percorsi diretti sono invertiti al jack: il comando fisico `left` usa PCM/right e `Right HP Mixer Right DAC`, mentre `right` usa PCM/left e `Left HP Mixer Left DAC`;
+- per T4B analogico servono anche `Left/Right HP Output Mixer Switch`, oltre a INB1/INB2; senza questi gate l'uscita resta muta;
+- a volume T4B 2, INB1/INB2 produssero 240.640 frame in 5,014 s, mean absolute `1634,77/1626,29`, e il fruscio fu udito in cuffia. La stazione non fu identificata: nella posizione di prova 98,7 MHz aveva strength 0 e il seek si fermo a 101,7 MHz con strength 19.
+
+Il contatto meccanico RN_CB arriva a `JACK_SENSE_OLD`, non a `JACKSNS`; quest'ultimo e collegato alla linea MIC tramite R647. Coerentemente, JKSNS rimase `0` sia a jack rimosso sia inserito: la presenza non e qualificata e non va usata come gate.
+
+Dopo la modifica, gli speaker interni furono riascoltati separatamente a raw 16, sinistro poi destro. Il cleanup finale lascio mixer e GPIO spenti, un solo `boardctl`, nessun processo UART/audio residuo, soli filesystem RAM/virtuali e `tainted=0`.
+
+Artefatto locale: `firmware/ram-test-6.18/artifacts-ram6e3-headphone-jack-final/`. zImage `edfae9be...` (CRC `4d091906`), initramfs `63938c09...` (CRC `7f226ffe`), DTB golden `8206e24c...` (CRC `7894ba43`).
+
+## Microfono sospeso
+
+Il 22 settembre 2026 MIC2/J19 e stato provato a 48 kHz stereo, MICBIAS 2,2 V, preamplificatore 0 dB e PGA +9 dB. La capture RAM di 8 s produsse 385.024 frame, ma la voce non fu riconoscibile ne in cuffia ne riproducendo sul PC il WAV trasferito con SHA-256 coincidente. Il segnale era polarizzato (`min -13752`, `max 0`, mean absolute `4005,79`), quindi non qualifica un microfono funzionante.
+
+La popolazione di J19 non e confermata. Il risultato resta inconcludente, non una regressione software: ripetere con un microfono noto su J19 oppure con headset/microfono compatibile sul jack. Cleanup verificato con MICBIAS, ADC e cuffie spenti, nessun processo audio residuo e `tainted=0`.
+
+Artefatto locale: `firmware/ram-test-6.18/artifacts-ram6f-microphone/`. Campione ed evidenza: `firmware/evidence/serial/2026-09-22T-microphone-bringup/`.
+
+## Speaker esterni verificati
+
+Il 22 settembre 2026 le uscite esterne furono collaudate separatamente a raw `12/31` con `speaker-scale-test.sh`: 303.424 frame e 6,323 s per canale. `speaker_l=1` commuto RL2 verso J34 e fu udita soltanto la scala sinistra; dopo il cleanup, `speaker_r=1` commuto RL1 verso J33 e fu udita bene soltanto la scala destra.
+
+Ogni passaggio uso la sequenza power/fault/unmute validata e il cleanup inverso. Alla fine: relè a 0, amplificatore spento e in mute, mixer speaker spenti, volume 0, un solo `boardctl`, nessun processo audio residuo e `tainted=0`.
+
+Artefatto locale: `firmware/ram-test-6.18/artifacts-ram6g-audio-endpoints/`. zImage `a8be93b7...` (CRC `a924b8bb`), initramfs `67aa4460...` (CRC `fb5b9ce8`), DTB golden `8206e24c...` (CRC `7894ba43`). Evidenza live: `firmware/evidence/serial/2026-09-22T-microphone-pc-playback-reconnect/`.
+
 ## Evidenze conservate
 
 - `firmware/evidence/serial/2026-09-16-lr-scale-audiofix2/`
 - `firmware/evidence/serial/2026-09-17T-ram6-time32-capture/`
 - `firmware/evidence/serial/2026-09-17T15-16-00-coldboot-final-radio/`
+- `firmware/evidence/serial/2026-09-22T10-42-16-headphone-jack-reconnect/`
+- `firmware/evidence/serial/2026-09-22T-microphone-bringup/`
+- `firmware/evidence/serial/2026-09-22T-microphone-pc-playback-reconnect/`
 - `firmware/evidence/serial/SHA256SUMS.txt`
 - schema RN_BOARD V4, `hardware/10. Board/10.4 rn_board.pdf`, pp. 16-18 e 24
 - strumenti riproducibili in `tools/ram-test-6.18/`
-

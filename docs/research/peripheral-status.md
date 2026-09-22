@@ -7,9 +7,10 @@ Questa e l'unica matrice di avanzamento. `Verificato` significa prova live del p
 | console J62/UART4 | verificato | U-Boot e shell Linux interattivi a 115200 8N1 | nessuno |
 | boot RAM | verificato | kernel/initramfs/DTB trasferiti e CRC controllati da POR | mantenere non persistente |
 | eMMC | identificata, non collaudata nel nuovo stack | `8GSD4R`, circa 7,28 GiB | lettura controllata solo quando necessaria |
-| MAX98089 | verificato nel percorso testato | card ALSA, playback e capture 48 kHz | cuffie, microfoni e route restanti |
+| MAX98089 | verificato nei percorsi testati | card ALSA, playback/capture 48 kHz e uscita cuffie L/R | microfoni e route restanti |
 | TPA3116D2 | verificato nel percorso speaker | sequenza power/fault/unmute e cleanup ripetibili | qualifica potenza/distorsione solo con strumenti |
 | speaker interni L/R | verificato | sette toni separati 220-1760 Hz e FM udibile | separazione stereo con sorgente adatta |
+| speaker esterni L/R | verificati | scale separate 220-1760 Hz a raw 12; RL2/J34 sinistro e RL1/J33 destro | nessuno |
 | antenna e T4B FM | verificato funzionalmente | 78 seek, 87,6-107,4 MHz, cold boot e ascolto | eventuale qualifica RF strumentale |
 | RDS | verificato limitatamente | PI `0x5201`, `R1`, testo coerente a 87,6 MHz | almeno due stazioni con PI same-tune |
 | DAB controllo/scansione | verificato come interfaccia | ClearDB, AutoSearch 0..40, polling e Stop | riferimento RF DAB indipendente |
@@ -22,8 +23,8 @@ Questa e l'unica matrice di avanzamento. `Verificato` significa prova live del p
 | microSD | storico soltanto | funzionava nel sistema originale | enumerazione USB e lettura di media test |
 | CD/DVD | storico soltanto | funzionava nel sistema originale | power USB, enumerazione e lettura disco |
 | camera | storico soltanto | funzionava nel sistema originale; modello non identificato | identificazione sensore e capture |
-| microfoni | non verificati | connettori e route di schema | capture separata a guadagno prudente |
-| cuffie | non verificate | jack RN_CB e route codec di schema | detect e playback a basso livello |
+| microfoni | sospesi, non verificati | MIC2 acquisisce un WAV ma senza voce riconoscibile; popolazione di J19 non confermata | ripetere con microfono noto su J19 o headset/microfono compatibile sul jack |
+| cuffie | verificate | scale L/R ripetute a raw 15 e percorso T4B INB1/INB2 udibile; cleanup `tainted=0` | jack detect non qualificabile: il contatto RN_CB termina su `JACK_SENSE_OLD`, separato da `JACKSNS` |
 | manopole/pulsanti | parziale | power-off lungo osservato | eventi GPIO/encoder e debounce |
 | LED/PCA9685 | design confermato | indirizzo previsto `0x60`; vecchio DT usava `0x70` | probe e singolo canale a duty basso |
 | RTC PCF85063 | driver-bound | comunicazione, power-loss segnalato | batteria e retention |
