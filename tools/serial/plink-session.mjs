@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, createWriteStream, mkdirSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { basename, dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 const [sessionDirArg, port = "COM8", ...options] = process.argv.slice(2);
@@ -38,6 +39,7 @@ let rxQueue = Buffer.alloc(0);
 let waiter = null;
 let autobootArmed = armAutobootAtStart;
 let textTail = "";
+let serialCapture = null;
 
 if (autobootArmed) {
   event({ event: "autoboot-stop-armed", source: "command-line" });
@@ -59,7 +61,7 @@ function feedWaiter() {
 plink.stdout.on("data", (chunk) => {
   raw.write(chunk);
   readable.write(chunk.toString("utf8"));
-  process.stdout.write(chunk);
+  if (!serialCapture?.mute) process.stdout.write(chunk);
   textTail = (textTail + chunk.toString("latin1")).slice(-512);
   if (autobootArmed && textTail.includes("Hit any key to stop autoboot")) {
     autobootArmed = false;
@@ -70,6 +72,21 @@ plink.stdout.on("data", (chunk) => {
   rxQueue = Buffer.concat([rxQueue, chunk]);
   if (rxQueue.length > 65536) rxQueue = rxQueue.subarray(rxQueue.length - 65536);
   feedWaiter();
+  if (serialCapture) {
+    serialCapture.text += chunk.toString("ascii");
+    const endAt = serialCapture.text.indexOf(serialCapture.endMarker);
+    if (endAt >= 0) {
+      const active = serialCapture;
+      serialCapture = null;
+      clearTimeout(active.timer);
+      active.resolve(active.text.slice(0, endAt + active.endMarker.length));
+    } else if (serialCapture.text.length > serialCapture.maxBytes) {
+      const active = serialCapture;
+      serialCapture = null;
+      clearTimeout(active.timer);
+      active.reject(new Error("serial capture exceeded size limit"));
+    }
+  }
 });
 plink.stderr.on("data", (chunk) => {
   stderr.write(chunk);
@@ -93,6 +110,57 @@ function waitByte(bytes, timeoutMs, label) {
 
 function delay(timeoutMs) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, timeoutMs));
+}
+
+function captureUntil(endMarker, timeoutMs, maxBytes) {
+  if (serialCapture) throw new Error("internal error: overlapping serial capture");
+  return new Promise((resolvePromise, reject) => {
+    serialCapture = {
+      text: "", endMarker, maxBytes, mute: true,
+      resolve: resolvePromise, reject,
+      timer: setTimeout(() => {
+        serialCapture = null;
+        reject(new Error(`timeout waiting for ${endMarker}`));
+      }, timeoutMs),
+    };
+  });
+}
+
+async function captureCdda(command) {
+  const device = command.device || "/dev/sr0";
+  const track = Number(command.track ?? 2);
+  const seconds = Number(command.seconds ?? 2);
+  if (!/^\/dev\/sr[0-9]+$/.test(device) || !Number.isInteger(track) || track < 1 ||
+      !Number.isInteger(seconds) || seconds < 1 || seconds > 5 || !command.output) {
+    throw new Error("capture-cdda requires device /dev/srN, positive track, seconds 1..5, and output");
+  }
+  const token = randomBytes(8).toString("hex");
+  const endMarker = `CDDA_EXPORT_END ${token}`;
+  const pending = captureUntil(endMarker, 180000, 2000000);
+  const shell = `cd-audio-export.sh ${device} ${track} ${seconds} ${token}\r`;
+  event({ event: "cdda-capture-start", device, track, seconds, token });
+  plink.stdin.write(Buffer.from(shell, "ascii"));
+  const captured = await pending;
+  const begin = new RegExp(`CDDA_EXPORT_BEGIN ${token} bytes=(\\d+) sha256=([0-9a-f]{64})\\r?\\n`);
+  const match = captured.match(begin);
+  if (!match) throw new Error("CDDA export begin marker missing");
+  const payloadStart = match.index + match[0].length;
+  const payloadEnd = captured.indexOf(endMarker, payloadStart);
+  const encoded = captured.slice(payloadStart, payloadEnd).replace(/\s/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))
+    throw new Error("CDDA export contains non-base64 serial data");
+  const wav = Buffer.from(encoded, "base64");
+  const expectedBytes = Number(match[1]);
+  const expectedHash = match[2];
+  const actualHash = createHash("sha256").update(wav).digest("hex");
+  if (wav.length !== expectedBytes || actualHash !== expectedHash)
+    throw new Error(`CDDA host verification failed bytes=${wav.length}/${expectedBytes} sha256=${actualHash}/${expectedHash}`);
+  const output = resolve(command.output);
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, wav);
+  plink.stdin.write(Buffer.from("touch /run/cdda-host-copy.ok\r", "ascii"));
+  event({ event: "cdda-capture-complete", output, bytes: wav.length, sha256: actualHash });
+  process.stderr.write(`[local] CDDA WAV saved: ${output} (${wav.length} bytes, sha256=${actualHash})\n`);
 }
 
 function crc16(data) {
@@ -188,6 +256,8 @@ rl.on("line", (line) => {
     } else if (command.op === "ymodem") {
       if (!command.address) throw new Error("ymodem requires an address");
       await sendYmodem(resolve(command.file), command.address);
+    } else if (command.op === "capture-cdda") {
+      await captureCdda(command);
     } else if (command.op === "close") {
       plink.stdin.end();
     } else {
@@ -200,6 +270,12 @@ rl.on("line", (line) => {
 });
 
 plink.on("exit", (code) => {
+  if (serialCapture) {
+    const active = serialCapture;
+    serialCapture = null;
+    clearTimeout(active.timer);
+    active.reject(new Error(`Plink exited during serial capture with code ${code}`));
+  }
   event({ event: "plink-exit", code });
   process.stderr.write(`[local] Plink exited with code ${code}\n`);
   raw.end(); readable.end(); stderr.end();

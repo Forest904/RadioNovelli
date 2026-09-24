@@ -5,6 +5,7 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Audio, FM e speaker](audio-fm-validated.md)
 - [Wi-Fi e rete](wifi-network-validated.md)
 - [Display, touch e controlli](display-touch-controls-validated.md)
+- [Storage e media: stato CD/DVD](storage-media-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 ## Contratto comune
@@ -33,11 +34,18 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram6b | audio/FM/speaker | `d1a63470` | `8a539637` | `7894ba43` |
 | ram7 | Wi-Fi/rete | `eda91637` | `54893735` | `fbbad7e4` |
 | ram10 | display/touch/controlli | `f199f36e` | `770dfaf1` | `f38846c2` |
+| ram11l | lettore ottico/CD audio | `d3c968e3` | `47540792` | `6cd8161d` |
 
 Per ram10 il comando verificato e:
 
 ```text
 bootz 0x12000000 0x12c00000:0x004d231a 0x18000000
+```
+
+Per ram11l il comando verificato e:
+
+```text
+bootz 0x12000000 0x12c00000:0x005a7e49 0x18000000
 ```
 
 Hash, procedure, limiti e catture sono nei documenti del modulo corrispondente.
@@ -48,7 +56,7 @@ L'indice operativo dei sorgenti e in `tools/ram-test-6.18/README.md`. La
 directory `common/` contiene build kernel/DTB, configurazione, DTS, initramfs,
 packaging e `boardctl`; le patch, le utility e gli script di collaudo sono
 separati nelle directory `audio-fm/`, `wifi-network/`,
-`display-touch-controls/` e `dab/`.
+`display-touch-controls/`, `storage-media/` e `dab/`.
 
 Usare `RADIONOVELLI_BUILD_ROOT` per indicare il workspace Linux. Firmware, build, log e materiale riservato restano sotto `firmware/`.
 

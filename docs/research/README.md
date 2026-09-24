@@ -2,7 +2,9 @@
 
 ## Stato corrente
 
-La radio puo avviare Linux 6.18 interamente in RAM. Sono verificati live console, timer, GPIO di board, audio/FM, Wi-Fi/rete e il Modulo 3 display/touch/controlli.
+La radio puo avviare Linux 6.18 interamente in RAM. Sono verificati live
+console, timer, GPIO di board, audio/FM, Wi-Fi/rete, il Modulo 3
+display/touch/controlli e il percorso CD audio del lettore ottico J8.
 
 La baseline da proteggere e:
 
@@ -25,6 +27,7 @@ Documenti operativi per modulo:
 - [Audio, FM e speaker](ram-test-6.18/audio-fm-validated.md)
 - [Wi-Fi e rete](ram-test-6.18/wifi-network-validated.md)
 - [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
+- [Storage e media](ram-test-6.18/storage-media-status.md)
 - [DAB](ram-test-6.18/dab-status.md)
 
 ## Autorita delle fonti

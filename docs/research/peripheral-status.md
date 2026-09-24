@@ -26,7 +26,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | LED manopole | verificati | I2C3 `0x60` -> PCA9685 canale 0 -> entrambi gli anelli -> OE/registri ripristinati | altri canali/colori quando richiesti dalla UI |
 | Bluetooth/BLE | non verificato | hardware e firmware storico identificati | UART/reset, HCI, scan e audio |
 | microSD | storico | funzionava nel sistema originale | power, enumerazione e lettura |
-| CD/DVD | storico | funzionava nel sistema originale | power USB, enumerazione e lettura |
+| lettore CD-RW/DVD-RW J8 | verificato per CD audio | BOM: `CyberNova rwDVD-drive`; unita osservata: bridge Initio `13fd:1140`, `MATSHITA DVD-RAM UJ-85JS FWR7`, `/dev/sr0`. Da cold boot RAM sono verificati identita, media/TOC, lettura CD-DA, eject/reinserimento, WAV ascoltato sul PC, preflight con amplificatore spento e musica corretta su entrambi gli speaker a volume 6/31; cleanup completo e `tainted=0` | lettura DVD dati, masterizzazione CD/DVD e DVD-Video non ancora verificati; [stato e procedura congelata](ram-test-6.18/storage-media-status.md) |
 | camera | storico | funzionava nel sistema originale; sensore non identificato | identificazione e frame |
 | RTC PCF85063 | driver-bound | bus e driver comunicano; power-loss segnalato | batteria e retention |
 | INA226 3,3/5 V | verificato limitatamente | letture circa 3,2825 V e 5,0125 V | confronto con multimetro |
@@ -39,6 +39,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 - [Audio, FM e speaker](ram-test-6.18/audio-fm-validated.md)
 - [Wi-Fi e rete](ram-test-6.18/wifi-network-validated.md)
 - [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
+- [Storage e media](ram-test-6.18/storage-media-status.md)
 - [DAB](ram-test-6.18/dab-status.md)
 
 La golden baseline audio/FM non va retrocessa per periferiche ancora aperte. Aggiornare questa matrice solo dopo un risultato live osservabile e ripetibile.

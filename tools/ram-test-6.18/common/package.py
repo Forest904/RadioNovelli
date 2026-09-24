@@ -13,7 +13,14 @@ p.add_argument('--build', type=pathlib.Path, required=True)
 p.add_argument('--output', type=pathlib.Path, required=True)
 p.add_argument('--extras', type=pathlib.Path)
 a = p.parse_args()
-assert hashlib.sha256(a.rescue.read_bytes()).hexdigest() == '709ba0290fba022e7590c6ab4ddaac3dcc05e1213586add62ff6189f96a4f400'
+base_hash = hashlib.sha256(a.rescue.read_bytes()).hexdigest()
+# Accept either the original, audited rescue archive or the byte-identified
+# ram11i derivative.  Only the four entries listed below are imported, so the
+# latter is a reproducible base when the original extraction is offline.
+assert base_hash in {
+    '709ba0290fba022e7590c6ab4ddaac3dcc05e1213586add62ff6189f96a4f400',
+    'b694bafbef08db2b1c4a1da19fee0b35e31bc220e97699fcd5fd605ce54b4f0a',
+}
 data = gzip.decompress(a.rescue.read_bytes())
 pos = 0
 original = {}
@@ -54,6 +61,10 @@ for ko in sorted(a.build.glob('drivers/net/wireless/ti/**/*.ko')):
 if a.extras:
     for entry in sorted(a.extras.rglob('*')):
         name = entry.relative_to(a.extras).as_posix()
+        # /init is authoritative above: extras may carry a module-local copy,
+        # but appending it again would replace its executable mode in the cpio.
+        if name == 'init':
+            continue
         if entry.is_dir():
             if name not in ['usr', 'usr/bin', 'lib']:
                 add(name, stat.S_IFDIR | 0o755)

@@ -19,6 +19,7 @@ Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verifi
 | 1. Audio/FM | verificato, salvo microfoni | T4B UART5 PIO -> FM -> MAX98089 -> amplificatore/cuffie/speaker; [procedura](ram-test-6.18/audio-fm-validated.md) |
 | 2. Wi-Fi/rete | verificato | WL1837 SDIO -> `wl18xx` -> WPA2/DHCP/DNS/IP/HTTP; [procedura](ram-test-6.18/wifi-network-validated.md) |
 | 3. Display/touch/controlli | verificato | LVDS 1024x600, backlight regolabile, touch a cinque punti, encoder, power/mute e anelli LED; [procedura](ram-test-6.18/display-touch-controls-validated.md) |
+| 4a. Lettore ottico: CD audio | verificato | J8/Initio `13fd:1140`/`MATSHITA DVD-RAM UJ-85JS FWR7` -> CD-DA 44,1 kHz S16_LE -> MAX98089 -> TPA3116D2 -> entrambi gli speaker; volume 6/31, export WAV e cleanup qualificati; [procedura](ram-test-6.18/storage-media-status.md) |
 
 Limiti accettati del Modulo 3: il backlight resta al minimo finche la radio e alimentata; orientamento UI e canali/colori LED aggiuntivi appartengono all'integrazione applicativa.
 
@@ -27,10 +28,14 @@ Limiti accettati del Modulo 3: il backlight resta al minimo finche la radio e al
 ### 4. Storage e media
 
 - microSD: power, enumerazione e lettura di un supporto di test;
-- CD/DVD: power USB, enumerazione e lettura;
+- lettore ottico: il percorso CD audio e chiuso. Restano lettura DVD dati
+  ISO9660/UDF, masterizzazione CD/DVD e, solo dopo la lettura dati, DVD-Video
+  sul display. Non estendere a queste funzioni la qualifica CD-DA; vedere
+  [stato e procedura congelata](ram-test-6.18/storage-media-status.md);
 - eMMC fuori dal percorso finche non viene approvata una fase persistente.
 
-Criterio: supporto esterno leggibile da cold boot RAM, cleanup senza scritture interne.
+Criterio residuo: microSD e DVD dati leggibili da cold boot RAM, con cleanup e
+senza scritture interne. Il sottopercorso CD audio soddisfa gia questo gate.
 
 ### 5. Bluetooth
 

@@ -22,6 +22,16 @@ static struct control lines[] = {
     {"dab_enable", "20a0000.gpio", 5, 0, -1},
     {"dab_power", "20a0000.gpio", 25, 0, -1},
     {"dab_reset_n", "20b4000.gpio", 12, 1, -1},
+    /* Hub RESET_N GPIOs are controller supplies in DT so they are released
+     * before EHCI probe and returned low when the controllers are unbound.
+     * boardctl retains only the common downstream 5 V gate.
+     */
+    {"usb_5v_enable", "209c000.gpio", 28, 1, -1},
+    /* Carrier sheet 9: active-high DVD_EN; low removes USB1_VBUS.  Exact
+     * vendor U-Boot sequence drives legacy GPIO 38 = GPIO2_IO06 low before
+     * printing "DVD_EN: DISABLE".
+     */
+    {"dvd_power", "20a0000.gpio", 6, 0, -1},
     /* PCA9685 OE is active-low: physical high keeps every LED output off. */
     {"pca_oe", "20ac000.gpio", 5, 1, -1},
 };

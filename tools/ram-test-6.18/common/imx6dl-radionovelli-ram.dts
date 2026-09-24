@@ -7,7 +7,7 @@
 #include <dt-bindings/interrupt-controller/irq.h>
 
 / {
-	model = "RadioNovelli i.MX6DL RAM module 3 integrated investigation";
+	model = "RadioNovelli i.MX6DL RAM module 4 optical investigation";
 	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
 	chosen { stdout-path = "serial3:115200n8"; };
 	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
@@ -86,6 +86,83 @@
 			debounce-interval = <10>;
 		};
 	};
+
+	/* Carrier sheet 21: GPIO4_IO28 drives Q42/Q41 and enables the
+	 * TPS62260 that supplies the shared 1.8 V core/PLL rail of U13 and U19.
+	 * Both hubs remained invisible until this line was asserted live.  Keep
+	 * the rail switchable so controller unbind during cleanup can remove it.
+	 */
+	usb_hubs_1v8: regulator-radio4g-usb-hubs-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "radio4g_usb_hubs_1v8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_usb_hubs_1v8>;
+		gpio = <&gpio4 28 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		/* TPS62260 typical start-up to 95% is 500 us. */
+		startup-delay-us = <1000>;
+	};
+
+	/* The rescue DT that enumerates both on-board USB2514B hubs models each
+	 * active-high hub RESET_N as a controller supply.  This makes reset release
+	 * precede EHCI probe, unlike the failed userspace-after-probe sequence.
+	 * Do not mark these always-on: unbinding the controller during cleanup must
+	 * be able to assert reset again.
+	 */
+	usb_u13_reset_n: regulator-radio4g-usb-u13-resetn {
+		compatible = "regulator-fixed";
+		regulator-name = "radio4g_usb_resetn_u13";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio6 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		startup-delay-us = <10000>;
+		vin-supply = <&usb_hubs_1v8>;
+	};
+
+	usb_u19_reset_n: regulator-radio4g-usb-u19-resetn {
+		compatible = "regulator-fixed";
+		regulator-name = "radio4g_usb_resetn_u19";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio5 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		startup-delay-us = <10000>;
+		vin-supply = <&usb_hubs_1v8>;
+	};
+};
+
+/* Rescue DT observation: 2184000.usb consumes the U13 RESET_N regulator.
+ * Apply the same ordering and symmetrically bind U19 RESET_N to 2184200.usb.
+ * Optical-drive VBUS remains off until userspace asks.
+ */
+&usbotg {
+	dr_mode = "host";
+	disable-over-current;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_usbotg_rescue>;
+	vbus-supply = <&usb_u13_reset_n>;
+	status = "okay";
+};
+
+&usbphy1 {
+	status = "okay";
+};
+
+&usbh1 {
+	dr_mode = "host";
+	disable-over-current;
+	vbus-supply = <&usb_u19_reset_n>;
+	status = "okay";
+};
+
+&usbphy2 {
+	status = "okay";
 };
 
 /* Preserve UART numbering from the SoC include: UART4 is serial3. */
@@ -218,7 +295,7 @@
 &iomuxc {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_translator &pinctrl_test_controls
-		     &pinctrl_module3_safety>;
+		     &pinctrl_module3_safety &pinctrl_storage_safety>;
 	pinctrl_audio: audiogrp { fsl,pins = <
 		MX6QDL_PAD_DISP0_DAT23__AUD4_RXD 0x130b0
 		MX6QDL_PAD_DISP0_DAT21__AUD4_TXD 0x110b0
@@ -274,6 +351,31 @@
 	/* PCA9685 OE is active-low. boardctl claims GPIO5_IO05 high at boot. */
 	pinctrl_module3_safety: module3safetygrp { fsl,pins = <
 		MX6QDL_PAD_DISP0_DAT11__GPIO5_IO05 0x80000000
+	>; };
+	/* Carrier sheets 5/9 and the exact vendor U-Boot d455535600 sequence:
+	 * GPIO1_IO28 enables 5V_USB; GPIO6_IO08 and GPIO5_IO08 deassert the
+	 * USB_HOST and USB_OTG hub resets; and
+	 * legacy GPIO 38 (GPIO2_IO06) is active-high DVD_EN.  Keep only the
+	 * drive-specific enable low until the explicit optical probe.  Match the
+	 * observed rescue DT pad controls for the two hub resets and DVD_EN.
+	 */
+	pinctrl_storage_safety: storagesafetygrp { fsl,pins = <
+		MX6QDL_PAD_ENET_TX_EN__GPIO1_IO28 0x130b0
+		MX6QDL_PAD_NANDF_ALE__GPIO6_IO08 0x80000000
+		MX6QDL_PAD_DISP0_DAT14__GPIO5_IO08 0x80000000
+		MX6QDL_PAD_NANDF_D6__GPIO2_IO06 0x3000
+	>; };
+	/* Exact mux/pad tuple observed in the rescue DT and confirmed live. */
+	pinctrl_usb_hubs_1v8: usbhubs1v8grp { fsl,pins = <
+		MX6QDL_PAD_DISP0_DAT7__GPIO4_IO28 0x80000000
+	>; };
+	/* Exact mux and pad-control tuples observed in /boot/rescue.dtb on the
+	 * same unit.  USB_OTG_PWR was absent from RAM11h and is the discriminating
+	 * controller-side difference for the U13/J8 path.
+	 */
+	pinctrl_usbotg_rescue: usbotgrescuegrp { fsl,pins = <
+		MX6QDL_PAD_ENET_RX_ER__USB_OTG_ID 0x17059
+		MX6QDL_PAD_EIM_D22__USB_OTG_PWR 0x17059
 	>; };
 	pinctrl_translator: translatorgrp { fsl,pins = <MX6QDL_PAD_EIM_BCLK__GPIO6_IO31 0x17059>; };
 	pinctrl_wifi_enable: wifiengrp { fsl,pins = <MX6QDL_PAD_EIM_A18__GPIO2_IO20 0x17059>; };
