@@ -6,6 +6,7 @@ import json
 import pathlib
 import stat
 import tarfile
+import zlib
 
 p = argparse.ArgumentParser()
 p.add_argument('--base', type=pathlib.Path, required=True)
@@ -78,6 +79,8 @@ if a.board_dtb:
 for name, source in kernel_sources.items():
     (a.output / name).write_bytes(source.read_bytes())
 manifest = {name: {'bytes': (a.output / name).stat().st_size,
+                   'boot_size': f'0x{(a.output / name).stat().st_size:08x}',
+                   'uboot_crc32': f'{zlib.crc32((a.output / name).read_bytes()):08x}',
                    'sha256': hashlib.sha256((a.output / name).read_bytes()).hexdigest()}
             for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'kernel.config']}
 (a.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')

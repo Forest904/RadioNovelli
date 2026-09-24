@@ -15,13 +15,17 @@ python3 "$MODULE3/patch-display.py" "$SRC"
 python3 "$MODULE3/patch-touch.py" "$SRC"
 cp "$COMMON/imx6dl-radionovelli-ram.dts" "$SRC/arch/arm/boot/dts/nxp/imx/"
 if [[ -n ${RADIONOVELLI_BASE_CONFIG:-} ]]; then
-    cp "$RADIONOVELLI_BASE_CONFIG" "$OUT/.config"
+    # Preserve the qualified configuration while still applying and checking
+    # explicit requirements added by the current module.
+    cp "$RADIONOVELLI_BASE_CONFIG" "$OUT/.config.radio4g-base"
+    "$SRC/scripts/kconfig/merge_config.sh" -m -O "$OUT" \
+        "$OUT/.config.radio4g-base" "$COMMON/kernel.fragment"
     make -C "$SRC" O="$OUT" olddefconfig
 else
     make -C "$SRC" O="$OUT" KCONFIG_ALLCONFIG="$COMMON/kernel.fragment" allnoconfig
-    # allnoconfig can disable SoC driver defaults: verify every requested y/m.
-    while IFS= read -r setting; do
-        grep -Fxq "$setting" "$OUT/.config" || { echo "Missing required setting $setting" >&2; exit 1; }
-    done < <(grep -E '^CONFIG_[A-Z0-9_]+=[ym]$' "$COMMON/kernel.fragment")
 fi
+# Kconfig dependencies can disable requested symbols in either build path.
+while IFS= read -r setting; do
+    grep -Fxq "$setting" "$OUT/.config" || { echo "Missing required setting $setting" >&2; exit 1; }
+done < <(grep -E '^CONFIG_[A-Z0-9_]+=[ym]$' "$COMMON/kernel.fragment")
 make -C "$SRC" O="$OUT" -j"${JOBS:-12}" zImage nxp/imx/imx6dl-radionovelli-ram.dtb modules

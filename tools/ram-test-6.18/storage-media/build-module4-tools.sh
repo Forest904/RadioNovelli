@@ -16,8 +16,10 @@ arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static \
 arm-linux-gnueabihf-strip "$EXTRAS/usr/bin/boardctl"
 "$MEDIA/build-storage-tools.sh" "$EXTRAS"
 for script in optical-probe.sh optical-cleanup.sh cd-audio-export.sh \
-    cd-audio-approve.sh cd-audio-dry-run.sh cd-audio-play.sh dvd-read-test.sh; do
+    cd-audio-approve.sh cd-audio-dry-run.sh cd-audio-play.sh dvd-read-test.sh \
+    microsd-probe.sh microsd-read-test.sh microsd-cleanup.sh; do
 	install -m 0755 "$MEDIA/$script" "$EXTRAS/usr/bin/$script"
 done
 file "$EXTRAS/usr/bin/boardctl" "$EXTRAS/usr/bin/cd-audio-extract" \
-    "$EXTRAS/usr/bin/optical-control" "$EXTRAS/usr/bin/cd-audio-pcm"
+    "$EXTRAS/usr/bin/optical-control" "$EXTRAS/usr/bin/cd-audio-pcm" \
+    "$EXTRAS/usr/bin/block-readonly"

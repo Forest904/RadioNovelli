@@ -5,7 +5,7 @@ Clean engineering baseline for rebuilding the Radio4G software stack on Linux wh
 ## Repository contents
 
 - `hardware/` - original electrical, manufacturing and mechanical evidence. Internal names and layouts are unchanged.
-- `docs/research/` - five canonical project notes plus three Linux RAM bring-up notes.
+- `docs/research/` - canonical project notes and per-module Linux RAM procedures.
 - `docs/original-dvd-checksum.pdf` - retained provenance catalogue for the original archive.
 - `tools/` - reproducible RAM-image, diagnostic and serial-capture sources.
 - `firmware/` - local-only original firmware, RAM artifacts, selected raw evidence and vendor references; intentionally excluded from Git.

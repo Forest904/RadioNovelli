@@ -6,6 +6,7 @@ import json
 import pathlib
 import stat
 import tarfile
+import zlib
 
 p = argparse.ArgumentParser()
 p.add_argument('--rescue', type=pathlib.Path, required=True)
@@ -75,7 +76,11 @@ a.output.mkdir(parents=True, exist_ok=True)
 (a.output / 'initramfs.cpio.gz').write_bytes(gzip.compress(archive, compresslevel=9, mtime=0))
 for source, name in [(a.build / 'arch/arm/boot/zImage', 'zImage'), (a.build / 'arch/arm/boot/dts/nxp/imx/imx6dl-radionovelli-ram.dtb', 'board.dtb'), (a.build / '.config', 'kernel.config')]:
     (a.output / name).write_bytes(source.read_bytes())
-manifest = {name: {'bytes': (a.output / name).stat().st_size, 'sha256': hashlib.sha256((a.output / name).read_bytes()).hexdigest()} for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'kernel.config']}
+manifest = {name: {'bytes': (a.output / name).stat().st_size,
+                   'boot_size': f'0x{(a.output / name).stat().st_size:08x}',
+                   'uboot_crc32': f'{zlib.crc32((a.output / name).read_bytes()):08x}',
+                   'sha256': hashlib.sha256((a.output / name).read_bytes()).hexdigest()}
+            for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'kernel.config']}
 (a.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 with tarfile.open(a.output / 'payload.tar', 'w', format=tarfile.USTAR_FORMAT) as tf:
     for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'manifest.json']:

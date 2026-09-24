@@ -5,7 +5,7 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Audio, FM e speaker](audio-fm-validated.md)
 - [Wi-Fi e rete](wifi-network-validated.md)
 - [Display, touch e controlli](display-touch-controls-validated.md)
-- [Storage e media: stato CD/DVD](storage-media-status.md)
+- [Storage e media: microSD e CD audio](storage-media-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 ## Contratto comune
@@ -35,6 +35,7 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram7 | Wi-Fi/rete | `eda91637` | `54893735` | `fbbad7e4` |
 | ram10 | display/touch/controlli | `f199f36e` | `770dfaf1` | `f38846c2` |
 | ram11l | lettore ottico/CD audio | `d3c968e3` | `47540792` | `6cd8161d` |
+| ram12 | microSD read-only | `85be501c` | `1a105df3` | `9aa4e98e` |
 
 Per ram10 il comando verificato e:
 
@@ -47,6 +48,16 @@ Per ram11l il comando verificato e:
 ```text
 bootz 0x12000000 0x12c00000:0x005a7e49 0x18000000
 ```
+
+Per il boot live ram12 il comando verificato e:
+
+```text
+bootz 0x12000000 0x12c00000:0x005db7be 0x18000000
+```
+
+Il manifesto locale corrente di ram12 include due correzioni post-prova del
+solo harness (topologia USB e riconoscimento exFAT) verificate offline; il
+secondo boot e stato rinunciato esplicitamente dopo il POR in U-Boot.
 
 Hash, procedure, limiti e catture sono nei documenti del modulo corrispondente.
 

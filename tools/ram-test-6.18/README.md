@@ -10,7 +10,7 @@ I sorgenti sono separati per modulo. Build, output, firmware e catture non appar
 | `audio-fm/` | patch MAX98089/TinyALSA, utility PCM e test speaker/cuffie/microfono |
 | `wifi-network/` | build userspace/firmware Wi-Fi, probe, DHCP e cleanup |
 | `display-touch-controls/` | patch display/touch, pattern, input, backlight, PCA9685 e cleanup Modulo 3 |
-| `storage-media/` | power/probe/cleanup ottico, export WAV seriale e CD-DA fail-closed |
+| `storage-media/` | microSD read-only con doppio hash e cleanup; power/probe ottico, export WAV e CD-DA fail-closed |
 | `dab/` | sonda DAB manuale |
 
 ## Entry point
@@ -28,7 +28,7 @@ storage-media/build-module4-tools.sh
 `common/build.sh` applica le patch dei moduli e produce zImage, moduli e DTB integrato. I builder userspace compongono gli extras in ordine:
 
 ```text
-audio/FM -> Wi-Fi -> display -> Modulo 3
+audio/FM -> Wi-Fi -> display -> Modulo 3 -> storage/media
 ```
 
 ## Regole

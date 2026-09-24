@@ -7,7 +7,7 @@
 #include <dt-bindings/interrupt-controller/irq.h>
 
 / {
-	model = "RadioNovelli i.MX6DL RAM module 4 optical investigation";
+	model = "RadioNovelli i.MX6DL RAM module 4 storage investigation";
 	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
 	chosen { stdout-path = "serial3:115200n8"; };
 	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
@@ -280,6 +280,20 @@
 	wifi@2 { compatible = "ti,wl1837"; reg = <2>; interrupt-parent = <&gpio6>; interrupts = <11 IRQ_TYPE_LEVEL_HIGH>; };
 };
 
+/* Original production DT and the populated board use USDHC3 for the soldered
+ * 8-bit eMMC.  Expose it only to identify the internal device; the RAM test
+ * never mounts it.  Keep signaling at 3.3 V as in the original DT's
+ * voltage-ranges property, without inventing a controllable supply.
+ */
+&usdhc3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_usdhc3>;
+	bus-width = <8>;
+	non-removable;
+	no-1-8-v;
+	status = "okay";
+};
+
 /* The IRQ/UART level shifter bank is shared with Bluetooth, active-low OE.
  * RN_BOARD V4 sheet 20 routes its enable from EIM_BCLK/GPIO6_IO31.
  */
@@ -387,5 +401,17 @@
 		MX6QDL_PAD_SD1_DAT2__SD1_DATA2 0x17059
 		MX6QDL_PAD_SD1_DAT3__SD1_DATA3 0x17059
 		MX6QDL_PAD_NANDF_CS0__GPIO6_IO11 0x17059
+	>; };
+	pinctrl_usdhc3: usdhc3grp { fsl,pins = <
+		MX6QDL_PAD_SD3_CMD__SD3_CMD 0x17059
+		MX6QDL_PAD_SD3_CLK__SD3_CLK 0x10059
+		MX6QDL_PAD_SD3_DAT0__SD3_DATA0 0x17059
+		MX6QDL_PAD_SD3_DAT1__SD3_DATA1 0x17059
+		MX6QDL_PAD_SD3_DAT2__SD3_DATA2 0x17059
+		MX6QDL_PAD_SD3_DAT3__SD3_DATA3 0x17059
+		MX6QDL_PAD_SD3_DAT4__SD3_DATA4 0x17059
+		MX6QDL_PAD_SD3_DAT5__SD3_DATA5 0x17059
+		MX6QDL_PAD_SD3_DAT6__SD3_DATA6 0x17059
+		MX6QDL_PAD_SD3_DAT7__SD3_DATA7 0x17059
 	>; };
 };
