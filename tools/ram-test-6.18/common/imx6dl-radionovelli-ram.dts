@@ -7,7 +7,7 @@
 #include <dt-bindings/interrupt-controller/irq.h>
 
 / {
-	model = "RadioNovelli i.MX6DL RAM module 5 Bluetooth investigation";
+	model = "RadioNovelli i.MX6DL RAM integrated module 7 cellular investigation";
 	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
 	chosen { stdout-path = "serial3:115200n8"; };
 	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
@@ -315,7 +315,8 @@
 &iomuxc {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_bt_enable &pinctrl_test_controls
-		     &pinctrl_module3_safety &pinctrl_storage_safety>;
+		     &pinctrl_module3_safety &pinctrl_storage_safety
+		     &pinctrl_cellular_safety>;
 	pinctrl_audio: audiogrp { fsl,pins = <
 		MX6QDL_PAD_DISP0_DAT23__AUD4_RXD 0x130b0
 		MX6QDL_PAD_DISP0_DAT21__AUD4_TXD 0x110b0
@@ -394,6 +395,20 @@
 		MX6QDL_PAD_NANDF_ALE__GPIO6_IO08 0x80000000
 		MX6QDL_PAD_DISP0_DAT14__GPIO5_IO08 0x80000000
 		MX6QDL_PAD_NANDF_D6__GPIO2_IO06 0x3000
+	>; };
+	/* Production DT gsm_power mapping, decoded against its GPIO phandles:
+	 * GPIO4_IO31 = 3V8_EN, GPIO4_IO29 = LTE USB VBUS/power-save gate,
+	 * GPIO5_IO16 = ON_OFF translator, GPIO1_IO04 = HW_SHUTDOWN translator,
+	 * GPIO2_IO04 = active-low PWRMON/status input.  The first four remain
+	 * physical-low until boardctl receives an explicit command.  PWRMON has a
+	 * pull-up so an unpowered modem cannot be mistaken for powered-on.
+	 */
+	pinctrl_cellular_safety: cellularsafetygrp { fsl,pins = <
+		MX6QDL_PAD_DISP0_DAT10__GPIO4_IO31 0x130b0
+		MX6QDL_PAD_DISP0_DAT8__GPIO4_IO29 0x130b0
+		MX6QDL_PAD_DISP0_DAT22__GPIO5_IO16 0x130b0
+		MX6QDL_PAD_GPIO_4__GPIO1_IO04 0x130b0
+		MX6QDL_PAD_NANDF_D4__GPIO2_IO04 0x1b0b0
 	>; };
 	/* Exact mux/pad tuple observed in the rescue DT and confirmed live. */
 	pinctrl_usb_hubs_1v8: usbhubs1v8grp { fsl,pins = <

@@ -1,0 +1,3 @@
+# Deliberately empty global policy.  Module-7 passes every PPP option on the
+# command line so the RAM test cannot inherit a distribution's auth/route
+# defaults.

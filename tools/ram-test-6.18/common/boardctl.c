@@ -34,6 +34,15 @@ static struct control lines[] = {
     {"dvd_power", "20a0000.gpio", 6, 0, -1},
     /* PCA9685 OE is active-low: physical high keeps every LED output off. */
     {"pca_oe", "20ac000.gpio", 5, 1, -1},
+    /* Module 7 cellular controls.  The CPU-side translators assert the
+     * active-low Telit pulse inputs when the corresponding physical GPIOs
+     * are high.  Keep the rail, USB VBUS switch and pulse inputs inactive
+     * until the explicit cellular harness is invoked.
+     */
+    {"cellular_3v8", "20a8000.gpio", 31, 0, -1},
+    {"cellular_usb_vbus", "20a8000.gpio", 29, 0, -1},
+    {"cellular_on_off", "20ac000.gpio", 16, 0, -1},
+    {"cellular_hw_shutdown", "209c000.gpio", 4, 0, -1},
 };
 
 static int chip_open(const char *label)

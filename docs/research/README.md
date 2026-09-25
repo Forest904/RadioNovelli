@@ -30,6 +30,7 @@ Documenti operativi per modulo:
 - [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
 - [Storage e media](ram-test-6.18/storage-media-status.md)
 - [Bluetooth](ram-test-6.18/bluetooth-status.md)
+- [Cellulare LTE](ram-test-6.18/cellular-status.md)
 - [DAB](ram-test-6.18/dab-status.md)
 
 ## Autorita delle fonti

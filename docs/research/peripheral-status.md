@@ -31,7 +31,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | RTC PCF85063 | driver-bound | bus e driver comunicano; power-loss segnalato | batteria e retention |
 | INA226 3,3/5 V | verificato limitatamente | letture circa 3,2825 V e 5,0125 V | confronto con multimetro |
 | LTC2944 batteria | design confermato | bus/indirizzo da schema | scaling, sense resistor e letture live |
-| modem Telit | non verificato | hardware e SIM path da schema | power sicuro, identita USB/UART, SIM e rete |
+| modem Telit | candidata RAM progettata, non verificata live | LE910-EU V2, U19 porta 3, SIM J9, GPIO e percorso Android AT/PPP ricostruiti offline | cold boot ram14: PWRMON, USB/AT, SIM/PIN, registrazione, PPP/IP/DNS/HTTP, cleanup e regressioni; [ricerca e procedura](ram-test-6.18/cellular-status.md) |
 | Ethernet | porta assente | MAC presente, nessun MagJack/carrier | adattatore USB-Ethernet |
 
 ## Documenti operativi
@@ -41,6 +41,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 - [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
 - [Storage e media](ram-test-6.18/storage-media-status.md)
 - [Bluetooth](ram-test-6.18/bluetooth-status.md)
+- [Cellulare LTE](ram-test-6.18/cellular-status.md)
 - [DAB](ram-test-6.18/dab-status.md)
 
 La golden baseline audio/FM non va retrocessa per periferiche ancora aperte. Aggiornare questa matrice solo dopo un risultato live osservabile e ripetibile.

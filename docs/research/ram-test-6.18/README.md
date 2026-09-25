@@ -7,6 +7,7 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Display, touch e controlli](display-touch-controls-validated.md)
 - [Storage e media: microSD e CD audio](storage-media-status.md)
 - [Bluetooth: ricerca e piano di collaudo](bluetooth-status.md)
+- [Cellulare LTE: ricerca e piano di collaudo](cellular-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 ## Contratto comune
@@ -68,7 +69,7 @@ L'indice operativo dei sorgenti e in `tools/ram-test-6.18/README.md`. La
 directory `common/` contiene build kernel/DTB, configurazione, DTS, initramfs,
 packaging e `boardctl`; le patch, le utility e gli script di collaudo sono
 separati nelle directory `audio-fm/`, `wifi-network/`,
-`display-touch-controls/`, `storage-media/` e `dab/`.
+`display-touch-controls/`, `storage-media/`, `bluetooth/`, `cellular/` e `dab/`.
 
 Usare `RADIONOVELLI_BUILD_ROOT` per indicare il workspace Linux. Firmware, build, log e materiale riservato restano sotto `firmware/`.
 

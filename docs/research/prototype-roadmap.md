@@ -51,7 +51,10 @@ Criterio: dati coerenti e ripetibili, distinguendo driver-bound da funzione veri
 - identita USB/UART e SIM detect;
 - registrazione rete e dati con SIM di test.
 
-Criterio: modem identificato, collegato e riportato in stato sicuro.
+Candidata ram14 progettata offline: GPIO da DT Android di produzione, USB
+CDC-ACM/option, AT, PIN senza persistenza, PPP sul contesto 3 e cleanup
+fail-closed. Criterio: modem identificato, collegato con IP/DNS/HTTP realmente
+instradati su `ppp0` e riportato in stato sicuro; [ricerca e procedura](ram-test-6.18/cellular-status.md).
 
 ### 8. DAB
 

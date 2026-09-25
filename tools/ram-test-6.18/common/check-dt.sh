@@ -23,3 +23,11 @@ test "$(fdtget -t s "$DTB" "$BT" compatible)" = ti,wl1837-st
 test "$(fdtget -t u "$DTB" "$BT" max-speed)" = 3000000
 test "$(fdtget -t x "$DTB" "$UART3_PINS" fsl,pins)" = \
 	'160 530 0 2 0 1b0b1 180 550 908 4 2 1b0b1 168 538 0 2 0 1b0b1 164 534 90c 2 0 1b0b1'
+
+# Module 7 must keep the four cellular outputs on their production-DT GPIOs
+# and PWRMON as a pulled-up input.  No automatic modem sequencer is present.
+CELLULAR_PINS=/soc/bus@2000000/pinctrl@20e0000/cellularsafetygrp
+test "$(fdtget -t x "$DTB" "$CELLULAR_PINS" fsl,pins)" = \
+	'b8 3cc 0 5 0 130b0 108 41c 0 5 0 130b0 ec 400 0 5 0 130b0 22c 5fc 0 5 0 130b0 294 67c 0 5 0 1b0b0'
+test "$(fdtget -t s "$DTB" / model)" = \
+	'RadioNovelli i.MX6DL RAM integrated module 7 cellular investigation'
