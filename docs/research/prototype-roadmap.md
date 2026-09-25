@@ -35,7 +35,7 @@ fuori dal percorso finche non viene approvata una fase persistente.
 - scan e pairing;
 - uscita audio verso un endpoint noto.
 
-Criterio: identita, link e traffico/profilo osservabili senza regressione audio o Wi-Fi.
+Criterio: identita, link e traffico/profilo osservabili senza regressione audio o Wi-Fi. Endpoint di collaudo: `Beats Fit Pro`; [ricerca e piano RAM](ram-test-6.18/bluetooth-status.md).
 
 ### 6. Camera, RTC e batteria
 

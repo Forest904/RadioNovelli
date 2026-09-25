@@ -42,7 +42,9 @@ bootz 0x12000000 0x12c00000:0x40f423 0x18000000
 ## Configurazione necessaria
 
 - DT: USDHC1 non rimovibile a 25 MHz e `WLAN_EN` GPIO2_IO20 tramite `mmc-pwrseq-simple`;
-- IRQ level-high GPIO6_IO11 e OE attivo basso del traslatore GPIO6_IO31;
+- IRQ level-high GPIO6_IO11; l'OE attivo basso di U47 appartiene al banco di
+  traslatori pilotato dal segnale SoM separato `TRASLATOR BT_3V3`, non da
+  GPIO6_IO31;
 - moduli `wlcore`, `wl18xx`, `wlcore_sdio`; `CONFIG_PACKET=y`;
 - `wl18xx-fw-4.bin` versione `8.9.1.0.3` e `wl18xx-conf.bin` per WL1837;
 - `wpa_supplicant`, `wpa_cli` e DHCP nell'initramfs.

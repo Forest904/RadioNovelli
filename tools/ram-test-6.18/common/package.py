@@ -3,6 +3,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import pathlib
 import stat
 import tarfile
@@ -15,12 +16,12 @@ p.add_argument('--output', type=pathlib.Path, required=True)
 p.add_argument('--extras', type=pathlib.Path)
 a = p.parse_args()
 base_hash = hashlib.sha256(a.rescue.read_bytes()).hexdigest()
-# Accept either the original, audited rescue archive or the byte-identified
-# ram11i derivative.  Only the four entries listed below are imported, so the
-# latter is a reproducible base when the original extraction is offline.
+# Accept the original audited rescue archive or byte-identified qualified RAM
+# derivatives.  Only the four entries listed below are imported.
 assert base_hash in {
     '709ba0290fba022e7590c6ab4ddaac3dcc05e1213586add62ff6189f96a4f400',
     'b694bafbef08db2b1c4a1da19fee0b35e31bc220e97699fcd5fd605ce54b4f0a',
+    '2b2e452a26ad67f58157712bd6e5e2772bcd93b7e47ad465d6553c1d6accae43',
 }
 data = gzip.decompress(a.rescue.read_bytes())
 pos = 0
@@ -51,6 +52,10 @@ def add(name, mode, content=b'', major=0, minor=0):
 for name in ['bin', 'sbin', 'usr', 'usr/bin', 'usr/sbin', 'lib', 'dev', 'proc', 'sys', 'tmp', 'run', 'root', 'modules']:
     add(name, stat.S_IFDIR | 0o755)
 for name in ['bin/busybox', 'lib/libc.so', 'lib/ld-musl-armhf.so.1', 'usr/sbin/kexec']:
+    # An extras tree may deliberately provide one unified newer musl runtime.
+    # Do not emit a duplicate pathname before that replacement.
+    if a.extras and os.path.lexists(a.extras / name):
+        continue
     mode, content = original[name]
     add(name, mode & ~0o6000, content)
 add('bin/sh', stat.S_IFLNK | 0o777, b'busybox')
@@ -66,11 +71,19 @@ if a.extras:
         # but appending it again would replace its executable mode in the cpio.
         if name == 'init':
             continue
-        if entry.is_dir():
+        source_mode = entry.lstat().st_mode
+        if stat.S_ISLNK(source_mode):
+            add(name, stat.S_IFLNK | 0o777, os.readlink(entry).encode())
+        elif stat.S_ISDIR(source_mode):
             if name not in ['usr', 'usr/bin', 'lib']:
-                add(name, stat.S_IFDIR | 0o755)
+                add(name, stat.S_IFDIR | stat.S_IMODE(source_mode))
         else:
-            add(name, stat.S_IFREG | (0o755 if name.startswith('usr/bin/') else 0o644), entry.read_bytes())
+            # Preserve executable bits for ELF interpreters and helpers outside
+            # usr/bin.  Strip set-id bits because the RAM image runs as root.
+            if name == 'lib/ld-musl-armhf.so.1':
+                assert source_mode & 0o111, 'musl ELF interpreter is not executable'
+            add(name, stat.S_IFREG | (stat.S_IMODE(source_mode) & ~0o6000),
+                entry.read_bytes())
 add('TRAILER!!!', 0)
 a.output.mkdir(parents=True, exist_ok=True)
 (a.output / 'initramfs.cpio.gz').write_bytes(gzip.compress(archive, compresslevel=9, mtime=0))
@@ -85,6 +98,9 @@ manifest = {name: {'bytes': (a.output / name).stat().st_size,
 with tarfile.open(a.output / 'payload.tar', 'w', format=tarfile.USTAR_FORMAT) as tf:
     for name in ['zImage', 'board.dtb', 'initramfs.cpio.gz', 'manifest.json']:
         info = tf.gettarinfo(str(a.output / name), arcname=name)
+        # Do not inherit host filesystem permissions (NTFS/DrvFS and ext4
+        # expose different defaults for the same regular file).
+        info.mode = 0o644
         info.uid = info.gid = info.mtime = 0
         info.uname = info.gname = ''
         with (a.output / name).open('rb') as f:

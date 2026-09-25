@@ -6,6 +6,7 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Wi-Fi e rete](wifi-network-validated.md)
 - [Display, touch e controlli](display-touch-controls-validated.md)
 - [Storage e media: microSD e CD audio](storage-media-status.md)
+- [Bluetooth: ricerca e piano di collaudo](bluetooth-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 ## Contratto comune

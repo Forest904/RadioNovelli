@@ -39,7 +39,9 @@ start_supplicant() {
 case "${1:-}" in
 	enumerate)
 		show_mmc
-		grep -E 'wlan-irq-translator-enable|gpio-191|gpio-171' /sys/kernel/debug/gpio || true
+		# GPIO2_IO20 is the WLAN reset/enable; GPIO6_IO11 is the IRQ.
+		# The shared translator OE is a separate SoM signal, not GPIO6_IO31.
+		grep -E 'gpio-20 .*reset|gpio-11 ' /sys/kernel/debug/gpio || true
 		;;
 	driver)
 		show_mmc

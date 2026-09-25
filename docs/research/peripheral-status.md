@@ -24,7 +24,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | manopole | verificate | GPIO quadratura -> due `rotary-encoder` -> `REL_DIAL` in entrambi i versi | comportamento applicativo UI |
 | power/mute | verificati | push sinistro -> `KEY_POWER`; push destro -> `KEY_MUTE`; press/release attivi bassi | comportamento applicativo UI |
 | LED manopole | verificati | I2C3 `0x60` -> PCA9685 canale 0 -> entrambi gli anelli -> OE/registri ripristinati | altri canali/colori quando richiesti dalla UI |
-| Bluetooth/BLE | non verificato | hardware e firmware storico identificati | UART/reset, HCI, scan e audio |
+| Bluetooth/BLE | in collaudo | WL1837MOD, UART3/BT_EN e firmware identificati; ram13d/ram13e hanno discriminato dati e flow control; ram13g respinta per oggetto diagnostico stale; endpoint `Beats Fit Pro` | avviare ram13h pulita, poi HCI, scan, pairing, A2DP, coesistenza Wi-Fi e regressione; [ricerca e piano](ram-test-6.18/bluetooth-status.md) |
 | microSD J7 | verificata | USB2244 `0424:2240` -> U13 port 4 -> `2184200.usb` -> blocco rimovibile `/dev/sdN` (osservato `/dev/sda`, partizione `/dev/sda1`); exFAT letto `ro`, doppio SHA-256, copia audio seriale e cleanup `tainted=0`. Distinta dall'eMMC `/dev/mmcblk2`, mai montata | nessuno nel collaudo fondamentale; [procedura](ram-test-6.18/storage-media-status.md) |
 | lettore CD-RW/DVD-RW J8 | verificato per CD audio | BOM: `CyberNova rwDVD-drive`; unita osservata: bridge Initio `13fd:1140`, `MATSHITA DVD-RAM UJ-85JS FWR7`, `/dev/sr0`. Da cold boot RAM sono verificati identita, media/TOC, lettura CD-DA, eject/reinserimento, WAV ascoltato sul PC, preflight con amplificatore spento e musica corretta su entrambi gli speaker a volume 6/31; cleanup completo e `tainted=0` | lettura DVD dati, masterizzazione CD/DVD e DVD-Video non ancora verificati; [stato e procedura congelata](ram-test-6.18/storage-media-status.md) |
 | camera | storico | funzionava nel sistema originale; sensore non identificato | identificazione e frame |
@@ -40,6 +40,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 - [Wi-Fi e rete](ram-test-6.18/wifi-network-validated.md)
 - [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
 - [Storage e media](ram-test-6.18/storage-media-status.md)
+- [Bluetooth](ram-test-6.18/bluetooth-status.md)
 - [DAB](ram-test-6.18/dab-status.md)
 
 La golden baseline audio/FM non va retrocessa per periferiche ancora aperte. Aggiornare questa matrice solo dopo un risultato live osservabile e ripetibile.

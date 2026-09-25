@@ -45,7 +45,7 @@ La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC,
 | amplificatore   | TPA3116D2 U33, controllato da GPIO power/fault/mute e rele speaker                         |
 | tuner           | T4B Z23 su J59/J60; UART attraverso R694/R695, opzione I2C non montata                     |
 | antenna radio   | ingresso combinato FM/Band III`CON2`; collegamento seguito visivamente sull'unita        |
-| Wi-Fi/Bluetooth | WL1837 U35; Wi-Fi su USDHC1, enable EIM_A18/GPIO2_IO20, IRQ GPIO6_IO11 e OE traslatore attivo basso EIM_BCLK/GPIO6_IO31; Bluetooth su UART3 |
+| Wi-Fi/Bluetooth | WL1837 U35; Wi-Fi su USDHC1, enable EIM_A18/GPIO2_IO20 e IRQ GPIO6_IO11; Bluetooth su UART3 e enable GPIO6_IO31; OE attivo basso dei traslatori su segnale SoM separato `TRASLATOR BT_3V3` |
 | cellulare       | Telit LE910V2, USB/UART e SIM; non ancora collaudato nel nuovo Linux                       |
 | microSD         | bridge USB; percorso originale osservato ma non collaudato nel baseline RAM                |
 | RTC             | PCF85063 a`0x51`; comunicazione osservata, retention non qualificata                     |
@@ -71,3 +71,8 @@ La prova funzionale completa e in [Golden baseline antenna FM e speaker](ram-tes
 - J52 contraddice il campo NM della BOM principale.
 - La posizione e l'efficienza RF dell'antenna in Band III non sono provate dalla ricezione FM.
 - SoM schematico completo e parametri di calibrazione batteria non sono disponibili.
+- Nel circuito Bluetooth `GPIO6_IO31` pilota soltanto `BT_EN_1V8` attraverso
+  R322/R323. R328 collega invece il segnale SoM separato `TRASLATOR BT_3V3`
+  (J43-18) all'OE attivo basso comune di U47/U65-U68; R329 lo porta basso.
+  Lo schema completo del SoM non e disponibile, quindi l'origine di J43-18
+  resta ignota, mentre la connettivita della carrier e confermata dal netlist.

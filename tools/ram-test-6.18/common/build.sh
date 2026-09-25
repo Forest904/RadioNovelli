@@ -13,6 +13,14 @@ export KBUILD_BUILD_TIMESTAMP='2026-09-16 00:00:00 +0000' KBUILD_BUILD_VERSION=1
 python3 "$AUDIO/patch-audio.py" "$SRC"
 python3 "$MODULE3/patch-display.py" "$SRC"
 python3 "$MODULE3/patch-touch.py" "$SRC"
+# hci_ll.c may have been restored from the release tarball after a diagnostic
+# build.  Its archived timestamp can then be older than a stale patched object.
+# Reject the diagnostic source and force this driver to be rebuilt every time.
+if grep -Fq 'RadioNovelli diagnostic' "$SRC/drivers/bluetooth/hci_ll.c"; then
+	echo 'Refusing diagnostic hci_ll.c' >&2
+	exit 1
+fi
+touch "$SRC/drivers/bluetooth/hci_ll.c"
 cp "$COMMON/imx6dl-radionovelli-ram.dts" "$SRC/arch/arm/boot/dts/nxp/imx/"
 if [[ -n ${RADIONOVELLI_BASE_CONFIG:-} ]]; then
     # Preserve the qualified configuration while still applying and checking

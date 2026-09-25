@@ -7,7 +7,7 @@
 #include <dt-bindings/interrupt-controller/irq.h>
 
 / {
-	model = "RadioNovelli i.MX6DL RAM module 4 storage investigation";
+	model = "RadioNovelli i.MX6DL RAM module 5 Bluetooth investigation";
 	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
 	chosen { stdout-path = "serial3:115200n8"; };
 	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
@@ -166,6 +166,24 @@
 };
 
 /* Preserve UART numbering from the SoC include: UART4 is serial3. */
+&uart3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart3>;
+	uart-has-rtscts;
+	/* The carrier joins endpoint-local names.  BT_TX drives the SoM TXD net,
+	 * so swap only the TX/RX pad functions below.  BT_RTS already drives the
+	 * SoM RTS input and SoM CTS drives BT_CTS, which is the i.MX6 DCE flow-
+	 * control direction.  Do not set fsl,dte-mode: it would reverse RTS/CTS.
+	 */
+	status = "okay";
+
+	bluetooth {
+		compatible = "ti,wl1837-st";
+		enable-gpios = <&gpio6 31 GPIO_ACTIVE_HIGH>;
+		max-speed = <3000000>;
+	};
+};
+
 &uart4 { pinctrl-names = "default"; pinctrl-0 = <&pinctrl_uart4>; status = "okay"; };
 &uart5 {
 	/* SDMA RX loses the short T4B replies on this board; use verified PIO. */
@@ -294,21 +312,9 @@
 	status = "okay";
 };
 
-/* The IRQ/UART level shifter bank is shared with Bluetooth, active-low OE.
- * RN_BOARD V4 sheet 20 routes its enable from EIM_BCLK/GPIO6_IO31.
- */
-&gpio6 {
-	translator-enable-hog {
-		gpio-hog;
-		gpios = <31 GPIO_ACTIVE_HIGH>;
-		output-low;
-		line-name = "wlan-irq-translator-enable";
-	};
-};
-
 &iomuxc {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pinctrl_translator &pinctrl_test_controls
+	pinctrl-0 = <&pinctrl_bt_enable &pinctrl_test_controls
 		     &pinctrl_module3_safety &pinctrl_storage_safety>;
 	pinctrl_audio: audiogrp { fsl,pins = <
 		MX6QDL_PAD_DISP0_DAT23__AUD4_RXD 0x130b0
@@ -326,6 +332,16 @@
 		MX6QDL_PAD_CSI0_DAT9__GPIO5_IO27 0x130b0
 		MX6QDL_PAD_EIM_A16__GPIO2_IO22 0x130b0
 		MX6QDL_PAD_NANDF_CS3__GPIO6_IO16 0x130b0
+	>; };
+	/* Keep the production RTS/CTS routing, but swap the data functions so
+	 * D24/UART3_TXD receives BT_HCI_TX and D25/UART3_RXD drives BT_HCI_RX.
+	 * GPIO6_IO31 stays low while the serdev child is idle.
+	 */
+	pinctrl_uart3: uart3grp { fsl,pins = <
+		MX6QDL_PAD_EIM_D23__UART3_CTS_B 0x1b0b1
+		MX6QDL_PAD_EIM_D31__UART3_RTS_B 0x1b0b1
+		MX6QDL_PAD_EIM_D25__UART3_TX_DATA 0x1b0b1
+		MX6QDL_PAD_EIM_D24__UART3_RX_DATA 0x1b0b1
 	>; };
 	pinctrl_uart4: uart4grp { fsl,pins = <
 		MX6QDL_PAD_KEY_ROW0__UART4_RX_DATA 0x1b0b1
@@ -391,7 +407,10 @@
 		MX6QDL_PAD_ENET_RX_ER__USB_OTG_ID 0x17059
 		MX6QDL_PAD_EIM_D22__USB_OTG_PWR 0x17059
 	>; };
-	pinctrl_translator: translatorgrp { fsl,pins = <MX6QDL_PAD_EIM_BCLK__GPIO6_IO31 0x17059>; };
+	/* Keep BT_EN low from pinctrl application until hci-ti requests the GPIO.
+	 * 0x130b0 selects the same safe 100 kohm pull-down used by other outputs.
+	 */
+	pinctrl_bt_enable: btenablegrp { fsl,pins = <MX6QDL_PAD_EIM_BCLK__GPIO6_IO31 0x130b0>; };
 	pinctrl_wifi_enable: wifiengrp { fsl,pins = <MX6QDL_PAD_EIM_A18__GPIO2_IO20 0x17059>; };
 	pinctrl_usdhc1: usdhc1grp { fsl,pins = <
 		MX6QDL_PAD_SD1_CMD__SD1_CMD 0x17059

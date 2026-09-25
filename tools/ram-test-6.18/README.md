@@ -11,6 +11,7 @@ I sorgenti sono separati per modulo. Build, output, firmware e catture non appar
 | `wifi-network/` | build userspace/firmware Wi-Fi, probe, DHCP e cleanup |
 | `display-touch-controls/` | patch display/touch, pattern, input, backlight, PCA9685 e cleanup Modulo 3 |
 | `storage-media/` | microSD read-only con doppio hash e cleanup; power/probe ottico, export WAV e CD-DA fail-closed |
+| `bluetooth/` | WL1837 HCI UART, BlueZ/BlueALSA, pairing, A2DP, coesistenza Wi-Fi, regressione FM/audio e cleanup fail-closed |
 | `dab/` | sonda DAB manuale |
 
 ## Entry point
@@ -23,12 +24,13 @@ wifi-network/build-wifi-tools.sh
 display-touch-controls/build-display-tools.sh
 display-touch-controls/build-module3-tools.sh
 storage-media/build-module4-tools.sh
+bluetooth/build-bluetooth-tools.sh
 ```
 
 `common/build.sh` applica le patch dei moduli e produce zImage, moduli e DTB integrato. I builder userspace compongono gli extras in ordine:
 
 ```text
-audio/FM -> Wi-Fi -> display -> Modulo 3 -> storage/media
+audio/FM -> Wi-Fi -> display -> Modulo 3 -> storage/media -> Bluetooth
 ```
 
 ## Regole
