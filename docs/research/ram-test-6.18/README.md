@@ -38,6 +38,7 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram10 | display/touch/controlli | `f199f36e` | `770dfaf1` | `f38846c2` |
 | ram11l | lettore ottico/CD audio | `d3c968e3` | `47540792` | `6cd8161d` |
 | ram12 | microSD read-only | `85be501c` | `1a105df3` | `9aa4e98e` |
+| ram13q | Bluetooth A2DP Source | `1a80f534` | `ad71a53c` | `e76bbac1` |
 
 Per ram10 il comando verificato e:
 

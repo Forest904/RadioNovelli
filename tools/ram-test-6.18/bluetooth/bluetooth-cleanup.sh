@@ -16,8 +16,8 @@ while [ -n "$(pidof bluealsa 2>/dev/null || true)" ] && [ "$attempt" -lt 10 ]; d
 done
 btmgmt --index 0 power off 2>/dev/null || true
 sleep 1
-# Unbinding invokes hci_ll close and drives the serdev enable GPIO low.  The
-# start script can rebind the same device for another cycle without rebooting.
+# Unbinding invokes hci_ll close and drives the serdev enable GPIO low.  Do not
+# rebind in the same boot: a new Bluetooth cycle requires a complete POR.
 if [ -w /sys/bus/serial/drivers/hci-ti/unbind ]; then
 	for device in /sys/bus/serial/drivers/hci-ti/*; do
 		[ -L "$device" ] || continue

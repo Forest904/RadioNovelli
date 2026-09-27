@@ -4,8 +4,8 @@
 
 La radio puo avviare Linux 6.18 interamente in RAM. Sono verificati live
 console, timer, GPIO di board, audio/FM, Wi-Fi/rete, il Modulo 3
-display/touch/controlli e i percorsi fondamentali del Modulo 4: CD audio J8 e
-lettura microSD J7 realmente read-only tramite `/dev/sdN`.
+display/touch/controlli, i percorsi fondamentali del Modulo 4 e il percorso
+Bluetooth A2DP Source del Modulo 5, collaudato con ram13q.
 
 La baseline da proteggere e:
 

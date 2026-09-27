@@ -33,19 +33,16 @@ fi
 }
 trap cleanup_on_error EXIT
 
-# cleanup deliberately unbinds hci-ti so BT_EN returns low.  Rebind it when a
-# second test cycle is started in the same RAM boot.
-if [ ! -d /sys/class/bluetooth/hci0 ] && [ -w /sys/bus/serial/drivers/hci-ti/bind ]; then
-	for device in /sys/bus/serial/devices/*; do
-		[ -r "$device/of_node/compatible" ] || continue
-		if tr '\000' '\n' < "$device/of_node/compatible" | grep -qx 'ti,wl1837-st'; then
-			basename "$device" > /sys/bus/serial/drivers/hci-ti/bind
-			break
-		fi
-	done
+# cleanup deliberately unbinds hci-ti so BT_EN returns low.  Do not rebind in
+# the same boot: the i.MX serdev can retain the operational baud while the
+# reset WL1837 returns to 115200, producing an RX flood.  A new cycle requires
+# a complete POR, which also keeps the qualification boundary unambiguous.
+if [ ! -d /sys/class/bluetooth/hci0 ]; then
+	echo 'Refusing: hci0 is absent; perform a complete POR after cleanup' >&2
+	exit 1
 fi
 
-mkdir -p /run/dbus /run/bluetooth /var/lib/dbus /var/lib/bluetooth
+mkdir -p /run/dbus /run/bluetooth /var/lib/dbus /var/lib/bluetooth /var/lib/bluealsa
 if [ ! -S /run/dbus/system_bus_socket ]; then
 	dbus-uuidgen --ensure=/var/lib/dbus/machine-id
 	dbus-daemon --config-file=/etc/dbus-1/dbus-radio4g.conf --fork \
@@ -94,6 +91,18 @@ if ! btmgmt --index 0 power on; then
 	exit 1
 fi
 sleep 2
+if ! btmgmt --index 0 bondable on; then
+	echo 'Bluetooth bondable enable failed; preserving diagnostics.' >&2
+	btmgmt --index 0 info 2>&1 || true
+	exit 1
+fi
+btmgmt --index 0 info >/run/btmgmt-powered-info.log 2>&1
+cat /run/btmgmt-powered-info.log
+grep -Eq 'current settings:.*(^|[[:space:]])bondable([[:space:]]|$)' \
+	/run/btmgmt-powered-info.log || {
+	echo 'Refusing: controller current settings do not contain bondable' >&2
+	exit 1
+}
 bt_gpio=$(sed -n '/parent: platform\/20b0000.gpio/,/^$/p' /sys/kernel/debug/gpio |
 	grep -E '^ gpio-31 .*\|enable[[:space:]]*\)' || true)
 echo "BT_EN_ON=${bt_gpio:-missing}"
@@ -101,7 +110,6 @@ printf '%s\n' "$bt_gpio" | grep -Eq 'out hi' || {
 	echo 'BT_EN is not proven high after HCI power-on' >&2
 	exit 1
 }
-btmgmt --index 0 info
 bluetoothctl show
 dmesg | tail -n 160
 

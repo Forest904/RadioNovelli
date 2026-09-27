@@ -94,6 +94,13 @@ CONFIG_BT_HCIUART=y
 CONFIG_BT_HCIUART_SERDEV=y
 CONFIG_BT_HCIUART_H4=y
 CONFIG_BT_HCIUART_LL=y
+# hci_ll optionally asks the NVMEM consumer API for a board-provided
+# bd-address.  With the NVMEM core disabled the 6.18 stub returns
+# -EOPNOTSUPP, which hci_ll mistakes for a real lookup failure and turns into
+# HCI_QUIRK_INVALID_BDADDR.  Keep the core enabled so an absent optional cell
+# correctly returns -ENOENT and the WL1837 retains its factory address.
+CONFIG_NVMEM=y
+# CONFIG_NVMEM_SYSFS is not set
 CONFIG_SOUND=y
 CONFIG_SND=y
 CONFIG_SND_SOC=y

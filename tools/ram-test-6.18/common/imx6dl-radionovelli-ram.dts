@@ -167,13 +167,20 @@
 
 /* Preserve UART numbering from the SoC include: UART4 is serial3. */
 &uart3 {
+	/* Keep the live-verified UART3 path in PIO.  It completes the TI service
+	 * pack without relying on SDMA; 3 Mbit/s is the WL1837/hci_ll operational
+	 * default and leaves ample A2DP headroom.
+	 */
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_uart3>;
 	uart-has-rtscts;
-	/* The carrier joins endpoint-local names.  BT_TX drives the SoM TXD net,
-	 * so swap only the TX/RX pad functions below.  BT_RTS already drives the
-	 * SoM RTS input and SoM CTS drives BT_CTS, which is the i.MX6 DCE flow-
-	 * control direction.  Do not set fsl,dte-mode: it would reverse RTS/CTS.
+	/* J44 follows the carrier's endpoint-labelled UART3 nets.  Keep the i.MX pad functions
+	 * aligned with each physical input/output path: the WL1837 RTS output
+	 * reaches the UART3_RTS_B input daisy on EIM_D31, while UART3_CTS_B is
+	 * the host output on EIM_D23.  Keep the live-verified controller default
+	 * mode; changing the mode also reverses the flow-control directions.
 	 */
 	status = "okay";
 
@@ -181,6 +188,20 @@
 		compatible = "ti,wl1837-st";
 		enable-gpios = <&gpio6 31 GPIO_ACTIVE_HIGH>;
 		max-speed = <3000000>;
+	};
+};
+
+/* Leila J3 pin 18 is NANDF_WP/GPIO6_IO09.  The carrier names it
+ * TRASLATOR BT_3V3 and connects it through R328 to the active-low OE shared
+ * by the four Bluetooth UART translators and the already-qualified Wi-Fi IRQ
+ * translator.  Hold it low so U47/U65-U68 are enabled deterministically.
+ */
+&gpio6 {
+	bt-translator-enable-hog {
+		gpio-hog;
+		gpios = <9 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "bt-translator-enable-n";
 	};
 };
 
@@ -316,7 +337,7 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_bt_enable &pinctrl_test_controls
 		     &pinctrl_module3_safety &pinctrl_storage_safety
-		     &pinctrl_cellular_safety>;
+		     &pinctrl_cellular_safety &pinctrl_bt_translator>;
 	pinctrl_audio: audiogrp { fsl,pins = <
 		MX6QDL_PAD_DISP0_DAT23__AUD4_RXD 0x130b0
 		MX6QDL_PAD_DISP0_DAT21__AUD4_TXD 0x110b0
@@ -334,15 +355,18 @@
 		MX6QDL_PAD_EIM_A16__GPIO2_IO22 0x130b0
 		MX6QDL_PAD_NANDF_CS3__GPIO6_IO16 0x130b0
 	>; };
-	/* Keep the production RTS/CTS routing, but swap the data functions so
-	 * D24/UART3_TXD receives BT_HCI_TX and D25/UART3_RXD drives BT_HCI_RX.
-	 * GPIO6_IO31 stays low while the serdev child is idle.
+	/* Leila J4 pins 65/67/69/71 expose the UART3 DTE directions on
+	 * EIM_D31/D23/D25/D24.  Input pads retain their input-select functions;
+	 * GPIO6_IO31 stays low while serdev is idle.
 	 */
 	pinctrl_uart3: uart3grp { fsl,pins = <
 		MX6QDL_PAD_EIM_D23__UART3_CTS_B 0x1b0b1
 		MX6QDL_PAD_EIM_D31__UART3_RTS_B 0x1b0b1
-		MX6QDL_PAD_EIM_D25__UART3_TX_DATA 0x1b0b1
-		MX6QDL_PAD_EIM_D24__UART3_RX_DATA 0x1b0b1
+		MX6QDL_PAD_EIM_D24__UART3_TX_DATA 0x1b0b1
+		MX6QDL_PAD_EIM_D25__UART3_RX_DATA 0x1b0b1
+	>; };
+	pinctrl_bt_translator: bttranslatorgrp { fsl,pins = <
+		MX6QDL_PAD_NANDF_WP_B__GPIO6_IO09 0x130b0
 	>; };
 	pinctrl_uart4: uart4grp { fsl,pins = <
 		MX6QDL_PAD_KEY_ROW0__UART4_RX_DATA 0x1b0b1

@@ -12,7 +12,7 @@ Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verifi
 4. Verificare identita, driver, funzione osservabile, cleanup e regressioni proporzionate.
 5. Aggiornare [stato periferiche](peripheral-status.md) e il documento del modulo.
 
-## Moduli chiusi
+## Moduli collaudati
 
 | Modulo | Stato | Percorso qualificato |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verifi
 | 2. Wi-Fi/rete | verificato | WL1837 SDIO -> `wl18xx` -> WPA2/DHCP/DNS/IP/HTTP; [procedura](ram-test-6.18/wifi-network-validated.md) |
 | 3. Display/touch/controlli | verificato | LVDS 1024x600, backlight regolabile, touch a cinque punti, encoder, power/mute e anelli LED; [procedura](ram-test-6.18/display-touch-controls-validated.md) |
 | 4. Storage e media | verificato nei percorsi fondamentali | J7/USB2244 -> `/dev/sdN` -> lettura microSD exFAT realmente `ro`, doppio hash e copia seriale; J8/Initio/MATSHITA -> CD-DA -> MAX98089 -> TPA3116D2 -> speaker; cleanup storage/audio/USB `tainted=0`; [procedura](ram-test-6.18/storage-media-status.md) |
+| 5. Bluetooth | verificato | WL1837 UART3 PIO/RTS-CTS 3 Mbit/s -> HCI BR/EDR+LE -> BlueZ/BlueALSA A2DP Source -> Beats Fit Pro; bond, audio stereo, reconnect, coesistenza Wi-Fi, regressione FM e cleanup; [procedura](ram-test-6.18/bluetooth-status.md) |
 
 Limiti accettati del Modulo 3: il backlight resta al minimo finche la radio e alimentata; orientamento UI e canali/colori LED aggiuntivi appartengono all'integrazione applicativa.
 
@@ -28,14 +29,6 @@ Limiti accettati del Modulo 3: il backlight resta al minimo finche la radio e al
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del
 collaudo fondamentale del Modulo 4 e restano non qualificate. L'eMMC resta
 fuori dal percorso finche non viene approvata una fase persistente.
-
-### 5. Bluetooth
-
-- UART/reset/enable e HCI;
-- scan e pairing;
-- uscita audio verso un endpoint noto.
-
-Criterio: identita, link e traffico/profilo osservabili senza regressione audio o Wi-Fi. Endpoint di collaudo: `Beats Fit Pro`; [ricerca e piano RAM](ram-test-6.18/bluetooth-status.md).
 
 ### 6. Camera, RTC e batteria
 
