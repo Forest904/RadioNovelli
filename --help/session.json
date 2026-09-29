@@ -1,0 +1,7 @@
+{
+  "started": "2026-09-28T17:45:27.642Z",
+  "port": "COM8",
+  "settings": "115200,8,n,1,N",
+  "client": "C:\\Program Files\\PuTTY\\plink.exe",
+  "phase": "live RAM roadmap; no flash, saveenv, or internal filesystem mounts"
+}

@@ -12,6 +12,7 @@ I sorgenti sono separati per modulo. Build, output, firmware e catture non appar
 | `display-touch-controls/` | patch display/touch, pattern, input, backlight, PCA9685 e cleanup Modulo 3 |
 | `storage-media/` | microSD read-only con doppio hash e cleanup; power/probe ottico, export WAV e CD-DA fail-closed |
 | `bluetooth/` | WL1837 HCI UART, BlueZ/BlueALSA, pairing, A2DP, coesistenza Wi-Fi, regressione FM/audio e cleanup fail-closed |
+| `camera/` | OV564x DVP: gate d'identita senza scritture, flag bus DT verso i.MX CSI, foto VGA/seriale con watchdog interno e cleanup unbind-aware |
 | `cellular/` | Telit LE910-EU V2: power sicuro, AT/SIM/rete, PPP, prova IP/DNS/HTTP e cleanup fail-closed |
 | `dab/` | sonda DAB manuale |
 
@@ -26,14 +27,28 @@ display-touch-controls/build-display-tools.sh
 display-touch-controls/build-module3-tools.sh
 storage-media/build-module4-tools.sh
 bluetooth/build-bluetooth-tools.sh
+camera/build-camera-tools.sh
 cellular/build-cellular-tools.sh
 ```
 
 `common/build.sh` applica le patch dei moduli e produce zImage, moduli e DTB integrato. I builder userspace compongono gli extras in ordine:
 
 ```text
-audio/FM -> Wi-Fi -> display -> Modulo 3 -> storage/media -> Bluetooth -> cellulare
+audio/FM -> Wi-Fi -> display -> Modulo 3 -> storage/media -> Bluetooth -> cellulare -> camera
 ```
+
+Il gate camera integrato e intenzionalmente manuale: preflight, token
+`CAMERA_PREFLIGHT_OK`, probe e quindi operazione host `capture-camera`. Il
+successo richiede verifica di lunghezza e SHA-256 del raw, conversione PNG,
+ispezione visiva e cleanup; il solo probe o la sola acquisizione DMA non
+qualificano la periferica.
+
+Il blocco base64 condivide la console kernel: l'export salva il console loglevel,
+sopprime i printk ordinari durante i frame e lo ripristina anche su errore. La
+cattura corrente produce scena e barre colore interne OV5640 nello stesso bind;
+il decoder host verifica separatamente entrambi i payload. Dopo cleanup non
+eseguire unbind/rebind nello stesso boot: ram17 ha esposto un Oops V4L2;
+ripartire invece da POR.
 
 ## Regole
 

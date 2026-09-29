@@ -64,6 +64,8 @@ add('dev/null', stat.S_IFCHR | 0o666, major=1, minor=3)
 add('init', stat.S_IFREG | 0o755, pathlib.Path(__file__).with_name('init').read_bytes().replace(b'\r\n', b'\n'))
 for ko in sorted(a.build.glob('drivers/net/wireless/ti/**/*.ko')):
     add('modules/' + ko.name, stat.S_IFREG | 0o644, ko.read_bytes())
+for ko in sorted(a.build.glob('drivers/media/i2c/ov5640.ko')):
+    add('modules/' + ko.name, stat.S_IFREG | 0o644, ko.read_bytes())
 if a.extras:
     for entry in sorted(a.extras.rglob('*')):
         name = entry.relative_to(a.extras).as_posix()

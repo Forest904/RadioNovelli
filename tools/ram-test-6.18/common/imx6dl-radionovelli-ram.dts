@@ -2,12 +2,13 @@
 /* Research image, not a production DT. See README.md for evidence and limits. */
 /dts-v1/;
 #include "imx6dl.dtsi"
+#include <dt-bindings/clock/imx6qdl-clock.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 
 / {
-	model = "RadioNovelli i.MX6DL RAM integrated module 7 cellular investigation";
+	model = "RadioNovelli i.MX6DL RAM integrated module 6 camera investigation";
 	compatible = "fsl,imx6dl-lnk001", "fsl,imx6dl";
 	chosen { stdout-path = "serial3:115200n8"; };
 	memory@10000000 { device_type = "memory"; reg = <0x10000000 0x80000000>; };
@@ -135,6 +136,36 @@
 		startup-delay-us = <10000>;
 		vin-supply = <&usb_hubs_1v8>;
 	};
+
+	/* RN_BOARD rev. 04 sheets 7/23 and vendor U-Boot d455535600 identify
+	 * active-high camera rail switches.  Its shutdown sequence drives legacy
+	 * GPIO 8 (GPIO1_IO08) then GPIO 110 (GPIO4_IO14) low.  J56 exposes both
+	 * switched rails directly (3V3_CAM on pins 10/11 and 5V_CAM on pins 4/23),
+	 * so both are module inputs.  Neither rail is boot-on.
+	 */
+	camera_3v3: regulator-radio4g-camera-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "radio4g_camera_3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_camera_3v3_enable>;
+		gpio = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+	};
+
+	camera_5v: regulator-radio4g-camera-5v {
+		compatible = "regulator-fixed";
+		regulator-name = "radio4g_camera_5v";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_camera_5v_enable>;
+		gpio = <&gpio4 14 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+	};
 };
 
 /* Rescue DT observation: 2184000.usb consumes the U13 RESET_N regulator.
@@ -221,6 +252,53 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_i2c1>;
 	status = "okay";
+
+	camera@3c {
+		compatible = "ovti,ov5640";
+		reg = <0x3c>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_camera_parallel
+			     &pinctrl_camera_controls_legacy
+			     &pinctrl_camera_xclk>;
+		clocks = <&clks IMX6QDL_CLK_CKO>;
+		clock-names = "xclk";
+		/* Select the same CKO2 <- OSC24M path explicitly instead of relying
+		 * on rate rounding to choose a parent for the final CKO mux.
+		 */
+		assigned-clocks = <&clks IMX6QDL_CLK_CKO>,
+				  <&clks IMX6QDL_CLK_CKO2_SEL>;
+		assigned-clock-parents = <&clks IMX6QDL_CLK_CKO2>,
+					 <&clks IMX6QDL_CLK_OSC>;
+		assigned-clock-rates = <24000000 0>;
+		/* J56 carries two switched module inputs.  Reuse the three mandatory
+		 * OV5640 supply handles as board-level proxies: DOVDD/DVDD share
+		 * 3V3_CAM and AVDD owns 5V_CAM.  regulator_bulk_enable() synchronizes
+		 * both settled rails before the reset/PWDN sequence.  The labels do not
+		 * claim that the sensor die itself accepts 3.3 V or 5 V.
+		 */
+		AVDD-supply = <&camera_5v>;
+		DVDD-supply = <&camera_3v3>;
+		DOVDD-supply = <&camera_3v3>;
+		/* Recovered Android camera node.  GPIO5_IO20 was previously treated
+		 * as an independent flash PWM, but J56 identifies it as CAM_PWDN.
+		 */
+		powerdown-gpios = <&gpio5 20 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio5 24 GPIO_ACTIVE_LOW>;
+
+		port {
+			camera_to_ipu1_csi0: endpoint {
+				remote-endpoint = <&ipu1_csi0_mux_from_parallel_sensor>;
+				bus-width = <8>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				pclk-sample = <1>;
+			};
+		};
+	};
+};
+
+&ipu1_csi0_mux_from_parallel_sensor {
+	remote-endpoint = <&camera_to_ipu1_csi0>;
 };
 
 &i2c3 {
@@ -471,5 +549,34 @@
 		MX6QDL_PAD_SD3_DAT5__SD3_DATA5 0x17059
 		MX6QDL_PAD_SD3_DAT6__SD3_DATA6 0x17059
 		MX6QDL_PAD_SD3_DAT7__SD3_DATA7 0x17059
+	>; };
+	pinctrl_camera_parallel: cameraparallelgrp { fsl,pins = <
+		MX6QDL_PAD_CSI0_DAT12__IPU1_CSI0_DATA12 0xb0b1
+		MX6QDL_PAD_CSI0_DAT13__IPU1_CSI0_DATA13 0xb0b1
+		MX6QDL_PAD_CSI0_DAT14__IPU1_CSI0_DATA14 0xb0b1
+		MX6QDL_PAD_CSI0_DAT15__IPU1_CSI0_DATA15 0xb0b1
+		MX6QDL_PAD_CSI0_DAT16__IPU1_CSI0_DATA16 0xb0b1
+		MX6QDL_PAD_CSI0_DAT17__IPU1_CSI0_DATA17 0xb0b1
+		MX6QDL_PAD_CSI0_DAT18__IPU1_CSI0_DATA18 0xb0b1
+		MX6QDL_PAD_CSI0_DAT19__IPU1_CSI0_DATA19 0xb0b1
+		MX6QDL_PAD_CSI0_PIXCLK__IPU1_CSI0_PIXCLK 0xb0b1
+		MX6QDL_PAD_CSI0_MCLK__IPU1_CSI0_HSYNC 0xb0b1
+		MX6QDL_PAD_CSI0_VSYNC__IPU1_CSI0_VSYNC 0xb0b1
+	>; };
+	pinctrl_camera_controls_legacy: cameracontrolslegacygrp { fsl,pins = <
+		MX6QDL_PAD_CSI0_DATA_EN__GPIO5_IO20 0x130b0
+		MX6QDL_PAD_CSI0_DAT6__GPIO5_IO24 0x130b0
+	>; };
+	pinctrl_camera_xclk: cameraxclkgrp { fsl,pins = <
+		/* Android ipu1grp-2 raw tuple 0x230/0x600 selects GPIO_5,
+		 * which RN_BOARD sheet 7 carries as CAM_XCLK through J42-99.
+		 */
+		MX6QDL_PAD_GPIO_5__CCM_CLKO1 0x130b0
+	>; };
+	pinctrl_camera_3v3_enable: camera3v3enablegrp { fsl,pins = <
+		MX6QDL_PAD_GPIO_8__GPIO1_IO08 0x130b0
+	>; };
+	pinctrl_camera_5v_enable: camera5venablegrp { fsl,pins = <
+		MX6QDL_PAD_KEY_COL4__GPIO4_IO14 0x130b0
 	>; };
 };

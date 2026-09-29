@@ -21,7 +21,9 @@ Una voce `NM` esprime la classificazione di quella tabella, non prova da sola l'
 - eMMC `8GSD4R` da circa 7,28 GiB rilevata, da non montare o scrivere durante il bring-up RAM.
 - Carrier RN_BOARD V4 e scheda connettori RN_CB V3.
 - Hub USB di carrier, porte esterne, lettore ottico e bridge microSD.
-- Display LVDS, touch I2C, camera DVP, codec audio MAX98089 e amplificatore TPA3116D2.
+- Display LVDS, touch I2C, camera DVP 8 bit su J56; l'unita osservata ha risposto
+  live come OV5640 a `0x3c` e ha prodotto dieci frame VGA. Codec audio MAX98089
+  e amplificatore TPA3116D2.
 - Wi-Fi/Bluetooth TI WL1837, modem cellulare Telit LE910V2 e tuner Keystone T4B.
 - Controlli rotativi, PCA9685 per illuminazione, RTC, gauge batteria e monitor INA226.
 
@@ -41,6 +43,7 @@ La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC,
 | --------------- | ------------------------------------------------------------------------------------------ |
 | display         | LVDS channel 0 su J38; progetto corrente annota famiglia`T070102600`                     |
 | touch           | I2C3, indirizzo`0x38`, famiglia FocalTech                                                |
+| camera          | J56 DVP 8 bit, I2C1 `0x3c`, XCLK su GPIO_5/CLKO1; unita osservata OV5640; scena e pattern interno esportati ma entrambi grigi, quindi pixel DVP non validati |
 | audio           | MAX98089 U32 a`0x10`, MCLK 12,288 MHz, SoM su porta fisica S2/AUD4                       |
 | amplificatore   | TPA3116D2 U33, controllato da GPIO power/fault/mute e rele speaker                         |
 | tuner           | T4B Z23 su J59/J60; UART attraverso R694/R695, opzione I2C non montata                     |
@@ -64,11 +67,22 @@ antenna -> CON2/T4B -> LOUT/ROUT -> MAX98089 INB1/INB2
 
 La prova funzionale completa e in [Golden baseline antenna FM e speaker](ram-test-6.18/audio-fm-validated.md). Il risultato verifica il percorso pratico, non le prestazioni RF o audio assolute.
 
+Per la camera, ram17 ha confermato stato iniziale sicuro, identita OV5640 e
+completamenti DMA. Ram19 ha poi esportato e aperto scena e pattern interno con
+hash corretti: entrambi risultano grigi, percio ottica ed esposizione sono
+escluse mentre il percorso/configurazione DVP/CSI resta aperto. Le rail e i GPIO
+restano verifiche dei controller osservati live, non misure elettriche ai pin
+J56; il collaudo fotografico resta separato in
+[Camera](ram-test-6.18/camera-status.md).
+
 ## Contraddizioni da mantenere visibili
 
 - I DTB storici descrivono codec, display, touch e carrier differenti; un nodo DT non prova la popolazione hardware.
 - Il pannello e il controller touch non sono stati identificati fotograficamente fino al codice esatto.
 - J52 contraddice il campo NM della BOM principale.
+- RN_CB etichetta OV5642 sul ramo parallelo, mentre CleO-CAM1 indica OV5640;
+  la lettura live `0x300a/0x300b` identifica come OV5640 soltanto l'unita
+  osservata e non riscrive la storia progettuale delle altre popolazioni.
 - La posizione e l'efficienza RF dell'antenna in Band III non sono provate dalla ricezione FM.
 - SoM schematico completo e parametri di calibrazione batteria non sono disponibili.
 - Nel circuito Bluetooth `GPIO6_IO31` pilota soltanto `BT_EN_1V8` attraverso

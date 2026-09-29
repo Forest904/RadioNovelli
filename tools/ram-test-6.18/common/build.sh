@@ -4,6 +4,7 @@ COMMON=$(cd -- "$(dirname -- "$0")" && pwd)
 TOOLS=$(cd -- "$COMMON/.." && pwd)
 AUDIO=$TOOLS/audio-fm
 MODULE3=$TOOLS/display-touch-controls
+CAMERA=$TOOLS/camera
 WORK=${RADIONOVELLI_BUILD_ROOT:-$HOME/radionovelli-6.18}
 SRC=$WORK/linux-6.18.52
 OUT=$WORK/build
@@ -13,6 +14,10 @@ export KBUILD_BUILD_TIMESTAMP='2026-09-16 00:00:00 +0000' KBUILD_BUILD_VERSION=1
 python3 "$AUDIO/patch-audio.py" "$SRC"
 python3 "$MODULE3/patch-display.py" "$SRC"
 python3 "$MODULE3/patch-touch.py" "$SRC"
+python3 "$CAMERA/patch-ov5640.py" "$SRC"
+# A reused build tree may contain an ov5640 object produced before the local
+# identity gate.  Force the packaged module to be compiled from audited source.
+touch "$SRC/drivers/media/i2c/ov5640.c"
 # hci_ll.c may have been restored from the release tarball after a diagnostic
 # build.  Its archived timestamp can then be older than a stale patched object.
 # Reject the diagnostic source and force this driver to be rebuilt every time.

@@ -7,6 +7,7 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Display, touch e controlli](display-touch-controls-validated.md)
 - [Storage e media: microSD e CD audio](storage-media-status.md)
 - [Bluetooth: ricerca e piano di collaudo](bluetooth-status.md)
+- [Camera: ricerca e piano di collaudo](camera-status.md)
 - [Cellulare LTE: ricerca e piano di collaudo](cellular-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
@@ -40,6 +41,16 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram12 | microSD read-only | `85be501c` | `1a105df3` | `9aa4e98e` |
 | ram13q | Bluetooth A2DP Source | `1a80f534` | `ad71a53c` | `e76bbac1` |
 
+`ram19` e la baseline diagnostica camera corrente. Da POR ha superato CRC,
+boot, preflight, ID OV5640, graph e DMA; ha esportato con hash corretto e aperto
+sul PC scena e pattern interno nello stesso bind. Entrambi sono invalidi: scena
+125..129 e pattern soltanto 128, quindi il residuo e nel
+percorso/configurazione DVP/CSI. Il cleanup ha rimosso il modulo, lasciato le
+rail a zero consumer, eMMC non montata e `tainted=0`. Non entra nella tabella
+qualificata finche scena e pattern non sono validi. CRC ram19: zImage
+`de5eada5`, initramfs `aa298df9`, DTB `c310b81b`. Hash e procedura sono in
+[Camera](camera-status.md).
+
 Per ram10 il comando verificato e:
 
 ```text
@@ -71,6 +82,7 @@ directory `common/` contiene build kernel/DTB, configurazione, DTS, initramfs,
 packaging e `boardctl`; le patch, le utility e gli script di collaudo sono
 separati nelle directory `audio-fm/`, `wifi-network/`,
 `display-touch-controls/`, `storage-media/`, `bluetooth/`, `cellular/` e `dab/`.
+Il Modulo 6 camera aggiunge `camera/` senza caricamento automatico del sensore.
 
 Usare `RADIONOVELLI_BUILD_ROOT` per indicare il workspace Linux. Firmware, build, log e materiale riservato restano sotto `firmware/`.
 

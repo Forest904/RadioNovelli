@@ -32,7 +32,16 @@ fuori dal percorso finche non viene approvata una fase persistente.
 
 ### 6. Camera, RTC e batteria
 
-- identificare il sensore camera prima di alimentarlo e acquisire un frame;
+- camera: ram16 su GPIO_5/CLKO1 ha ottenuto ACK e identificato OV5640; ram17 ha
+  completato graph e DMA. Ram19 da POR ha acquisito nello stesso bind scena e
+  barre colore interne OV5640, verificato entrambi gli export e aperto i PNG;
+  scena 125..129 e pattern uniforme 128 localizzano il residuo nel
+  percorso/configurazione DVP/CSI, non nell'ottica. Il cleanup e riuscito con
+  rail senza consumer, eMMC non montata e `tainted=0`. Verificare come prossimo
+  test minimo la mappatura D[9:2]/D0...D7 e l'uscita 8 bit del sensore, poi le
+  polarita/timing. Non ripetere il bind nello stesso boot: ram17 ha causato un
+  Oops V4L2 in questa condizione;
+  [procedura](ram-test-6.18/camera-status.md);
 - verificare RTC e retention;
 - validare LTC2944 e INA226 con parametri da schema e confronto strumentale.
 

@@ -7,6 +7,14 @@ console, timer, GPIO di board, audio/FM, Wi-Fi/rete, il Modulo 3
 display/touch/controlli, i percorsi fondamentali del Modulo 4 e il percorso
 Bluetooth A2DP Source del Modulo 5, collaudato con ram13q.
 
+Per il Modulo 6, la camera J56 e stata identificata live come OV5640 e il graph
+DVP/CSI0 ha prodotto completamenti DMA. Ram19 da POR ha esportato con hash
+corretto e aperto sul PC sia la scena sia le barre colore interne OV5640, ma
+entrambi i frame sono uniformi grigi: scena 125..129, pattern soltanto 128.
+Ottica ed esposizione non spiegano quindi il difetto, ora localizzato nel
+trasferimento/configurazione DVP/CSI. Il cleanup ha lasciato modulo rimosso,
+rail senza consumer, eMMC non montata e `tainted=0`.
+
 La baseline da proteggere e:
 
 ```text
@@ -30,6 +38,7 @@ Documenti operativi per modulo:
 - [Display, touch e controlli](ram-test-6.18/display-touch-controls-validated.md)
 - [Storage e media](ram-test-6.18/storage-media-status.md)
 - [Bluetooth](ram-test-6.18/bluetooth-status.md)
+- [Camera](ram-test-6.18/camera-status.md)
 - [Cellulare LTE](ram-test-6.18/cellular-status.md)
 - [DAB](ram-test-6.18/dab-status.md)
 

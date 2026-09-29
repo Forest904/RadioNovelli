@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, createWriteStream, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { decodePhoto } from "./camera-photo.mjs";
 
 const [sessionDirArg, port = "COM8", ...options] = process.argv.slice(2);
 if (!sessionDirArg) throw new Error("usage: node plink-session.mjs SESSION_DIR [COM_PORT]");
@@ -174,6 +175,92 @@ function crc16(data) {
   return crc;
 }
 
+async function capturePhoto() {
+  const token = randomBytes(8).toString('hex');
+  // DONE follows cleanup status on success and failure; fail promptly on either.
+  const pending = captureUntil(`CAMERA_EXPORT_DONE ${token}`, 300000, 2200000);
+  plink.stdin.write(Buffer.from(`camera-photo-export.sh ${token}\r`, 'ascii'));
+  const captured = await pending;
+  for (const kind of ['scene', 'pattern']) {
+    const { data, sha256 } = decodePhoto(captured, token, kind);
+    const output = resolve(sessionDir, `camera-${token}-${kind}.png`);
+    const source = resolve(sessionDir, `camera-${token}-${kind}.uyvy`);
+    writeFileSync(source, data, { flag: 'wx' });
+    await new Promise((ok, fail) => {
+      const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
+        '-v', 'error', '-n', '-f', 'rawvideo', '-pixel_format', 'uyvy422',
+        '-video_size', '640x480', '-i', source, '-frames:v', '1', output,
+      ], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 30000 });
+      let errors = '';
+      child.stderr.on('data', c => { errors += c; });
+      child.on('error', fail);
+      child.on('exit', code => code === 0 ? ok() : fail(new Error(`Photo conversion: ${errors}`)));
+    });
+    const histogram = new Uint32Array(256);
+    for (const value of data) histogram[value] += 1;
+    let low = -1;
+    let high = -1;
+    let used = 0;
+    for (let value = 0; value < histogram.length; value += 1) {
+      if (histogram[value] === 0) continue;
+      if (low < 0) low = value;
+      high = value;
+      used += 1;
+    }
+    event({ event: 'camera-photo-received', kind, output, source, sha256,
+      bytes: data.length, uniqueByteValues: used, byteRange: [low, high] });
+    process.stderr.write(`[local] Verified ${kind}: ${output}; byte range=${low}..${high}, unique=${used}; visual inspection required\n`);
+    if (process.platform === 'win32') {
+      await new Promise((ok, fail) => {
+        const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          'Start-Process -FilePath $env:RADIONOVELLI_PHOTO -ErrorAction Stop'], {
+          env: { ...process.env, RADIONOVELLI_PHOTO: output }, windowsHide: true, timeout: 15000,
+        });
+        child.on('error', fail);
+        child.on('exit', code => code === 0 ? ok() : fail(new Error('Cannot open photo viewer')));
+      });
+      event({ event: 'camera-viewer-requested', kind, output });
+    }
+  }
+}
+
+async function pushGzipBase64(command) {
+  const remote = String(command.remote || '');
+  if (!/^\/tmp\/[A-Za-z0-9._-]+$/.test(remote))
+    throw new Error('push-gzip-base64 remote path must be a simple /tmp name');
+  const compressed = readFileSync(resolve(command.file));
+  const { gunzipSync } = await import('node:zlib');
+  const plain = gunzipSync(compressed);
+  const sha256 = createHash('sha256').update(plain).digest('hex');
+  const token = randomBytes(8).toString('hex');
+  const delimiter = `RN_PUSH_${token}`;
+  const done = `PUSH_DONE ${token}`;
+  const pending = captureUntil(done, 60000, 20000);
+
+  plink.stdin.write(Buffer.from('stty -echo\r', 'ascii'));
+  await delay(300);
+  plink.stdin.write(Buffer.from(
+    `base64 -d <<'${delimiter}' | gzip -dc > ${remote}\r`, 'ascii'));
+  const encoded = compressed.toString('base64');
+  for (let offset = 0; offset < encoded.length; offset += 760) {
+    const lines = encoded.slice(offset, offset + 760).match(/.{1,76}/g).join('\n');
+    plink.stdin.write(Buffer.from(`${lines}\n`, 'ascii'));
+    // Stay below 115200-bit/s payload rate; otherwise the target TTY can
+    // silently drop a tail even though the local Plink pipe accepted it.
+    await delay(120);
+  }
+  plink.stdin.write(Buffer.from(
+    `${delimiter}\ractual=$(sha256sum ${remote}); actual=\${actual%% *}; ` +
+    `status=1; [ "$actual" = ${sha256} ] && status=0; ` +
+    `echo PUSH_STATUS ${token} status=$status sha256=$actual; ` +
+    `echo ${done}; stty echo\r`, 'ascii'));
+  const captured = await pending;
+  const ok = new RegExp(`PUSH_STATUS ${token} status=0 sha256=${sha256}`).test(captured);
+  if (!ok) throw new Error(`target file verification failed for ${remote}`);
+  event({ event: 'serial-file-pushed', remote, bytes: plain.length, sha256 });
+  process.stderr.write(`[local] Verified serial file: ${remote} (${plain.length} bytes, sha256=${sha256})\n`);
+}
+
 function packet(marker, number, payload) {
   const crc = crc16(payload);
   return Buffer.concat([
@@ -258,6 +345,10 @@ rl.on("line", (line) => {
       await sendYmodem(resolve(command.file), command.address);
     } else if (command.op === "capture-cdda") {
       await captureCdda(command);
+    } else if (command.op === "capture-camera") {
+      await capturePhoto();
+    } else if (command.op === "push-gzip-base64") {
+      await pushGzipBase64(command);
     } else if (command.op === "close") {
       plink.stdin.end();
     } else {
