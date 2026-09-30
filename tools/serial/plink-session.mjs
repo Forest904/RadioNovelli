@@ -3,7 +3,7 @@ import { appendFileSync, createWriteStream, mkdirSync, readFileSync, writeFileSy
 import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { decodePhoto } from "./camera-photo.mjs";
+import { decodePhoto, analyzePhoto } from "./camera-photo.mjs";
 
 const [sessionDirArg, port = "COM8", ...options] = process.argv.slice(2);
 if (!sessionDirArg) throw new Error("usage: node plink-session.mjs SESSION_DIR [COM_PORT]");
@@ -175,17 +175,24 @@ function crc16(data) {
   return crc;
 }
 
-async function capturePhoto() {
+async function capturePhoto(diagnostic = false) {
   const token = randomBytes(8).toString('hex');
+  const kinds = diagnostic ? ['baseline', 'pclk_flip', 'order_02', 'order_04', 'bit_reverse', 'restored'] : ['scene', 'pattern'];
   // DONE follows cleanup status on success and failure; fail promptly on either.
-  const pending = captureUntil(`CAMERA_EXPORT_DONE ${token}`, 300000, 2200000);
-  plink.stdin.write(Buffer.from(`camera-photo-export.sh ${token}\r`, 'ascii'));
+  const pending = captureUntil(`CAMERA_EXPORT_DONE ${token}`, diagnostic ? 1200000 : 300000, diagnostic ? 6500000 : 2200000);
+  plink.stdin.write(Buffer.from(`${diagnostic ? 'camera-photo-diagnostic-export.sh' : 'camera-photo-export.sh'} ${token}\r`, 'ascii'));
   const captured = await pending;
-  for (const kind of ['scene', 'pattern']) {
+  const rejected = [];
+  for (const kind of kinds) {
     const { data, sha256 } = decodePhoto(captured, token, kind);
     const output = resolve(sessionDir, `camera-${token}-${kind}.png`);
     const source = resolve(sessionDir, `camera-${token}-${kind}.uyvy`);
     writeFileSync(source, data, { flag: 'wx' });
+    const analysis = analyzePhoto(data);
+    writeFileSync(resolve(sessionDir, `camera-${token}-${kind}.json`),
+      JSON.stringify({ kind, sha256, ...analysis }, null, 2) + '\n');
+    event({ event: 'camera-pixel-analysis', kind, ...analysis });
+    if (analysis.pixelGate.startsWith('FAIL_')) rejected.push(kind);
     await new Promise((ok, fail) => {
       const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
         '-v', 'error', '-n', '-f', 'rawvideo', '-pixel_format', 'uyvy422',
@@ -210,7 +217,7 @@ async function capturePhoto() {
     event({ event: 'camera-photo-received', kind, output, source, sha256,
       bytes: data.length, uniqueByteValues: used, byteRange: [low, high] });
     process.stderr.write(`[local] Verified ${kind}: ${output}; byte range=${low}..${high}, unique=${used}; visual inspection required\n`);
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && !diagnostic) {
       await new Promise((ok, fail) => {
         const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
           'Start-Process -FilePath $env:RADIONOVELLI_PHOTO -ErrorAction Stop'], {
@@ -222,6 +229,7 @@ async function capturePhoto() {
       event({ event: 'camera-viewer-requested', kind, output });
     }
   }
+  if (rejected.length) throw new Error(`Pixel gate failed: ${rejected.join(', ')}; all exports and diagnostics retained; do not rebind in this boot`);
 }
 
 async function pushGzipBase64(command) {
@@ -347,6 +355,8 @@ rl.on("line", (line) => {
       await captureCdda(command);
     } else if (command.op === "capture-camera") {
       await capturePhoto();
+    } else if (command.op === "capture-camera-diagnostic") {
+      await capturePhoto(true);
     } else if (command.op === "push-gzip-base64") {
       await pushGzipBase64(command);
     } else if (command.op === "close") {

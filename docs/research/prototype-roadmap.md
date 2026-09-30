@@ -41,10 +41,15 @@ fuori dal percorso finche non viene approvata una fase persistente.
   completato graph e DMA. Ram19 da POR ha acquisito nello stesso bind scena e
   barre colore interne OV5640, verificato entrambi gli export e aperto i PNG;
   scena 125..129 e pattern uniforme 128 localizzano il residuo nel
-  percorso/configurazione DVP/CSI, non nell'ottica. Il cleanup e riuscito con
-  rail senza consumer, eMMC non montata e `tainted=0`. Verificare come prossimo
-  test minimo la mappatura D[9:2]/D0...D7 e l'uscita 8 bit del sensore, poi le
-  polarita/timing. Non ripetere il bind nello stesso boot: ram17 ha causato un
+  percorso/configurazione sensore/DVP/CSI. Il cleanup e riuscito con
+  rail senza consumer, eMMC non montata e `tainted=0`. Ram20 da POR ha confermato pattern 503d=84 ma esportato ancora barre uniformi
+  128 e scena con tutti i quartetti UYVY identici; cleanup sicuro. Ram21 ha
+  negoziato il passthrough e acquisito i frame, ma il pattern resta uniforme
+  con U sempre zero. Ram22 ha completato sei varianti PCLK/ordine DVP nello
+  stesso bind: tutti i raw sono uniformi (`80`, `20` o `00`), ma `4745` cambia
+  il valore. Senza strumenti per J56, ram23 e pronta offline con testgen CSI
+  come controllo a valle. La mappatura interna flat/die resta da dimostrare. Non
+  ripetere il bind nello stesso boot: ram17 ha causato un
   Oops V4L2 in questa condizione;
   [procedura](ram-test-6.18/camera-status.md);
 - verificare RTC e retention;

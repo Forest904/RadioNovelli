@@ -15,6 +15,7 @@ python3 "$AUDIO/patch-audio.py" "$SRC"
 python3 "$MODULE3/patch-display.py" "$SRC"
 python3 "$MODULE3/patch-touch.py" "$SRC"
 python3 "$CAMERA/patch-ov5640.py" "$SRC"
+python3 "$CAMERA/patch-camera-audit.py" "$SRC"
 # A reused build tree may contain an ov5640 object produced before the local
 # identity gate.  Force the packaged module to be compiled from audited source.
 touch "$SRC/drivers/media/i2c/ov5640.c"

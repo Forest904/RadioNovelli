@@ -11,9 +11,16 @@ Per il Modulo 6, la camera J56 e stata identificata live come OV5640 e il graph
 DVP/CSI0 ha prodotto completamenti DMA. Ram19 da POR ha esportato con hash
 corretto e aperto sul PC sia la scena sia le barre colore interne OV5640, ma
 entrambi i frame sono uniformi grigi: scena 125..129, pattern soltanto 128.
-Ottica ed esposizione non spiegano quindi il difetto, ora localizzato nel
-trasferimento/configurazione DVP/CSI. Il cleanup ha lasciato modulo rimosso,
+Ram20 da POR ha confermato `503d=84` durante il pattern, ma il raw resta
+tutto 128; la scena ha tutti i quartetti UYVY identici. Ram21 ha provato live
+il passthrough CSI: graph e DMA funzionano, ma le barre restano uniformi e U
+e sempre zero. Ram22 ha completato sei catture nello stesso bind: PCLK invertito
+non cambia il raw, tre opzioni di ordine DVP cambiano solo il byte uniforme
+(`80`, `20` o `00`), senza produrre barre. La causa dei pixel invalidi resta ignota e manca
+ancora una foto valida. Il cleanup ha lasciato modulo rimosso,
 rail senza consumer, eMMC non montata e `tainted=0`.
+Senza strumenti per i segnali J56, ram23 e pronta offline con un generatore
+interno CSI a due colori per localizzare il guasto a monte o a valle del CSI.
 
 La baseline da proteggere e:
 

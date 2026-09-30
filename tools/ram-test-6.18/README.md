@@ -28,6 +28,10 @@ display-touch-controls/build-module3-tools.sh
 storage-media/build-module4-tools.sh
 bluetooth/build-bluetooth-tools.sh
 camera/build-camera-tools.sh
+camera/build-ram20.sh
+camera/build-ram21.sh
+camera/build-ram22.sh
+camera/build-ram23.sh
 cellular/build-cellular-tools.sh
 ```
 
@@ -48,7 +52,18 @@ sopprime i printk ordinari durante i frame e lo ripristina anche su errore. La
 cattura corrente produce scena e barre colore interne OV5640 nello stesso bind;
 il decoder host verifica separatamente entrambi i payload. Dopo cleanup non
 eseguire unbind/rebind nello stesso boot: ram17 ha esposto un Oops V4L2;
-ripartire invece da POR.
+ripartire invece da POR. Ram20 aggiunge readback dei registri OV5640 prima
+dello streaming, dump CSI e statistiche host Y/U/V: i frame quasi uniformi
+falliscono il gate pixel anche se lunghezza e hash sono corretti.
+Ram20 live ha confermato `503d=84`, ma non ha prodotto barre; ram21
+ha confermato graph/DMA del passthrough ma ancora barre uniformi, con U=0.
+Ram22 usa il CSI originale ram20 e nello stesso bind ha acquisito sei pattern
+con PCLK e ordine dati DVP variati separatamente. Tutti i raw restano
+uniformi; l'operazione host e `capture-camera-diagnostic`.
+Ram23, pronta offline, abilita due colori interni al CSI come controllo del
+percorso CSI/IPU/DMA e usa il consueto `capture-camera` dopo un nuovo POR.
+`camera/build-ram20.sh` ricompone la candidata partendo esattamente dal
+pacchetto ram19; il DTB e la configurazione kernel sono conservati.
 
 ## Regole
 

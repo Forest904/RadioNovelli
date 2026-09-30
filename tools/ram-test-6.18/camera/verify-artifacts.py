@@ -8,7 +8,11 @@ import zlib
 
 p = argparse.ArgumentParser()
 p.add_argument('artifacts', type=Path)
-a = p.parse_args().artifacts
+p.add_argument('--audit', action='store_true', help='require ram20 register instrumentation')
+p.add_argument('--passthrough', action='store_true', help='require ram21 direct UYVY capture')
+p.add_argument('--dvp-diagnostic', action='store_true', help='require ram22 DVP matrix')
+args = p.parse_args()
+a = args.artifacts
 manifest = json.loads((a / 'manifest.json').read_text())
 for name, entry in manifest.items():
     data = (a / name).read_bytes()
@@ -35,11 +39,15 @@ while pos < len(archive):
     if name == 'TRAILER!!!':
         break
 for path in Path(__file__).parent.glob('camera-*.sh'):
-    if path.name.endswith('.test.sh'):
+    if path.name.endswith(('.test.sh', '-passthrough.sh', '-dvp-diagnostic.sh', '-diagnostic-export.sh')):
         continue
     mode, data = entries['usr/bin/' + path.name]
     assert mode & 0o111, path
-    assert data == path.read_bytes(), path
+    expected = (path.parent / 'camera-capture-dvp-diagnostic.sh' if
+                args.dvp_diagnostic and path.name == 'camera-capture.sh' else
+                path.parent / 'camera-capture-passthrough.sh' if
+                args.passthrough and path.name == 'camera-capture.sh' else path)
+    assert data == expected.read_bytes(), path
 for name in ('modules/ov5640.ko', 'usr/bin/media-ctl', 'usr/bin/v4l2-ctl',
              'usr/lib/libv4l2.so.0', 'usr/lib/libstdc++.so.6',
              'usr/lib/libudev.so.1', 'usr/lib/libgcc_s.so.1'):
@@ -53,6 +61,15 @@ for marker in (
         b'wrong chip identifier, expected 0x5640, got 0x%x'):
     assert marker in module, marker
 assert b'ov5640_get_mbus_config' in module
+if args.audit:
+    assert b'RadioNovelli DVP audit' in module
+    assert b'DVP_REG %04x=%02x' in module
+if args.dvp_diagnostic:
+    assert b'DVP_DIAG mode=%u clock=%02x->%02x order=%02x->%02x' in module
+    assert b'dvp_diag_mode' in module
+    diagnostic = entries['usr/bin/camera-photo-diagnostic-export.sh'][1]
+    assert diagnostic == (Path(__file__).parent / 'camera-photo-diagnostic-export.sh').read_bytes()
+    assert b'for kind in baseline pclk_flip order_02 order_04 bit_reverse restored' in diagnostic
 assert b'RadioNovelli diagnostic identity hold for I2C scan' not in module
 assert b'insmod' not in entries['init'][1]
 capture = entries['usr/bin/camera-capture.sh'][1]
@@ -61,8 +78,19 @@ assert b'sleep 30' in capture and b'\ntimeout ' not in capture
 assert b'media=$candidate\n\t\t\tbreak' not in capture
 assert b'--set-ctrl=test_pattern=0' in capture
 assert b'--set-ctrl=test_pattern=1' in capture
-assert b'capture_batch scene /tmp/camera-scene.uyvy' in capture
-assert b'capture_batch pattern /tmp/camera-pattern.uyvy' in capture
+if args.dvp_diagnostic:
+    assert b'baseline:0 pclk_flip:1 order_02:2 order_04:3 bit_reverse:4 restored:0' in capture
+    assert b'capture_batch "$label" "/tmp/camera-$label.uyvy"' in capture
+else:
+    assert b'capture_batch scene /tmp/camera-scene.uyvy' in capture
+    assert b'capture_batch pattern /tmp/camera-pattern.uyvy' in capture
+if args.audit:
+    assert b'--get-fmt-video' in capture
+    assert b'negotiated media graph before streaming' in capture
+if args.passthrough:
+    assert b"'ipu1_csi0':2 [fmt:UYVY8_2X8/640x480 field:none]" in capture
+elif args.audit:
+    assert b"'ipu1_csi0':2 [fmt:AYUV32/640x480 field:none]" in capture
 cleanup = entries['usr/bin/camera-cleanup.sh'][1]
 assert b'/sys/bus/i2c/drivers/ov5640/unbind' in cleanup
 export = entries['usr/bin/camera-photo-export.sh'][1]

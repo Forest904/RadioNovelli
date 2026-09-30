@@ -43,6 +43,9 @@ subdev=$(media-ctl -d "$media" -e "$sensor")
 [ -c "$subdev" ] || { echo "Sensor subdevice absent: $subdev" >&2; exit 1; }
 v4l2-ctl -d "$video" --all
 v4l2-ctl -d "$video" --list-formats-ext
+echo '=== negotiated media graph before streaming ==='
+media-ctl -d "$media" -p
+v4l2-ctl -d "$subdev" --list-ctrls
 
 capture_batch() {
 	label=$1
@@ -64,6 +67,8 @@ capture_batch() {
 	kill "$watchdog_pid" 2>/dev/null || true
 	wait "$watchdog_pid" 2>/dev/null || true
 	[ "$capture_status" -eq 0 ] || return "$capture_status"
+	v4l2-ctl -d "$video" --get-fmt-video
+	dmesg | grep -E 'DVP audit|DVP_REG|CSI_(SENS|ACT|OUT|TST|CCIR|MIPI|SKIP)' || true
 	[ "$(wc -c < /tmp/camera-vga.raw)" -eq 6144000 ] || {
 		echo "Expected exactly ten packed VGA UYVY $label frames (6144000 bytes)" >&2
 		return 1

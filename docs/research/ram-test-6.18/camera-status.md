@@ -53,9 +53,9 @@ localizzano il problema nel ramo ottico/configurazione sensore; entrambe grigie
 localizzano il problema nel percorso DVP/CSI. Il decoder resta fail-closed.
 Ram19 e riproducibile byte-per-byte. Il test da POR ha verificato entrambi gli
 export e aperto i PNG: la scena contiene cinque valori fra 125 e 129 e il
-pattern e interamente 128. Anche le barre generate dentro il sensore si perdono,
-quindi ottica ed esposizione sono escluse e il difetto resta nel
-trasferimento/configurazione DVP/CSI. Il cleanup ha rimosso il modulo, lasciato
+pattern e interamente 128. Anche il frame richiesto come pattern e grigio: una spiegazione solo ottica
+e insufficiente. Il successivo ram20 ha confermato il registro pattern ma non
+i pixel, come descritto sotto. Il cleanup ram19 ha rimosso il modulo, lasciato
 entrambe le rail a zero consumer, eMMC non montata e `tainted=0`. Non eseguire
 unbind/rebind nello stesso boot.
 
@@ -83,6 +83,302 @@ CleO-CAM1 indica OV5640, mentre il riferimento RN_CB etichetta OV5642 per il
 ramo parallelo. La lettura live `0x300a/0x300b` ha risolto la discordanza per
 questa radio: il sensore montato risponde come OV5640. La conferma precedente
 di modulo, flat e orientamento non era da sola sufficiente a identificarlo.
+
+## Risultato live ram20 e candidata ram21
+
+La sessione live e in
+`firmware/evidence/serial/2026-09-30T-module6-ram20-camera-register-audit-live-transfer2/`.
+Da POR i CRC U-Boot kernel `b1bc4719`, initramfs `0d8cab36` e DTB
+`c310b81b` hanno coinciso. Preflight e safe-check sono passati con rail
+spente, 128 MiB CMA, nessun mount eMMC e `tainted=0`. Il probe ha letto
+OV5640 con XCLK 24 MHz e il media graph ha avuto un solo bind.
+
+Nello stesso bind la scena e le barre interne sono state acquisite ed esportate
+come due UYVY da 614400 byte; lunghezze e SHA-256 host coincidono col target.
+La scena e una trama di bande orizzontali e due regioni, senza oggetti
+riconoscibili; range byte 103..138, 35 valori. Il pattern e interamente `0x80`.
+Il fatto piu discriminante e che **tutti** i 153600 gruppi UYVY della scena
+contengono quattro byte uguali. Y, U e V hanno distribuzioni identiche: non e
+un'immagine UYVY credibile, anche se la sola variazione di range aveva
+inizialmente superato il filtro host. Quel filtro ora respinge anche quartetti
+sempre identici; il raw ram20 riprodotto passa al nuovo esito
+`FAIL_IDENTICAL_UYVY_LANES`.
+
+Il readback sotto runtime PM durante entrambi gli stream conferma
+`300e=18`, `3017=7f`, `3018=fc`, VGA, `4300=3f`, `4730=00`, `4740=22`,
+`501f=00`, e `503d=00` per scena / `84` per barre. Il driver riferisce bus 8,
+shift 0, flags `0x55`; CSI `SENS_CONF=04008a00` e `TST_CTRL=00000000` in
+entrambe le catture. Il test pattern e dunque stato programmato e letto, ma
+non compare nella memoria. Questo esclude una mancata scrittura del controllo
+come causa sufficiente. Non distingue ancora tra pin DVP non corrispondenti,
+campionamento e trattamento dei componenti nell'IPU. Il cleanup ha lasciato
+modulo rimosso, rail a zero consumer, eMMC non montata, safe-check riuscito e
+`tainted=0`.
+
+La [logica `requires_passthrough()` di Linux 6.18](https://raw.githubusercontent.com/torvalds/linux/v6.18/drivers/staging/media/imx/imx-media-csi.c)
+fa elaborare l'UYVY parallelo a 8 bit dall'IPU prima della scrittura IDMAC.
+**Ram21** cambia soltanto questo ramo: con lo stesso stream UYVY usa il
+passthrough CSI/SMFC verso IDMAC e chiede `UYVY8_2X8` al pad di uscita CSI.
+Sensore, rail, pinmux, clock, formato d'ingresso e polarita restano quelli
+collaudati da ram20. Se barre/scena diventano leggibili, il trattamento IPU e
+la differenza discriminante; se rimangono grigie, cercare prima dei buffer
+nella connessione DVP o nel campionamento. Un errore di graph/formato e un
+terzo esito, da diagnosticare nel transcript, non prova alcuna ipotesi fisica.
+
+Ram21 e in
+`firmware/ram-test-6.18/artifacts-ram21-camera-csi-passthrough/`; build
+`bash tools/ram-test-6.18/camera/build-ram21.sh`. Config e DTB sono identici
+a ram20; nell'initramfs cambia solo `camera-capture.sh`. Il modulo OV5640 e
+identico al ram20. La build ARM, `check-dt.sh`, hash, verifica payload e 12
+test host passano; un rebuild indipendente e byte-identico.
+
+| Artefatto | Byte | CRC U-Boot |
+| --- | ---: | --- |
+| zImage | 5076752 | 2b556a00 |
+| initramfs.cpio.gz | 17985192 | 95ec5922 |
+| board.dtb | 40072 | c310b81b |
+
+Sequenza usata nel boot ram21, dopo **POR fisico** e trasferimento della terna
+con i tre CRC verificati:
+
+```text
+crc32 0x12000000 0x004d7710
+crc32 0x12c00000 0x01126ea8
+crc32 0x18000000 0x00009c88
+setenv bootargs 'console=ttymxc3,115200n8 earlycon rdinit=/init'
+bootz 0x12000000 0x12c00000:0x01126ea8 0x18000000
+```
+
+Sono seguiti un solo `camera-preflight.sh`, `camera-start.sh
+CAMERA_PREFLIGHT_OK` e `capture-camera` host, con graph, due frame,
+visualizzazione e cleanup verificati.
+Ram21 e stata poi trasferita da POR: tre CRC coincidenti, Linux RAM, preflight
+e safe-check riusciti, ID OV5640 e graph negoziato. Dieci frame scena e dieci
+barre interne sono stati acquisiti in un solo bind e i due raw da 614400 byte
+sono stati esportati con SHA-256 coerente. Le barre restano uniformi: con il
+passthrough, U e sempre `0x00` e Y/V sono sempre `0x80`. Nella scena U resta
+`0x00` e Y/V coincidono (114..129). I PNG aperti mostrano verde uniforme/bande,
+non una foto o barre. Questo **non** corregge il guasto e l'uscita non e un
+UYVY credibile: puo essere un effetto dell'impacchettamento generic CSI/IDMAC.
+`503d=84` e ancora confermato. Cleanup, safe-check, rail e taint sono corretti;
+eMMC non montata. Nessun rebind in questo boot. La stessa directory di evidenza
+contiene la nuova coppia con token `d773ea1ef4b2a93e`.
+
+### Candidata ram22: matrice DVP in un solo boot
+
+Le considerazioni successive al frame ram20 mettono in priorita il confronto
+fra fronte PCLK del sensore e CSI e l'ordine dati DVP. Sono ipotesi, non una
+diagnosi provata: `4740=22` segnala PCLK attivo alto nel sensore, mentre
+`CSI_SENS_CONF=04008a00` ha il bit PIX_CLK_POL a zero; il codice i.MX
+[associa quel bit al campionamento su fronte di discesa](https://codebrowser.dev/linux/linux/drivers/gpu/ipu-v3/ipu-csi.c.html).
+Il [datasheet OV5640](https://s1-dl.theimagingsource.com/api/2.5/packages/publication/sensor-omnivision/ov5640/98284436-e865-5de5-a517-7a514df571b6/ov5640_1.0.en_US.pdf)
+documenta `4740[5]` per la polarita PCLK e `4745[2:0]` per ordine del bus e
+inversione dei bit. Il rapporto elettrico effettivo fra i fronti non e stato
+misurato; un byte identico su quattro lane UYVY potrebbe ancora derivare dalla
+gestione del formato nell'IPU. Ram21 discrimina prima quel ramo.
+
+La candidata `ram22-camera-dvp-diagnostic` e costruita offline sul percorso
+CSI originale ram20, con kernel e DTB byte-identici. Ram21 ha acquisito frame
+ma il generic passthrough ha imposto U sempre a zero: non offre un riferimento
+UYVY interpretabile per la matrice. Ram22 mantiene quindi il formato CSI/IDMAC
+originale e cambia solo il comportamento DVP del sensore fra gli stream.
+
+Il modulo OV5640 espone `dvp_diag_mode` (0..4) in sysfs. A ogni stream-on, con
+runtime PM e mutex del driver, cambia solo `4740[5]` o `4745[2:0]`, legge
+entrambi i registri e interrompe la cattura se il readback diverge. Sei batch
+da dieci frame ciascuno usano lo stesso bind, lo stesso graph e le barre
+interne: riferimento normale, PCLK invertito, `4745=02`, `4745=04`, bit order
+invertito (`4745=01`), e infine riferimento ripristinato. Il test modifica il
+fronte relativo sul lato sensore; non equivale a una misura della forma d'onda
+su J56. Ogni ultimo frame viene esportato con SHA-256, conservato come raw e
+PNG, analizzato per componenti e ispezionato visivamente. Il confronto
+iniziale/finale rileva anche effetti persistenti. Un solo cleanup chiude il
+bind e spegne entrambe le rail; niente retry dopo unbind nello stesso boot.
+
+La prova e discriminante solo se ogni stream completa, il pattern `503d=84`
+e i registri DVP sono riletti correttamente. Se un'unica variante mostra barre
+leggibili, ripetere quel modo e cercare una configurazione stabile; se nessuna
+lo fa, indagare con misura elettrica PCLK/HREF/VSYNC e continuita/fan-out
+D[9:2], senza reinterpretare i nomi `CAM_DOUTx` come pin die. L'assenza di
+barre in tutte le varianti non dimostra da sola un difetto hardware.
+
+Build: `bash tools/ram-test-6.18/camera/build-ram22.sh`. Il pacchetto e in
+`firmware/ram-test-6.18/artifacts-ram22-camera-dvp-diagnostic/`. Il comando
+host previsto, dopo preflight e start, e `capture-camera-diagnostic`. La build
+usa zImage ram20 byte-identico e DTB invariato. CRC previsti: kernel
+`b1bc4719` (5076712 byte), initramfs `2775a326` (17986587 byte), DTB
+`c310b81b` (40072 byte).
+
+Il test live ram22 e stato eseguito da POR con tutti e tre i CRC coincidenti.
+Preflight e safe-check iniziale sono passati, con rail non richieste e CMA
+128 MiB; l'OV5640 e stato identificato prima delle tabelle. `dvp_diag_mode`
+era presente e inizialmente zero. Sei batch da dieci frame hanno completato
+nello stesso bind, con readback e `503d=84` durante le barre. I sei raw da
+614400 byte sono stati esportati con SHA-256 coerente, convertiti in PNG e
+ispezionati. Ogni byte di ciascun frame e identico:
+
+| Modo | `4740` / `4745` letti | Byte raw | Esito |
+| --- | --- | --- | --- |
+| baseline | `22` / `00` | `80` | uniforme |
+| pclk_flip | `02` / `00` | `80` | identico alla baseline |
+| order_02 | `22` / `02` | `20` | uniforme |
+| order_04 | `22` / `04` | `00` | uniforme |
+| bit_reverse | `22` / `01` | `00` | uniforme |
+| restored | `22` / `00` | `80` | identico alla baseline |
+
+L'evidenza e in
+`firmware/evidence/serial/2026-09-30T-module6-ram22-camera-dvp-diagnostic-live/`.
+Il gate host ha respinto tutti i frame per uniformita. Il cleanup target e
+riuscito, `SAFE_STATUS=0`, `TAINT=0`, rail senza consumer ed eMMC non montata.
+La differenza `80`/`20`/`00` prova che `4745` influenza il byte catturato,
+mentre il solo cambio di polarita `4740[5]` non ha effetto visibile. Nessuna
+variante produce il pattern; non e dimostrato se l'ingresso CSI vede dati DVP
+statici, se il sensore emette un valore statico oppure se il percorso IPU
+maschera i pixel. Il prossimo test discriminante richiede osservare PCLK,
+HREF, VSYNC e piu linee DVP su J56 durante il pattern, oppure un controllo
+positivo con generatore interno CSI nel kernel, prima di cambiare ancora
+polarita o `data-shift` per ipotesi.
+
+### Candidata ram23: controllo positivo interno al CSI
+
+Non e disponibile un oscilloscopio o analizzatore logico per J56. La candidata
+`ram23-camera-csi-internal-testgen` e pronta offline per un controllo a valle.
+Mantiene DTB, configurazione kernel, initramfs, modulo OV5640, media graph e
+script byte-identici a ram20; cambia solo `ipu-csi.c` nel kernel. Durante i
+due stream scena/pattern abilita su CSI0 il generatore interno con due valori
+RGB alternati e divisore del clock IPU per 24 MHz. Legge `CSI_TST_CTRL` dopo
+la scrittura e disabilita il generatore a ogni stream-off. Registro, campi RGB
+e divisore seguono
+[l'implementazione NXP legacy di `ipu_csi_set_test_generator()`](https://coral.googlesource.com/linux-imx/+/refs/tags/4-2/drivers/gpu/imx/ipu-v3/ipu-csi.c#481).
+Il generatore nasce nel CSI, dopo l'ingresso DVP: raw diversi fra i due
+stream sarebbero un controllo positivo del percorso CSI/IPU/DMA. Un output
+ancora uniforme e identico non prova da solo un difetto IPU, poiche il
+generatore emette RGB mentre il graph resta UYVY; occorrerebbe considerare
+anche la conversione di formato e i vincoli del testgen. E una prova
+diagnostica RAM, non una configurazione camera da promuovere.
+
+Build `bash tools/ram-test-6.18/camera/build-ram23.sh`; artefatti locali in
+`firmware/ram-test-6.18/artifacts-ram23-camera-csi-internal-testgen/`.
+La build ARM, verifica del pacchetto e rebuild byte-identico passano. CRC
+previsti: kernel `7648fe3e` (5076816 byte), initramfs ram20 `0d8cab36`
+(17985239 byte), DTB `c310b81b` (40072 byte). Richiede nuovo POR fisico e
+`capture-camera` con lo stesso gate e cleanup ram20; **non e ancora live**.
+
+## Audit hardware e progetto ram20
+
+All'inizio del progetto ram20, ram19 era l'ultima baseline live con trasporto,
+export e cleanup riusciti;
+nessuna baseline ha ancora prodotto una foto valida. La candidata **ram20**
+ha aggiunto osservabilita, senza cambiare pinmux, rail, clock, polarita o formati.
+Non e una correzione dimostrata delle immagini grigie.
+
+La revisione di RN_BOARD fogli 7/23, netlist e schema CleO pagina 8 conferma
+il pinout J56 e i collegamenti seguenti. Le resistenze sono da schema;
+continuita e popolazione della radio non sono state misurate in questa sessione.
+
+| Bit modulo | J56 | Resistenza | J43 |
+| --- | ---: | --- | ---: |
+| CAM_DOUT0 | 19 | R681 | 82 |
+| CAM_DOUT1 | 21 | R680 | 80 |
+| CAM_DOUT2 | 22 | R687 | 89 |
+| CAM_DOUT3 | 20 | R684 | 88 |
+| CAM_DOUT4 | 18 | R683 | 86 |
+| CAM_DOUT5 | 16 | R686 | 85 |
+| CAM_DOUT6 | 14 | R685 | 81 |
+| CAM_DOUT7 | 12 | R682 | 84 |
+
+Il DT Android e la candidata selezionano CSI0 DATA12...19. I nomi
+CAM_DOUT0...7 del modulo **non identificano** automaticamente D0...7 del die:
+lo schema CleO mostra i connettori, non il fan-out interno del sensore. Il
+[driver OV5640 Linux](https://raw.githubusercontent.com/torvalds/linux/v6.18/drivers/media/i2c/ov5640.c)
+richiede D[9:2] per otto bit e abilita gia le linee con `3017=7f`, `3018=fc`.
+L'aggiunta cieca di `data-shift=2` non rimappa i fili: il percorso IPU CSI
+esaminato non usa quel campo per effettuare uno shift. La relazione interna
+flat/die del modulo montato resta un'incognita, non un errore provato.
+
+Il [datasheet OmniVision, tabella 7-15](https://files.waveshare.com/upload/d/da/OV5640_DataSheet.pdf)
+indica sia `4300=32` sia `4300=3f` come UYVY; non c'e motivo documentale per
+sostituire il valore mainline. Il formato interno CSI `AYUV8_1X32` e previsto
+per la conversione del flusso UYVY a otto bit, non prova un bus fisico a 32 bit.
+La [patch upstream DVP](https://www.spinics.net/lists/devicetree/msg208656.html)
+documenta la mappatura e le polarita; le
+[note applicative OmniVision](https://www.arducam.com/downloads/modules/OV5640/OV5640_Software_app_note_parallel.pdf)
+richiedono coerenza dei segnali tra sensore e ricevitore.
+
+La ricerca di casi simili ha trovato un
+[OV5640/ADV212 con immagine grigia](https://ez.analog.com/video/f/q-a/7126/adv212-encoding-the-whole-image-is-gray/17463)
+in cui il supporto ADI richiama il framing dei sincronismi. Il ricevitore e
+pero diverso dall'IPU. Un caso
+[NXP RAW8 con DMA attivo e immagini corrotte](https://community.nxp.com/t5/i-MX-Processors/RAW8-GREY-image-from-MIPI-CSI-sensor-has-displacements-to-right/td-p/925849)
+riguarda MIPI e stride, non questo DVP UYVY. Nessuno dei due dimostra una
+correzione applicabile alla radio: giustificano verificare configurazione e
+pixel oltre ai completamenti DMA.
+
+La conclusione ram19 va qualificata: il pattern grigio rende insufficiente
+una spiegazione solo ottica, ma senza readback di `503d` e dei registri DVP
+non prova che il pattern richiesto sia effettivamente uscito dal sensore.
+Confidenza alta su identita, trasporto seriale e valori dei file; bassa sulla
+causa dei pixel uniformi. I raw ram19 rianalizzati hanno statistiche Y/U/V
+identiche: scena 125..129, pattern 128 su tutte le componenti.
+
+Ram20 legge i registri dopo ripristino di modo/formato/controlli, prima dello
+stream-on, con alimentazione runtime PM attiva e mutex del driver. Usa SCCB
+split/STOP gia verificato. Registra uscite DVP, PLL, dimensioni/timing,
+formatter, ISP e `503d`; un errore di lettura o pattern diverso dal controllo
+richiesto ferma la cattura. Espone anche il dump CSI gia esistente, inclusi
+`CSI_SENS_CONF` e `CSI_TST_CTRL`, senza scritture aggiuntive. Il driver conserva
+il gate ID prima di ogni tabella specifica. Il graph negoziato e il formato
+video effettivo entrano nel transcript.
+
+Il controller host conserva raw, PNG e JSON con range, media, valori distinti
+e otto bande verticali separati per Y/U/V. Un range <=8 in tutte le componenti
+produce `FAIL_NEAR_UNIFORM` **dopo** export e cleanup: l'integrita SHA-256 non
+puo essere confusa con il successo fotografico. Superare questo filtro
+richiede comunque ispezione visiva; non certifica automaticamente le barre.
+
+Il test discriminante ram20 e stato un solo POR, preflight, bind e
+`capture-camera` con scena illuminata e contrastata. Attesi nel readback:
+`300e=18`, `3017=7f`, `3018=fc`, `4730=00`, `4740=22`, `4300=3f`,
+`501f=00`, VGA `3808..380b=02 80 01 e0`, e `503d=00`/`84` per scena/barre.
+Sono attese derivate dal codice, non misure live. Se divergono, investigare
+inizializzazione/SCCB/runtime PM prima del cablaggio. Se coincidono ma i frame
+restano grigi, controllare dump CSI e poi una sola ipotesi di campionamento
+PCLK; eventuali modifiche richiedono una nuova candidata, senza rebind nello
+stesso boot. Un'analisi elettrica D[9:2] richiede lo schema del modulo effettivo
+o misure strumentali, non e sostituibile dal solo DT.
+
+### Pacchetto ram20 e boot
+
+Directory locale: `firmware/ram-test-6.18/artifacts-ram20-camera-register-audit/`.
+Build ripetibile da WSL: `bash tools/ram-test-6.18/camera/build-ram20.sh`.
+Kernel config e DTB sono byte-identici a ram19; nell'initramfs cambiano solo
+`modules/ov5640.ko` e `usr/bin/camera-capture.sh`. Il kernel aggiunge il dump
+CSI. OV5640 e in-tree, vermagic `6.18.52-radionovelli-ram6-time32`, SHA-256
+`932a3998dc06834696b9547959a8d8cf94ecdfeb90d0c1a4476dbaa3eabe2d49`.
+
+| Artefatto | Byte | CRC U-Boot |
+| --- | ---: | --- |
+| zImage | 5076712 | b1bc4719 |
+| initramfs.cpio.gz | 17985239 | 0d8cab36 |
+| board.dtb | 40072 | c310b81b |
+
+Dopo trasferimento ai tre indirizzi del contratto comune:
+
+```text
+crc32 0x12000000 0x004d76e8
+crc32 0x12c00000 0x01126ed7
+crc32 0x18000000 0x00009c88
+setenv bootargs 'console=ttymxc3,115200n8 earlycon rdinit=/init'
+bootz 0x12000000 0x12c00000:0x01126ed7 0x18000000
+```
+
+Usare la sequenza preflight/start/export/cleanup sotto descritta sostituendo
+ram19 con ram20 e verificando il nuovo manifesto. Verificati offline: build
+ARM, modulo in-tree/vermagic, manifesti, confronto
+delle entry initramfs, schema/assert DTB, sintassi shell/Python e 11 test host.
+La seconda build ha riprodotto byte per byte kernel, DTB, initramfs e payload.
+Il filtro host respinge anche i due raw autentici di ram19. Questi controlli offline precedevano il test live, il cui risultato e sopra. Niente flash, `saveenv` o mount
+interni; nessuna regressione delle altre periferiche e stata collaudata qui.
 
 ## Evidenze separate
 
@@ -218,9 +514,9 @@ Non esiste un loader automatico: al prompt iniziale sensore, XCLK e rail
 restano spenti. `camera-start.sh` richiede il token esplicito
 `CAMERA_PREFLIGHT_OK`.
 
-## Artefatti candidati
+## Baseline ram19 conservata
 
-La candidata corrente e conservata nella directory locale esclusa da Git
+La baseline live ram19 e conservata nella directory locale esclusa da Git
 `firmware/ram-test-6.18/artifacts-ram19-camera-photo-pattern-final/`. Kernel,
 DTB e modulo OV5640 sono byte-identici a ram17/ram18; cambia soltanto
 l'initramfs.
@@ -241,11 +537,10 @@ setenv bootargs 'console=ttymxc3,115200n8 earlycon rdinit=/init'
 bootz 0x12000000 0x12c00000:0x01126e04 0x18000000
 ```
 
-## Procedura live, ciclo minimo
+## Procedura live ram19, conservata come baseline
 
-1. Avviare esclusivamente la candidata ram19 completa. Il modulo OV5640
-   impacchettato e in-tree, ha vermagic del kernel e SHA-256
-   `2a923fa09f99998c8463f92c0b8d993c317abc4a3eee07ce7ae5aaac48428cd3`.
+1. La prova storica ha usato ram19 completa, con modulo in-tree e manifesto
+   riportati sopra.
 2. Avviare questa candidata ram19 da POR con cattura seriale, senza eMMC, e
    lanciare `camera-preflight.sh`. Senza strumenti, `camera-safe-check.sh` deve
    confermare bassi entrambi i GPIO enable; questo prova lo stato dei controller,
@@ -289,7 +584,7 @@ bootz 0x12000000 0x12c00000:0x01126e04 0x18000000
    realmente aperta e riconoscibile e il pattern conferma il percorso digitale.
 6. Non ripetere unbind/rebind nello stesso boot: ram17 ha provocato un Oops
    V4L2 in questa condizione. Se l'export fallisce, verificare il cleanup,
-   spegnere e ripartire da POR con ram19. Risoluzioni superiori, orientamento/QR
+   spegnere e ripartire da POR con una nuova candidata. Risoluzioni superiori, orientamento/QR
    e regressioni delle altre periferiche restano verifiche successive di
    qualifica/integrabilita;
    non sono ulteriori condizioni del collaudo funzionale della foto.
@@ -299,13 +594,15 @@ bootz 0x12000000 0x12c00000:0x01126e04 0x18000000
 La camera passa a `verificata: foto VGA via seriale` soltanto con scena e pattern
 interno riconoscibili. Ram19 ha gia chiuso acquisizione fresca, doppio
 trasferimento integro, apertura sul computer e cleanup pulito, ma entrambi i
-frame sono uniformi. Il prossimo test discriminante piu semplice e verificare
-nel datasheet/sorgenti vendor quali uscite OV5640 portano gli otto bit del bus e
-che il driver 6.18 abiliti D[9:2] in modalita DVP 8 bit; soltanto dopo vengono
-polarita e timing del ricevitore CSI. Non cambiare piu variabili insieme.
+frame sono uniformi. Il test discriminante e stato il readback ram20 descritto sopra: il codice
+abilita gia D[9:2] e il valore `503d=84` e confermato live. Manca la prova
+del fan-out interno del modulo e del dato prima del trattamento IPU.
+Non cambiare piu variabili elettriche insieme.
 
 ## Risultato live 2026-09-28/29
 
+Sessione canonica ram19:
+`firmware/evidence/serial/2026-09-29T-module6-ram19-camera-photo-pattern-final-live/`.
 Ram19 e stata trasferita integralmente da POR e i CRC U-Boot `de5eada5`,
 `aa298df9`, `c310b81b` hanno coinciso col manifesto. Preflight, doppia rail,
 XCLK 24 MHz, SCCB split/STOP, ID OV5640 e graph unico sono riusciti. Nello stesso
@@ -316,7 +613,7 @@ interno completamente uniforme 128. Il cleanup ha confermato modulo rimosso,
 rail a zero consumer, nessun mount eMMC e `tainted=0`. Questa prova localizza il
 difetto ma non qualifica i pixel camera.
 
-La sessione piu recente e
+La sessione precedente ram17 e
 `firmware/evidence/serial/2026-09-28T-module6-ram17-camera-photo-final-live2/`.
 Ram17 ha superato i CRC `de5eada5`, `904a3b18`, `c310b81b`, boot RAM, preflight
 e safe-check con `tainted=0`, quindi ha identificato OV5640 con rail doppia,
@@ -364,9 +661,9 @@ comandi, ma `rx.bin` e `readable.log` di questa sessione sono vuoti: al prossimo
 boot la cattura seriale deve conservare anche l'output ricevuto.
 
 Poiche lo spegnimento perde il contenuto RAM, ogni nuova prova riparte dal
-trasferimento degli artefatti. Non ripetere ram19 invariata: il prossimo ciclo
-deve cambiare una sola ipotesi sul bus DVP dopo la verifica offline della
-mappatura dati e della configurazione di uscita 8 bit.
+trasferimento degli artefatti. Ram20 ha misurato la configurazione effettiva;
+ram21 e ram22 hanno poi isolato passthrough, PCLK e ordine dati. Non cambiare
+piu variabili elettriche insieme.
 
 La sessione ram16/patch bus e
 `firmware/evidence/serial/2026-09-28T-module6-ram16-camera-dualrail-gpio5-live/`.
@@ -480,7 +777,7 @@ Fonti pubbliche confrontate con il sorgente locale Linux 6.18.52:
 Verifica ripetibile del pacchetto:
 
 ```text
-python3 tools/ram-test-6.18/camera/verify-artifacts.py firmware/ram-test-6.18/artifacts-ram19-camera-photo-pattern-final
+python3 tools/ram-test-6.18/camera/verify-artifacts.py firmware/ram-test-6.18/artifacts-ram20-camera-register-audit --audit
 ```
 
 Eseguire anche `common/check-dt.sh` sul build corrispondente. La candidata
