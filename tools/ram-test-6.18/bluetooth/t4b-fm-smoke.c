@@ -195,6 +195,8 @@ int main(int argc, char **argv)
 {
 	unsigned long frequency = 99600, seconds = 15;
 	const uint8_t reset_mode = 0, volume = 2;
+	const uint8_t forward = 1;
+	int search = argc == 4 && !strcmp(argv[3], "search");
 	uint8_t play[5];
 	struct reply r;
 	int rc = 1, i;
@@ -205,9 +207,9 @@ int main(int argc, char **argv)
 	}
 	if (argc > 2) {
 		seconds = strtoul(argv[2], &end, 10);
-		if (*end || seconds < 8 || seconds > 60) return 2;
+		if (*end || seconds < 8 || seconds > 200) return 2;
 	}
-	if (argc > 3) return 2;
+	if (argc > 4 || (argc == 4 && !search)) return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	puts("T4B_FM_SMOKE version=1 destructive=0");
 	(void)board_set("dab_enable", 0);
@@ -239,11 +241,29 @@ int main(int argc, char **argv)
 		delay_ms(100);
 	}
 	if (i == 50) goto out;
+	if (search) {
+		if (expect_ack(1, 3, &forward, 1, "Search Forward")) goto out;
+		for (i = 0; i < 400; i++) {
+			if (query(0x10, &r, "GetPlayStatus") || r.len < 1) goto out;
+			printf("SEARCH_STATUS=%u elapsed_ms=%d\n", r.data[0], i * 100);
+			if (r.data[0] == 0) break;
+			delay_ms(100);
+		}
+		if (i == 400) goto out;
+	}
+	if (query(0x11, &r, "GetPlayMode") || r.len != 1 || r.data[0] != 1)
+		goto out;
+	if (query(0x12, &r, "GetPlayIndex") || r.len != 4) goto out;
+	unsigned long actual_frequency = ((unsigned long)r.data[0] << 24) |
+		((unsigned long)r.data[1] << 16) | ((unsigned long)r.data[2] << 8) | r.data[3];
+	printf("FM_INDEX_KHZ=%lu\n", actual_frequency);
+	if (!search && actual_frequency != frequency) goto out;
 	if (query(0x15, &r, "GetSignalStrength") || r.len < 1) goto out;
 	printf("SIGNAL_STRENGTH=%u\n", r.data[0]);
 	if (query(0x16, &r, "GetStereo") || r.len < 1) goto out;
 	printf("STEREO=%u\n", r.data[0]);
-	printf("FM_READY frequency_khz=%lu hold_seconds=%lu\n", frequency, seconds);
+	printf("FM_READY frequency_khz=%lu hold_seconds=%lu search=%d\n",
+		actual_frequency, seconds, search);
 	sleep((unsigned int)seconds);
 	if (query(0x10, &r, "GetPlayStatus") || r.len < 1 || r.data[0] != 0)
 		goto out;

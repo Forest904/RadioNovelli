@@ -51,6 +51,12 @@ qualificata finche scena e pattern non sono validi. CRC ram19: zImage
 `de5eada5`, initramfs `aa298df9`, DTB `c310b81b`. Hash e procedura sono in
 [Camera](camera-status.md).
 
+`ram11l-video-knob` e una candidata per riprese FM/CD e volume speaker
+bidirezionale tramite manopola destra. I singoli strumenti sono stati
+verificati live in RAM il 29 settembre, con FM e CD udibili e cleanup completo;
+il pacchetto integrato e verificato offline ma attende un proprio cold boot.
+CRC: zImage `d3c968e3`, initramfs `6f53afce`, DTB `6cd8161d`.
+
 Per ram10 il comando verificato e:
 
 ```text

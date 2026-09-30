@@ -21,9 +21,9 @@ int main(int argc, char **argv)
     int track = argc > 2 ? atoi(argv[2]) : 1;
     int seconds = argc > 3 ? atoi(argv[3]) : 20;
     int attenuation_shift = argc > 4 ? atoi(argv[4]) : 0;
-    if (track < 1 || seconds < 1 || seconds > 120 ||
+    if (track < 1 || seconds < 1 || seconds > 180 ||
         attenuation_shift < 0 || attenuation_shift > 4) {
-        fprintf(stderr, "usage: %s [/dev/sr0] [track] [1..120 seconds] "
+        fprintf(stderr, "usage: %s [/dev/sr0] [track] [1..180 seconds] "
                 "[attenuation shift 0..4]\n", argv[0]);
         return 2;
     }
@@ -48,7 +48,18 @@ int main(int argc, char **argv)
     }
     int sector = msf_lba(&cur.cdte_addr.msf);
     int end = msf_lba(&next.cdte_addr.msf);
+    if (end - sector < seconds * 75) {
+        fprintf(stderr, "track too short for %d seconds\n", seconds);
+        close(cd);
+        return 1;
+    }
     if (sector + seconds * 75 < end) end = sector + seconds * 75;
+    if (argc == 6 && !strcmp(argv[5], "check")) {
+        printf("CDDA_TOC_PASS track=%d seconds=%d sectors=%d\n",
+               track, seconds, end - sector);
+        close(cd);
+        return 0;
+    }
 
     /* Prime one sector before opening/timing PCM.  A stopped optical drive can
      * need several seconds to spin up; that latency is media access, not an

@@ -7,7 +7,7 @@ I sorgenti sono separati per modulo. Build, output, firmware e catture non appar
 | Directory | Contenuto |
 | --- | --- |
 | `common/` | build kernel/DTB, configurazione, DTS, initramfs, packaging e `boardctl` condiviso |
-| `audio-fm/` | patch MAX98089/TinyALSA, utility PCM e test speaker/cuffie/microfono |
+| `audio-fm/` | patch MAX98089/TinyALSA, utility PCM, test speaker/cuffie/microfono, video FM e controllo volume con manopola destra |
 | `wifi-network/` | build userspace/firmware Wi-Fi, probe, DHCP e cleanup |
 | `display-touch-controls/` | patch display/touch, pattern, input, backlight, PCA9685 e cleanup Modulo 3 |
 | `storage-media/` | microSD read-only con doppio hash e cleanup; power/probe ottico, export WAV e CD-DA fail-closed |

@@ -233,6 +233,37 @@ Con cattura COM8 attiva e amplificatore inizialmente spento:
 I marker sotto `/run` sono effimeri e impediscono il playback se export host,
 approvazione d'ascolto o dry-run non sono riusciti nella stessa sessione.
 
+## Ripresa CD e manopola
+
+Il 29 settembre 2026, nello stesso boot RAM della
+[ripresa FM](audio-fm-validated.md#riprese-fm-e-controllo-volume),
+il drive collegato e stato identificato come Initio `13fd:1140` e MATSHITA
+UJ-85JS su `/dev/sr0`; il disco inserito era CD audio. La traccia 2 ha superato
+il controllo TOC per 180 s. L'export di 2 s su PC ha SHA-256
+`e9ee9170f880f3c638a38dee42bdcd598c2c97d626a57edd870e996b619668e5`,
+identico alla clip riconosciuta all'ascolto nel collaudo precedente. Dry-run da
+225 settori in 2,967 s con amplificatore spento; 750 settori in 9,977 s sono
+stati uditi su entrambi gli speaker a 6/31. L'utente ha scelto 12/31 dopo
+brevi prove a 9/31 e 12/31, mantenendo attenuazione PCM di 12 dB.
+
+La ripresa CD da 180 s a 12/31 ha scritto 13.500 settori in 179,984 s,
+`CD_VIDEO_180_RC=0`; l'utente ha confermato musica corretta. Dopo cleanup e
+rebind controllato dei due controller USB, un secondo export identico e un
+dry-run hanno preceduto il test manopola CD. Per 45 s la traccia 2 e stata
+riprodotta con volume iniziale 12/31: la manopola ha regolato 12 -> 1 -> 31
+-> 7, con durata PCM 44,978 s, esito 0 e nessuna distorsione percepita
+dall'utente anche al massimo. Il cleanup finale: volume 0/0, amp spento,
+`DVD_EN=0`, `5V_USB=0`, `usb_devices=0`, nessun mount eMMC, `tainted=0`.
+
+Il percorso mantenuto usa `cd-audio-play.sh /dev/sr0 2 10 12` per una clip
+breve, oppure `KNOB_BIN=speaker-knob cd-audio-play.sh /dev/sr0 2 45 12` per
+la prova interattiva; 180 s sono ammessi dopo il gate export/approvazione e
+dry-run della stessa sessione. Il quarto argomento imposta il volume iniziale,
+mentre la manopola lo cambia in entrambe le direzioni entro 0..31.
+La candidata integrata `artifacts-ram11l-video-knob` e descritta nel documento
+FM: i sorgenti e il controllo live in `/tmp` sono verificati, il boot del nuovo
+initramfs integrato resta da ripetere.
+
 ## Sorgenti mantenuti
 
 - `block-readonly.c`: impone e verifica il flag kernel read-only;

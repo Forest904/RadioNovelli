@@ -23,6 +23,11 @@ antenna -> Keystone T4B -> MAX98089 -> TPA3116D2 -> speaker L/R
 
 La ricerca FM ha prodotto 78 risultati unici fra 87,6 e 107,4 MHz; RDS e stato verificato sulla stessa sintonia a 87,6 MHz. Il DAB e stato comandato e scansionato correttamente ma non ha ricevuto servizi freschi: ricezione e audio DAB restano non collaudati, senza ridurre la validita della catena FM/audio.
 
+Il 29 settembre 2026 sono stati registrati 180 s di CD audio e 180 s di FM
+a 87,9 MHz dagli speaker interni. La manopola destra ha regolato il volume
+nei due versi durante entrambe le sorgenti. La candidata RAM integrata attende
+un proprio cold boot; dettagli e limiti sono nei documenti dei moduli.
+
 ## Percorso di lettura
 
 1. [Baseline hardware](hardware-baseline.md): schemi, BOM, connessioni e contraddizioni.

@@ -24,6 +24,11 @@ Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verifi
 
 Limiti accettati del Modulo 3: il backlight resta al minimo finche la radio e alimentata; orientamento UI e canali/colori LED aggiuntivi appartengono all'integrazione applicativa.
 
+Il volume speaker FM/CD controllato dalla manopola destra e verificato live
+su entrambi i versi. Resta il cold boot della candidata integrata
+`ram11l-video-knob`; procedure nei documenti [FM](ram-test-6.18/audio-fm-validated.md)
+e [CD](ram-test-6.18/storage-media-status.md).
+
 ## Prossimi moduli
 
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del

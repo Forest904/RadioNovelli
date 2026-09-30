@@ -34,6 +34,12 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | modem Telit | candidata RAM progettata, non verificata live | LE910-EU V2, U19 porta 3, SIM J9, GPIO e percorso Android AT/PPP ricostruiti offline | cold boot ram14: PWRMON, USB/AT, SIM/PIN, registrazione, PPP/IP/DNS/HTTP, cleanup e regressioni; [ricerca e procedura](ram-test-6.18/cellular-status.md) |
 | Ethernet | porta assente | MAC presente, nessun MagJack/carrier | adattatore USB-Ethernet |
 
+La sessione del 29 settembre ha validato due riprese di 180 s: CD traccia 2
+a raw 12/31 e FM 87,9 MHz a raw 14/14. La manopola destra ha controllato
+live il volume speaker in entrambi i versi su FM e CD, fino a 0..31, senza
+distorsione percepita. Il cleanup ha chiuso con `tainted=0`; la candidata
+RAM integrata `ram11l-video-knob` attende un proprio cold boot.
+
 ## Documenti operativi
 
 - [Audio, FM e speaker](ram-test-6.18/audio-fm-validated.md)

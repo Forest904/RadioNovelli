@@ -235,7 +235,7 @@ async function pushGzipBase64(command) {
   const token = randomBytes(8).toString('hex');
   const delimiter = `RN_PUSH_${token}`;
   const done = `PUSH_DONE ${token}`;
-  const pending = captureUntil(done, 60000, 20000);
+  const pending = captureUntil(done, 240000, 1000000);
 
   plink.stdin.write(Buffer.from('stty -echo\r', 'ascii'));
   await delay(300);
@@ -247,7 +247,7 @@ async function pushGzipBase64(command) {
     plink.stdin.write(Buffer.from(`${lines}\n`, 'ascii'));
     // Stay below 115200-bit/s payload rate; otherwise the target TTY can
     // silently drop a tail even though the local Plink pipe accepted it.
-    await delay(120);
+    await delay(300);
   }
   plink.stdin.write(Buffer.from(
     `${delimiter}\ractual=$(sha256sum ${remote}); actual=\${actual%% *}; ` +
