@@ -38,11 +38,12 @@ static uint32_t tick(void)
 int main(int argc, char **argv)
 {
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U28a app 1 (persistent development; U10 open)");
+        puts("Radio4G U10 codec-init 1 (persistent development; FM gate pending)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
-    bool fm_real=argc==5 && strcmp(argv[4],"--fm-real")==0;
+    bool fm_real=(argc==5 && strcmp(argv[4],"--fm-real")==0) ||
+                 (argc==4 && strcmp(argv[3],"persistent")==0);
     if(argc!=4 && !probing && !fm_real) {
         fprintf(stderr,"Usage: %s /dev/fb0 /dev/input/eventN seconds(1..600)|persistent [--touch-probe|--fm-real]\n",argv[0]);
         return 2;

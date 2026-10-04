@@ -1,4 +1,5 @@
 #include "platform/fm_linux.h"
+#include "platform/fm_codec.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -72,7 +73,10 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         if(first) fm_board_begin(&f->board,&f->single,1);
         return fm_board_poll(&f->board,now);
     }
-    if(op==FM_ROUTE) return fm_mixer_route(&f->mixer,true)?FM_OP_DONE:FM_OP_FAILED;
+    if(op==FM_ROUTE) {
+        if(!fm_codec_initialize()) return FM_OP_FAILED;
+        return fm_mixer_route(&f->mixer,true)?FM_OP_DONE:FM_OP_FAILED;
+    }
     if(op==FM_VOLUME) return fm_mixer_volume(&f->mixer,f->volume,f->muted)?FM_OP_DONE:FM_OP_FAILED;
     t4b_frame_t request={0}; uint8_t type=0,message=1; size_t minimum=0,maximum=0;
     switch(op) {

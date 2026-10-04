@@ -6,15 +6,15 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | --- | --- | --- | --- |
 | console J62/UART4 | verificato | U-Boot e Linux su `ttymxc3`, 115200 8N1 | nessuno |
 | boot RAM | verificato | YMODEM -> CRC U-Boot -> zImage/initramfs/DTB -> `rdinit=/init`, senza eMMC | mantenere non persistente durante il bring-up |
-| eMMC | U26/U28a verificata come base di sviluppo persistente | `8GSD4R`, circa 7,28 GiB, CID live; p10 `uppylite` scelta dall'utente, Linux 6.18/UI installati con hash riletti e 294398 KiB liberi; POR con autoboot U-Boot non interrotto, mount p10 `ro`, UI attiva; update seriale persistente e rollback live; p6 rescue conservata | funzioni FM/rete/media non rieseguite end-to-end; U10 aperta |
+| eMMC | U26/U28a verificata come base di sviluppo persistente | `8GSD4R`, circa 7,28 GiB, CID live; p10 `uppylite` scelta dall'utente, Linux 6.18/UI installati con hash riletti e 294398 KiB liberi; POR con autoboot U-Boot non interrotto, mount p10 `ro`, UI attiva; update seriale persistente e rollback live; p6 rescue conservata | FM UI U10 verificata separatamente; rete/media non rieseguiti end-to-end |
 | MAX98089 | verificato nei percorsi provati | ALSA 48 kHz -> playback/capture -> cuffie e mixer speaker | microfoni e route non ancora chiusi |
 | TPA3116D2 | verificato | GPIO power/fault/unmute -> amplificatore -> cleanup inverso | qualifica potenza/distorsione strumentale |
 | speaker interni L/R | verificati | MAX98089 -> TPA3116D2 -> speaker interni, toni e FM udibili | separazione stereo con sorgente adatta |
 | speaker esterni L/R | verificati | route separate -> RL2/J34 sinistro, RL1/J33 destro | nessuno |
 | cuffie L/R | verificate | MAX98089 -> jack, scale separate e T4B INB1/INB2 udibile | jack detect non qualificabile sul cablaggio attuale |
 | microfoni | sospesi | MIC2 acquisisce, ma senza voce riconoscibile | microfono noto su J19 o headset compatibile |
-| T4B FM | verificato | UART5 PIO -> T4B -> `STREAM_Search Forward` -> MAX98089 -> speaker/cuffie | eventuale qualifica RF |
-| RDS | verificato limitatamente | stessa sintonia FM -> PI/PS/radiotext coerenti | seconda stazione same-tune |
+| T4B FM | verificato, U10 UI collaudata per audio | UART5 PIO -> T4B -> MAX98089 -> speaker; da POR p10 UI FM 98,7 udibile, volume/mute/Stop e cleanup verificati | RDS UI/identita stazione e qualifica RF separati |
+| RDS | verificato limitatamente nella baseline storica | a 87,6 MHz PI/PS/radiotext coerenti; nuova prova 98,7: PI `0x5241`, PS NAK `fa` | metadati RDS UI e seconda stazione same-tune |
 | DAB controllo | verificato | UART5 -> ClearDB/AutoSearch/poll/Stop | ricevitore o sorgente Band III nota |
 | DAB ricezione/audio | non verificato | nessun servizio fresco osservato | gate RF indipendente |
 | Wi-Fi WL1837 | verificato | USDHC1/SDIO -> `wl18xx` -> `wlan0` -> WPA2/DHCP/DNS/IP/HTTP -> cleanup | RF/throughput, enterprise, `regulatory.db` |
@@ -62,16 +62,16 @@ I gate live hanno concluso con cleanup sicuro e `tainted=0`; U07 ha
 verificato sul PC rilascio asincrono, stop prioritario e blocco dopo errore
 di cleanup. Le ultime rifiniture delle card U09 sono verificate solo sul PC.
 
-U10 resta aperta: controllo T4B, sintonia, mixer, sequenza amplificatore e
-cleanup sono verificati live, ma nessuna stazione e stata udita nelle prove
-applicative. Anche la sonda indipendente e il confronto da POR con ram6b
-originale senza UI hanno prodotto silenzio/statico. Il tono PCM e udibile;
-a 87,9 MHz il passaggio da silenzio a statico dopo PCM suggerisce uno stato
-codec da isolare, senza dimostrarne la causa o invalidare le prove storiche.
-Alla ripresa U10 dopo la base eMMC: confrontare codec/DAPM prima e dopo apertura PCM
-con amplificatore spento, poi verificare ricezione e RDS separatamente.
-Il default FM 33% (raw 5/16) resta verificato solo sul PC. Ascolto,
-volume/mute e RDS same-tune dalla UI attendono il proprio gate.
+U10 e collaudata per il percorso FM reale dalla UI: da POR automatico su
+p10, Home silenziosa, selezione FM 98,7, stazione chiaramente udibile,
+volume nei due versi, mute/unmute e Stop confermati dall'utente. La correzione
+inizializza MAX98089 via PCM/ALSA senza campioni prima del routing; il
+registro `0x51` passa da `0x01` a `0x81`. Update app SHA-256 e rollback
+precedente disponibili; cleanup, GPIO sicuri, p10 `ro` e `tainted=0`.
+RDS resta un limite separato: a 98,7 MHz PI `0x5241` ma PS NAK `fa`;
+nessun nome o identita Virgin e stato verificato sulla Radio4G. Le prove
+silenziose precedenti restano evidenza storica, non una regressione della
+golden FM/audio. Dettagli nel [documento UI](ram-test-6.18/prototype_ui.md).
 
 Il piano distingue questi risultati dalle integrazioni ancora da provare
 (player MP3/Web, combinazioni sorgente/uscita e persistenza). Le scritture

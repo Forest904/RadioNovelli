@@ -8,6 +8,14 @@
 static unsigned levels[BOARD_CONTROL_COUNT]={0,1,0,0,0,0,0,1};
 static unsigned unmute_count,tuner_power_count,stop_count,tune_count,max_raw;
 static bool fail_gpio;
+static bool fail_codec;
+static unsigned codec_count;
+bool fm_codec_initialize(void)
+{
+    CHECK(!levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE] && levels[BOARD_AMP_FAULT]);
+    ++codec_count;
+    return !fail_codec;
+}
 bool board_request(board_control_t control,unsigned value)
 {
     CHECK(control<BOARD_CONTROL_COUNT && value<2);
@@ -84,7 +92,7 @@ int main(void)
     CHECK(player_request(&player,RADIO_FM,0,0));
     for(uint32_t now=0;now<40000 && player.status==PLAYER_STARTING;++now)
         player_poll(&player,now);
-    CHECK(player.status==PLAYER_PLAYING && tune_count==1 && unmute_count==1 && max_raw==16);
+    CHECK(player.status==PLAYER_PLAYING && tune_count==1 && unmute_count==1 && max_raw==16 && codec_count==1);
     CHECK(levels[BOARD_AMP_UNMUTE]==1 && levels[BOARD_TUNER_POWER]==1);
     CHECK(linux_audio_controls(&adapter,35,true));
     CHECK(player_request(&player,RADIO_WEB,0,40001));
@@ -108,6 +116,14 @@ int main(void)
         player_poll(&player,now);
     CHECK(player.status==PLAYER_STOPPED && !player.owned && !unmute_count);
     CHECK(levels[BOARD_TUNER_POWER]==0 && levels[BOARD_AMP_POWER]==0);
+    /* PCM configuration failure must clean up without powering the amp. */
+    port=linux_audio_port(&adapter); player_init(&player,port);
+    fail_codec=true;
+    CHECK(player_request(&player,RADIO_FM,0,0));
+    for(uint32_t now=0;now<40000;++now) player_poll(&player,now);
+    CHECK(!unmute_count && !levels[BOARD_AMP_POWER] && !levels[BOARD_TUNER_POWER]);
+    CHECK(player.status!=PLAYER_PLAYING && !player.owned);
+    fail_codec=false;
     /* GPIO refusal during startup must never produce AUDIO_STARTED. */
     port=linux_audio_port(&adapter); player_init(&player,port);
     fail_gpio=true;

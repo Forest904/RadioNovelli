@@ -35,17 +35,13 @@ a 87,9 MHz dagli speaker interni. La manopola destra ha regolato il volume
 nei due versi durante entrambe le sorgenti. La candidata RAM integrata attende
 un proprio cold boot; dettagli e limiti sono nei documenti dei moduli.
 
-## Prossima implementazione
+## Base persistente e prossimo lavoro
 
-Prima di riprendere la UI: **U26 -> U28a**, identificazione del target e installazione
-su eMMC di kernel, initramfs, DTB e userspace per le periferiche gia validate.
-Linux e UI si avvieranno automaticamente. L'app deve essere persistente
-e aggiornabile separatamente via seriale, senza ritrasmettere il sistema
-a ogni sessione. La partizione app e sovrascrivibile senza backup su
-richiesta; bootloader da conservare e configurazione di avvio modificabile. La fase non e ancora
-eseguita; layout e recupero seguono il
-[piano UI](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
-U10 resta aperta e riprende dopo questa base; le evidenze RAM restano invariate.
+**U26 -> U28a completate**: Linux 6.18 e UI si avviano automaticamente
+da eMMC p10; app aggiornabile separatamente via seriale con hash e rollback.
+Bootloader e p6 rescue sono conservati. [Layout e recupero](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
+U10 FM/audio e collaudata dalla UI dopo POR; RDS UI resta limitato.
+Le evidenze RAM restano invariate.
 
 ## Percorso di lettura
 

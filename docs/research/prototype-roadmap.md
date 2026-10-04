@@ -31,11 +31,10 @@ e [CD](ram-test-6.18/storage-media-status.md).
 
 ## Base di sviluppo su eMMC: U26/U28a
 
-Priorita concordata: **U26 -> U28a**, prima di riprendere U10 e le nuove
-funzioni UI. Installare kernel Linux 6.18, initramfs, DTB e userspace con
-moduli, firmware e servizi per tutte le periferiche gia validate. Non
-trasferire piu l'intero sistema a ogni sessione: l'app deve essere persistente
-e aggiornabile separatamente via seriale, con hash e copia di ripristino.
+Base concordata **U26 -> U28a**, completata prima di U10 e delle nuove
+funzioni UI. Il sistema installato comprende kernel Linux 6.18, initramfs, DTB e userspace con
+moduli, firmware e servizi per le periferiche gia validate. L'app e
+persistente e aggiornabile separatamente via seriale, con hash e rollback.
 
 U26 identifica partizione app/layout eMMC e registra la configurazione
 U-Boot per recupero; la partizione app e sovrascrivibile senza backup
@@ -45,10 +44,11 @@ automatico Linux/UI da eMMC, regressioni delle periferiche e aggiornamento della
 La p10 scelta dall'utente ora contiene il sistema; un POR con autoboot non
 interrotto ha avviato Linux/UI, e update seriale persistente e rollback sono
 riusciti. La p6 rescue e il bootloader sono conservati. Le regressioni si
-sono concentrate su avvio, input, stato sicuro, storage e app; FM, rete e media
-non sono stati riprovati end-to-end. Ram13q/UI U05 restano riferimenti dei
-percorsi qualificati, non garanzia implicita di ogni funzione. U10 resta aperta per l'ascolto FM; distinguere
-il problema gia osservato da eventuali regressioni della nuova immagine.
+sono concentrate su avvio, input, stato sicuro, storage e app. In seguito
+FM e stata verificata nella UI da POR; rete e media non sono stati
+riprovati end-to-end. Ram13q/UI U05 restano riferimenti dei
+percorsi qualificati, non garanzia implicita di ogni funzione. U10 FM/audio
+e stata collaudata dopo POR; RDS UI resta limitato.
 
 Si riusa il Linux 6.18 gia sviluppato, senza una nuova distribuzione e
 senza dual boot richiesto. Configurazione di avvio modificabile, bootloader

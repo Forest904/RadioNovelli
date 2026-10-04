@@ -8,7 +8,7 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     if(!entry || a->real_fm || a->stopping) return false;
     a->pending=false; a->request=request;
     if(source!=RADIO_FM) return a->mock_port.start(a->mock_port.context,source,item,request,now);
-    static const unsigned frequencies[]={87900,87600,99600};
+    static const unsigned frequencies[]={87900,87600,98700};
     if(item>=sizeof(frequencies)/sizeof(*frequencies)) return false;
     if(!fm_linux_start(&a->fm,frequencies[item])) return false;
     a->real_fm=true; return true;

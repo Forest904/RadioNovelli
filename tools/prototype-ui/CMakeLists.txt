@@ -68,9 +68,15 @@ if(RADIO_UI_LINUX)
   if(NOT EXISTS "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a")
     message(FATAL_ERROR "Validated patched TinyALSA static archive required for FM adapter")
   endif()
+  add_executable(radio4g-fm-codec-probe platform/fm_codec_probe.c platform/board_port.c)
+  target_include_directories(radio4g-fm-codec-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    "${RADIO_TINYALSA_ROOT}/include")
+  target_link_libraries(radio4g-fm-codec-probe PRIVATE "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a")
+  target_compile_options(radio4g-fm-codec-probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(radio4g-fm-codec-probe PRIVATE -static)
   add_library(radio_fm_linux
     platform/linux_audio.c platform/fm_linux.c platform/fm_board.c
-    platform/board_port.c platform/fm_mixer.c platform/t4b_uart.c
+    platform/board_port.c platform/fm_mixer.c platform/fm_codec.c platform/t4b_uart.c
     services/fm_sequence.c services/t4b_transaction.c services/t4b_frame.c)
   target_include_directories(radio_fm_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE "${RADIO_TINYALSA_ROOT}/include")

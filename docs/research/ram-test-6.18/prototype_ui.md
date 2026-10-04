@@ -902,8 +902,10 @@ documenti operativi dei moduli. **U02 completata offline** con il wireframe
 navigabile e le verifiche descritte sopra. **U03 approvata dall'utente**;
 **U04 completata sul PC**, **U05 completata live e confermata dall'utente**,
 **U06 completata live e approvata dall'utente**, **U07 completata sul PC**,
-**U08 completata live e approvata**, **U09 completata live e approvata**, **U10 aperta, ripresa dopo eMMC**, **U11-U30 da fare**.
-**Priorita concordata: U26 -> U28a**, poi ripresa delle integrazioni UI.
+**U08 completata live e approvata**, **U09 completata live e approvata**,
+**U10 FM/audio collaudata live**, **U11-U30 da fare**. I metadati RDS
+applicativi restano aperti come limite distinto.
+**U26 -> U28a completate** come base persistente; U10 FM/audio collaudata.
 Ogni milestone si chiude solo con la sua prova;
 un mock non chiude un gate live. Le dipendenze indicano prerequisiti, non
 impongono di attendere tutte le pagine prima della prima prova sulla radio.
@@ -942,7 +944,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U29 | Integrazione completa v1 | U12,U15,U17,U20,U22,U25,U28b | Matrice funzioni/uscite provata, cambi sorgente e uso contemporaneo rete/audio senza regressioni; indisponibili nascosti salvo DAB |
 | U30 | Rifinitura e dimostrazione finale | U29 | Percorso dimostrativo ripetibile, nessun testo troncato, touch accurato, UI reattiva e arresto sicuro; evidenze e limiti aggiornati |
 
-U26 e U28a precedono ora la ripresa delle schermate e di U10. U28 e stata
+U26 e U28a hanno preceduto la ripresa delle schermate e di U10. U28 e stata
 separata in U28a (ambiente di sviluppo) e U28b (prodotto integrato), senza
 rinumerare i gate storici. U27 resta dedicata ai dati applicativi: installare
 il sistema non dimostra la persistenza di preferenze, reti o bond.
@@ -967,13 +969,14 @@ il criterio storage diventa chiusura/sync/smontaggio sicuri secondo la fase,
 senza riscrivere retroattivamente i criteri delle prove RAM.
 
 Confidenza alta sui requisiti raccolti, sui percorsi periferici citati e sui
-gate UI U05/U06/U08/U09 verificati sull'unita. U10 ha verificato controllo
-FM e cleanup, ma non ascolto di stazione, volume/mute e RDS applicativi.
+gate UI U05/U06/U08/U09 verificati sull'unita. U10 FM/audio e verificata
+dalla UI anche dopo POR: ascolto, volume, mute e Stop; metadati RDS UI
+restano non verificati.
 Restano da dimostrare prestazioni UI sotto carico, combinazioni audio, spegnimento elettrico,
 affidabilita della persistenza e attendibilita dell'ora dopo perdita alimentazione.
 U26/U28a ha installato Linux su p10, verificato l'autoboot da POR e
-l'aggiornamento seriale separato dell'app con rollback. Il prossimo passo e
-la ripresa di U10, senza promuovere come verificate le funzioni ancora aperte.
+l'aggiornamento seriale separato dell'app con rollback. U10 FM/audio
+e stata poi verificata senza promuovere RDS UI o altre funzioni aperte.
 Per U01-U04 non e stata eseguita alcuna nuova prova hardware.
 U05 ha chiuso il primo gate display/touch. Dopo U06, il test di integrazione
 discriminante resta scorrimento/touch mentre FM e volume reali funzionano in U10.
@@ -1061,9 +1064,62 @@ buffer o sovrapposizione allo stato. Il test usa 80 nomi lunghi e verifica
 i limiti delle etichette; verifica inoltre FM -> DAB -> FM conservando
 focus e ascolto senza nuovi avvii. Prova sul display ancora da effettuare.
 
-### U10 in corso: FM reale
+### U10: FM reale collaudata (RDS UI residuo)
 
-Il percorso reale e attivabile solo con `radio4g-ui-run 180 --fm-real` in
+**U10 FM/audio collaudata dopo U28a:** POR automatico da p10, app precedente
+`23b6f576...4b0bd65`, stop regolare, p10 `ro` e `tainted=0`. Con route INB
+attive e amplificatore spento, regmap `2-0010` riporta `2b=08`, `2c=10`,
+`4c=48`, `4d=30`, ma `51=01`: il routing non toglie lo shutdown globale.
+La sonda ARM `865167ae...7d2952cc`, trasferita con SHA-256, apre/chiude PCM
+senza campioni e termina 0. Il diff registra `11:00->80`, `12:00->60`,
+`2f:00->80`, `51:01->81`; i registri della route restano identici.
+Subito dopo, ascolto diretto 98,7 MHz per 10 s, T4B 2 e speaker 16/16:
+l'utente conferma stazione chiaramente udibile. Strength resta 0, quindi
+non e un criterio di assenza ricezione. Stop ACK, exit 0, GPIO sicuri e
+`tainted=0`. Identita Virgin e RDS non ancora verificati dal tuner.
+Catture: `firmware/evidence/serial/u10-codec-resume/` (POR) e
+`firmware/evidence/serial/u10-codec-live/` (confronto e ascolto).
+
+Sonda RDS separata dopo Stop UI, 98,7 MHz, amplificatore spento:
+indice 98700 riletto, strength 0 iniziale poi 95, PI same-tune `0x5241`,
+richiesta PS NAK `fa`. La sonda scarta i metadati (`rds_same_tune=0`),
+Stop ACK, exit 0, GPIO sicuri e `tainted=0`. Non attribuire a Virgin il PI
+senza PS/radiotext coerenti. UI riavviata in Home silenziosa, p10 `ro`.
+La milestone U10 e collaudata per ascolto/volume/mute/Stop FM; metadati RDS
+UI da integrare solo quando una stazione fornisce una risposta valida.
+
+Correzione applicativa installata: `fm_codec_initialize()` esegue la stessa
+configurazione ALSA prima della route FM, verificando amp spento/mutato e
+fault sicuro; fallimento impedisce l'accensione amp e attiva cleanup.
+Il modo persistente abilita FM reale su selezione, senza autoplay; gli altri
+backend restano simulati. La terza card ora e FM 98,7. Build ARM e 16 test
+host passano, incluso errore codec senza unmute. Dopo update, l'utente ha
+confermato ascolto chiaro, volume nei due versi e mute/unmute dalla UI su
+FM 98,7. Log con inizializzazione codec riuscita e input volume/mute coerenti;
+volume finale 58% riletto come 9/9. Dopo shutdown con p10 smontata
+e GPIO sicuri, un POR automatico ha ritrovato la stessa app e p10 ro.
+Prima della selezione FM: `51=01`, route Off, volume 0/0, tuner/amp
+spenti, `tainted=0`. Primo avvio FM 98,7 dalla UI: log `FM_CODEC_INITIALIZE`
+senza PCM precedente, `51=81`, route `2b=08`/`2c=10`, raw 5/5 e
+stazione chiaramente udita dall'utente. Questo chiude il confronto del bug
+e la prova di avvio pulito. Stop dalla UI e stato confermato dall'utente; rilascio audio=1, GPIO
+sicuri e `tainted=0` anche dopo POR. RDS UI resta un limite distinto.
+
+Il sorgente Linux 6.18.52 `max98088.c` imposta `PWR_SYS(0x51)=PWRSV(0x01)`
+nel probe; `SHDNRUN(0x80)` viene attivato dai due `hw_params` PCM, non dal
+routing analogico o da `set_bias_level`. Le catture riuscite storiche
+includevano PCM capture/CD prima dell'ascolto FM. Non usare scritture I2C
+dirette contro il driver: la correzione usa il percorso ALSA qualificato.
+`codec-snapshot.sh` conserva la diagnostica read-only; la procedura RAM
+congelata resta separata dal regime p10 persistente.
+
+La candidata `8141d95845906f9e7e823807040936d34878a8eaf4f147e778a5822b6c0d1d2a`
+e stata installata con `radio4g-app update`, hash verificato e release precedente
+conservata. `start` riporta `audio=fm-real autoplay=off`; p10 rimontata `ro`,
+`tainted=0`. Nessun aggiornamento di kernel/initramfs/DTB.
+
+**Prove precedenti U10 in RAM (storiche):**
+Il percorso reale era attivabile con `radio4g-ui-run 180 --fm-real` in
 RAM. La Home resta silenziosa; un tocco su una card FM avvia la sequenza
 asincrona. L'adattatore isola framing T4B, UART5 PIO, GPIO affidati a
 boardctl, mixer TinyALSA e player. La sequenza mantiene Reset/Ready/versione,
@@ -1110,7 +1166,7 @@ nelle prove riuscite. Strength T4B era 0 anche nelle prove audio passate
 e non va usata da sola per dichiarare assenza RF. Confidenza alta nel
 controllo FM e nel cleanup, bassa sulla causa della mancata ricezione.
 
-Gate U10 ancora aperto: trovare una stazione udibile con la sonda
+Gate storico U10, ora risolto: trovare una stazione udibile con la sonda
 validata nella stessa sessione, poi provarla nell'app con volume/mute e
 Stop e confermare l'ascolto con l'utente. RDS same-tune resta un secondo
 gate; U11 ricerca/manuale non sostituisce l'ascolto richiesto da U10.
@@ -1183,7 +1239,7 @@ T4B volume 2. Utente: silenzio. Modo/indice 98700 riletti, Stop ACK,
 cleanup e codice 0. Questo esito non dimostra una regressione della UI;
 restano da distinguere condizioni di ricezione e livello rispetto alle
 prove storiche udibili a raw 14/16. La golden baseline resta qualificata
-per le prove storiche documentate, U10 rimane aperta.
+per le prove storiche documentate; all'epoca U10 rimaneva aperta.
 Nello stesso cold boot ram6b, 87,9 MHz e silenziosa sia a raw 5 sia a
 raw 14 (quest'ultimo autorizzato dall'utente), 10 s per prova. Il tono PCM
 originale e invece udibile a raw 14, confermato dall'utente: 148800 frame,
