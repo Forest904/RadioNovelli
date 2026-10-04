@@ -75,12 +75,12 @@ if(RADIO_UI_LINUX)
   target_compile_options(radio4g-fm-codec-probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_options(radio4g-fm-codec-probe PRIVATE -static)
   add_library(radio_fm_linux
-    platform/linux_audio.c platform/fm_linux.c platform/fm_board.c
+    platform/linux_audio.c platform/fm_linux.c platform/fm_scan.c platform/fm_board.c
     platform/board_port.c platform/fm_mixer.c platform/fm_codec.c platform/t4b_uart.c
     services/fm_sequence.c services/t4b_transaction.c services/t4b_frame.c)
   target_include_directories(radio_fm_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE "${RADIO_TINYALSA_ROOT}/include")
-  target_link_libraries(radio_fm_linux PUBLIC radio_mock "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a")
+  target_link_libraries(radio_fm_linux PUBLIC radio_mock "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a" pthread)
   target_compile_options(radio_fm_linux PRIVATE -Wall -Wextra -Wpedantic -Werror)
   set(RADIO_APP radio4g-ui)
   add_executable(${RADIO_APP} platform/linux_main.c platform/linux_display.c platform/linux_touch.c platform/linux_controls.c)
@@ -100,10 +100,11 @@ target_include_directories(fm-rds-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(fm-rds-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_test(NAME fm-rds-contract COMMAND fm-rds-test)
 add_executable(fm-integration-test tests/fm_integration_test.c
-  platform/linux_audio.c platform/fm_linux.c platform/fm_board.c
+  platform/linux_audio.c platform/fm_linux.c platform/fm_scan.c platform/fm_board.c
   services/fm_sequence.c services/mock_audio.c services/mock_catalog.c core/player.c)
 target_include_directories(fm-integration-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(fm-integration-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(fm-integration-test PRIVATE pthread)
 add_test(NAME fm-integration-contract COMMAND fm-integration-test)
 add_executable(fm-board-test tests/fm_board_test.c platform/fm_board.c)
 target_include_directories(fm-board-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

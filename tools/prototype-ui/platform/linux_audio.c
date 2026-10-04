@@ -1,16 +1,22 @@
 #include "platform/linux_audio.h"
 #include "services/mock_catalog.h"
+#include "core/fm_request.h"
 #include <string.h>
 static bool start(void *context,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
 {
     linux_audio_t *a=context;
     const radio_item_t *entry=radio_catalog_item(mock_catalog(),source,item);
-    if(!entry || a->real_fm || a->stopping) return false;
+    if((source!=RADIO_FM && !entry) || a->real_fm || a->stopping) return false;
     a->pending=false; a->request=request;
     if(source!=RADIO_FM) return a->mock_port.start(a->mock_port.context,source,item,request,now);
-    static const unsigned frequencies[]={87900,87600,98700};
-    if(item>=sizeof(frequencies)/sizeof(*frequencies)) return false;
-    if(!fm_linux_start(&a->fm,frequencies[item])) return false;
+    unsigned frequency; int direction;
+    if(!fm_request_decode(item,&frequency,&direction)) return false;
+    if(a->scan && a->scan->running) {
+        fm_scan_cancel(a->scan);
+        a->deferred=true;
+        a->deferred_frequency=frequency;
+        a->deferred_direction=direction;
+    } else if(!fm_linux_search(&a->fm,frequency,direction)) return false;
     a->real_fm=true; return true;
 }
 static bool stop(void *context,uint32_t request)
@@ -18,6 +24,7 @@ static bool stop(void *context,uint32_t request)
     linux_audio_t *a=context;
     a->request=request; a->pending=false;
     if(!a->real_fm) return a->mock_port.stop(a->mock_port.context,request);
+    if(a->deferred) { a->stopping=true; return false; }
     fm_linux_stop(&a->fm); a->stopping=true;
     return false;
 }
@@ -26,6 +33,18 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
     linux_audio_t *a=context;
     fm_linux_poll(&a->fm,now);
     if(!a->real_fm) return a->mock_port.poll(a->mock_port.context,now,result);
+    if(a->deferred) {
+        fm_scan_poll(a->scan);
+        if(a->scan->running) return false;
+        a->deferred=false;
+        if(a->stopping) {
+            a->real_fm=a->stopping=false;
+            *result=(audio_result_t){a->request,AUDIO_RELEASED}; return true;
+        }
+        if(a->scan->failed || !fm_linux_search(&a->fm,a->deferred_frequency,a->deferred_direction)) {
+            *result=(audio_result_t){a->request,AUDIO_FAILED}; return true;
+        }
+    }
     if(a->stopping) {
         if(a->fm.sequence.status==FM_SEQUENCE_STOPPED || a->fm.sequence.status==FM_SEQUENCE_ERROR) {
             a->real_fm=a->stopping=false;
@@ -46,13 +65,15 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
     }
     return false;
 }
+static unsigned frequency(void *context)
+{ return ((linux_audio_t *)context)->fm.frequency; }
 audio_port_t linux_audio_port(linux_audio_t *a)
 {
     memset(a,0,sizeof(*a));
     fm_linux_init(&a->fm);
     a->mock_port=mock_audio_port(&a->mock);
     return (audio_port_t){.context=a,.start=start,.stop=stop,.poll=poll,
-        .start_timeout_ms=45000,.release_timeout_ms=8000};
+        .start_timeout_ms=100000,.release_timeout_ms=8000,.fm_frequency=frequency};
 }
 bool linux_audio_controls(linux_audio_t *a,unsigned volume,bool muted)
 {
@@ -62,3 +83,5 @@ bool linux_audio_controls(linux_audio_t *a,unsigned volume,bool muted)
     if(!changed || !a->real_fm || a->fm.sequence.status!=FM_SEQUENCE_PLAYING) return true;
     return fm_mixer_volume(&a->fm.mixer,volume,muted);
 }
+void linux_audio_set_scan(linux_audio_t *a,fm_scan_t *scan)
+{ a->scan=scan; }

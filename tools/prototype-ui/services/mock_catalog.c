@@ -1,8 +1,20 @@
 #include "services/mock_catalog.h"
-static const radio_item_t fm[] = {{"FM 87,9","87,9 MHz"},{"R1","87,6 MHz"},{"FM 98,7","98,7 MHz"}};
-static const radio_item_t web[] = {{"Radio Ambiente","Radio Web"},{"Jazz di sera","Radio Web"},{"Notizie","Radio Web"}};
-static const radio_item_t cd[] = {{"Traccia 1","03:42"},{"Traccia 2","04:08"},{"Traccia 3","05:16"}};
-static const radio_item_t sd[] = {{"Luce del mattino","Acustica / luce.mp3"},{"Passeggiata","Viaggi / passeggiata.wav"},{"Orizzonti","orizzonti.mp3"}};
+static const radio_item_t fm[] = {
+    {.title="FM 87,9",.detail="87,9 MHz",.frequency_khz=87900},
+    {.title="R1",.detail="87,6 MHz",.frequency_khz=87600},
+    {.title="FM 98,7",.detail="98,7 MHz",.frequency_khz=98700}};
+static const radio_item_t web[] = {
+    {.title="Radio Ambiente",.detail="Radio Web"},
+    {.title="Jazz di sera",.detail="Radio Web"},
+    {.title="Notizie",.detail="Radio Web"}};
+static const radio_item_t cd[] = {
+    {.title="Traccia 1",.detail="03:42"},
+    {.title="Traccia 2",.detail="04:08"},
+    {.title="Traccia 3",.detail="05:16"}};
+static const radio_item_t sd[] = {
+    {.title="Luce del mattino",.detail="Acustica / luce.mp3"},
+    {.title="Passeggiata",.detail="Viaggi / passeggiata.wav"},
+    {.title="Orizzonti",.detail="orizzonti.mp3"}};
 const radio_catalog_t *mock_catalog(void)
 {
     static const radio_catalog_t catalog = {.sources = {

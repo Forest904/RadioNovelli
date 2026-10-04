@@ -1,0 +1,157 @@
+#define _POSIX_C_SOURCE 200809L
+#include "platform/fm_scan.h"
+#include "platform/board_port.h"
+#include "platform/t4b_uart.h"
+#include "core/fm_request.h"
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+static uint32_t clock_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000);
+}
+static void pause_tick(void)
+{ const struct timespec t={0,10000000}; nanosleep(&t,NULL); }
+static bool wait_ms(fm_scan_t *scan,unsigned ms)
+{
+    uint32_t start=clock_ms();
+    while(clock_ms()-start<ms) {
+        if(atomic_load(&scan->cancel)) return false;
+        pause_tick();
+    }
+    return true;
+}
+static bool gpio(board_control_t pin,unsigned value)
+{
+    if(!board_request(pin,value)) return false;
+    uint32_t start=clock_ms();
+    do {
+        unsigned actual;
+        if(board_read(pin,&actual) && actual==value) return true;
+        pause_tick();
+    } while(clock_ms()-start<500);
+    return false;
+}
+static bool command(fm_scan_t *scan,t4b_uart_t *uart,uint8_t type,uint8_t message,
+                    const uint8_t *data,size_t length,uint8_t reply_type,
+                    uint8_t reply_message,size_t min,size_t max)
+{
+    t4b_frame_t request={.type=type,.message=message,.length=length};
+    if(length) memcpy(request.payload,data,length);
+    if(!t4b_uart_begin(uart,&request,reply_type,reply_message,min,max,clock_ms(),4000)) return false;
+    while(uart->transaction.status==T4B_WAITING && !atomic_load(&scan->cancel)) {
+        t4b_uart_poll(uart,clock_ms());
+        pause_tick();
+    }
+    return !atomic_load(&scan->cancel) && !uart->failed && uart->transaction.status==T4B_DONE;
+}
+static bool ack(fm_scan_t *s,t4b_uart_t *u,uint8_t type,uint8_t message,
+                const uint8_t *data,size_t length)
+{ return command(s,u,type,message,data,length,0,1,0,0); }
+static bool query(fm_scan_t *s,t4b_uart_t *u,uint8_t message,size_t min,size_t max)
+{ return command(s,u,1,message,NULL,0,1,message,min,max); }
+static unsigned value(t4b_uart_t *u)
+{
+    unsigned result=0;
+    for(size_t i=0;i<u->transaction.reply.length;++i)
+        result=(result<<8)|u->transaction.reply.payload[i];
+    return result;
+}
+static bool settled(fm_scan_t *s,t4b_uart_t *u,unsigned timeout)
+{
+    uint32_t start=clock_ms();
+    do {
+        if(!query(s,u,0x10,1,3)) return false;
+        if(u->transaction.reply.payload[0]==0) return true;
+        if(u->transaction.reply.payload[0]>2 || !wait_ms(s,200)) return false;
+    } while(clock_ms()-start<timeout);
+    return false;
+}
+static void *run(void *context)
+{
+    fm_scan_t *s=context;
+    t4b_uart_t uart={.fd=-1};
+    bool okay=false;
+    bool cancelled=false;
+    bool stop_confirmed=true;
+    unsigned level;
+    if(!board_read(BOARD_AMP_POWER,&level) || level ||
+       !board_read(BOARD_AMP_UNMUTE,&level) || level ||
+       !board_read(BOARD_AMP_FAULT,&level) || level!=1) goto cleanup;
+    if(!t4b_uart_open(&uart,"/dev/ttymxc4")) goto cleanup;
+    if(!gpio(BOARD_TUNER_ENABLE,0) || !gpio(BOARD_TUNER_POWER,0) ||
+       !gpio(BOARD_TUNER_RESET,0) || !wait_ms(s,100) ||
+       !gpio(BOARD_TUNER_RESET,1) || !wait_ms(s,100) ||
+       !gpio(BOARD_TUNER_POWER,1) || !wait_ms(s,5000)) goto cleanup;
+    const uint8_t reset=0,volume=2,forward=1;
+    if(!ack(s,&uart,0,1,&reset,1) || !wait_ms(s,1000) ||
+       !ack(s,&uart,0,0,NULL,0) ||
+       !command(s,&uart,0,2,NULL,0,0,2,4,4) || value(&uart)!=0x0000080a ||
+       !ack(s,&uart,1,0x22,&volume,1)) goto cleanup;
+    unsigned last=s->cursor?s->cursor:FM_MIN_KHZ;
+    const uint8_t tune[]={1,(uint8_t)(last>>24),(uint8_t)(last>>16),
+                          (uint8_t)(last>>8),(uint8_t)last};
+    if(!ack(s,&uart,1,0,tune,sizeof(tune)) || !settled(s,&uart,12000)) goto cleanup;
+    for(;;) {
+        if(!ack(s,&uart,1,3,&forward,1) || !settled(s,&uart,45000) ||
+           !query(s,&uart,0x11,1,1) || value(&uart)!=1 ||
+           !query(s,&uart,0x12,4,4)) goto cleanup;
+        unsigned khz=value(&uart);
+        if(!fm_frequency_valid(khz)) goto cleanup;
+        if(khz<=last) { okay=true; s->complete=true; break; }
+        last=khz; s->cursor=khz;
+        unsigned n=atomic_load(&s->count);
+        if(n>=FM_SCAN_CAPACITY) { okay=true; s->complete=true; break; }
+        s->frequencies[n]=khz;
+        atomic_store(&s->count,n+1);
+        fprintf(stderr,"FM_SCAN_CANDIDATE khz=%u number=%u quality=unverified\n",khz,n+1);
+        if(khz==FM_MAX_KHZ) { okay=true; s->complete=true; break; }
+    }
+cleanup:
+    cancelled=atomic_load(&s->cancel);
+    if(uart.fd>=0 && !uart.failed) {
+        t4b_uart_cancel(&uart);
+        atomic_store(&s->cancel,false);
+        stop_confirmed=ack(s,&uart,1,2,NULL,0);
+        if(!stop_confirmed) fprintf(stderr,"FM_SCAN_STOP_UNCONFIRMED\n");
+    }
+    bool safe=gpio(BOARD_TUNER_POWER,0);
+    safe=gpio(BOARD_TUNER_ENABLE,0) && safe;
+    safe=gpio(BOARD_TUNER_RESET,1) && safe;
+    t4b_uart_close(&uart);
+    if(!safe || !stop_confirmed || (!okay && !cancelled)) s->failed=true;
+    fprintf(stderr,"FM_SCAN_CLEANUP safe=%u complete=%u cancelled=%u failed=%u count=%u\n",
+            safe,s->complete,cancelled,s->failed,atomic_load(&s->count));
+    atomic_store(&s->done,true);
+    return NULL;
+}
+void fm_scan_init(fm_scan_t *s)
+{
+    memset(s,0,sizeof(*s));
+    atomic_init(&s->cancel,false); atomic_init(&s->done,false); atomic_init(&s->count,0);
+    atomic_init(&s->complete,false); atomic_init(&s->failed,false);
+}
+bool fm_scan_start(fm_scan_t *s)
+{
+    if(s->running || s->complete || s->failed) return false;
+    atomic_store(&s->cancel,false); atomic_store(&s->done,false);
+    if(pthread_create(&s->thread,NULL,run,s)) { s->failed=true; return false; }
+    s->running=true; return true;
+}
+void fm_scan_cancel(fm_scan_t *s)
+{ if(s->running) atomic_store(&s->cancel,true); }
+void fm_scan_poll(fm_scan_t *s)
+{
+    if(s->running && atomic_load(&s->done)) {
+        pthread_join(s->thread,NULL); s->running=false;
+    }
+}
+void fm_scan_reset(fm_scan_t *s)
+{
+    if(s->running) return;
+    s->cursor=0; s->complete=s->failed=false;
+    atomic_store(&s->count,0);
+}

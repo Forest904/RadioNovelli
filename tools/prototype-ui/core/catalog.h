@@ -2,7 +2,7 @@
 #define RADIO_CATALOG_H
 #include "core/player.h"
 #include <stddef.h>
-typedef struct { const char *title, *detail; } radio_item_t;
+typedef struct { const char *title, *detail; unsigned frequency_khz; } radio_item_t;
 typedef struct { const radio_item_t *items; unsigned count; } radio_collection_t;
 /* Borrowed, read-only metadata. The supplying service owns its lifetime. */
 typedef struct { radio_collection_t sources[RADIO_SOURCE_COUNT]; } radio_catalog_t;

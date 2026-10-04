@@ -6,6 +6,7 @@ typedef void (*carousel_action_t)(void *context, unsigned index, bool activate);
 typedef struct {
     lv_obj_t *track;
     const radio_collection_t *collection;
+    unsigned rendered_count;
     unsigned focus;
     carousel_action_t action;
     void *context;

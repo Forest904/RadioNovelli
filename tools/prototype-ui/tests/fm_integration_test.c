@@ -1,6 +1,7 @@
 #include "platform/linux_audio.h"
 #include "platform/board_port.h"
 #include "services/mock_catalog.h"
+#include "core/fm_request.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,10 @@ static unsigned unmute_count,tuner_power_count,stop_count,tune_count,max_raw;
 static bool fail_gpio;
 static bool fail_codec;
 static unsigned codec_count;
+static unsigned tuned=87900,search_count,search_result=98800;
+static int expected_direction;
+static bool searched,search_nak,search_hang,bad_mode;
+static uint32_t search_at;
 bool fm_codec_initialize(void)
 {
     CHECK(!levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE] && levels[BOARD_AMP_FAULT]);
@@ -43,7 +48,7 @@ void t4b_uart_cancel(t4b_uart_t *u) { u->transaction.status=T4B_IDLE; }
 bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
                     uint8_t message,size_t minimum,size_t maximum,uint32_t now,uint32_t timeout)
 {
-    (void)now; (void)timeout;
+    (void)timeout;
     CHECK(u->fd>=0 && !u->failed && (type==request->type || type==0));
     if (request->type==0 && message==1 && request->length==0)
         CHECK(request->message==0); /* GetSysRdy request 0, response 1. */
@@ -52,11 +57,18 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
     u->transaction.status=T4B_WAITING;
     u->transaction.reply_type=type; u->transaction.reply_message=message;
     u->transaction.reply.length=maximum;
+    memset(u->transaction.reply.payload,0,sizeof(u->transaction.reply.payload));
     if(request->type==1 && request->message==0) {
         CHECK(request->length==5 && request->payload[0]==1);
         unsigned f=((unsigned)request->payload[1]<<24)|((unsigned)request->payload[2]<<16)|
                    ((unsigned)request->payload[3]<<8)|request->payload[4];
-        CHECK(f==87900); ++tune_count;
+        CHECK(fm_frequency_valid(f)); tuned=f; searched=false; ++tune_count;
+    }
+    if(request->type==1 && request->message==3) {
+        CHECK(request->length==1 && request->payload[0]==(expected_direction>0?1:0));
+        CHECK(!levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE]);
+        searched=true; search_at=now; ++search_count;
+        if(search_nak) u->transaction.status=T4B_NAK;
     }
     if(request->type==1 && request->message==2) ++stop_count;
     if(request->type==1 && request->message==0x22) CHECK(request->payload[0]==2);
@@ -74,12 +86,12 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
         u->transaction.reply.payload[2]=8;
         u->transaction.reply.payload[3]=10;
     }
-    if(message==0x11) u->transaction.reply.payload[0]=1;
+    if(message==0x10 && searched && (search_hang || now-search_at<800))
+        u->transaction.reply.payload[0]=1;
+    if(message==0x11) u->transaction.reply.payload[0]=searched && bad_mode?0:1;
     if(message==0x12) {
-        u->transaction.reply.payload[0]=0;
-        u->transaction.reply.payload[1]=1;
-        u->transaction.reply.payload[2]=0x57;
-        u->transaction.reply.payload[3]=0x5c;
+        unsigned khz=searched?search_result:tuned;
+        for(unsigned i=0;i<4;++i) u->transaction.reply.payload[i]=(uint8_t)(khz>>(24-i*8));
     }
 }
 int main(void)
@@ -132,6 +144,47 @@ int main(void)
         player_poll(&player,now);
     CHECK(player.status==PLAYER_FAULT && !unmute_count);
     fail_gpio=false;
+    /* Manual 50 kHz, both boundaries, both seek directions (including wrap),
+     * invalid indices, NAK, deadline and cancellation use the real adapter. */
+    CHECK(!fm_frequency_valid(87450) && !fm_frequency_valid(108050) && !fm_frequency_valid(98701));
+    unsigned decoded; int direction;
+    CHECK(!fm_request_decode(FM_REQUEST_FLAG|FM_BACKWARD_FLAG|FM_FORWARD_FLAG|98700,&decoded,&direction));
+    const unsigned manual[]={87500,98750,108000};
+    for(unsigned i=0;i<3;++i) {
+        port=linux_audio_port(&adapter); player_init(&player,port);
+        CHECK(player_request(&player,RADIO_FM,fm_request(manual[i],0),0));
+        for(uint32_t now=0;now<40000;++now) player_poll(&player,now);
+        CHECK(player.status==PLAYER_PLAYING && player.fm_frequency==manual[i]);
+        player_stop(&player,40000);
+        for(uint32_t now=40000;now<45000;++now) player_poll(&player,now);
+        CHECK(player.status==PLAYER_STOPPED && !player.owned);
+    }
+    for(int scenario=0;scenario<9;++scenario) {
+        port=linux_audio_port(&adapter); player_init(&player,port);
+        unmute_count=search_count=0; searched=false;
+        expected_direction=scenario%2?-1:1;
+        search_result=scenario==0?87500:scenario==1?108000:98800;
+        search_nak=scenario==2; search_hang=scenario==3 || scenario==4;
+        bad_mode=scenario==5;
+        if(scenario==6) search_result=108050;
+        if(scenario==7) search_result=98700; /* No new station. */
+        if(scenario==8) search_result=98701;
+        CHECK(player_request(&player,RADIO_FM,fm_request(98700,expected_direction),0));
+        uint32_t now=0;
+        for(;now<100000;++now) {
+            player_poll(&player,now);
+            if(scenario==4 && searched) { player_stop(&player,now); break; }
+        }
+        if(scenario<2) CHECK(player.status==PLAYER_PLAYING && player.fm_frequency==search_result && unmute_count==1);
+        else if(scenario!=4) CHECK(player.status==PLAYER_ERROR && !player.owned && !unmute_count && !player.fm_frequency);
+        else CHECK(player.status==PLAYER_STOPPING);
+        CHECK(search_count==1);
+        player_stop(&player,now);
+        for(unsigned elapsed=0;elapsed<8000;++elapsed) player_poll(&player,now+elapsed);
+        CHECK(player.status==PLAYER_STOPPED && !player.owned);
+        CHECK(!levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE] &&
+              levels[BOARD_AMP_FAULT] && !levels[BOARD_TUNER_POWER]);
+    }
     puts("PASS FM integration: tune/verify, volume cap, release before Web, early stop, GPIO fault");
     return 0;
 }

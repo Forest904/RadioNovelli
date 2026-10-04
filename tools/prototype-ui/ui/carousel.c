@@ -6,18 +6,18 @@ static void select_card(lv_event_t *event)
 {
     carousel_t *c=lv_event_get_user_data(event);
     unsigned index=(unsigned)lv_obj_get_index(lv_event_get_target_obj(event));
-    if(index<c->collection->count && c->action) c->action(c->context,index,true);
+    if(index<c->rendered_count && c->action) c->action(c->context,index,true);
 }
 static void scrolled(lv_event_t *event)
 {
     carousel_t *c=lv_event_get_user_data(event);
-    if(c->positioning || !c->collection->count) return;
+    if(c->positioning || !c->rendered_count) return;
     int32_t x=lv_obj_get_scroll_x(c->track);
     unsigned index=x<=0?0:(unsigned)(x+CARD_STEP/2)/CARD_STEP;
-    if(index>=c->collection->count) index=c->collection->count-1;
+    if(index>=c->rendered_count) index=c->rendered_count-1;
     if(index!=c->focus) {
         c->focus=index;
-        for(unsigned i=0;i<c->collection->count;++i) {
+        for(unsigned i=0;i<c->rendered_count;++i) {
             lv_obj_t *card=lv_obj_get_child(c->track,(int32_t)i);
             lv_obj_set_style_bg_color(card,lv_color_hex(i==index?UI_ACCENT:UI_SURFACE),0);
         }
@@ -26,12 +26,12 @@ static void scrolled(lv_event_t *event)
 }
 void carousel_focus(carousel_t *c,unsigned index)
 {
-    if(!c->collection->count) return;
-    if(index>=c->collection->count) index=c->collection->count-1;
+    if(!c->rendered_count) return;
+    if(index>=c->rendered_count) index=c->rendered_count-1;
     c->positioning=true;
     c->focus=index;
     lv_obj_scroll_to_x(c->track,(int32_t)index*CARD_STEP,LV_ANIM_OFF);
-    for(unsigned i=0;i<c->collection->count;++i)
+    for(unsigned i=0;i<c->rendered_count;++i)
         lv_obj_set_style_bg_color(lv_obj_get_child(c->track,(int32_t)i),
                                  lv_color_hex(i==index?UI_ACCENT:UI_SURFACE),0);
     c->positioning=false;
@@ -39,7 +39,8 @@ void carousel_focus(carousel_t *c,unsigned index)
 void carousel_create(carousel_t *c,lv_obj_t *parent,const radio_collection_t *collection,
                      unsigned focus,int playing,carousel_action_t action,void *context)
 {
-    *c=(carousel_t){.collection=collection,.action=action,.context=context};
+    *c=(carousel_t){.collection=collection,.rendered_count=collection->count,
+                    .action=action,.context=context};
     c->track=ui_panel(parent,0,68,976,204,UI_PAPER);
     lv_obj_add_flag(c->track,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(c->track,LV_DIR_HOR);

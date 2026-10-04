@@ -1,10 +1,13 @@
 #include "ui/view.h"
 #include "ui/theme.h"
+#include "core/fm_request.h"
 #include <stdio.h>
 #include <string.h>
 
 enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
-       STOP, WAKE, EDIT_PASSWORD, TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60 };
+       STOP, WAKE, EDIT_PASSWORD, FM_DOWN, FM_UP, FM_PLAY, FM_SEEK_DOWN, FM_SEEK_UP,
+       FM_RESCAN,
+       TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60 };
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -50,6 +53,22 @@ static void on_action(lv_event_t *event)
             ui_form_open(&v->form,FORM_PASSWORD,"Password Wi-Fi - prova",password_result,v);
             break;
         case STOP: player_stop(v->player,lv_tick_get()); break;
+        case FM_DOWN:
+            if(v->fm_draft>FM_MIN_KHZ) v->fm_draft-=FM_STEP_KHZ;
+            break;
+        case FM_UP:
+            if(v->fm_draft<FM_MAX_KHZ) v->fm_draft+=FM_STEP_KHZ;
+            break;
+        case FM_PLAY: case FM_SEEK_DOWN: case FM_SEEK_UP:
+            if(v->player->status==PLAYER_STARTING || v->player->status==PLAYER_STOPPING ||
+               v->player->status==PLAYER_FAULT) break;
+            player_request(v->player,RADIO_FM,
+                fm_request(v->fm_draft,action==FM_SEEK_DOWN?-1:action==FM_SEEK_UP?1:0),lv_tick_get());
+            break;
+        case FM_RESCAN:
+            v->scan_requested=true;
+            player_stop(v->player,lv_tick_get());
+            break;
         case WAKE: controls_wake(v->controls); break;
         case GO_PLAYING:
             if(v->player->status == PLAYER_STOPPED) break;
@@ -93,9 +112,34 @@ static void carousel_action(void *context,unsigned index,bool activate)
     radio_view_t *v=context;
     v->focus[v->radio_tab]=index;
     if(activate) {
-        player_request(v->player,v->radio_tab,index,lv_tick_get());
+        unsigned item=index;
+        if(v->fm_real && v->radio_tab==RADIO_FM && index<v->catalog->sources[RADIO_FM].count)
+            item=fm_request(v->catalog->sources[RADIO_FM].items[index].frequency_khz,0);
+        player_request(v->player,v->radio_tab,item,lv_tick_get());
         v->dirty=true;
     }
+}
+static void fm_slider_event(lv_event_t *event)
+{
+    radio_view_t *v=lv_event_get_user_data(event);
+    lv_obj_t *slider=lv_event_get_target_obj(event);
+    unsigned khz=FM_MIN_KHZ+(unsigned)lv_slider_get_value(slider)*FM_STEP_KHZ;
+    v->fm_draft=khz;
+    if(v->fm_slider_label)
+        lv_label_set_text_fmt(v->fm_slider_label,"%u,%02u MHz",khz/1000,(khz%1000)/10);
+    if(lv_event_get_code(event)!=LV_EVENT_RELEASED) return;
+    if(v->player->status==PLAYER_STARTING || v->player->status==PLAYER_STOPPING ||
+       v->player->status==PLAYER_FAULT) return;
+    unsigned nearest=0,best=FM_NEAR_RADIUS_KHZ+1;
+    const radio_collection_t *stations=&v->catalog->sources[RADIO_FM];
+    for(unsigned i=0;i<stations->count;++i) {
+        unsigned candidate=stations->items[i].frequency_khz;
+        unsigned distance=candidate>khz?candidate-khz:khz-candidate;
+        if(distance<best) { nearest=candidate; best=distance; }
+    }
+    unsigned item=best<=FM_NEAR_RADIUS_KHZ?fm_request(nearest,0):fm_request(khz,2);
+    (void)player_request(v->player,RADIO_FM,item,lv_tick_get());
+    v->dirty=true;
 }
 static void source_page(radio_view_t *v, lv_obj_t *body)
 {
@@ -113,9 +157,34 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     player_t *p=v->player;
     if(radio) {
         int playing=p->status==PLAYER_PLAYING && p->source==source?(int)p->item:-1;
+        if(v->fm_real && source==RADIO_FM && p->source==RADIO_FM && p->status==PLAYER_PLAYING) {
+            playing=-1;
+            for(unsigned i=0;i<v->catalog->sources[RADIO_FM].count;++i)
+                if(v->catalog->sources[RADIO_FM].items[i].frequency_khz==p->fm_frequency)
+                    { playing=(int)i; break; }
+        }
         carousel_create(&v->carousel,body,&v->catalog->sources[source],v->focus[source],
                         playing,carousel_action,v);
-        ui_text(body,"Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
+        if(source==RADIO_FM) {
+            v->fm_slider_label=ui_text(body,"",8,278,960,&radio_font_21,UI_INK);
+            lv_label_set_text_fmt(v->fm_slider_label,"%u,%02u MHz",v->fm_draft/1000,(v->fm_draft%1000)/10);
+            lv_obj_t *slider=lv_slider_create(body);
+            v->fm_slider=slider;
+            lv_obj_set_pos(slider,24,324);
+            lv_obj_set_size(slider,928,18);
+            lv_slider_set_range(slider,0,(FM_MAX_KHZ-FM_MIN_KHZ)/FM_STEP_KHZ);
+            lv_slider_set_value(slider,(int32_t)((v->fm_draft-FM_MIN_KHZ)/FM_STEP_KHZ),LV_ANIM_OFF);
+            lv_obj_set_style_bg_color(slider,lv_color_hex(UI_LINE),LV_PART_MAIN);
+            lv_obj_set_style_bg_color(slider,lv_color_hex(UI_ACCENT),LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(slider,lv_color_hex(UI_FOCUS),LV_PART_KNOB);
+            lv_obj_set_style_pad_all(slider,18,LV_PART_KNOB);
+            lv_obj_add_event_cb(slider,fm_slider_event,LV_EVENT_VALUE_CHANGED,v);
+            lv_obj_add_event_cb(slider,fm_slider_event,LV_EVENT_RELEASED,v);
+            bool busy=p->status==PLAYER_STARTING || p->status==PLAYER_STOPPING || p->status==PLAYER_FAULT;
+            if(busy) lv_obj_add_state(slider,LV_STATE_DISABLED);
+            if(v->fm_real && v->scan_running)
+                ui_text(body,"Catalogo FM in aggiornamento",400,278,576,&radio_font_18,UI_MUTED);
+        } else ui_text(body,"Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
         return;
     }
     /* Music remains the U04 fixture until its dedicated milestone. */
@@ -149,6 +218,13 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             ui_text(body,v->password_tested?"Inserimento riuscito. Password scartata.":
                 "Prova tastiera: nessuna connessione o salvataggio.",0,272,976,&radio_font_18,UI_MUTED);
         }
+        if(v->detail==5 && v->fm_real) {
+            btn(body,"Aggiorna stazioni FM",0,194,500,56,false,FM_RESCAN);
+            ui_text(body,v->scan_running?"Scansione silenziosa in corso":
+                v->scan_failed?"Scansione interrotta da un errore":
+                v->scan_complete?"Catalogo FM aggiornato":"Scansione FM in attesa",
+                0,272,976,&radio_font_18,UI_MUTED);
+        }
     }
 }
 void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, const radio_catalog_t *catalog)
@@ -158,6 +234,7 @@ void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, co
     v->controls=controls;
     v->catalog=catalog;
     v->radio_tab=RADIO_FM;
+    v->fm_draft=98700;
     v->music_tab=RADIO_CD;
     v->screen=lv_screen_active();
     lv_obj_set_user_data(v->screen,v);
@@ -224,7 +301,12 @@ void radio_view_refresh(radio_view_t *v)
 
     if(!v->dirty && v->rendered_revision==v->player->revision &&
        v->rendered_controls==v->controls->revision) return;
+    if(v->rendered_revision!=v->player->revision && v->player->source==RADIO_FM &&
+       v->player->status==PLAYER_PLAYING && fm_frequency_valid(v->player->fm_frequency))
+        v->fm_draft=v->player->fm_frequency;
     v->carousel.track=NULL;
+    v->fm_slider_label=NULL;
+    v->fm_slider=NULL;
     lv_obj_clean(v->screen);
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
@@ -248,12 +330,21 @@ void radio_view_refresh(radio_view_t *v)
         ui_text(mini,"Seleziona una stazione o un brano",370,25,610,&radio_font_18,UI_MUTED);
     } else {
         char now[180];
+        char frequency[40];
+        const char *name=item_name(v,p->source,p->item);
+        if(p->source==RADIO_FM) {
+            unsigned khz=p->fm_frequency; int direction=0;
+            if(!khz) (void)fm_request_decode(p->item,&khz,&direction);
+            snprintf(frequency,sizeof(frequency),"%u,%02u MHz",khz/1000,(khz%1000)/10);
+            name=frequency;
+        }
         const char *status=player_status_text(p);
         if(v->fm_real && p->source==RADIO_FM) {
             if(p->status==PLAYER_PLAYING) status="In ascolto FM";
             else if(p->status==PLAYER_ERROR) status="Errore FM";
         }
-        snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),item_name(v,p->source,p->item),
+        if(p->source==RADIO_FM && p->status==PLAYER_STARTING) status="Sintonia / ricerca...";
+        snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),name,
             status);
         btn(mini,now,24,10,864,48,false,GO_PLAYING);
         btn(mini,"■",920,10,80,48,false,STOP);

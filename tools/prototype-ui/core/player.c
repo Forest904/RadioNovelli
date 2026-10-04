@@ -20,6 +20,7 @@ static void release(player_t *p, uint32_t now)
 static void begin(player_t *p, uint32_t now)
 {
     p->source=p->next_source; p->item=p->next_item;
+    p->fm_frequency=0;
     p->queued=false; p->owned=true; p->error=PLAYER_OK;
     p->status=PLAYER_STARTING; p->since=now;
     ++p->request; ++p->revision;
@@ -60,6 +61,8 @@ void player_poll(player_t *p, uint32_t now)
             if(result.event==AUDIO_RELEASED) released(p,now);
             else if(result.event==AUDIO_FAILED) fault(p);
         } else if(result.event==AUDIO_STARTED && p->status==PLAYER_STARTING) {
+            if(p->source==RADIO_FM && p->audio.fm_frequency)
+                p->fm_frequency=p->audio.fm_frequency(p->audio.context);
             p->status=PLAYER_PLAYING; ++p->revision;
         } else if(result.event==AUDIO_FAILED || result.event==AUDIO_ENDED) {
             p->error=result.event==AUDIO_ENDED?PLAYER_OK:

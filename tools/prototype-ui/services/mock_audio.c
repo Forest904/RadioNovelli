@@ -1,10 +1,17 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
+#include "core/fm_request.h"
 #include <string.h>
 static bool start(void *context, radio_source_t source, unsigned item, uint32_t id, uint32_t now)
 {
     mock_audio_t *m = context;
-    if(!radio_catalog_item(mock_catalog(),source,item)) return false;
+    if(source==RADIO_FM) {
+        unsigned frequency; int direction;
+        if(!fm_request_decode(item,&frequency,&direction)) return false;
+        if(direction<0) frequency=frequency==FM_MIN_KHZ?FM_MAX_KHZ:frequency-FM_STEP_KHZ;
+        if(direction>0) frequency=frequency==FM_MAX_KHZ?FM_MIN_KHZ:frequency+FM_STEP_KHZ;
+        m->fm_frequency=frequency;
+    } else if(!radio_catalog_item(mock_catalog(),source,item)) return false;
     m->pending = true;
     m->due = now + 250;
     m->request = id;
@@ -37,8 +44,10 @@ static bool poll(void *context, uint32_t now, audio_result_t *result)
     m->fail_next = false;
     return true;
 }
+static unsigned frequency(void *context)
+{ return ((mock_audio_t *)context)->fm_frequency; }
 audio_port_t mock_audio_port(mock_audio_t *m)
 {
     memset(m, 0, sizeof(*m));
-    return (audio_port_t){.context=m,.start=start,.stop=stop,.poll=poll};
+    return (audio_port_t){.context=m,.start=start,.stop=stop,.poll=poll,.fm_frequency=frequency};
 }

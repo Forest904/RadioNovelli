@@ -1,5 +1,6 @@
 #include "platform/fm_linux.h"
 #include "platform/fm_codec.h"
+#include "core/fm_request.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +36,11 @@ static fm_operation_result_t command(fm_linux_t *f,bool first,uint32_t now,
                     f->uart.transaction.reply.message,f->uart.transaction.reply.length);
             return FM_OP_DONE;
         case T4B_WAITING: return FM_OP_PENDING;
-        default: return FM_OP_FAILED;
+        default:
+            fprintf(stderr,"FM_UART_COMMAND_FAILED request=%u/%u status=%u nak=%02x\n",
+                request.type,request.message,f->uart.transaction.status,
+                f->uart.transaction.status==T4B_NAK?f->uart.transaction.reply.payload[0]:0);
+            return FM_OP_FAILED;
     }
 }
 static fm_operation_result_t operation(void *context,fm_operation_t op,bool first,uint32_t now)
@@ -94,11 +99,24 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
             request.type=1; request.length=5; request.payload[0]=1;
             for(unsigned i=0;i<4;++i) request.payload[i+1]=(uint8_t)(f->frequency>>(24-i*8));
             break;
+        case FM_SEARCH:
+            if(!f->search_direction) return FM_OP_DONE;
+            request.type=1; request.message=3; request.length=1;
+            request.payload[0]=f->search_direction>0?1:0;
+            if(first) fprintf(stderr,"FM_SEARCH direction=%d from_khz=%u\n",f->search_direction,f->frequency);
+            break;
         case FM_STOP_TUNER:
             if(f->uart.fd<0 || f->uart.failed) return FM_OP_DONE; /* Power-off is mandatory next. */
             request.type=1; request.message=2; break;
+        case FM_CHECK_SEARCH:
+            if(!f->search_direction) return FM_OP_DONE;
+            /* fall through */
         case FM_CHECK_TUNE:
-            if(first) f->query=0;
+            if(first) { f->query=0; f->query_wait=false; }
+            if(f->query_wait) {
+                if(now-f->query_since<200) return FM_OP_PENDING;
+                f->query_wait=false;
+            }
             request.type=type=1; request.message=message=(uint8_t)(0x10+f->query);
             minimum=f->query==2?4:1;
             maximum=f->query==0?3:minimum;
@@ -112,13 +130,25 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         if(memcmp(f->uart.transaction.reply.payload,expected,sizeof(expected)))
             return FM_OP_FAILED;
     }
-    if(op!=FM_CHECK_TUNE || result!=FM_OP_DONE) return result;
+    if((op!=FM_CHECK_TUNE && op!=FM_CHECK_SEARCH) || result!=FM_OP_DONE) return result;
     const uint8_t *data=f->uart.transaction.reply.payload;
-    if(f->query==0 && data[0]!=0) return FM_OP_PENDING;
+    if(f->query==0 && data[0]!=0) {
+        if(data[0]!=1 && data[0]!=2) return FM_OP_FAILED;
+        f->query_wait=true; f->query_since=now;
+        return FM_OP_PENDING;
+    }
     if(f->query==1 && data[0]!=1) return FM_OP_FAILED;
     if(f->query==2) {
         unsigned actual=((unsigned)data[0]<<24)|((unsigned)data[1]<<16)|((unsigned)data[2]<<8)|data[3];
-        return actual==f->frequency?FM_OP_DONE:FM_OP_FAILED;
+        if(!fm_frequency_valid(actual) ||
+           (op==FM_CHECK_TUNE && actual!=f->frequency) ||
+           (op==FM_CHECK_SEARCH && actual==f->frequency) ||
+           (op==FM_CHECK_SEARCH && f->search_direction==2 &&
+            (actual>f->target+FM_NEAR_RADIUS_KHZ ||
+             actual+FM_NEAR_RADIUS_KHZ<f->target))) return FM_OP_FAILED;
+        f->frequency=actual;
+        fprintf(stderr,"FM_FREQUENCY_CONFIRMED khz=%u search=%d\n",actual,op==FM_CHECK_SEARCH?f->search_direction:0);
+        return FM_OP_DONE;
     }
     ++f->query; return FM_OP_PENDING;
 }
@@ -129,9 +159,16 @@ void fm_linux_init(fm_linux_t *f)
 }
 bool fm_linux_start(fm_linux_t *f,unsigned frequency)
 {
-    if(frequency<87600 || frequency>107900 || frequency%100) return false;
+    return fm_linux_search(f,frequency,0);
+}
+bool fm_linux_search(fm_linux_t *f,unsigned frequency,int direction)
+{
+    if(!fm_frequency_valid(frequency) || direction<-1 || direction>2) return false;
     if(!fm_sequence_start(&f->sequence)) return false;
-    f->frequency=frequency; return true;
+    f->target=frequency;
+    f->frequency=direction==2 && frequency>FM_MIN_KHZ+FM_NEAR_RADIUS_KHZ?
+        frequency-FM_NEAR_RADIUS_KHZ:direction==2?FM_MIN_KHZ:frequency;
+    f->search_direction=direction; return true;
 }
 void fm_linux_stop(fm_linux_t *f) { fm_sequence_stop(&f->sequence); }
 void fm_linux_poll(fm_linux_t *f,uint32_t now)

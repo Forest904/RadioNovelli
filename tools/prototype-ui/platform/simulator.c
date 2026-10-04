@@ -1,4 +1,5 @@
 #include "core/player.h"
+#include "core/fm_request.h"
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "ui/view.h"
@@ -137,8 +138,8 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(catalog_probe.focus==0);
     lv_obj_clean(catalog_host);
     radio_item_t many[80];
-    for(unsigned i=0;i<80;++i) many[i]=(radio_item_t){"Una stazione con un nome particolarmente lungo da leggere per intero",NULL};
-    const radio_collection_t long_catalog={many,80};
+    for(unsigned i=0;i<80;++i) many[i]=(radio_item_t){.title="Una stazione con un nome particolarmente lungo da leggere per intero"};
+    radio_collection_t long_catalog={many,80};
     carousel_create(&catalog_probe,catalog_host,&long_catalog,79,-1,NULL,NULL);
     lv_obj_update_layout(catalog_host);
     CHECK(catalog_probe.focus==79);
@@ -148,6 +149,15 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(catalog_probe.focus==79);
     carousel_focus(&catalog_probe,0);
     CHECK(lv_obj_get_scroll_x(catalog_probe.track)==0);
+    /* A background scan may publish another station before the UI rebuilds.
+     * Scroll callbacks must use the number of cards actually rendered. */
+    lv_obj_clean(catalog_host);
+    long_catalog.count=30;
+    carousel_create(&catalog_probe,catalog_host,&long_catalog,0,-1,NULL,NULL);
+    long_catalog.count=31;
+    lv_obj_scroll_to_x(catalog_probe.track,29*332,LV_ANIM_OFF);
+    lv_obj_send_event(catalog_probe.track,LV_EVENT_SCROLL_END,NULL);
+    CHECK(catalog_probe.rendered_count==30 && catalog_probe.focus==29);
     lv_obj_delete(catalog_host);
 
     click(s,890,564);
@@ -219,6 +229,27 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->view.focus[RADIO_FM]==retained_focus);
     CHECK(s->mock.starts==drag_starts && s->player.item==0);
 
+    /* Slider changes are a draft until release; release chooses a station
+     * within 0.5 MHz without inventing an RDS name. */
+    unsigned fm_starts=s->mock.starts;
+    CHECK(s->view.fm_slider);
+    lv_slider_set_value(s->view.fm_slider,(98600-FM_MIN_KHZ)/FM_STEP_KHZ,LV_ANIM_OFF);
+    lv_obj_send_event(s->view.fm_slider,LV_EVENT_VALUE_CHANGED,NULL);
+    CHECK(s->view.fm_draft==98600 && s->mock.starts==fm_starts);
+    lv_obj_send_event(s->view.fm_slider,LV_EVENT_RELEASED,NULL);
+    CHECK(s->player.status==PLAYER_STARTING);
+    CHECK(s->mock.starts==fm_starts+1);
+    pump(s,300);
+    CHECK(s->player.fm_frequency==98700);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u11-fm-controls"));
+    click(s,960,498); pump(s,300);
+    CHECK(s->player.status==PLAYER_STOPPED);
+    /* Restore the fixture expected by the existing navigation regression. */
+    radio_view_input(&s->view,INPUT_NAVIGATE,-100,lv_tick_get()); pump(s,40);
+    click(s,500,240); pump(s,300);
+    drag_starts=s->mock.starts;
+
     radio_view_input(&s->view,INPUT_NAVIGATE,-100,lv_tick_get()); pump(s,40);
     CHECK(s->view.focus[RADIO_FM]==0 && s->mock.starts==drag_starts);
 
@@ -242,6 +273,13 @@ static int self_test(simulator_t *s, const char *directory)
         click(s,440,106+(int)i*60);
         CHECK(s->view.page==PAGE_DETAIL && s->view.detail==i);
         CHECK(labels_fit(s->view.screen));
+        if(i==5) {
+            s->view.fm_real=true; s->view.dirty=true; pump(s,40);
+            click(s,250,300);
+            CHECK(s->view.scan_requested);
+            s->view.scan_requested=false; s->view.fm_real=false;
+            s->view.dirty=true; pump(s,40);
+        }
         click(s,46,30);
         CHECK(s->view.page==PAGE_SETTINGS);
     }

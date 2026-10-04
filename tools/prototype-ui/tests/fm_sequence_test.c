@@ -54,6 +54,8 @@ int main(void)
     }
     init(&s,&f); f.hang=FM_READY; now=0; run(&s,&now,30000);
     CHECK(s.status==FM_SEQUENCE_ERROR && !f.calls[FM_UNMUTE]);
+    init(&s,&f); f.hang=FM_CHECK_SEARCH; now=UINT32_MAX-10000; run(&s,&now,70000);
+    CHECK(s.status==FM_SEQUENCE_ERROR && !f.calls[FM_UNMUTE] && f.calls[FM_STOP_TUNER]==1);
     init(&s,&f); fm_sequence_stop(&s); f.fail=FM_SAFE_AUDIO; now=0;
     run(&s,&now,5000);
     CHECK(s.status==FM_SEQUENCE_FAULT && f.calls[FM_STOP_TUNER]==1 && f.calls[FM_TUNER_OFF]==1);

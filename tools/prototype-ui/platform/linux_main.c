@@ -5,6 +5,7 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "platform/linux_audio.h"
+#include "platform/fm_scan.h"
 #include "ui/view.h"
 #include "ui/touch_probe.h"
 #include <signal.h>
@@ -38,7 +39,7 @@ static uint32_t tick(void)
 int main(int argc, char **argv)
 {
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U10 codec-init 1 (persistent development; FM gate pending)");
+        puts("Radio4G U11 slider-scan 4 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -76,22 +77,64 @@ int main(int argc, char **argv)
     linux_controls_t keys;
     radio_view_t view;
     touch_probe_t probe;
+    fm_scan_t scan;
+    radio_catalog_t catalog=*mock_catalog();
+    radio_item_t fm_items[FM_SCAN_CAPACITY];
+    char fm_titles[FM_SCAN_CAPACITY][32],fm_details[FM_SCAN_CAPACITY][32];
+    unsigned displayed=0;
+    bool scanning=persistent && fm_real && !probing;
+    fm_scan_init(&scan);
+    if(scanning) catalog.sources[RADIO_FM]=(radio_collection_t){fm_items,0};
     player_init(&player,fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock));
+    if(scanning) linux_audio_set_scan(&real_audio,&scan);
     controls_init(&controls);
     if(fm_real) { controls.volume=33; linux_audio_controls(&real_audio,33,false); }
     if(probing) touch_probe_init(&probe,probe_report);
-    else { radio_view_init(&view,&player,&controls,mock_catalog()); view.fm_real=fm_real; view.dirty=true; }
+    else { radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true; }
     input_init(&input,control_action,&view);
     if(!probing && !linux_controls_open(&keys,&input)) {
         radio_view_destroy(&view);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U10 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
+    printf("UI_READY U11 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
+    if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick();
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());
+        if(scanning) {
+            fm_scan_poll(&scan);
+            if(view.scan_requested) {
+                fm_scan_cancel(&scan);
+                if(!scan.running && !player.owned) {
+                    fm_scan_reset(&scan);
+                    displayed=0;
+                    catalog.sources[RADIO_FM].count=0;
+                    view.scan_requested=false; view.dirty=true;
+                }
+            }
+            if(!view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
+               !(player.owned && player.source==RADIO_FM) &&
+               player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
+                (void)fm_scan_start(&scan);
+            unsigned available=atomic_load(&scan.count);
+            while(displayed<available) {
+                unsigned khz=scan.frequencies[displayed];
+                snprintf(fm_titles[displayed],sizeof(fm_titles[displayed]),"FM %u,%02u",
+                         khz/1000,(khz%1000)/10);
+                snprintf(fm_details[displayed],sizeof(fm_details[displayed]),"%u,%02u MHz",
+                         khz/1000,(khz%1000)/10);
+                fm_items[displayed]=(radio_item_t){fm_titles[displayed],fm_details[displayed],khz};
+                catalog.sources[RADIO_FM].count=++displayed;
+                view.dirty=true;
+            }
+            if(view.scan_running!=scan.running || view.scan_complete!=scan.complete ||
+               view.scan_failed!=scan.failed) {
+                view.scan_running=scan.running; view.scan_complete=scan.complete;
+                view.scan_failed=scan.failed; view.dirty=true;
+            }
+        }
         if(fm_real && !linux_audio_controls(&real_audio,controls.volume,controls.muted))
             player_stop(&player,tick());
         controls_tick(&controls,tick());
@@ -100,6 +143,7 @@ int main(int argc, char **argv)
         nanosleep(&delay,NULL);
     }
     player_stop(&player,tick());
+    if(scanning) fm_scan_cancel(&scan);
     bool controls_failed=!probing && keys.failed;
     if(!probing) linux_controls_close(&keys);
     lv_indev_enable(touch.input,false);
@@ -110,7 +154,13 @@ int main(int argc, char **argv)
         const struct timespec delay={0,5000000};
         nanosleep(&delay,NULL);
     }
-    bool audio_failed=player.owned;
+    if(scanning) {
+        while(scan.running) {
+            fm_scan_poll(&scan);
+            const struct timespec pause={0,10000000}; nanosleep(&pause,NULL);
+        }
+    }
+    bool audio_failed=player.owned || (scanning && scan.running);
     if(probing) touch_probe_destroy(&probe);
     else radio_view_destroy(&view);
     linux_touch_close(&touch);

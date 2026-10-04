@@ -1,0 +1,22 @@
+#ifndef RADIO_FM_SCAN_H
+#define RADIO_FM_SCAN_H
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+
+enum { FM_SCAN_CAPACITY=411 };
+typedef struct {
+    pthread_t thread;
+    atomic_bool cancel,done;
+    atomic_uint count;
+    unsigned frequencies[FM_SCAN_CAPACITY];
+    unsigned cursor;
+    bool running;
+    atomic_bool complete,failed;
+} fm_scan_t;
+void fm_scan_init(fm_scan_t *scan);
+bool fm_scan_start(fm_scan_t *scan);
+void fm_scan_cancel(fm_scan_t *scan);
+void fm_scan_poll(fm_scan_t *scan);
+void fm_scan_reset(fm_scan_t *scan);
+#endif

@@ -343,7 +343,7 @@ conservano procedure, artefatti e riferimenti alle catture live.
 | Home, navigazione, mini-player e ritorno | Solo proposte raster; [pannello](display-touch-controls-validated.md) 1024x600 RGB565 verificato | Shell LVGL, stato di navigazione separato dallo stato audio, componenti comuni | U02-U05: percorsi completi sul PC, poi touch e resa sul pannello; avvio silenzioso |
 | Operazioni lente e cambio sorgente | Sequenze audio dei singoli moduli, nessun coordinatore applicativo | Un proprietario audio, richieste asincrone, esiti confermati e stop prioritario | U07: navigazione senza cambio audio; errore/annullamento non bloccano UI, nessuna attivazione dopo uno stop |
 | FM, volume, mute e RDS | [FM](audio-fm-validated.md): ascolto, volume da encoder, RDS same-tune | Adattatore T4B e audio, polling limitato, metadati invalidati al cambio sintonia | U10: selezione touch, ascolto/volume/mute, RDS coerente ove ricevuto e cleanup |
-| Sintonia, ricerca e scansione FM | Play e Search Forward provati; 78 risultati storici, ricerca inversa non qualificata | Comandi manuali/due versi, elenco in RAM, timeout e uscita controllata dalla scansione | U11-U12: ogni comando live; preavviso interruzione, nessun RDS vecchio sulle nuove card |
+| Sintonia, ricerca e scansione FM | U11 v1 live: manuale/due versi, slider, catalogo in RAM, ascolto e aggiornamento dalle Impostazioni; 76/79 candidati in due scansioni | Timeout/errori coperti dai test PC; filtro fruscio e nomi stazione futuri | Raffinamenti U12: misura discriminante del rumore e RDS UI separato |
 | DAB WIP | [DAB](dab-status.md): controllo provato, ricezione/audio non qualificati | Pagina informativa senza adattatore operativo attivato | U02/U09: entrare, scorrere e uscire produce zero comandi al tuner |
 | Catalogo Web e tastiera | Nessuna implementazione applicativa | Importazione del catalogo sul PC, elenco locale esplorabile; tastiera per credenziali | U08/U14: password annullabile e assente dai log; catalogo valido, duplicati e dati assenti gestiti |
 | Ascolto Web | [Rete](wifi-network-validated.md): WPA2, DHCP, DNS e HTTP; nessuno stream audio | Trasporto, decoder, buffer e player PCM; formati esplicitamente supportati | U15: stream noto udibile, stop durante connessione/buffering, URL assente e perdita rete |
@@ -467,8 +467,9 @@ Distinguere sempre card centrata/esplorata e stazione in ascolto: la prima ha
 il focus visivo, la seconda un indicatore esplicito. Il cambio scheda non
 cambia audio; il successivo tocco su una card/brano lo cambia. Non e un doppio
 click temporizzato. Tornare a una sorgente ripristina l'ultima selezione senza
-riprodurla automaticamente. La scansione FM puo interrompere la sintonia:
-questa eccezione deve essere comunicata prima dell'avvio della scansione.
+riprodurla automaticamente. La scansione automatica v1 cede il tuner
+all'ascolto e riprende dopo Stop. L'aggiornamento esplicito del catalogo
+dalle Impostazioni ferma invece l'ascolto prima di ricominciare.
 
 La tastiera riutilizzabile copre password e campi testuali necessari, con layout adatto al
 campo, simboli, maiuscole, cancella, conferma e annulla. Password mascherata,
@@ -903,7 +904,7 @@ navigabile e le verifiche descritte sopra. **U03 approvata dall'utente**;
 **U04 completata sul PC**, **U05 completata live e confermata dall'utente**,
 **U06 completata live e approvata dall'utente**, **U07 completata sul PC**,
 **U08 completata live e approvata**, **U09 completata live e approvata**,
-**U10 FM/audio collaudata live**, **U11-U30 da fare**. I metadati RDS
+**U10 FM/audio collaudata live**, **U11 chiusa live per v1**, **U12-U30 da fare**. I metadati RDS
 applicativi restano aperti come limite distinto.
 **U26 -> U28a completate** come base persistente; U10 FM/audio collaudata.
 Ogni milestone si chiude solo con la sua prova;
@@ -922,8 +923,8 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U08 | Tastiera e moduli riutilizzabili | U04 | Password inseribili, annullabili e validate; campo visibile e segreti assenti dai log |
 | U09 | Pagina Radio con dati simulati | U03,U07 | Carosello, focus/ascolto distinti, metadati opzionali, selettore e DAB inerte |
 | U10 | FM reale: ascolto e volume | U05,U06,U07,U09 | Selezione avvia FM, RDS dove disponibile, volume/mute reali e stop con cleanup sicuro |
-| U11 | FM: sintonia manuale e ricerca | U10 | Manuale e ricerca nei due versi verificate, timeout ed errori gestiti senza alterare golden baseline |
-| U12 | FM: scansione ed elenco stazioni | U11 | Scansione produce card utilizzabili, stato visibile e uscita dalla scansione controllata |
+| U11 | FM: sintonia manuale, ricerca e catalogo v1 | U10 | Chiuso live: slider e card, ricerca nei due versi, ascolto, scansione ordinata all'avvio, aggiornamento dalle Impostazioni e ripresa dopo Stop; timeout/errori provati sul PC senza alterare golden baseline |
+| U12 | FM: affinamenti del catalogo | U11 | Restano filtro del fruscio basato su misura affidabile e nomi stazione/RDS separati; il catalogo minimo e gia operativo in U11 v1 |
 | U13 | Impostazioni Wi-Fi reali | U05,U08 | Connessione WPA2 dal display, password errata/rete assente gestite, IP/DNS verificati |
 | U14 | Catalogo Web preinstallato | U09 | Catalogo Italia/Roma preparato sul PC e caricato nel backend; esplorazione, duplicati, dati invalidi e catalogo assente gestiti; nessun URL inserito dall'utente |
 | U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Audio reale, buffering/stop, URL irraggiungibile e perdita rete gestiti; formati supportati dichiarati |
@@ -1063,6 +1064,124 @@ Titoli/dettagli lunghi scorrono nella propria riga senza troncamento del
 buffer o sovrapposizione allo stato. Il test usa 80 nomi lunghi e verifica
 i limiti delle etichette; verifica inoltre FM -> DAB -> FM conservando
 focus e ascolto senza nuovi avvii. Prova sul display ancora da effettuare.
+
+### U11: sintonia, ricerca e catalogo FM chiusi per v1
+
+Partendo dalla release U10 `8141d958...`, l'app U11 aggiunge nella pagina FM
+passi manuali di 50 kHz, sintonia esplicita e `STREAM_Search` avanti/indietro.
+La ricerca inversa usa direzione `0`, quella avanti `1`: codifica riscontrata
+nel codice Monkeyboard e confermata poi dalla ricerca live nei due versi.
+Il backend legge
+`GetPlayStatus`, `GetPlayMode` e `GetPlayIndex` prima di mostrare la frequenza
+risultante; una risposta fuori banda, identica alla partenza, un NAK o un
+timeout ferma il percorso e richiede cleanup. Stop resta prioritario. Il
+comando manuale della prima build non avvia audio mentre si modificano le
+cifre; il tuner parte soltanto con Sintonizza o Cerca. Ogni richiesta
+riusa l'avvio completo U10, con una pausa durante le attese del tuner.
+Slider e scansione dinamica sono arrivati nella revisione `slider-scan 4`
+descritta sotto.
+
+Offline: 16 test PC superati, inclusi sintonia ai limiti, due direzioni,
+NAK, timeout, indice inatteso, Stop durante ricerca, GPIO sicuri e UI touch
+simulata; build ARM statica riuscita. Snapshot 1024x600 ispezionato in
+`firmware/ui-prototype/evidence-u11/u11-fm-controls.bmp`. Il binario stripped
+e `firmware/ui-prototype/evidence-u11/radio4g-ui`, 993068 byte, SHA-256
+`95b0e8f30f48cd882d167b17d8c584fa4337bd441d2e499ba67cde2a8f78cceb`.
+
+Preflight COM8: Linux `6.18.52-radionovelli-ram6-time32`, release U10 attiva
+con hash corretto, UI in Home, p10 montata `ro`, GPIO audio/T4B sicuri e
+`tainted=0`. Trasferita U11 in `/tmp` via XMODEM con SHA-256 verificato sul
+target; `radio4g-app update` ha restituito 0, mantenuto U10 come `previous`
+e rimontato p10 `ro`. `radio4g-app start` ha avviato `UI_READY U11`, senza
+autoplay, `tainted=0`. Dalla UI, il tuner ha confermato sintonia manuale a
+98,60 e 98,65 MHz, ricerca avanti da 98,65 a 99,00 MHz e ricerca indietro
+da 99,00 a 98,70 MHz. Prima di ogni unmute il log conferma
+`FM_CODEC_INITIALIZE` riuscito. L'utente conferma audio udibile e ricerca
+funzionante, senza identificare le stazioni mediante RDS. `radio4g-app stop`
+ha terminato 0: Stop tuner ACK, `UI_AUDIO_CLEANUP release_confirmed=1`,
+GPIO amp/T4B sicuri, p10 `ro` e `tainted=0`; l'app e stata poi riavviata
+in Home silenziosa (`UI_READY U11`, `tainted=0`). La prova di timeout/NAK
+resta simulata sul PC: nessun guasto e stato indotto sull'hardware.
+Cattura e manifesto SHA-256: `firmware/evidence/serial/u11-preflight/`.
+
+Feedback dell'utente: i pulsanti a incrementi non sono l'interazione
+desiderata. Richiede slider FM che al rilascio trovi una stazione valida
+nelle vicinanze, catalogo ordinato per frequenza popolato silenziosamente
+all'avvio e un unico aggiornamento catalogo nelle Impostazioni. Confermato:
+scansione silenziosa in background, Home disponibile subito, intorno dello
+slider pari a +/-0,5 MHz. La selezione utente ha priorita sulla scansione e
+deve fermarla con cleanup prima di prendere UART5/T4B. Nessun autoplay.
+Nessuna soglia di rumore e stata qualificata: strength T4B `0` e gia
+comparso durante ascolto udibile. La sonda gia documentata sotto ha dato
+strength `0` a 98,7 MHz, poi `36..40` a 98,8 e 104,95 MHz; 98,8 era solo
+statico nella ripresa storica e i valori stereo erano uguali. Non applicare
+una soglia strength che escluda 98,7 e ammetta 98,8. Il discriminante minimo
+e confrontare nello stesso boot una stazione pulita e una rumorosa con una
+misura diversa, idealmente audio T4B acquisito e ascoltato/analizzato, prima
+di promuovere il catalogo a elenco di stazioni valide. La vecchia sonda
+`92227c80...` e stata riconosciuta prima del trasferimento e non rieseguita.
+In questa fase U11 restava aperta per la revisione UI; la soglia
+quantitativa del rumore era ancora da qualificare.
+
+Revisione slider/catalogo: la build ARM statica e i 16 test PC passano,
+inclusa una regressione in cui il catalogo cresce durante lo swipe. Il
+primo aggiornamento app via COM8 (SHA-256 `70736c16...`) ha avviato la
+scansione ma e terminato con segmentation fault dopo 32 candidati durante
+lo scorrimento touch delle card. Il crash ha lasciato il lock del servizio
+e il T4B alimentato; amplificatore muto, `tainted=0`, p10 `ro`. Dopo aver
+verificato il PID assente, il T4B e stato disalimentato tramite boardctl,
+il lock orfano rimosso e il rollback alla U11 precedente eseguito con
+esito 0. Causa riprodotta nel componente carosello: una callback usava
+il conteggio del catalogo gia cresciuto per accedere a card non ancora
+renderizzate. La correzione usa il conteggio renderizzato.
+
+La build corretta `slider-scan 3`, SHA-256
+`aaef6976ee5922a5119e33972f78a2b737ea4c567ab6f9daa8554971d57b52fb`,
+e stata aggiornata via COM8 con verifica hash, senza reinstallare il
+sistema. `UI_READY` e `tainted=0` confermati, p10 e tornata `ro`. La
+scansione silenziosa ha pubblicato 76 candidati in ordine crescente e
+terminato con `FM_SCAN_CLEANUP safe=1 complete=1 failed=0`. Questo prova
+il protocollo di ricerca e il cleanup, non la qualita audio delle 76
+frequenze. In questa build la prova slider/ascolto/Stop restava da
+registrare. Il T4B singolo impedisce scansione e ascolto simultanei: su scelta dell'utente
+il popolamento si sospende durante l'ascolto e riprende dopo Stop dal
+cursore conservato. Il pulsante nelle Impostazioni azzera e ricostruisce
+il catalogo; in questa build restava da collaudare live.
+
+Revisione ulteriore: nella build 3 il pulsante nelle Impostazioni era
+visibile solo con player attivo. La build `slider-scan 4` corregge la
+posizione del pulsante, con test UI simulato; 16 test PC e build ARM
+statica superati. Aggiornamento app-only con SHA-256
+`080ff4a625ef4891314f38f235e2bdc293fec32db07d43c9503d425d6b1ed7c5`
+verificato in `/tmp`; `radio4g-app update` e `start` entrambi 0,
+`UI_READY U11 slider-scan=4`, p10 `ro`, `tainted=0`. Nella
+prima scansione della build 4 sono stati pubblicati 79 candidati;
+`FM_SCAN_CLEANUP safe=1 complete=1 failed=0`. La differenza rispetto ai
+76 candidati della build 3 non e una misura di qualita o regressione
+dimostrata: le scansioni sono state eseguite in momenti diversi e manca
+un confronto audio delle singole frequenze.
+
+Cattura seriale della revisione, compreso il crash, il rollback e le due
+scansioni complete: `firmware/evidence/serial/u11-slider-scan2/`, con
+`MANIFEST.sha256`. Stato finale osservato: app 4 attiva in Home senza
+ascolto, tuner e amplificatore sicuri, p10 `ro`, `tainted=0`; COM8 liberata.
+
+**U11 chiusa per v1 sulla build `slider-scan 4`.** L'utente ha verificato
+live lo scorrimento delle card e lo slider senza nuovi crash, con buona
+popolazione del catalogo. Ha ascoltato bene, con poco fruscio, 89,5,
+90,5, 101,9, 104,5 e 106,1 MHz e altre frequenze non elencate. Ha
+confermato il funzionamento di "Aggiorna stazioni FM" nelle Impostazioni
+e la ripresa del popolamento dopo Stop dell'ascolto. Le due ricerche
+complete hanno pubblicato 76 e 79 candidati ordinati; questa verifica
+d'ascolto riguarda le frequenze nominate e le altre provate dall'utente,
+non ogni elemento del catalogo. Timeout/NAK restano coperti dai test PC,
+non da guasti indotti live. La soglia numerica contro il fruscio e un
+raffinamento futuro: il valore `strength` T4B osservato non separa in
+modo affidabile una stazione pulita da una rumorosa. Anche recupero del
+nome stazione e UI RDS restano separati da U11 v1.
+
+RDS e indipendente: la prova a 98,7 MHz ha letto PI `0x5241` ma PS ha dato
+NAK `fa`; nessuna identita di stazione o UI RDS e qualificata da U11.
 
 ### U10: FM reale collaudata (RDS UI residuo)
 

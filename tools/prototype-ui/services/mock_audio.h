@@ -5,6 +5,7 @@ typedef struct {
     bool pending, fail_next;
     uint32_t due, request;
     unsigned starts, stops;
+    unsigned fm_frequency;
     bool releasing, release_clock_set, fail_release;
     uint32_t release_delay, release_since;
 } mock_audio_t;

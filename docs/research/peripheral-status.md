@@ -13,7 +13,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | speaker esterni L/R | verificati | route separate -> RL2/J34 sinistro, RL1/J33 destro | nessuno |
 | cuffie L/R | verificate | MAX98089 -> jack, scale separate e T4B INB1/INB2 udibile | jack detect non qualificabile sul cablaggio attuale |
 | microfoni | sospesi | MIC2 acquisisce, ma senza voce riconoscibile | microfono noto su J19 o headset compatibile |
-| T4B FM | verificato, U10 UI collaudata per audio | UART5 PIO -> T4B -> MAX98089 -> speaker; da POR p10 UI FM 98,7 udibile, volume/mute/Stop e cleanup verificati | RDS UI/identita stazione e qualifica RF separati |
+| T4B FM | verificato; U10 audio e U11 v1 UI chiuse live | UART5 PIO -> T4B -> MAX98089 -> speaker; U10 98,7 udibile, volume/mute/Stop; U11 sintonia e Search nei due versi, slider e card senza crash, scansioni ordinate da 76 e 79 candidati con cleanup `safe=1`; l'utente conferma ascolto buono con poco fruscio a 89,5, 90,5, 101,9, 104,5, 106,1 MHz e altre frequenze, aggiornamento dalle Impostazioni e ripresa dopo Stop | soglia quantitativa del fruscio e nomi/RDS UI da affinare; non tutte le frequenze del catalogo sono state ascoltate |
 | RDS | verificato limitatamente nella baseline storica | a 87,6 MHz PI/PS/radiotext coerenti; nuova prova 98,7: PI `0x5241`, PS NAK `fa` | metadati RDS UI e seconda stazione same-tune |
 | DAB controllo | verificato | UART5 -> ClearDB/AutoSearch/poll/Stop | ricevitore o sorgente Band III nota |
 | DAB ricezione/audio | non verificato | nessun servizio fresco osservato | gate RF indipendente |
