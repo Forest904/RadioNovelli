@@ -12,6 +12,23 @@ La baseline RAM Linux 6.18 per antenna FM, Keystone T4B, MAX98089, amplificatore
 4. `docs/research/prototype-roadmap.md`;
 5. l'indice `docs/research/ram-test-6.18/README.md` e il documento del modulo interessato.
 
+## Priorita alla ripresa: Linux su eMMC
+
+La prossima implementazione richiesta e **U26 -> U28a**, prima di riprendere
+U10 o nuove funzioni UI. Seguire `docs/research/ram-test-6.18/prototype_ui.md`:
+identificazione del target e recupero, poi kernel/initramfs/DTB e userspace persistenti
+con tutte le periferiche gia validate, app aggiornabile separatamente via
+seriale e regressioni documentate. Le scritture eMMC sono esplicitamente
+autorizzate per questa fase; non eseguirle durante la sola pianificazione.
+Riutilizzare il Linux 6.18 gia sviluppato, con avvio automatico Linux/UI.
+L'utente autorizza la sovrascrittura senza backup della sola partizione
+attualmente dedicata all'app Linux, da identificare prima delle scritture;
+non estendere la cancellazione ad altre aree. Le modifiche mirate alla
+configurazione persistente U-Boot sono autorizzate; conservare il bootloader
+e registrare la configurazione precedente per recupero. Le procedure
+RAM congelate mantengono i propri vincoli; la fase persistente ha criteri
+propri di mount, sync e arresto sicuro. Non promuovere U10 con l'installazione.
+
 ## Autorita delle fonti
 
 - `hardware/`: schemi, BOM, fabbricazione e meccanica originali; non rinominare o modificare.

@@ -12,8 +12,12 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 Piano applicativo: [prototipo UI LVGL](prototype_ui.md), requisiti v1/v2,
-navigazione e milestone. Include l'autorizzazione alla futura persistenza eMMC;
-non modifica il contratto delle baseline RAM riportato sotto.
+navigazione e milestone. La prossima implementazione e U26 -> U28a:
+Linux 6.18 su eMMC con avvio automatico Linux/UI, periferiche validate e
+app aggiornabile separatamente via seriale. La partizione app e sovrascrivibile senza backup
+su richiesta; bootloader conservato e configurazione di avvio modificabile.
+La fase autorizzata ha criteri propri di installazione e recupero; non
+modifica il contratto delle baseline RAM sotto.
 
 ## Contratto comune
 

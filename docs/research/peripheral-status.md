@@ -6,7 +6,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | --- | --- | --- | --- |
 | console J62/UART4 | verificato | U-Boot e Linux su `ttymxc3`, 115200 8N1 | nessuno |
 | boot RAM | verificato | YMODEM -> CRC U-Boot -> zImage/initramfs/DTB -> `rdinit=/init`, senza eMMC | mantenere non persistente durante il bring-up |
-| eMMC | identificata, non collaudata | `8GSD4R`, circa 7,28 GiB; mai montata nei test RAM | lettura controllata solo quando necessaria |
+| eMMC | identificata, non collaudata | `8GSD4R`, circa 7,28 GiB; mai montata nei test RAM | prossima milestone U26 -> U28a: identificazione target/recupero, sistema Linux installato e app aggiornabile separatamente; ancora da verificare |
 | MAX98089 | verificato nei percorsi provati | ALSA 48 kHz -> playback/capture -> cuffie e mixer speaker | microfoni e route non ancora chiusi |
 | TPA3116D2 | verificato | GPIO power/fault/unmute -> amplificatore -> cleanup inverso | qualifica potenza/distorsione strumentale |
 | speaker interni L/R | verificati | MAX98089 -> TPA3116D2 -> speaker interni, toni e FM udibili | separazione stereo con sorgente adatta |
@@ -40,6 +40,17 @@ live il volume speaker in entrambi i versi su FM e CD, fino a 0..31, senza
 distorsione percepita. Il cleanup ha chiuso con `tainted=0`; la candidata
 RAM integrata `ram11l-video-knob` attende un proprio cold boot.
 
+## Prossima milestone
+
+**U26 -> U28a: sistema di sviluppo su eMMC**, prima della ripresa UI U10.
+Kernel/initramfs/DTB e userspace devono preservare tutte le periferiche
+validate; l'app sara persistente e aggiornabile separatamente via seriale.
+Avvio automatico Linux/UI previsto; partizione app sovrascrivibile senza
+backup su richiesta, bootloader conservato. Installazione e boot eMMC
+restano non verificati: nessuna nuova promozione
+hardware deriva dal piano. Dettagli, recupero e gate nel
+[documento UI](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
+
 ## Documenti operativi
 
 La [UI LVGL](ram-test-6.18/prototype_ui.md) ha completato U01-U04 sul PC
@@ -55,7 +66,7 @@ applicative. Anche la sonda indipendente e il confronto da POR con ram6b
 originale senza UI hanno prodotto silenzio/statico. Il tono PCM e udibile;
 a 87,9 MHz il passaggio da silenzio a statico dopo PCM suggerisce uno stato
 codec da isolare, senza dimostrarne la causa o invalidare le prove storiche.
-Prossimo discriminante: confrontare codec/DAPM prima e dopo apertura PCM
+Alla ripresa U10 dopo la base eMMC: confrontare codec/DAPM prima e dopo apertura PCM
 con amplificatore spento, poi verificare ricezione e RDS separatamente.
 Il default FM 33% (raw 5/16) resta verificato solo sul PC. Ascolto,
 volume/mute e RDS same-tune dalla UI attendono il proprio gate.

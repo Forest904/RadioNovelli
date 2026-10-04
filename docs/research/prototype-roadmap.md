@@ -2,13 +2,13 @@
 
 ## Obiettivo
 
-Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verificati e mantenendo invariato l'hardware. Ogni nuovo modulo deve partire dall'ultima baseline RAM valida, lasciare gli altri percorsi funzionanti e concludersi con cleanup e `tainted=0`.
+Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verificati e mantenendo invariato l'hardware. Ogni nuovo modulo deve partire dall'ultima baseline valida, lasciare gli altri percorsi funzionanti e concludersi con cleanup e `tainted=0`. La prossima implementazione e il sistema di sviluppo su eMMC, prima della ripresa UI.
 
 ## Metodo
 
 1. Consolidare offline schema, DT, kernel e strumenti.
-2. Costruire un artefatto RAM riproducibile con stati iniziali sicuri.
-3. Avviare da POR con cattura seriale; non flashare, non usare `saveenv`, non montare eMMC.
+2. Costruire un insieme riproducibile kernel/initramfs/DTB/userspace con stati iniziali sicuri e provarlo in RAM.
+3. Avviare da POR con cattura seriale. Le procedure RAM congelate restano senza scritture; la fase eMMC autorizzata segue identificazione del target, layout e recupero del piano UI. Sono autorizzate modifiche mirate alla configurazione di avvio U-Boot; il bootloader resta invariato.
 4. Verificare identita, driver, funzione osservabile, cleanup e regressioni proporzionate.
 5. Aggiornare [stato periferiche](peripheral-status.md) e il documento del modulo.
 
@@ -29,11 +29,35 @@ su entrambi i versi. Resta il cold boot della candidata integrata
 `ram11l-video-knob`; procedure nei documenti [FM](ram-test-6.18/audio-fm-validated.md)
 e [CD](ram-test-6.18/storage-media-status.md).
 
-## Prossimi moduli
+## Prossima milestone: sistema di sviluppo su eMMC
+
+Priorita concordata: **U26 -> U28a**, prima di riprendere U10 e le nuove
+funzioni UI. Installare kernel Linux 6.18, initramfs, DTB e userspace con
+moduli, firmware e servizi per tutte le periferiche gia validate. Non
+trasferire piu l'intero sistema a ogni sessione: l'app deve essere persistente
+e aggiornabile separatamente via seriale, con hash e copia di ripristino.
+
+U26 identifica partizione app/layout eMMC e registra la configurazione
+U-Boot per recupero; la partizione app e sovrascrivibile senza backup
+per scelta esplicita dell'utente, conservando bootloader e altre aree;
+U28a integra la candidata, verifica in RAM, installa e collauda boot
+automatico Linux/UI da eMMC, regressioni delle periferiche e aggiornamento della sola app dopo POR.
+Ram13q/UI U05 sono riferimenti da confrontare con i moduli, non garanzia
+implicita di ogni percorso. U10 resta aperta per l'ascolto FM; distinguere
+il problema gia osservato da eventuali regressioni della nuova immagine.
+
+Si riusa il Linux 6.18 gia sviluppato, senza una nuova distribuzione e
+senza dual boot richiesto. Configurazione di avvio modificabile, bootloader
+conservato e Wi-Fi per gli update rinviato. Dettagli nel [piano operativo UI](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
+U27 riguarda successivamente i dati applicativi; U28b integra avvio/arresto
+del prodotto. Nuovi collaudi potranno aggiornare anche kernel/initramfs/DTB
+con recupero e regressioni, preservando le baseline RAM originali.
+
+## Moduli successivi alla base eMMC
 
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del
-collaudo fondamentale del Modulo 4 e restano non qualificate. La fase eMMC
-e ora autorizzata e pianificata separatamente nel piano UI; non e collaudata.
+collaudo fondamentale del Modulo 4 e restano non qualificate. Anche la
+fase eMMC, ora prioritaria e autorizzata, resta da collaudare.
 
 ### 6. Camera, RTC e batteria
 
@@ -74,14 +98,11 @@ Riprendere solo con ricevitore, antenna o sorgente Band III nota. Non ripetere s
 
 ## Gate prima della persistenza
 
-Il piano [UI LVGL](ram-test-6.18/prototype_ui.md) definisce requisiti v1/v2,
-pagine e milestone applicative. Il 30 settembre 2026 l'utente ha autorizzato
-le scritture eMMC: la fase persistente puo essere preparata senza nuova
-autorizzazione, con identificazione, backup e recupero prima delle modifiche.
-Non e ancora una prova live di storage o boot persistente; le procedure RAM
-congelate mantengono il proprio contratto.
-
-Passare dal boot RAM a un'immagine persistente soltanto quando console, audio/FM, rete, display/touch/controlli e storage esterno sono ripetibili. La scelta di distribuzione e UI segue questa evidenza, non la precede.
+Le scritture eMMC sono autorizzate; la priorita e ora U26 -> U28a.
+Identificazione del target, recupero del nuovo sistema, verifica della
+candidata e regressioni restano prerequisiti della promozione. Non e necessario completare prima
+la UI, U10 o la persistenza applicativa U27. Il loro stato non viene promosso
+con l'installazione. Le procedure RAM congelate mantengono il proprio contratto.
 
 Il primo prototipo utile deve:
 

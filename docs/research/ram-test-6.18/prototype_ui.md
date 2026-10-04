@@ -11,17 +11,133 @@ UI/backend/servizi Linux, Home, navigazione inferiore, nessun preferito o preset
 Radio riunisce FM/DAB/Web; Musica riunisce CD/microSD. Avvio sempre silenzioso.
 Touch necessario; manopole come scorciatoie. Tutte le impostazioni persistono.
 
-L'utente ha autorizzato esplicitamente le scritture su eMMC il 30 settembre
-2026. La fase persistente non richiede di ripetere questa autorizzazione.
-L'autorizzazione non costituisce un collaudo dello storage o del boot persistente:
-prima delle modifiche si identificano contenuti e layout e si prepara un recupero.
-Le procedure RAM storiche mantengono il loro contratto senza mount eMMC.
-Questo piano non richiede modifiche hardware o a U-Boot/saveenv.
+L'utente ha autorizzato le scritture eMMC e ha ora scelto di anticipare
+l'installazione del Linux 6.18 gia sviluppato. La partizione dedicata all'app
+Linux puo essere sovrascritta senza backup ne conservazione del contenuto;
+prima si identifica con certezza partizione, limiti e ruolo nel boot.
+Questa autorizzazione non equivale a cancellare tutta la eMMC o altre aree.
+Sono autorizzate modifiche mirate alla configurazione persistente U-Boot per
+avviare automaticamente Linux e UI; il bootloader deve essere conservato.
+Le procedure RAM storiche mantengono il proprio contratto. In questa fase
+si modifica solo la documentazione: l'installazione avverra alla ripresa.
 
 Fonti operative: [matrice periferiche](../peripheral-status.md),
 [display e controlli](display-touch-controls-validated.md),
 [FM/audio](audio-fm-validated.md), [media](storage-media-status.md),
 [Bluetooth](bluetooth-status.md), [rete](wifi-network-validated.md).
+
+## Prossima milestone: Linux su eMMC e aggiornamento separato dell'app
+
+Decisione dell'utente: alla ripresa del lavoro eseguire **U26 -> U28a**,
+prima di nuove implementazioni UI o di riprendere U10. Lo scopo e evitare
+il trasferimento seriale di kernel, initramfs e DTB a ogni nuova sessione;
+la versione aggiornata dell'app deve essere trasferibile separatamente,
+in prima istanza via seriale, e restare disponibile dopo lo spegnimento.
+Questa e una base di sviluppo persistente, non la dichiarazione di v1 completa.
+
+### Contenuto del sistema e periferiche da preservare
+
+Preparare un insieme coerente e riproducibile di kernel Linux 6.18,
+initramfs, DTB, moduli corrispondenti, firmware, librerie, utility e servizi
+necessari. Kernel/initramfs/DTB da soli non sostituiscono lo userspace.
+L'app e i suoi eventuali asset devono vivere in una posizione persistente
+aggiornabile senza ricostruire l'initramfs. Si riusa il Linux 6.18 e lo
+userspace gia sviluppati, senza introdurre una distribuzione generalista. Il layout e la scelta tra rootfs persistente e
+rootfs RAM caricata da eMMC si definiscono dopo l'inventario.
+In entrambi i casi l'avvio deve leggere gli artefatti dalla radio, senza
+ritrasmetterli dal PC. Non fissare partizioni o offset prima dell'ispezione.
+
+Usare ram13q e la sua estensione UI U05 come riferimenti di integrazione,
+confrontando esplicitamente le baseline dei singoli moduli: non basta
+scegliere l'artefatto con il numero piu alto. I builder Bluetooth ereditano
+lo userspace Modulo 4, ma questo non prova da solo tutti i percorsi insieme.
+La nuova immagine deve preservare:
+
+- console, timer e GPIO con un solo proprietario `boardctl`;
+- MAX98089, amplificatore, speaker interni/esterni, cuffie e controllo T4B
+  FM/RDS nei limiti gia collaudati;
+- Wi-Fi/rete e Bluetooth A2DP Source, inclusi firmware e servizi necessari;
+- display LVDS RGB565, touch, encoder, pulsanti, backlight e LED verificati;
+- lettore microSD in sola lettura e lettore ottico/CD-DA;
+- binding RTC e letture INA226 gia osservati, senza promuovere retention,
+  accuratezza strumentale o altre funzioni mai qualificate.
+
+Restano obbligatori compat time32, UART5 PIO, TinyALSA SYNC_PTR, attese
+T4B reali, routing e sequenze di sicurezza. Nessun autoplay o attivazione
+automatica di tuner/amplificatore durante l'avvio. Camera, LTE, microfoni,
+ricezione DAB e batteria restano ai rispettivi gate; niente ClearDB automatico.
+Kernel, initramfs e DTB potranno essere aggiornati in future milestone per
+questi moduli, mantenendo una versione di recupero e ripetendo le regressioni.
+
+### Sequenza e criteri di completamento
+
+1. **U26, identificazione del target e recupero:** dalla rescue RAM identificare
+   eMMC, layout, filesystem, aree di boot e configurazione U-Boot. Individuare
+   con certezza l'attuale partizione dedicata all'app Linux e i suoi limiti;
+   non dedurre il target dal solo nome `/dev/mmcblk2`. Per scelta esplicita
+   dell'utente non serve backup del suo contenuto e non va conservato un
+   avvio del vecchio sistema. Salvare la configurazione di avvio prima delle
+   modifiche e documentarne il ripristino, conservando bootloader e altre
+   aree. Se il layout richiede scritture distruttive fuori dalla partizione
+   autorizzata o ridimensionamenti, definire quel perimetro con l'utente.
+   Catture e configurazioni restano sotto `firmware/`, fuori Git; la rescue
+   RAM serve a recuperare il nuovo sistema, non a ripristinare l'app dismessa.
+2. **Preparazione offline:** definire layout, build e avvio; produrre manifesti
+   di kernel/initramfs/DTB/moduli/userspace e matrice delle periferiche incluse.
+   Provare la candidata in RAM prima di promuoverla a sistema installato.
+3. **U28a, installazione:** scrivere la partizione autorizzata secondo il layout
+   verificato e le modifiche mirate alla configurazione di avvio; rileggere
+   e confrontare hash. Conservare il bootloader e l'accesso alla rescue RAM;
+   archiviare sul PC gli artefatti del nuovo sistema per reinstallarlo.
+   Definire gestione mount, sync e arresto sicuro
+   da shell senza attendere l'implementazione del pulsante UI U24.
+4. **Boot persistente automatico:** verificare da POR il caricamento degli
+   artefatti da eMMC e l'avvio della UI in Home silenziosa senza PC, comandi
+   seriali o interventi manuali. Verificare identita build, console di recupero
+   e stato sicuro; ripetere il boot per escludere dipendenze da `/tmp`.
+   Adeguare l'avvio UI al sistema persistente: il launcher RAM attuale rifiuta
+   mount eMMC e termina dopo 1..600 s. La UI installata deve restare in
+   esecuzione per l'uso normale, con stop/riavvio controllato per gli update;
+   conservare separatamente la procedura RAM originale.
+5. **Regressioni integrate:** verificare riconoscimento e funzioni gia
+   validate con prove mirate, non il solo probe. Registrare per ogni percorso
+   esito e limiti; concludere con cleanup e `tainted=0`. La difficolta FM
+   corrente resta esplicita: distinguere controllo/route da ricezione utile,
+   confrontare con la baseline RAM e non dichiarare chiuso U10. Il problema
+   gia aperto non impone di rinviare la preparazione dello storage; eventuali
+   regressioni introdotte dalla candidata impediscono di promuoverla.
+6. **Aggiornamento app:** trasferire una nuova versione con hash via seriale,
+   fermare la UI e confermare il cleanup prima della sostituzione, installare
+   senza sovrascrivere parzialmente l'eseguibile attivo e conservare la copia
+   precedente. Provare riavvio della sola app, persistenza dopo POR e ritorno
+   alla versione precedente; kernel/initramfs/DTB devono restare identici.
+
+U28a si chiude con boot da eMMC ripetibile, matrice delle regressioni
+compilata, aggiornamento/ripristino della sola app verificato e recupero
+praticabile. Le funzioni ancora simulate restano etichettate come tali.
+U27 (preferenze/reti/bond) e U28b (avvio e arresto del prodotto integrato)
+restano successive: non sono prerequisiti dell'ambiente di sviluppo.
+
+### Decisioni confermate e dettagli da rilevare alla ripresa
+
+- Avvio automatico di Linux e UI alla normale accensione, senza PC; Home
+  silenziosa e nessuna attivazione audio automatica.
+- Riutilizzo del Linux 6.18 gia sviluppato e del relativo userspace; e una
+  versione di sviluppo, non la scelta definitiva del sistema di prodotto.
+- Sovrascrittura senza backup della partizione attualmente dedicata all'app
+  Linux; nessun requisito di conservare il vecchio contenuto o un dual boot.
+- Aggiornamento della sola app prima via seriale; Wi-Fi in una fase successiva.
+- Modifiche mirate alla configurazione persistente di avvio autorizzate;
+  bootloader da conservare, configurazione precedente registrata per recupero.
+
+La prima verifica live e l'inventario in sola lettura di eMMC/U-Boot con
+amp/tuner sicuri: restano da rilevare la partizione effettiva, filesystem,
+spazio disponibile e comandi di boot utilizzabili. Questi dettagli tecnici
+non richiedono di ripetere le decisioni sopra. La confidenza e alta sulla
+scelta del percorso; compatibilita del layout e boot persistente non sono
+ancora verificati. Questo aggiornamento e solo documentale; l'autorizzazione
+operativa vale per l'implementazione alla ripresa, senza un nuovo gate di
+backup della partizione app.
 
 ## Perimetro v1 e v2
 
@@ -82,8 +198,8 @@ conservano procedure, artefatti e riferimenti alle catture live.
 | Luminosita, timeout e standby | [Backlight](display-touch-controls-validated.md) regolabile; zero resta acceso al minimo | Servizio display, inattivita e consumo del primo touch; standby coordinato con audio | U23: timeout mantiene ascolto, standby lo ferma, risveglio senza autoplay |
 | Arresto ordinato | Cleanup dei moduli provati separatamente; nessun arresto applicativo completo | Chiusura coordinata di player, servizi e storage, messaggio prima di halt | U24: pressione lunga, stato sicuro e comportamento elettrico osservato |
 | Data/ora e diagnostica | [Matrice](../peripheral-status.md): RTC driver-bound con power-loss; retention ignota | Lettura/regolazione ora, attendibilita distinta dal valore, stati/errori passivi | U25: modifica/rilettura, indicazione ora incerta, nessuna sonda invasiva |
-| Preferenze, reti, bond e catalogo persistenti | eMMC identificata; mai montata nelle prove RAM | Schema versionato, salvataggio atomico, default su dati assenti/corrotti, credenziali protette | U26-U27: layout e backup recuperabile prima di scrivere; rilettura dopo riavvio senza autoplay |
-| Installazione e uso integrato | Boot RAM dei singoli moduli; nessuna immagine UI persistente | Immagine riproducibile, avvio servizi e recupero, integrazione delle sole funzioni qualificate | U28-U30: cold boot Home, matrice audio, uso rete/audio, resa/touch e arresto; recupero praticabile |
+| Preferenze, reti, bond e catalogo persistenti | eMMC identificata; mai montata nelle prove RAM | Schema versionato, salvataggio atomico, default su dati assenti/corrotti, credenziali protette | U26-U27: target identificato e recupero, partizione app sovrascrivibile senza backup su richiesta; rilettura dopo riavvio senza autoplay |
+| Installazione e uso integrato | Boot RAM dei singoli moduli; nessuna immagine UI persistente | Immagine riproducibile, avvio servizi e recupero, integrazione delle sole funzioni qualificate | U28a: base persistente anticipata; U28b-U30: Home integrata, matrice audio, uso rete/audio, resa/touch e arresto; recupero praticabile |
 
 ### U01: matrice sorgente/uscita
 
@@ -626,7 +742,8 @@ documenti operativi dei moduli. **U02 completata offline** con il wireframe
 navigabile e le verifiche descritte sopra. **U03 approvata dall'utente**;
 **U04 completata sul PC**, **U05 completata live e confermata dall'utente**,
 **U06 completata live e approvata dall'utente**, **U07 completata sul PC**,
-**U08 completata live e approvata**, **U09 completata live e approvata**, **U10 in corso**, **U11-U30 da fare**.
+**U08 completata live e approvata**, **U09 completata live e approvata**, **U10 aperta, ripresa dopo eMMC**, **U11-U30 da fare**.
+**Priorita concordata: U26 -> U28a**, poi ripresa delle integrazioni UI.
 Ogni milestone si chiude solo con la sua prova;
 un mock non chiude un gate live. Le dipendenze indicano prerequisiti, non
 impongono di attendere tutte le pagine prima della prima prova sulla radio.
@@ -658,15 +775,18 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U23 | Display, timeout e standby | U06,U10 | Luminosita, timeout senza stop, standby con stop, risveglio senza autoplay; limite backlight esplicito |
 | U24 | Arresto ordinato | U23 | Pressione lunga chiude player/servizi e storage in sicurezza; comportamento elettrico osservato e documentato |
 | U25 | Data/ora e diagnostica | U05,U07 | Modifica manuale e lettura ora, indicazione attendibilita, stati/errori reali; nessuna prova invasiva automatica |
-| U26 | Preparazione storage persistente | U01 | eMMC identificata, layout letto, backup recuperabile dei contenuti interessati con hash e strategia di recupero prima di scrivere |
+| U26 | Identificazione storage e recupero | U01 | Partizione app e limiti identificati, bootloader preservato, configurazione di avvio registrata e rescue disponibile; nessun backup richiesto del contenuto app da sovrascrivere |
 | U27 | Persistenza delle preferenze | U26,U13,U14,U21,U23 | Salvataggi robusti e rilettura dopo riavvio, credenziali protette, configurazione assente/corrotta gestita; boot ancora possibile in RAM |
-| U28 | Installazione e avvio persistente | U24,U27 | Immagine riproducibile su eMMC, cold boot fino a Home silenziosa e recupero praticabile; nessuna modifica bootloader implicita |
-| U29 | Integrazione completa v1 | U12,U15,U17,U20,U22,U25,U28 | Matrice funzioni/uscite provata, cambi sorgente e uso contemporaneo rete/audio senza regressioni; indisponibili nascosti salvo DAB |
+| U28a | Sistema di sviluppo su eMMC e app aggiornabile separatamente | U26,U05,U06,U07,U09 | Kernel/initramfs/DTB e userspace coerenti, periferiche validate preservate, boot automatico Linux/UI da eMMC ripetuto, aggiornamento seriale e ripristino app persistenti, recupero e arresto da shell verificati |
+| U28b | Avvio e arresto del prodotto integrato | U28a,U24,U27 | Home silenziosa con preferenze persistenti, servizi integrati e arresto UI sicuro; recupero praticabile |
+| U29 | Integrazione completa v1 | U12,U15,U17,U20,U22,U25,U28b | Matrice funzioni/uscite provata, cambi sorgente e uso contemporaneo rete/audio senza regressioni; indisponibili nascosti salvo DAB |
 | U30 | Rifinitura e dimostrazione finale | U29 | Percorso dimostrativo ripetibile, nessun testo troncato, touch accurato, UI reattiva e arresto sicuro; evidenze e limiti aggiornati |
 
-U26 puo precedere il completamento delle schermate. U27 non richiede gia il
-boot da eMMC: separare persistenza dati e installazione del sistema facilita
-la diagnosi. Non modificare le baseline RAM congelate per aggiungervi mount.
+U26 e U28a precedono ora la ripresa delle schermate e di U10. U28 e stata
+separata in U28a (ambiente di sviluppo) e U28b (prodotto integrato), senza
+rinumerare i gate storici. U27 resta dedicata ai dati applicativi: installare
+il sistema non dimostra la persistenza di preferenze, reti o bond.
+Non modificare le baseline RAM congelate per aggiungervi mount.
 
 Per U22 costruire una tabella FM/CD/SD/Web per le quattro uscite: un percorso
 analogico FM verso speaker/cuffie non dimostra acquisizione digitale e invio
@@ -691,7 +811,8 @@ gate UI U05/U06/U08/U09 verificati sull'unita. U10 ha verificato controllo
 FM e cleanup, ma non ascolto di stazione, volume/mute e RDS applicativi.
 Restano da dimostrare prestazioni UI sotto carico, combinazioni audio, spegnimento elettrico,
 affidabilita della persistenza e attendibilita dell'ora dopo perdita alimentazione.
-Il prossimo passo e U10: servizio FM reale e sequenza audio.
+Il prossimo passo e U26 -> U28a: identificazione del target e installazione Linux
+su eMMC con aggiornamento separato dell'app. U10 riprende successivamente.
 Per U01-U04 non e stata eseguita alcuna nuova prova hardware.
 U05 ha chiuso il primo gate display/touch. Dopo U06, il test di integrazione
 discriminante resta scorrimento/touch mentre FM e volume reali funzionano in U10.

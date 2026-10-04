@@ -6,6 +6,22 @@ La piattaforma puo essere controllata da J62, fermata in U-Boot e avviata con un
 
 La baseline operativa parte da `6.18.52-radionovelli-ram6-time32`, verificata per console, GPIO di board, MAX98089, playback/capture, amplificatore, speaker e tuner FM. Ram7 aggiunge Wi-Fi/rete; ram10 aggiunge display, touch e controlli senza regredire i percorsi precedenti. Indice, hash e procedure sono in [Linux 6.18 RAM](ram-test-6.18/README.md).
 
+## Prossima fase: boot da eMMC
+
+La prossima implementazione e U26 -> U28a del
+[piano UI](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp):
+identificazione della partizione app, poi installazione di kernel/initramfs/DTB
+e userspace coerenti per le periferiche validate. L'app resta separata e
+aggiornabile via seriale senza ricostruire o trasferire il sistema.
+Riutilizzare il Linux 6.18 gia sviluppato, con avvio automatico Linux/UI.
+La partizione app e sovrascrivibile senza backup per richiesta esplicita;
+conservare bootloader e altre aree. Sono autorizzate modifiche mirate alla
+configurazione persistente U-Boot, registrando prima quella attuale.
+Non si assume ancora un layout, un filesystem o un comando U-Boot specifico.
+Il primo test e l'ispezione in sola lettura di eMMC e configurazione di boot;
+la rescue RAM e gli artefatti qualificati rimangono il percorso di recupero.
+Nessuna scrittura o prova persistente e stata eseguita in questa pianificazione.
+
 ## Boot originale e firmware
 
 - U-Boot installato offre un countdown di due secondi e console interattiva.

@@ -1,5 +1,21 @@
 # Modulo 4: microSD J7 e lettore ottico J8
 
+## eMMC: prossima milestone, non ancora collaudata
+
+La prossima implementazione e U26 -> U28a del
+[piano UI](prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp):
+identificare partizione app/layout eMMC e avvio, predisporre recupero del
+nuovo sistema, poi installare Linux 6.18 con kernel/initramfs/DTB e userspace per le
+periferiche validate. Linux e UI partiranno automaticamente; l'app sara
+persistente e aggiornabile separatamente via seriale. L'utente rinuncia al
+backup della partizione app e ne autorizza la sovrascrittura; bootloader e
+altre aree restano conservati. Configurazione di avvio modificabile con
+registrazione di quella precedente per recupero.
+Il nome storico `/dev/mmcblk2` non sostituisce l'identificazione live prima
+di leggere o scrivere. Nessuna operazione su disco e stata eseguita ora.
+Le procedure microSD/CD sotto restano congelate: i loro divieti di mount
+eMMC valgono per quei test RAM, non per la nuova procedura U26/U28a.
+
 ## Stato qualificato microSD
 
 Il lettore microSD e verificato live in sola lettura da Linux 6.18 avviato
