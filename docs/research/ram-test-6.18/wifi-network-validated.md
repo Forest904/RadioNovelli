@@ -67,6 +67,15 @@ Il successo end-to-end richiede `wpa_state=COMPLETED`, DHCP, route, ping e DNS. 
 - `regulatory.db` non incluso: non ampliare i canali operativi senza aggiungerlo;
 - un captive portal puo bloccare Internet pur lasciando valido il link locale.
 
+## Integrazione UI U13
+
+La [UI U13](prototype_ui.md#u13-impostazioni-wi-fi-chiuse-per-v1) ha
+verificato live ricerca e scorrimento delle reti, connessione WPA2 dal touch,
+DHCP, route, DNS e cleanup. Dopo un POR l'app U13 e tornata in Home senza
+autoconnettersi; la persistenza delle credenziali resta U27. Password errata,
+rete assente ed errore DNS alla connessione sono coperti dai test PC, non da
+prove indotte sulla radio. La qualifica Linux RAM sopra resta distinta.
+
 ## Evidenze
 
 - `firmware/evidence/serial/2026-09-18T15-34-00-wifi-bringup/`

@@ -40,7 +40,9 @@ un proprio cold boot; dettagli e limiti sono nei documenti dei moduli.
 **U26 -> U28a completate**: Linux 6.18 e UI si avviano automaticamente
 da eMMC p10; app aggiornabile separatamente via seriale con hash e rollback.
 Bootloader e p6 rescue sono conservati. [Layout e recupero](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
-U10 FM/audio e collaudata dalla UI dopo POR; RDS UI resta limitato.
+U10 FM/audio e U11 FM v1 sono collaudate dalla UI; U13 Wi-Fi dalla UI e
+chiusa per v1 dopo connessione WPA2/IP/DNS e cold boot da POR. RDS UI resta
+limitato, e la persistenza delle reti appartiene a U27.
 Le evidenze RAM restano invariate.
 
 ## Percorso di lettura

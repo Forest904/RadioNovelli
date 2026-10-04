@@ -7,7 +7,8 @@
 enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        STOP, WAKE, EDIT_PASSWORD, FM_DOWN, FM_UP, FM_PLAY, FM_SEEK_DOWN, FM_SEEK_UP,
        FM_RESCAN,
-       TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60 };
+       TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
+       WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_NET_BASE=100 };
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -23,6 +24,11 @@ static const char *item_name(const radio_view_t *v, radio_source_t source, unsig
 static void password_result(void *context, const char *value)
 {
     radio_view_t *v=context;
+    if(v->wifi) {
+        (void)v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,value);
+        v->dirty=true;
+        return;
+    }
     (void)value; /* U08 validates input only; no connection or credential storage. */
     v->password_tested=true;
     v->dirty=true;
@@ -32,7 +38,15 @@ static void on_action(lv_event_t *event)
     lv_obj_t *target = lv_event_get_target_obj(event);
     radio_view_t *v = lv_obj_get_user_data(lv_obj_get_screen(target));
     intptr_t action = (intptr_t)lv_event_get_user_data(event);
-    if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
+    if(action>=WIFI_NET_BASE && action<WIFI_NET_BASE+WIFI_MAX_NETWORKS && v->wifi) {
+        unsigned index=(unsigned)(action-WIFI_NET_BASE);
+        if(index<v->wifi->count && !v->wifi->busy && !v->wifi->connected && !v->wifi->fault &&
+           v->wifi->networks[index].supported) {
+            v->wifi_selected=v->wifi->networks[index];
+            char title[96]; snprintf(title,sizeof(title),"Password Wi-Fi: %s",v->wifi_selected.ssid);
+            ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
+        }
+    } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
         v->page = PAGE_DETAIL;
     } else if(action >= PLAY_BASE && action < PLAY_BASE+3) {
@@ -49,6 +63,15 @@ static void on_action(lv_event_t *event)
         case GO_RADIO: v->page=PAGE_RADIO; break;
         case GO_MUSIC: v->page=PAGE_MUSIC; break;
         case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
+        case WIFI_SEARCH:
+            if(v->wifi) (void)v->wifi_port.request(v->wifi_port.context,WIFI_SCAN,NULL,NULL);
+            break;
+        case WIFI_REMOVE: v->wifi_forget_confirm=true; break;
+        case WIFI_CANCEL: v->wifi_forget_confirm=false; break;
+        case WIFI_CONFIRM:
+            v->wifi_forget_confirm=false;
+            if(v->wifi) (void)v->wifi_port.request(v->wifi_port.context,WIFI_FORGET,NULL,NULL);
+            break;
         case EDIT_PASSWORD:
             ui_form_open(&v->form,FORM_PASSWORD,"Password Wi-Fi - prova",password_result,v);
             break;
@@ -202,10 +225,40 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
 }
 static void settings(radio_view_t *v, lv_obj_t *body)
 {
+    if(v->page==PAGE_DETAIL && v->detail==3 && v->wifi) {
+        const wifi_state_t *w=v->wifi;
+        ui_text(body,"Wi-Fi",0,0,200,&radio_font_28,UI_INK);
+        char info[256]; snprintf(info,sizeof(info),"%s%s%s%s%s",w->connected_ssid,
+            w->connected_ssid[0]?": ":"",w->message,w->address[0]?"  IP ":"",w->address);
+        ui_text(body,info,0,48,976,&radio_font_18,UI_INK);
+        if(v->wifi_forget_confirm) {
+            ui_text(body,"Disconnettere e dimenticare la rete?",0,120,950,&radio_font_21,UI_INK);
+            btn(body,"Dimentica",0,190,300,56,false,WIFI_CONFIRM);
+            btn(body,"Annulla",324,190,300,56,false,WIFI_CANCEL);
+            return;
+        }
+        lv_obj_t *search=ui_button(body,"Cerca reti",520,0,216,44,false,on_action,WIFI_SEARCH);
+        if(w->busy || w->fault) lv_obj_add_state(search,LV_STATE_DISABLED);
+        btn(body,w->busy?"Annulla":"Dimentica",752,0,224,44,false,WIFI_REMOVE);
+        lv_obj_t *list=ui_panel(body,0,98,976,168,UI_PAPER);
+        v->wifi_list=list;
+        lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(list,LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_ON);
+        for(unsigned i=0;i<w->count;++i) {
+            char row[140]; snprintf(row,sizeof(row),"%s   %d dBm   %s",w->networks[i].ssid,
+                w->networks[i].signal,w->networks[i].supported?"WPA2":"Non supportata");
+            lv_obj_t *b=ui_button(list,row,0,(int)i*58,952,52,false,on_action,WIFI_NET_BASE+i);
+            if(w->busy || w->connected || w->fault || !w->networks[i].supported) lv_obj_add_state(b,LV_STATE_DISABLED);
+        }
+        ui_text(body,"Scorri per altre reti. Password valida solo fino alla chiusura dell'app.",0,286,976,&radio_font_18,UI_MUTED);
+        return;
+    }
     if(v->page==PAGE_SETTINGS) {
         for(unsigned i=0;i<6;++i) {
             char row[140];
-            snprintf(row,sizeof(row),"%s  ·  %s   ›",sections[i],values[i]);
+            snprintf(row,sizeof(row),"%s  ·  %s   ›",sections[i],i==3 && v->wifi?
+                     (v->wifi->connected?"Connesso":v->wifi->busy?"Operazione in corso":"Non connesso"):values[i]);
             btn(body,row,0,(int)i*60,976,52,v->settings_focus==i,DETAIL_BASE+i);
         }
     } else {
@@ -290,13 +343,14 @@ void radio_view_refresh(radio_view_t *v)
 {
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && v->carousel.track) {
+    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list)) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
                lv_indev_get_state(input)==LV_INDEV_STATE_PRESSED) return;
         }
-        if(!v->dirty && lv_obj_is_scrolling(v->carousel.track)) return;
+        if(v->wifi_list && lv_obj_is_scrolling(v->wifi_list)) return;
+        if(!v->dirty && v->carousel.track && lv_obj_is_scrolling(v->carousel.track)) return;
     }
 
     if(!v->dirty && v->rendered_revision==v->player->revision &&
@@ -305,6 +359,8 @@ void radio_view_refresh(radio_view_t *v)
        v->player->status==PLAYER_PLAYING && fm_frequency_valid(v->player->fm_frequency))
         v->fm_draft=v->player->fm_frequency;
     v->carousel.track=NULL;
+    int32_t wifi_scroll=v->wifi_list?lv_obj_get_scroll_y(v->wifi_list):0;
+    v->wifi_list=NULL;
     v->fm_slider_label=NULL;
     v->fm_slider=NULL;
     lv_obj_clean(v->screen);
@@ -323,6 +379,7 @@ void radio_view_refresh(radio_view_t *v)
     if(v->page==PAGE_HOME) home(body);
     else if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) source_page(v,body);
     else settings(v,body);
+    if(v->wifi_list) lv_obj_scroll_to_y(v->wifi_list,wifi_scroll,LV_ANIM_OFF);
     lv_obj_t *mini=ui_panel(v->screen,0,464,1024,68,UI_SURFACE);
     player_t *p=v->player;
     if(p->status==PLAYER_STOPPED) {

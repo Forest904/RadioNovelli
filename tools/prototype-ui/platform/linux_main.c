@@ -6,6 +6,7 @@
 #include "services/mock_catalog.h"
 #include "platform/linux_audio.h"
 #include "platform/fm_scan.h"
+#include "platform/linux_wifi.h"
 #include "ui/view.h"
 #include "ui/touch_probe.h"
 #include <signal.h>
@@ -39,7 +40,7 @@ static uint32_t tick(void)
 int main(int argc, char **argv)
 {
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U11 slider-scan 4 (persistent development)");
+        puts("Radio4G U13 Wi-Fi 1 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -78,6 +79,8 @@ int main(int argc, char **argv)
     radio_view_t view;
     touch_probe_t probe;
     fm_scan_t scan;
+    linux_wifi_t wifi;
+    linux_wifi_init(&wifi);
     radio_catalog_t catalog=*mock_catalog();
     radio_item_t fm_items[FM_SCAN_CAPACITY];
     char fm_titles[FM_SCAN_CAPACITY][32],fm_details[FM_SCAN_CAPACITY][32];
@@ -90,19 +93,23 @@ int main(int argc, char **argv)
     controls_init(&controls);
     if(fm_real) { controls.volume=33; linux_audio_controls(&real_audio,33,false); }
     if(probing) touch_probe_init(&probe,probe_report);
-    else { radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true; }
+    else {
+        radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
+        view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
+    }
     input_init(&input,control_action,&view);
     if(!probing && !linux_controls_open(&keys,&input)) {
         radio_view_destroy(&view);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U11 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
+    printf("UI_READY U13 wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick();
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());
+        if(!probing && linux_wifi_poll(&wifi)) view.dirty=true;
         if(scanning) {
             fm_scan_poll(&scan);
             if(view.scan_requested) {
@@ -144,6 +151,7 @@ int main(int argc, char **argv)
     }
     player_stop(&player,tick());
     if(scanning) fm_scan_cancel(&scan);
+    bool wifi_failed=!linux_wifi_close(&wifi);
     bool controls_failed=!probing && keys.failed;
     if(!probing) linux_controls_close(&keys);
     lv_indev_enable(touch.input,false);
@@ -170,5 +178,5 @@ int main(int argc, char **argv)
            touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
     printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
     printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
-    return touch.failed || controls_failed || audio_failed?1:0;
+    return touch.failed || controls_failed || audio_failed || wifi_failed?1:0;
 }

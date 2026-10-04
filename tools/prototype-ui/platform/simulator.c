@@ -119,6 +119,27 @@ static void key(simulator_t *sim, SDL_Keycode code, bool down)
     pump(sim,30);
 }
 
+typedef struct { unsigned calls; wifi_action_t action; char password[64]; wifi_network_t network; } wifi_fixture_t;
+static bool wifi_request_fixture(void *context,wifi_action_t action,const wifi_network_t *network,const char *password)
+{
+    wifi_fixture_t *f=context; ++f->calls; f->action=action;
+    if(network) f->network=*network;
+    if(password) snprintf(f->password,sizeof(f->password),"%s",password);
+    return true;
+}
+static void drag(simulator_t *sim,int x,int from,int to)
+{
+    pointer_event(sim,SDL_MOUSEBUTTONDOWN,x,from); pump(sim,40);
+    int step=from<to?6:-6;
+    for(int y=from;step>0?y<to:y>to;y+=step) {
+        SDL_Event event={0}; event.type=SDL_MOUSEMOTION;
+        event.motion.windowID=sim->window_id;
+        event.motion.state=SDL_BUTTON_LMASK;
+        event.motion.x=x; event.motion.y=y;
+        SDL_PushEvent(&event); pump(sim,12);
+    }
+    pointer_event(sim,SDL_MOUSEBUTTONUP,x,to); pump(sim,80);
+}
 static int self_test(simulator_t *s, const char *directory)
 {
     unsigned checks=0;
@@ -354,6 +375,47 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->player.status==PLAYER_STOPPED && s->mock.starts==initial_starts);
     click(s,300,190); pump(s,300);
     CHECK(s->player.status==PLAYER_PLAYING);
+    wifi_state_t wifi={0}; wifi_fixture_t wifi_fixture={0};
+    wifi.count=4;
+    for(unsigned i=0;i<wifi.count;++i) {
+        char ssid[33]; snprintf(ssid,sizeof(ssid),"Rete di prova %02u",i);
+        CHECK(wifi_decode_ssid(ssid,&wifi.networks[i]));
+        wifi.networks[i].signal=-30-(int)i; wifi.networks[i].supported=i!=1;
+    }
+    snprintf(wifi.message,sizeof(wifi.message),"Seleziona una rete WPA2. 4 reti trovate.");
+    s->view.wifi=&wifi; s->view.wifi_port=(wifi_port_t){&wifi_fixture,wifi_request_fixture};
+    click(s,890,564); click(s,300,286);
+    CHECK(s->view.wifi_list && labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u13-wifi-networks"));
+    unsigned before_drag=wifi_fixture.calls;
+    drag(s,300,320,195);
+    CHECK(!s->view.form.root && wifi_fixture.calls==before_drag);
+    CHECK(lv_obj_get_scroll_y(s->view.wifi_list)>40);
+    lv_obj_scroll_to_y(s->view.wifi_list,0,LV_ANIM_OFF);
+    click(s,630,102); CHECK(wifi_fixture.action==WIFI_SCAN && wifi_fixture.calls==1);
+    click(s,300,256); CHECK(!s->view.form.root); /* Unsupported network. */
+    click(s,300,202); CHECK(s->view.form.root);
+    lv_textarea_set_text(s->view.form.field,"U13-test-only");
+    keyboard=lv_obj_get_child(s->view.form.root,-1);
+    lv_obj_send_event(keyboard,LV_EVENT_READY,NULL); pump(s,40);
+    CHECK(wifi_fixture.action==WIFI_CONNECT && !strcmp(wifi_fixture.password,"U13-test-only"));
+    CHECK(!strcmp(wifi_fixture.network.ssid,"Rete di prova 00") && !s->view.form.root);
+    lv_obj_scroll_to_y(s->view.wifi_list,50,LV_ANIM_OFF);
+    s->view.dirty=true; pump(s,40);
+    CHECK(lv_obj_get_scroll_y(s->view.wifi_list)==50);
+    wifi.busy=true; s->view.dirty=true; pump(s,40);
+    unsigned requests=wifi_fixture.calls;
+    click(s,630,102); CHECK(wifi_fixture.calls==requests);
+    click(s,870,102); CHECK(s->view.wifi_forget_confirm);
+    click(s,150,296); CHECK(wifi_fixture.action==WIFI_FORGET && !s->view.wifi_forget_confirm);
+    wifi.busy=false; wifi.connected=true;
+    snprintf(wifi.message,sizeof(wifi.message),"Connesso. IP e DNS verificati.");
+    snprintf(wifi.address,sizeof(wifi.address),"192.0.2.123");
+    snprintf(wifi.connected_ssid,sizeof(wifi.connected_ssid),"Rete di prova 00");
+    s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u13-wifi-connected"));
+    CHECK(s->player.status==PLAYER_PLAYING);
+    s->view.wifi=NULL; s->view.dirty=true; pump(s,40);
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;
     SDL_PushEvent(&close);

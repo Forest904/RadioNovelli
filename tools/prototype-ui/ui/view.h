@@ -6,6 +6,7 @@
 #include "lvgl.h"
 #include "ui/form.h"
 #include "ui/carousel.h"
+#include "core/wifi.h"
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
 typedef struct {
     player_t *player;
@@ -20,6 +21,11 @@ typedef struct {
     uint32_t rendered_revision, rendered_controls;
     bool dirty, password_tested;
     bool fm_real;
+    wifi_port_t wifi_port;
+    const wifi_state_t *wifi;
+    wifi_network_t wifi_selected;
+    bool wifi_forget_confirm;
+    lv_obj_t *wifi_list;
     ui_form_t form;
     carousel_t carousel;
     lv_obj_t *fm_slider_label,*fm_slider;

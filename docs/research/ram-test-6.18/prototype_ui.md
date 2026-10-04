@@ -904,7 +904,8 @@ navigabile e le verifiche descritte sopra. **U03 approvata dall'utente**;
 **U04 completata sul PC**, **U05 completata live e confermata dall'utente**,
 **U06 completata live e approvata dall'utente**, **U07 completata sul PC**,
 **U08 completata live e approvata**, **U09 completata live e approvata**,
-**U10 FM/audio collaudata live**, **U11 chiusa live per v1**, **U12-U30 da fare**. I metadati RDS
+**U10 FM/audio collaudata live**, **U11 chiusa live per v1**, **U13 chiusa live per v1**.
+U12 e le restanti milestone applicative sono ancora aperte. I metadati RDS
 applicativi restano aperti come limite distinto.
 **U26 -> U28a completate** come base persistente; U10 FM/audio collaudata.
 Ogni milestone si chiude solo con la sua prova;
@@ -925,7 +926,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U10 | FM reale: ascolto e volume | U05,U06,U07,U09 | Selezione avvia FM, RDS dove disponibile, volume/mute reali e stop con cleanup sicuro |
 | U11 | FM: sintonia manuale, ricerca e catalogo v1 | U10 | Chiuso live: slider e card, ricerca nei due versi, ascolto, scansione ordinata all'avvio, aggiornamento dalle Impostazioni e ripresa dopo Stop; timeout/errori provati sul PC senza alterare golden baseline |
 | U12 | FM: affinamenti del catalogo | U11 | Restano filtro del fruscio basato su misura affidabile e nomi stazione/RDS separati; il catalogo minimo e gia operativo in U11 v1 |
-| U13 | Impostazioni Wi-Fi reali | U05,U08 | Connessione WPA2 dal display, password errata/rete assente gestite, IP/DNS verificati |
+| U13 | Impostazioni Wi-Fi reali | U05,U08 | Chiuso live per v1: ricerca e lista touch, connessione WPA2, IP/DNS, cleanup e POR; password errata/rete assente verificate solo nei test PC, salvataggio rinviato a U27 |
 | U14 | Catalogo Web preinstallato | U09 | Catalogo Italia/Roma preparato sul PC e caricato nel backend; esplorazione, duplicati, dati invalidi e catalogo assente gestiti; nessun URL inserito dall'utente |
 | U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Audio reale, buffering/stop, URL irraggiungibile e perdita rete gestiti; formati supportati dichiarati |
 | U16 | Pagina Musica e CD reale | U05,U07 | TOC e selezione traccia sul display, ascolto e stop, disco assente gestito |
@@ -1064,6 +1065,78 @@ Titoli/dettagli lunghi scorrono nella propria riga senza troncamento del
 buffer o sovrapposizione allo stato. Il test usa 80 nomi lunghi e verifica
 i limiti delle etichette; verifica inoltre FM -> DAB -> FM conservando
 focus e ascolto senza nuovi avvii. Prova sul display ancora da effettuare.
+
+### U13: impostazioni Wi-Fi chiuse per v1
+
+La candidata `Wi-Fi 1` riusa supplicant, driver WL18xx e DHCP gia presenti
+nel sistema U28a. Aggiunge ricerca reti, selezione WPA2-PSK/CCMP, password
+mascherata, stato IP/DNS, annullamento e dimentica con conferma. Operazioni
+asincrone e limitate nel tempo; credenziali in RAM con permessi 0600,
+senza password nei log o negli argomenti dei processi. Persistenza reti
+rinviata a U27; reti nascoste, enterprise, WPA3-only e captive portal
+non sono supportati dalla candidata. Password: 8..63 caratteri ASCII.
+
+Offline: build ARM statica e 18 test PC superati, compresi parser SSID,
+escaping, timeout associazione/DHCP, errore DNS, proprietario esterno,
+annullamento e cleanup; pagina LVGL, selezione, tastiera, scorrimento e
+conferma dimentica verificati nel simulatore. Snapshot PC ispezionati in
+`firmware/ui-prototype/evidence-u13/`. Queste prove non qualificano il Wi-Fi
+dalla UI sull'hardware.
+
+Osservato live su COM8: preflight Linux 6.18.52, U11 `slider-scan 4`, p10
+`ro`, GPIO amp/T4B/speaker sicuri e `tainted=0`. La sola app U13, 1042440
+byte, SHA-256 `c15dde7a7e26238d6ab610996fbe0051fd3b9bed012b2b8099b78b783a627449`,
+e arrivata in `/tmp` via XMODEM con hash verificato. Update/start conclusi
+con codice 0, p10 rimontata `ro`, `tainted=0`, versione U13 riletta; U11
+`080ff4a6...` resta `previous`. Nessuna reinstallazione Linux: hash dei tre
+artefatti di boot coincidono con U28a. Cattura locale:
+`firmware/evidence/serial/u13-wifi-ui-live/`.
+
+Prima prova touch U13: l'utente vede le reti, ma con quattro risultati la
+lista non scorre verticalmente e il trascinamento seleziona la prima rete.
+La scansione ha riportato `WIFI_RESULT action=0 connected=0 count=4 safe=1`;
+p10 `ro`, GPIO amp/T4B sicuri, `tainted=0`. Il simulatore usava 12 reti e
+mascherava il problema: 4 righe da 58 px superavano di soli 6 px l'area
+visibile di 226 px. Correzione offline: area alta 168 px, istruzione di
+scorrimento e test SDL con quattro reti. Il trascinamento ora sposta la lista
+senza selezione. Build ARM statica `a5e3dd70be74aa509ac7234dcd0a23780e9ec582f0ff7bfe45a00bd62185db35`
+trasferita via XMODEM con SHA-256 verificato. `radio4g-app update` e
+`start` hanno restituito 0; U13 precedente resta disponibile come
+`previous`. Lo stop ha confermato `UI_WIFI_CLEANUP release_confirmed=1`,
+`UI_AUDIO_CLEANUP release_confirmed=1`, nessun supplicant/udhcpc residuo,
+directory temporanea rimossa, p10 `ro` e `tainted=0`.
+
+Riprova live: l'utente conferma che la lista scorre senza aprire la tastiera
+e che la connessione alla propria rete funziona. La console osserva
+`wpa_state=COMPLETED`, indirizzo DHCP su `wlan0`, route default, resolver e
+`WIFI_CONNECTED ... dns=1`; p10 `ro`, GPIO amp/T4B sicuri e `tainted=0`.
+La password non compare nella cattura. `radio4g-app shutdown` ha chiuso
+Wi-Fi e audio con `release_confirmed=1`, disconnesso `wlan0`, eliminato
+supplicant/DHCP e la directory credenziali, smontato p10 e riportato
+`U28A_STORAGE_UNMOUNTED`, codice 0 e `tainted=0`.
+
+Cold boot fisico successivo: U-Boot `Reset cause: POR`, autoboot 2..0 senza
+intervento, Linux 6.18.52 da p10 `ro`, hash della release U13 corretta e
+`UI_READY ... autoplay=off`. L'utente conferma Home visibile. Nessun
+supplicant o DHCP avviato automaticamente; Wi-Fi richiede una nuova selezione
+perche le credenziali non persistono prima di U27. Dopo la Home, l'utente ha
+avviato manualmente FM: il log mostra che questa richiesta ha interrotto
+temporaneamente la scansione; non e autoplay. Lo stop applicativo finale
+ha confermato cleanup Wi-Fi/audio, GPIO sicuri, p10 `ro` e `tainted=0`.
+L'app e stata riavviata in Home; la scansione FM silenziosa si e conclusa
+con `FM_SCAN_CLEANUP safe=1 complete=1 failed=0`, 78 candidati di qualita
+non verificata. Stato finale: UI attiva, nessun supplicant/DHCP, p10 `ro`,
+GPIO amp/T4B/speaker sicuri e `tainted=0`. Le scansioni U13 hanno prodotto
+70..78 candidati in momenti diversi; non indicano una nuova misura del
+fruscio o una regressione FM dimostrata.
+
+**U13 chiusa per v1** nel percorso WPA2 domestico provato, con conferma
+esplicita dell'utente della connessione Wi-Fi. Password errata, rete assente,
+timeout ed errore DNS alla connessione sono gestiti nei test PC ma non indotti
+live; questo limite resta distinto dal risultato positivo sul dispositivo.
+Reti nascoste, enterprise, WPA3-only e captive portal non sono qualificati.
+Golden FM/audio e U11 restano invariati; filtro del fruscio e nomi/RDS UI
+restano raffinamenti futuri.
 
 ### U11: sintonia, ricerca e catalogo FM chiusi per v1
 
