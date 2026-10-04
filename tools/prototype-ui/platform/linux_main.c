@@ -37,15 +37,21 @@ static uint32_t tick(void)
 
 int main(int argc, char **argv)
 {
+    if(argc==2 && strcmp(argv[1],"--version")==0) {
+        puts("Radio4G U28a app 1 (persistent development; U10 open)");
+        return 0;
+    }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
     bool fm_real=argc==5 && strcmp(argv[4],"--fm-real")==0;
     if(argc!=4 && !probing && !fm_real) {
-        fprintf(stderr,"Usage: %s /dev/fb0 /dev/input/eventN seconds(1..600) [--touch-probe|--fm-real]\n",argv[0]);
+        fprintf(stderr,"Usage: %s /dev/fb0 /dev/input/eventN seconds(1..600)|persistent [--touch-probe|--fm-real]\n",argv[0]);
         return 2;
     }
     char *end;
     unsigned long seconds=strtoul(argv[3],&end,10);
-    if(!argv[3][0] || *end || seconds<1 || seconds>600) return 2;
+    bool persistent=strcmp(argv[3],"persistent")==0;
+    if(!persistent && (!argv[3][0] || *end || seconds<1 || seconds>600)) return 2;
+    if(persistent && probing) return 2;
     struct sigaction action={0};
     action.sa_handler=stop_signal;
     sigemptyset(&action.sa_mask);
@@ -81,7 +87,7 @@ int main(int argc, char **argv)
     }
     printf("UI_READY U10 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
     uint32_t start=tick();
-    while(!stopping && !touch.failed && (probing || !keys.failed) && tick()-start<seconds*1000) {
+    while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());

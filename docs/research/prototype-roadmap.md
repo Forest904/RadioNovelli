@@ -2,7 +2,7 @@
 
 ## Obiettivo
 
-Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verificati e mantenendo invariato l'hardware. Ogni nuovo modulo deve partire dall'ultima baseline valida, lasciare gli altri percorsi funzionanti e concludersi con cleanup e `tainted=0`. La prossima implementazione e il sistema di sviluppo su eMMC, prima della ripresa UI.
+Portare la Radio4G a un prototipo Linux completo, riusando i percorsi gia verificati e mantenendo invariato l'hardware. Ogni nuovo modulo deve partire dall'ultima baseline valida, lasciare gli altri percorsi funzionanti e concludersi con cleanup e `tainted=0`. Il sistema di sviluppo su eMMC U26/U28a e installato e collaudato; segue la ripresa UI.
 
 ## Metodo
 
@@ -29,7 +29,7 @@ su entrambi i versi. Resta il cold boot della candidata integrata
 `ram11l-video-knob`; procedure nei documenti [FM](ram-test-6.18/audio-fm-validated.md)
 e [CD](ram-test-6.18/storage-media-status.md).
 
-## Prossima milestone: sistema di sviluppo su eMMC
+## Base di sviluppo su eMMC: U26/U28a
 
 Priorita concordata: **U26 -> U28a**, prima di riprendere U10 e le nuove
 funzioni UI. Installare kernel Linux 6.18, initramfs, DTB e userspace con
@@ -42,8 +42,12 @@ U-Boot per recupero; la partizione app e sovrascrivibile senza backup
 per scelta esplicita dell'utente, conservando bootloader e altre aree;
 U28a integra la candidata, verifica in RAM, installa e collauda boot
 automatico Linux/UI da eMMC, regressioni delle periferiche e aggiornamento della sola app dopo POR.
-Ram13q/UI U05 sono riferimenti da confrontare con i moduli, non garanzia
-implicita di ogni percorso. U10 resta aperta per l'ascolto FM; distinguere
+La p10 scelta dall'utente ora contiene il sistema; un POR con autoboot non
+interrotto ha avviato Linux/UI, e update seriale persistente e rollback sono
+riusciti. La p6 rescue e il bootloader sono conservati. Le regressioni si
+sono concentrate su avvio, input, stato sicuro, storage e app; FM, rete e media
+non sono stati riprovati end-to-end. Ram13q/UI U05 restano riferimenti dei
+percorsi qualificati, non garanzia implicita di ogni funzione. U10 resta aperta per l'ascolto FM; distinguere
 il problema gia osservato da eventuali regressioni della nuova immagine.
 
 Si riusa il Linux 6.18 gia sviluppato, senza una nuova distribuzione e
@@ -57,7 +61,7 @@ con recupero e regressioni, preservando le baseline RAM originali.
 
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del
 collaudo fondamentale del Modulo 4 e restano non qualificate. Anche la
-fase eMMC, ora prioritaria e autorizzata, resta da collaudare.
+fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.
 
 ### 6. Camera, RTC e batteria
 
@@ -96,11 +100,11 @@ instradati su `ppp0` e riportato in stato sicuro; [ricerca e procedura](ram-test
 
 Riprendere solo con ricevitore, antenna o sorgente Band III nota. Non ripetere scansioni identiche e non eseguire automaticamente ClearDB. Vedere [stato DAB](ram-test-6.18/dab-status.md).
 
-## Gate prima della persistenza
+## Gate della persistenza
 
-Le scritture eMMC sono autorizzate; la priorita e ora U26 -> U28a.
+Le scritture eMMC su p10 e la configurazione di avvio sono state completate.
 Identificazione del target, recupero del nuovo sistema, verifica della
-candidata e regressioni restano prerequisiti della promozione. Non e necessario completare prima
+candidata e regressioni mirate sono documentati nel piano UI. Non e necessario completare prima
 la UI, U10 o la persistenza applicativa U27. Il loro stato non viene promosso
 con l'installazione. Le procedure RAM congelate mantengono il proprio contratto.
 

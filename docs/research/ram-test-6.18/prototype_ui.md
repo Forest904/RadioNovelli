@@ -18,8 +18,8 @@ prima si identifica con certezza partizione, limiti e ruolo nel boot.
 Questa autorizzazione non equivale a cancellare tutta la eMMC o altre aree.
 Sono autorizzate modifiche mirate alla configurazione persistente U-Boot per
 avviare automaticamente Linux e UI; il bootloader deve essere conservato.
-Le procedure RAM storiche mantengono il proprio contratto. In questa fase
-si modifica solo la documentazione: l'installazione avverra alla ripresa.
+Le procedure RAM storiche mantengono il proprio contratto. La preparazione
+offline, l'installazione U26/U28a su p10 e l'autoboot da POR sono conclusi.
 
 Fonti operative: [matrice periferiche](../peripheral-status.md),
 [display e controlli](display-touch-controls-validated.md),
@@ -130,14 +130,174 @@ restano successive: non sono prerequisiti dell'ambiente di sviluppo.
 - Modifiche mirate alla configurazione persistente di avvio autorizzate;
   bootloader da conservare, configurazione precedente registrata per recupero.
 
+### Preparazione offline U26/U28a
+
+Candidata locale: `firmware/ram-test-6.18/artifacts-u28a-development-r4/`.
+Il builder `tools/prototype-ui/package-persistent.py` verifica gli hash ram13q,
+conserva kernel/DTB/config e 1304 voci initramfs, modifica soltanto `/init`
+per aggiungere un hook e aggiunge UI/launcher/strumenti U26/U28a. Il manifesto
+`preservation.json` elenca i file preservati e la copertura periferiche;
+`SHA256SUMS` copre il pacchetto. Nessuna periferica e promossa da questi controlli.
+
+- Sistema: rootfs RAM completa, candidata al caricamento dalla partizione eMMC
+  identificata; nessun mount se manca `radio4g.uuid=UUID` nei bootargs.
+- Layout proposto, da confermare con inventario e comandi U-Boot:
+  `/boot/` per zImage/initramfs/DTB, `/radio4g-layout` contenente
+  `radio4g-u28a-v1`, `/app/releases/SHA256/` per binario e `SHA256SUMS`,
+  link relativi `/app/current` e `/app/previous`. Tutto nella sola partizione
+  autorizzata. Non esistono ancora un target o un comando di formattazione approvati
+  dall'identificazione live; non usare un numero di partizione dedotto.
+- `radio4g-boot` cerca l'UUID tra le partizioni MMC, rifiuta duplicati, monta
+  ext4 in sola lettura e avvia la UI con audio simulato, senza autoplay.
+  La UI accetta `persistent` oltre alla durata RAM 1..600 s; il launcher RAM
+  resta separato. Un errore di avvio lascia disponibile la console.
+- `radio4g-app stop` attende uscita e conferma cleanup; `update /tmp/FILE SHA256`
+  verifica il trasferimento, conserva la release precedente, cambia il link con
+  rename e conclude con sync/remount ro. `rollback` verifica la vecchia copia;
+  `start` riavvia la UI. `shutdown` richiede stato sicuro, sync e smontaggio;
+  togliere alimentazione solo dopo `U28A_STORAGE_UNMOUNTED` e dopo il cleanup
+  degli eventuali servizi di collaudo attivati manualmente.
+- L'app e disponibile anche in tre chunk gzip per il trasporto seriale esistente
+  `push-gzip-base64`: ricezione in `/tmp`, concatenazione ordinata e hash finale
+  prima di `update`. Nessun aggiornamento dei tre artefatti di sistema.
+
+Verifiche PC: build ARM statica riuscita, 16 test applicativi superati,
+5 test del gestore persistente (update/rollback, hash errato, GPIO non sicuri,
+lock incompleto, rollback corrotto); sintassi verificata con BusyBox ARM via
+QEMU. Mount/GPIO sono simulati nei test host: durabilita, avvio continuo,
+arresto e periferiche richiedono ancora prove live. BusyBox non supporta
+`blkid -U`: il launcher confronta esplicitamente gli UUID restituiti.
+
+Boot RAM della candidata, dopo trasferimenti YMODEM e verifica CRC:
+
+```text
+crc32 0x12000000 0x00499eb0
+# atteso 1a80f534
+crc32 0x12c00000 0x00e22a6a
+# atteso 1785378a
+crc32 0x18000000 0x00009503
+# atteso e76bbac1
+setenv bootargs console=ttymxc3,115200n8 earlycon rdinit=/init
+bootz 0x12000000 0x12c00000:0x00e22a6a 0x18000000
+```
+
+Prima dei trasferimenti registrare `version`, `printenv`, `mmc list`,
+`mmc info`, `mmc part`, `help mmc`, `help ext4load`, `help saveenv`:
+stabilire dispositivo U-Boot, limiti partizioni, posizione ambiente e supporto
+filesystem, senza `saveenv`. In RAM eseguire `radio4g-inventory`; correlare CID,
+settori e contenuto con il ruolo della partizione app. Eventuali mount esplorativi
+ext4 devono usare `ro,noload`. Salvare evidenza e ambiente sotto `firmware/`.
+Solo dopo l'identificazione si finalizzano filesystem, installer e bootcmd.
+Prima di renderlo persistente provare il nuovo bootcmd temporaneamente;
+registrare i valori precedenti e i comandi esatti di ripristino dell'ambiente.
+Il recupero del nuovo sistema usa sempre YMODEM e questi artefatti archiviati.
+
 La prima verifica live e l'inventario in sola lettura di eMMC/U-Boot con
 amp/tuner sicuri: restano da rilevare la partizione effettiva, filesystem,
 spazio disponibile e comandi di boot utilizzabili. Questi dettagli tecnici
 non richiedono di ripetere le decisioni sopra. La confidenza e alta sulla
 scelta del percorso; compatibilita del layout e boot persistente non sono
-ancora verificati. Questo aggiornamento e solo documentale; l'autorizzazione
-operativa vale per l'implementazione alla ripresa, senza un nuovo gate di
-backup della partizione app.
+ancora verificati. L'autorizzazione operativa resta valida senza un nuovo
+gate di backup della partizione app. Il primo tentativo host di apertura COM8
+ha trovato la porta assente; dopo il collegamento dell'adattatore COM8 e aperta
+a 115200 8N1, cattura attiva e intercettazione autoboot armata, in attesa di POR.
+Il POR e stato intercettato: U-Boot 2015.04, eMMC `mmc 1`, 8GSD4,
+tabella DOS. Il bootcmd corrente legge la partizione 6, 512 MiB, settori
+2183168..3231743; la root contiene `lost+found` e `boot`, con i tre artefatti
+rescue. Questo identifica il percorso di boot attuale; resta da correlare
+con CID, filesystem e contenuto osservati da Linux prima delle scritture.
+I tre artefatti trasferiti hanno superato CRC `1a80f534`, `1785378a`,
+`e76bbac1`; Linux 6.18.52 e partito in RAM con GPIO sicuri e `tainted=0`.
+`radio4g-inventory` ha correlato U-Boot `mmc 1` con Linux `/dev/mmcblk2`,
+CID `150100384753443452137c5b58e83400`. La p6 `RESCUE` ha UUID
+`f43c9abd-6ddd-4258-a9e0-9940e5fcb872`, settori 2183168..3231743,
+ext4, 473028 KiB disponibili; contiene soltanto `/boot` e i tre artefatti
+rescue. La p10 `uppylite` ha un vecchio Ubuntu 16.04.2 e 27846 KiB liberi.
+Entrambe sono state inizialmente montate solo `ro,noload` e smontate. L'utente
+ha poi scelto esplicitamente **p10** come unica partizione autorizzata. La p6
+rescue e stata riletta con manifesto: zImage, DTB e initramfs originali `OK`.
+
+L'archivio installabile da 20.889.600 byte e arrivato in `/tmp` via COM8:
+SHA-256 host e radio `5eef8c9444bcd07c93b207c847cc889a46980b970f0b5c7b120d6aefeb670b1f`.
+Tutti gli otto file di `INSTALL-SHA256SUMS` passano dopo estrazione in RAM.
+La UI RAM ha riconosciuto framebuffer 1024x600 RGB565, touch e tre input,
+poi ha chiuso con `UI_AUDIO_CLEANUP release_confirmed=1`, GPIO sicuri e
+`tainted=0`. Il test di `persistent` ha avviato senza limite temporale e
+risposto a SIGTERM con cleanup; nessun tocco e stato registrato in queste
+finestre, quindi la verifica funzionale UI sul pannello resta aperta.
+`prepare-uppylite.sh` ha rifiutato target diversi da p10 e verificato CID,
+settori, UUID, label, firma Ubuntu 16.04, GPIO e `tainted=0` prima di eliminare
+il vecchio rootfs dalla sola p10. Il primo `radio4g-install` si e fermato
+senza copiare file per la directory `/boot` assente; dopo correzione e
+trasferimento con SHA-256, la seconda esecuzione ha installato con exit 0.
+Rilettura `ro,noload` da p10 dopo sync/umount: zImage
+`766b72f1b7d2858c7fcbe483205ef3ad40524f7e1ee05b6ba39dd4c939d4ea0d`,
+initramfs `7817a7486963187497a97ce3be08aaf1b200069c7073247922fd553001a3ec31`,
+DTB `2cd613c87928c3ac28d5fb6b61e6a038c843b12220f8f20d438f52666037a47b`,
+app `OK`, layout `radio4g-u28a-v1`; 294398 KiB liberi.
+Il riavvio software `reboot -f`, a filesystem smontati, e fallito con
+`Reboot failed -- System halted`: serve un POR fisico per il test di boot.
+Dal POR seguente U-Boot ha letto i tre file da `mmc 1:a` (il selettore
+partizione 10 e esadecimale: `1:10` viene letto come partizione 16) e i CRC
+hanno coinciso. Linux ha montato la sola p10 `ro`, trovato il marker del layout
+e avviato la UI automaticamente con backend audio simulato. L'utente ha
+confermato Home, touch e entrambe le manopole; prima dello stop il log
+registrava 196 report touch e 9 pressioni/rilasci, con cleanup confermato e
+`tainted=0`.
+La build app distinta, SHA-256
+`d096024b5d103924cbf38f8319a17e120e3641c71f4fc2aadb80c52e60f85b7b`,
+e arrivata via COM8 in `/tmp`. `radio4g-app update` ha fermato la UI, copiato
+la release, conservato `previous`, commutato `current` e rimontato p10 `ro`;
+la nuova app ha riportato `Radio4G U28a app 1` ed e ripartita. I tre hash di
+sistema restano identici. `radio4g-app shutdown` ha chiuso la UI, eseguito
+sync e smontato p10 con `U28A_STORAGE_UNMOUNTED`, `tainted=0`.
+Al POR successivo, U-Boot e stato fermato solo per installare le variabili:
+`radio4g_path` punta alla directory versionata su p10;
+`bootcmd_radio4g` carica i tre file da `mmc 1:a`, passa UUID p10 al kernel e,
+se il caricamento fallisce, esegue il vecchio `bootcmd_rescue` da p6;
+`bootcmd=run bootcmd_radio4g`. La configurazione precedente e archiviata in
+`firmware/evidence/serial/u26-u28a-emmc-connected/uboot-environment-before.txt`.
+Il ripristino manuale in U-Boot e `setenv bootcmd 'run bootcmd_rescue'; saveenv`;
+`bootcmd_rescue` e i file della p6 non sono stati modificati. `saveenv` ha
+risposto `Writing to MMC(1)... done`; il comando salvato e stato eseguito con
+successo e Linux/UI sono ripartiti da p10.
+
+La release aggiornata `d096...85b7b` era ancora `current` dopo POR, con hash
+corretto: persistenza dell'update verificata. `radio4g-app rollback` ha fermato
+la UI, verificato e ripristinato la release precedente `23b6...bd65` con
+exit 0, rimontato `ro` e riavviato la UI. Dopo il rollback sono stati osservati
+Linux 6.18.52, scheda ALSA RadioNovelli-RAM, `hci0`, backlight, SDIO/eMMC,
+un solo `boardctl`, GPIO audio/T4B sicuri e `tainted=0`. La classe RTC non
+era presente in questo boot senza caricamento esplicito del driver: resta il
+limite driver-bound gia documentato, non una nuova qualifica. La funzione
+audio FM U10 e Wi-Fi/BT/media non sono state rieseguite end-to-end, su scelta
+dell'utente di evitare la ripetizione completa dei collaudi storici.
+`radio4g-app shutdown` ha sincronizzato e smontato p10 con exit 0 e
+`tainted=0`. Nel POR finale U-Boot ha mostrato `Reset cause: POR`, ha lasciato
+scadere l'autoboot 2..0 e ha letto zImage (4824752 byte), initramfs (14821994)
+e DTB (38147) da `mmc 1:a` senza comandi sulla console. Linux 6.18.52 ha
+montato `/dev/mmcblk2p10` su `/persist` `ro`, avviato `radio4g-ui` (PID 121),
+e ritrovato come `current` la release originale `23b6...bd65` dopo il rollback;
+hash app corretto e `tainted=0`. U26/U28a e quindi verificata come base di
+sviluppo persistente. La Home e i controlli erano stati confermati dall'utente
+nel boot precedente; non e stata ripetuta un'osservazione visiva per l'ultimo POR.
+
+Su indicazione dell'utente non si ripete tutta
+la qualifica periferiche: le regressioni della milestone si concentrano su
+avvio, UI/input, stato sicuro, storage e update/rollback; le precedenti
+qualifiche restano distinte dai percorsi effettivamente rieseguiti.
+
+R4 aggiunge `radio4g-install`, che richiede dispositivo, CID, settore iniziale,
+numero settori e UUID rilevati live, e scrive soltanto file nel filesystem
+esistente. Non formatta e non modifica tabella partizioni o bootloader.
+Aggiunge inoltre un BusyBox 1.37 statico con applet `rx`, costruito da archivio
+locale tramite `build-serial-rx.sh`; sorgente SHA256
+`3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4`.
+L'operazione host `push-xmodem` riceve solo sotto `/tmp` e richiede completamento
+CRC/EOT e SHA256 sul target. I tre test del trasporto passano, inclusa esecuzione
+del ricevitore ARM con errore CRC indotto, retry, wrap dei blocchi e coda binaria.
+L'applet richiede il nome `rx` e in questa versione ha exit status invertito;
+il controller usa quindi protocollo completo e hash, non il solo exit status.
 
 ## Perimetro v1 e v2
 
@@ -811,8 +971,9 @@ gate UI U05/U06/U08/U09 verificati sull'unita. U10 ha verificato controllo
 FM e cleanup, ma non ascolto di stazione, volume/mute e RDS applicativi.
 Restano da dimostrare prestazioni UI sotto carico, combinazioni audio, spegnimento elettrico,
 affidabilita della persistenza e attendibilita dell'ora dopo perdita alimentazione.
-Il prossimo passo e U26 -> U28a: identificazione del target e installazione Linux
-su eMMC con aggiornamento separato dell'app. U10 riprende successivamente.
+U26/U28a ha installato Linux su p10, verificato l'autoboot da POR e
+l'aggiornamento seriale separato dell'app con rollback. Il prossimo passo e
+la ripresa di U10, senza promuovere come verificate le funzioni ancora aperte.
 Per U01-U04 non e stata eseguita alcuna nuova prova hardware.
 U05 ha chiuso il primo gate display/touch. Dopo U06, il test di integrazione
 discriminante resta scorrimento/touch mentre FM e volume reali funzionano in U10.

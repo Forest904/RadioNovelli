@@ -6,7 +6,7 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | --- | --- | --- | --- |
 | console J62/UART4 | verificato | U-Boot e Linux su `ttymxc3`, 115200 8N1 | nessuno |
 | boot RAM | verificato | YMODEM -> CRC U-Boot -> zImage/initramfs/DTB -> `rdinit=/init`, senza eMMC | mantenere non persistente durante il bring-up |
-| eMMC | identificata, non collaudata | `8GSD4R`, circa 7,28 GiB; mai montata nei test RAM | prossima milestone U26 -> U28a: identificazione target/recupero, sistema Linux installato e app aggiornabile separatamente; ancora da verificare |
+| eMMC | U26/U28a verificata come base di sviluppo persistente | `8GSD4R`, circa 7,28 GiB, CID live; p10 `uppylite` scelta dall'utente, Linux 6.18/UI installati con hash riletti e 294398 KiB liberi; POR con autoboot U-Boot non interrotto, mount p10 `ro`, UI attiva; update seriale persistente e rollback live; p6 rescue conservata | funzioni FM/rete/media non rieseguite end-to-end; U10 aperta |
 | MAX98089 | verificato nei percorsi provati | ALSA 48 kHz -> playback/capture -> cuffie e mixer speaker | microfoni e route non ancora chiusi |
 | TPA3116D2 | verificato | GPIO power/fault/unmute -> amplificatore -> cleanup inverso | qualifica potenza/distorsione strumentale |
 | speaker interni L/R | verificati | MAX98089 -> TPA3116D2 -> speaker interni, toni e FM udibili | separazione stereo con sorgente adatta |
@@ -45,10 +45,12 @@ RAM integrata `ram11l-video-knob` attende un proprio cold boot.
 **U26 -> U28a: sistema di sviluppo su eMMC**, prima della ripresa UI U10.
 Kernel/initramfs/DTB e userspace devono preservare tutte le periferiche
 validate; l'app sara persistente e aggiornabile separatamente via seriale.
-Avvio automatico Linux/UI previsto; partizione app sovrascrivibile senza
-backup su richiesta, bootloader conservato. Installazione e boot eMMC
-restano non verificati: nessuna nuova promozione
-hardware deriva dal piano. Dettagli, recupero e gate nel
+Avvio automatico Linux/UI configurato; partizione app sovrascritta senza
+backup su richiesta, bootloader conservato. Installazione su p10, rilettura hash,
+boot eMMC automatico da POR, update seriale persistente e rollback riusciti.
+Nessuna nuova promozione hardware deriva dal piano. Candidata U28a da ram13q con app
+separata, manifesti e gestore update/rollback; test host e boot RAM superati.
+Dettagli, recupero e gate nel
 [documento UI](ram-test-6.18/prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
 
 ## Documenti operativi

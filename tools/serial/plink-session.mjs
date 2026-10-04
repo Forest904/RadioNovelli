@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { decodePhoto, analyzePhoto } from "./camera-photo.mjs";
+import { sendXmodem } from "./xmodem.mjs";
 
 const [sessionDirArg, port = "COM8", ...options] = process.argv.slice(2);
 if (!sessionDirArg) throw new Error("usage: node plink-session.mjs SESSION_DIR [COM_PORT]");
@@ -27,7 +28,9 @@ writeFileSync(resolve(sessionDir, "session.json"), JSON.stringify({
   port,
   settings: "115200,8,n,1,N",
   client: plinkPath,
-  phase: "live RAM roadmap; no flash, saveenv, or internal filesystem mounts",
+  phase: options.includes("--persistent-development")
+    ? "U26/U28a: authorized app partition only after live identification; preserve bootloader; record old environment"
+    : "live RAM roadmap; no flash, saveenv, or internal filesystem mounts",
 }, null, 2));
 
 const plink = spawn(plinkPath, [
@@ -278,6 +281,31 @@ function packet(marker, number, payload) {
   ]);
 }
 
+async function pushXmodem(command) {
+  const remote = String(command.remote || '');
+  if (!/^\/tmp\/[A-Za-z0-9._-]+$/.test(remote)) throw new Error('XMODEM destination must be a simple /tmp file');
+  const data = readFileSync(resolve(command.file));
+  if (!data.length) throw new Error('Empty XMODEM input');
+  const sha = createHash('sha256').update(data).digest('hex');
+  const token = randomBytes(8).toString('hex');
+  const end = `XMODEM_DONE ${token}`;
+  plink.stdin.write('stty -echo\r');
+  await delay(300);
+  rxQueue = Buffer.alloc(0);
+  const pending = captureUntil(end, Math.ceil(data.length / 1000) * 1000 + 120000, 2000000);
+  // Consume rejection even if the protocol fails before we await the transcript.
+  pending.catch(() => {});
+  // BusyBox 1.37 rx has inverted exit status; only protocol completion AND hash qualify.
+  plink.stdin.write(`saved_log=$(cat /proc/sys/kernel/printk); echo 1 > /proc/sys/kernel/printk; ln -sf /usr/bin/radio4g-rx /tmp/rx; /tmp/rx ${remote}.rx; head -c ${data.length} ${remote}.rx > ${remote}; echo '${sha}  ${remote}' | sha256sum -c -; status=$?; rm -f ${remote}.rx; echo "$saved_log" > /proc/sys/kernel/printk; echo XMODEM_STATUS_${token}=$status; echo '${end}'; stty echo\r`);
+  event({event:'xmodem-start', file:resolve(command.file), remote, bytes:data.length, sha256:sha});
+  await sendXmodem(data, {send: bytes => plink.stdin.write(bytes), waitByte,
+    progress: bytes => process.stderr.write(`[local] XMODEM ${remote}: ${bytes}/${data.length}\n`)});
+  const transcript = await pending;
+  if (!transcript.includes(`XMODEM_STATUS_${token}=0`)) throw new Error('XMODEM target SHA256 verification failed');
+  event({event:'xmodem-complete', remote, bytes:data.length, sha256:sha});
+  process.stderr.write(`[local] XMODEM verified: ${remote} sha256=${sha}\n`);
+}
+
 async function sendPacket(data, number, blockSize, retries = 10) {
   const payload = Buffer.alloc(blockSize, 0x1a);
   data.copy(payload);
@@ -359,6 +387,8 @@ rl.on("line", (line) => {
       await capturePhoto(true);
     } else if (command.op === "push-gzip-base64") {
       await pushGzipBase64(command);
+    } else if (command.op === "push-xmodem") {
+      await pushXmodem(command);
     } else if (command.op === "close") {
       plink.stdin.end();
     } else {
