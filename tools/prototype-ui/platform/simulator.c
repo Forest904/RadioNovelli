@@ -1,0 +1,398 @@
+#include "core/player.h"
+#include "services/mock_audio.h"
+#include "services/mock_catalog.h"
+#include "ui/view.h"
+#include "platform/sdl_controls.h"
+#include "lvgl.h"
+#include <SDL.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static atomic_bool quit_requested;
+typedef struct {
+    lv_display_t *display;
+    SDL_Renderer *renderer;
+    uint32_t window_id;
+    mock_audio_t mock;
+    player_t player;
+    controls_t controls;
+    input_t input;
+    sdl_controls_t keys;
+    radio_view_t view;
+} simulator_t;
+
+static int event_filter(void *context, SDL_Event *event)
+{
+    simulator_t *sim=context;
+    /* Keep LVGL objects alive until the owner performs orderly cleanup. */
+    if(event->type == SDL_QUIT ||
+       (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_CLOSE)) {
+        atomic_store(&quit_requested, true);
+        return 0;
+    }
+    return !sdl_controls_event(&sim->keys,event);
+}
+
+static void step(simulator_t *sim)
+{
+    lv_timer_handler();
+    sdl_controls_poll(&sim->keys);
+    input_tick(&sim->input,lv_tick_get());
+    player_poll(&sim->player, lv_tick_get());
+    controls_tick(&sim->controls,lv_tick_get());
+    radio_view_refresh(&sim->view);
+    SDL_Delay(5);
+}
+
+static void pump(simulator_t *sim, uint32_t milliseconds)
+{
+    uint32_t start=SDL_GetTicks();
+    do { step(sim); }
+    while(!atomic_load(&quit_requested) && SDL_GetTicks()-start < milliseconds);
+}
+
+static bool capture(simulator_t *sim, const char *directory, const char *name)
+{
+    char path[1024];
+    if(snprintf(path,sizeof(path),"%s/%s.bmp",directory,name) >= (int)sizeof(path)) return false;
+    /* The SDL backbuffer is undefined after RenderPresent. Use LVGL's
+     * supported snapshot API to capture the same software-rendered tree. */
+    lv_draw_buf_t *pixels=lv_snapshot_take(sim->view.form.root?sim->view.form.root:sim->view.screen,LV_COLOR_FORMAT_RGB565);
+    if(!pixels) return false;
+    SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormatFrom(pixels->data,
+        (int)pixels->header.w,(int)pixels->header.h,16,
+        (int)pixels->header.stride,SDL_PIXELFORMAT_RGB565);
+    bool ok=surface && SDL_SaveBMP(surface,path)==0;
+    if(surface) SDL_FreeSurface(surface);
+    lv_draw_buf_destroy(pixels);
+    return ok;
+}
+
+static void pointer_event(simulator_t *sim, uint32_t type, int x, int y)
+{
+    SDL_Event event={0};
+    event.type=type;
+    event.button.windowID=sim->window_id;
+    event.button.button=SDL_BUTTON_LEFT;
+    event.button.state=type==SDL_MOUSEBUTTONDOWN?SDL_PRESSED:SDL_RELEASED;
+    event.button.x=x;
+    event.button.y=y;
+    if(SDL_PushEvent(&event)<0) atomic_store(&quit_requested,true);
+}
+
+static void click(simulator_t *sim, int x, int y)
+{
+    pointer_event(sim,SDL_MOUSEBUTTONDOWN,x,y);
+    pump(sim,35);
+    pointer_event(sim,SDL_MOUSEBUTTONUP,x,y);
+    pump(sim,35);
+}
+
+static bool labels_fit(lv_obj_t *parent)
+{
+    lv_area_t bounds;
+    lv_obj_get_coords(parent,&bounds);
+    for(unsigned i=0;i<lv_obj_get_child_count(parent);++i) {
+        lv_obj_t *child=lv_obj_get_child(parent,(int32_t)i);
+        if(lv_obj_check_type(child,&lv_label_class)) {
+            lv_area_t box;
+            lv_obj_get_coords(child,&box);
+            if(box.x1<bounds.x1 || box.x2>bounds.x2 || box.y1<bounds.y1 || box.y2>bounds.y2) {
+                fprintf(stderr,"Clipped label: %s\n",lv_label_get_text(child));
+                return false;
+            }
+        }
+        if(!labels_fit(child)) return false;
+    }
+    return true;
+}
+static void key(simulator_t *sim, SDL_Keycode code, bool down)
+{
+    SDL_Event event={0};
+    event.type=down?SDL_KEYDOWN:SDL_KEYUP;
+    event.key.windowID=sim->window_id;
+    event.key.keysym.sym=code;
+    SDL_PushEvent(&event);
+    pump(sim,30);
+}
+
+static int self_test(simulator_t *s, const char *directory)
+{
+    unsigned checks=0;
+#define CHECK(condition) do { ++checks; if(!(condition)) { fprintf(stderr,"FAIL check %u line %d: %s\n",checks,__LINE__,#condition); return 1; } } while(0)
+    pump(s,60);
+    CHECK(s->view.page==PAGE_HOME && s->player.status==PLAYER_STOPPED && s->mock.starts==0);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u04-home"));
+    /* Exercise the reusable component independently of mock audio fixtures. */
+    lv_obj_t *catalog_host=lv_obj_create(lv_layer_top());
+    lv_obj_set_size(catalog_host,1024,600);
+    lv_obj_set_style_pad_all(catalog_host,0,0);
+    carousel_t catalog_probe;
+    const radio_collection_t empty={NULL,0};
+    carousel_create(&catalog_probe,catalog_host,&empty,0,-1,NULL,NULL);
+    carousel_focus(&catalog_probe,99);
+    CHECK(catalog_probe.focus==0);
+    lv_obj_clean(catalog_host);
+    radio_item_t many[80];
+    for(unsigned i=0;i<80;++i) many[i]=(radio_item_t){"Una stazione con un nome particolarmente lungo da leggere per intero",NULL};
+    const radio_collection_t long_catalog={many,80};
+    carousel_create(&catalog_probe,catalog_host,&long_catalog,79,-1,NULL,NULL);
+    lv_obj_update_layout(catalog_host);
+    CHECK(catalog_probe.focus==79);
+    CHECK(labels_fit(catalog_probe.track));
+    CHECK(abs(lv_obj_get_scroll_x(catalog_probe.track)-79*332)<=1);
+    carousel_focus(&catalog_probe,999);
+    CHECK(catalog_probe.focus==79);
+    carousel_focus(&catalog_probe,0);
+    CHECK(lv_obj_get_scroll_x(catalog_probe.track)==0);
+    lv_obj_delete(catalog_host);
+
+    click(s,890,564);
+    click(s,300,286); /* Wi-Fi settings row. */
+    CHECK(s->view.page==PAGE_DETAIL && s->view.detail==3);
+    click(s,260,300);
+    CHECK(s->view.form.root && s->view.form.model.active);
+    CHECK(lv_textarea_get_password_mode(s->view.form.field));
+    CHECK(strcmp(lv_textarea_get_text(s->view.form.field),"")==0);
+    CHECK(capture(s,directory,"u08-keyboard"));
+    /* Enter a character through the actual pointer/keyboard path. */
+    click(s,140,250);
+    CHECK(strlen(lv_textarea_get_text(s->view.form.field))>0);
+    pointer_event(s,SDL_MOUSEBUTTONDOWN,900,106); pump(s,40);
+    CHECK(!lv_textarea_get_password_mode(s->view.form.field));
+    pointer_event(s,SDL_MOUSEBUTTONUP,900,106); pump(s,40);
+    CHECK(lv_textarea_get_password_mode(s->view.form.field));
+    click(s,900,34);
+    CHECK(!s->view.form.root && !s->view.password_tested);
+    for(size_t i=0;i<sizeof(s->view.form.model);++i)
+        CHECK(((unsigned char *)&s->view.form.model)[i]==0);
+    click(s,260,300);
+    lv_obj_t *keyboard=lv_obj_get_child(s->view.form.root,-1);
+    lv_obj_send_event(keyboard,LV_EVENT_READY,NULL);
+    CHECK(s->view.form.root && !s->view.password_tested);
+    CHECK(strlen(lv_label_get_text(s->view.form.error))>0);
+    lv_textarea_set_text(s->view.form.field,"U08-test-only");
+    lv_obj_send_event(keyboard,LV_EVENT_READY,NULL); pump(s,40);
+    CHECK(!s->view.form.root && s->view.password_tested);
+    click(s,260,300);
+    key(s,SDLK_SPACE,true); key(s,SDLK_SPACE,false);
+    CHECK(!s->view.form.root && s->controls.power==CONTROL_STANDBY);
+    click(s,500,300);
+    click(s,110,564);
+    CHECK(s->view.page==PAGE_HOME && s->mock.starts==0);
+
+    click(s,110,348); /* Home -> FM shortcut, through the SDL input driver. */
+    CHECK(s->view.page==PAGE_RADIO && s->view.radio_tab==RADIO_FM && s->mock.starts==0);
+    click(s,500,240);
+    CHECK(s->player.status==PLAYER_STARTING);
+    click(s,646,566); /* Browse Music while the FM request is pending. */
+    CHECK(s->view.page==PAGE_MUSIC && s->player.source==RADIO_FM);
+    pump(s,300);
+    CHECK(s->player.status==PLAYER_PLAYING && s->player.source==RADIO_FM);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u04-music-browsing"));
+    click(s,400,498);
+    CHECK(s->view.page==PAGE_RADIO && s->view.radio_tab==RADIO_FM);
+    CHECK(capture(s,directory,"u04-fm"));
+    unsigned drag_starts=s->mock.starts;
+    lv_obj_t *drag_track=s->view.carousel.track;
+    pointer_event(s,SDL_MOUSEBUTTONDOWN,620,240); pump(s,35);
+    for(int x=600;x>=260;x-=20) {
+        SDL_Event motion={0}; motion.type=SDL_MOUSEMOTION;
+        motion.motion.windowID=s->window_id;
+        motion.motion.state=SDL_BUTTON_LMASK;
+        motion.motion.x=x; motion.motion.y=240;
+        SDL_PushEvent(&motion); pump(s,20);
+        if(x==440) { ++s->player.revision; pump(s,30); }
+        CHECK(s->view.carousel.track==drag_track);
+    }
+    pointer_event(s,SDL_MOUSEBUTTONUP,260,240); pump(s,650);
+    CHECK(s->mock.starts==drag_starts && s->player.item==0);
+    CHECK(s->view.focus[RADIO_FM]>0);
+    CHECK(capture(s,directory,"u09-explore-while-playing"));
+    unsigned retained_focus=s->view.focus[RADIO_FM];
+    click(s,246,104); /* DAB must not change audio or FM focus. */
+    click(s,95,104);
+    CHECK(s->view.focus[RADIO_FM]==retained_focus);
+    CHECK(s->mock.starts==drag_starts && s->player.item==0);
+
+    radio_view_input(&s->view,INPUT_NAVIGATE,-100,lv_tick_get()); pump(s,40);
+    CHECK(s->view.focus[RADIO_FM]==0 && s->mock.starts==drag_starts);
+
+    unsigned starts=s->mock.starts;
+    click(s,246,104);
+    CHECK(s->view.radio_tab==RADIO_DAB && s->mock.starts==starts && s->player.source==RADIO_FM);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u04-dab"));
+    click(s,960,498);
+    CHECK(s->player.status==PLAYER_STOPPED);
+    click(s,95,104);
+    click(s,500,240);
+    click(s,960,498);
+    pump(s,300);
+    CHECK(s->player.status==PLAYER_STOPPED);
+    click(s,900,566);
+    CHECK(s->view.page==PAGE_SETTINGS && s->mock.starts==starts+1);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u04-settings"));
+    for(unsigned i=0;i<6;++i) {
+        click(s,440,106+(int)i*60);
+        CHECK(s->view.page==PAGE_DETAIL && s->view.detail==i);
+        CHECK(labels_fit(s->view.screen));
+        click(s,46,30);
+        CHECK(s->view.page==PAGE_SETTINGS);
+    }
+    click(s,646,566);
+    click(s,246,104); /* microSD */
+    click(s,300,190);
+    pump(s,300);
+    CHECK(s->player.source==RADIO_SD && s->player.status==PLAYER_PLAYING);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u04-sd"));
+    click(s,960,498);
+    s->mock.fail_next=true;
+    click(s,300,190);
+    pump(s,300);
+    CHECK(s->player.status==PLAYER_ERROR);
+    CHECK(capture(s,directory,"u04-error"));
+    click(s,960,498);
+    for(unsigned i=0;i<30;++i) {
+        click(s,(i%4)*252+130,566);
+        CHECK(s->player.status==PLAYER_STOPPED);
+    }
+    click(s,394,566);
+    click(s,95,104);
+    unsigned initial_focus=s->view.focus[RADIO_FM];
+    unsigned initial_starts=s->mock.starts;
+    key(s,SDLK_RIGHT,true); key(s,SDLK_RIGHT,false);
+    CHECK(s->view.focus[RADIO_FM]==initial_focus+1 && s->mock.starts==initial_starts);
+    key(s,SDLK_LEFT,true); key(s,SDLK_LEFT,false);
+    CHECK(s->view.focus[RADIO_FM]==initial_focus);
+    key(s,SDLK_UP,true); key(s,SDLK_UP,false);
+    CHECK(s->controls.volume==26 && s->controls.volume_visible);
+    key(s,SDLK_DOWN,true); key(s,SDLK_DOWN,false);
+    CHECK(s->controls.volume==25);
+    key(s,SDLK_m,true); key(s,SDLK_m,false);
+    CHECK(s->controls.muted && labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"u06-volume"));
+    key(s,SDLK_m,true); key(s,SDLK_m,false);
+    CHECK(!s->controls.muted);
+    click(s,500,240); pump(s,300);
+    CHECK(s->player.status==PLAYER_PLAYING);
+    key(s,SDLK_SPACE,true); key(s,SDLK_SPACE,false);
+    CHECK(s->controls.power==CONTROL_STANDBY && s->player.status==PLAYER_STOPPED);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u06-standby"));
+    initial_starts=s->mock.starts;
+    click(s,500,240); /* Wake over a station: it must not also activate it. */
+    CHECK(s->controls.power==CONTROL_AWAKE && s->mock.starts==initial_starts);
+    key(s,SDLK_SPACE,true); pump(s,INPUT_LONG_MS+30);
+    CHECK(s->controls.power==CONTROL_SHUTDOWN_PREVIEW);
+    key(s,SDLK_SPACE,false);
+    CHECK(s->controls.power==CONTROL_SHUTDOWN_PREVIEW && s->mock.starts==initial_starts);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u06-shutdown"));
+    click(s,400,300);
+    CHECK(s->controls.power==CONTROL_AWAKE);
+    key(s,SDLK_SPACE,true);
+    SDL_Event focus={0}; focus.type=SDL_WINDOWEVENT; focus.window.event=SDL_WINDOWEVENT_FOCUS_LOST;
+    SDL_PushEvent(&focus); pump(s,30);
+    key(s,SDLK_SPACE,false);
+    CHECK(s->controls.power==CONTROL_AWAKE);
+    pump(s,CONTROL_OVERLAY_MS+30);
+    CHECK(!s->controls.volume_visible);
+    s->mock.release_delay=350;
+    click(s,500,240); pump(s,300);
+    CHECK(s->player.status==PLAYER_PLAYING);
+    initial_starts=s->mock.starts;
+    click(s,500,240);
+    CHECK(s->player.status==PLAYER_STOPPING && s->mock.starts==initial_starts);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u07-stopping"));
+    click(s,646,566);
+    CHECK(s->view.page==PAGE_MUSIC && s->player.status==PLAYER_STOPPING);
+    click(s,960,498);
+    pump(s,500);
+    CHECK(s->player.status==PLAYER_STOPPED && s->mock.starts==initial_starts);
+    click(s,300,190); pump(s,300);
+    CHECK(s->player.status==PLAYER_PLAYING);
+    /* Leave playback active: main must await asynchronous release on close. */
+    SDL_Event close={0}; close.type=SDL_QUIT;
+    SDL_PushEvent(&close);
+    CHECK(atomic_load(&quit_requested));
+    printf("PASS: %u SDL/LVGL checks, RGB565, navigation, async mock, stop, DAB, errors, close\n",checks);
+#undef CHECK
+    return 0;
+}
+
+static int fault_test(simulator_t *s, const char *directory)
+{
+    click(s,110,348);
+    click(s,500,240); pump(s,300);
+    if(s->player.status!=PLAYER_PLAYING) return 2;
+    s->mock.release_delay=100; s->mock.fail_release=true;
+    click(s,500,240); pump(s,200);
+    if(s->player.status!=PLAYER_FAULT || !s->player.owned) return 2;
+    unsigned starts=s->mock.starts;
+    if(!labels_fit(s->view.screen) || !capture(s,directory,"u07-release-fault")) return 2;
+    click(s,646,566); click(s,300,190);
+    if(s->view.page!=PAGE_MUSIC || s->mock.starts!=starts) return 2;
+    click(s,960,498);
+    if(s->player.status!=PLAYER_FAULT) return 2;
+    puts("FAULT_TEST_PASS: navigation responsive, restart blocked, fault retained");
+    return 0;
+}
+int main(int argc, char **argv)
+{
+    bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
+    bool fault_testing=argc==3 && strcmp(argv[1],"--fault-test")==0;
+    if(argc!=1 && !testing && !fault_testing) {
+        fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
+        return 2;
+    }
+    simulator_t sim={0};
+    /* Fail before calling the upstream driver if no SDL video device exists. */
+    if(SDL_Init(SDL_INIT_VIDEO)!=0) { fprintf(stderr,"SDL: %s\n",SDL_GetError()); return 1; }
+    lv_init();
+    sim.display=lv_sdl_window_create(1024,600);
+    sim.renderer=lv_sdl_window_get_renderer(sim.display);
+    SDL_Window *window=SDL_RenderGetWindow(sim.renderer);
+    if(!sim.renderer || !window) { fprintf(stderr,"No SDL software renderer\n"); return 1; }
+    sim.window_id=SDL_GetWindowID(window);
+    lv_sdl_window_set_title(sim.display,"Radio4G 0.4.0 - SIMULAZIONE PC (nessun audio reale)");
+    lv_sdl_window_set_resizeable(sim.display,false);
+    lv_indev_t *mouse=lv_sdl_mouse_create();
+    lv_indev_set_display(mouse,sim.display);
+    player_init(&sim.player,mock_audio_port(&sim.mock));
+    controls_init(&sim.controls);
+    radio_view_init(&sim.view,&sim.player,&sim.controls,mock_catalog());
+    input_init(&sim.input,radio_view_input,&sim.view);
+    if(!sdl_controls_init(&sim.keys,&sim.input)) { fprintf(stderr,"SDL input mutex failed\n"); return 1; }
+    SDL_SetEventFilter(event_filter,&sim);
+    printf("Radio4G U04: LVGL 9.3.0, SDL %s, software RGB565, simulated audio only\n",SDL_GetCurrentVideoDriver());
+    fflush(stdout);
+    int result=0;
+    if(testing) result=self_test(&sim,argv[2]);
+    else if(fault_testing) result=fault_test(&sim,argv[2]);
+    else while(!atomic_load(&quit_requested)) step(&sim);
+    player_stop(&sim.player,lv_tick_get());
+    SDL_SetEventFilter(NULL,NULL);
+    lv_indev_enable(mouse,false);
+    while(sim.player.status==PLAYER_STOPPING) {
+        player_poll(&sim.player,lv_tick_get());
+        radio_view_refresh(&sim.view);
+        lv_timer_handler();
+        SDL_Delay(5);
+    }
+    bool released=!sim.player.owned;
+    if(!released && result==0) result=1;
+    sdl_controls_destroy(&sim.keys);
+    radio_view_destroy(&sim.view);
+    lv_indev_delete(mouse);
+    lv_display_delete(sim.display);
+    lv_sdl_quit();
+    lv_deinit();
+    puts(released?"SIM_CLEANUP_OK: audio release confirmed, display released":
+                  "SIM_CLEANUP_FAILED: audio release not confirmed");
+    return result;
+}

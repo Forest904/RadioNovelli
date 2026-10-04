@@ -1,0 +1,7 @@
+{
+  "name": "radio4g-font-tools",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Pinned offline font generation for the Radio4G UI",
+  "dependencies": {"lv_font_conv": "1.5.3"}
+}

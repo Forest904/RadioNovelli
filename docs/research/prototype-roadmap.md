@@ -32,8 +32,8 @@ e [CD](ram-test-6.18/storage-media-status.md).
 ## Prossimi moduli
 
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del
-collaudo fondamentale del Modulo 4 e restano non qualificate. L'eMMC resta
-fuori dal percorso finche non viene approvata una fase persistente.
+collaudo fondamentale del Modulo 4 e restano non qualificate. La fase eMMC
+e ora autorizzata e pianificata separatamente nel piano UI; non e collaudata.
 
 ### 6. Camera, RTC e batteria
 
@@ -73,6 +73,13 @@ instradati su `ppp0` e riportato in stato sicuro; [ricerca e procedura](ram-test
 Riprendere solo con ricevitore, antenna o sorgente Band III nota. Non ripetere scansioni identiche e non eseguire automaticamente ClearDB. Vedere [stato DAB](ram-test-6.18/dab-status.md).
 
 ## Gate prima della persistenza
+
+Il piano [UI LVGL](ram-test-6.18/prototype_ui.md) definisce requisiti v1/v2,
+pagine e milestone applicative. Il 30 settembre 2026 l'utente ha autorizzato
+le scritture eMMC: la fase persistente puo essere preparata senza nuova
+autorizzazione, con identificazione, backup e recupero prima delle modifiche.
+Non e ancora una prova live di storage o boot persistente; le procedure RAM
+congelate mantengono il proprio contratto.
 
 Passare dal boot RAM a un'immagine persistente soltanto quando console, audio/FM, rete, display/touch/controlli e storage esterno sono ripetibili. La scelta di distribuzione e UI segue questa evidenza, non la precede.
 

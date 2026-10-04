@@ -1,0 +1,117 @@
+#define _POSIX_C_SOURCE 200809L
+#include "platform/linux_display.h"
+#include "platform/linux_touch.h"
+#include "platform/linux_controls.h"
+#include "services/mock_audio.h"
+#include "services/mock_catalog.h"
+#include "platform/linux_audio.h"
+#include "ui/view.h"
+#include "ui/touch_probe.h"
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static volatile sig_atomic_t stopping;
+static void stop_signal(int sig) { (void)sig; stopping=1; }
+static void probe_report(const char *event, int value)
+{
+    printf("UI_PROBE %s=%d\n",event,value);
+}
+static void control_action(void *context, input_action_t action, int value, uint32_t now)
+{
+    radio_view_t *v=context;
+    radio_view_input(v,action,value,now);
+    const char *names[]={"navigate","volume","mute","power-short","power-long"};
+    printf("UI_INPUT action=%s delta=%d volume=%u muted=%u power=%u page=%u focus_fm=%u focus_sd=%u\n",
+           names[action],value,v->controls->volume,v->controls->muted,v->controls->power,
+           v->page,v->focus[RADIO_FM],v->focus[RADIO_SD]);
+}
+static uint32_t tick(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    return (uint32_t)((uint64_t)now.tv_sec*1000+now.tv_nsec/1000000);
+}
+
+int main(int argc, char **argv)
+{
+    bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
+    bool fm_real=argc==5 && strcmp(argv[4],"--fm-real")==0;
+    if(argc!=4 && !probing && !fm_real) {
+        fprintf(stderr,"Usage: %s /dev/fb0 /dev/input/eventN seconds(1..600) [--touch-probe|--fm-real]\n",argv[0]);
+        return 2;
+    }
+    char *end;
+    unsigned long seconds=strtoul(argv[3],&end,10);
+    if(!argv[3][0] || *end || seconds<1 || seconds>600) return 2;
+    struct sigaction action={0};
+    action.sa_handler=stop_signal;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGINT,&action,NULL);
+    sigaction(SIGTERM,&action,NULL);
+    sigaction(SIGHUP,&action,NULL);
+    setvbuf(stdout,NULL,_IOLBF,0);
+    lv_init();
+    lv_tick_set_cb(tick);
+    linux_display_t display;
+    linux_touch_t touch;
+    if(!linux_display_open(&display,argv[1])) { lv_deinit(); return 1; }
+    if(!linux_touch_open(&touch,argv[2],display.display)) {
+        linux_display_close(&display); lv_deinit(); return 1;
+    }
+    mock_audio_t mock;
+    linux_audio_t real_audio;
+    player_t player;
+    controls_t controls;
+    input_t input;
+    linux_controls_t keys;
+    radio_view_t view;
+    touch_probe_t probe;
+    player_init(&player,fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock));
+    controls_init(&controls);
+    if(fm_real) { controls.volume=33; linux_audio_controls(&real_audio,33,false); }
+    if(probing) touch_probe_init(&probe,probe_report);
+    else { radio_view_init(&view,&player,&controls,mock_catalog()); view.fm_real=fm_real; view.dirty=true; }
+    input_init(&input,control_action,&view);
+    if(!probing && !linux_controls_open(&keys,&input)) {
+        radio_view_destroy(&view);
+        linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
+    }
+    printf("UI_READY U10 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
+    uint32_t start=tick();
+    while(!stopping && !touch.failed && (probing || !keys.failed) && tick()-start<seconds*1000) {
+        lv_timer_handler();
+        if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
+        player_poll(&player,tick());
+        if(fm_real && !linux_audio_controls(&real_audio,controls.volume,controls.muted))
+            player_stop(&player,tick());
+        controls_tick(&controls,tick());
+        if(!probing) radio_view_refresh(&view);
+        const struct timespec delay={0,5000000};
+        nanosleep(&delay,NULL);
+    }
+    player_stop(&player,tick());
+    bool controls_failed=!probing && keys.failed;
+    if(!probing) linux_controls_close(&keys);
+    lv_indev_enable(touch.input,false);
+    while(player.status==PLAYER_STOPPING) {
+        player_poll(&player,tick());
+        if(!probing) radio_view_refresh(&view);
+        lv_timer_handler();
+        const struct timespec delay={0,5000000};
+        nanosleep(&delay,NULL);
+    }
+    bool audio_failed=player.owned;
+    if(probing) touch_probe_destroy(&probe);
+    else radio_view_destroy(&view);
+    linux_touch_close(&touch);
+    linux_display_close(&display);
+    lv_deinit();
+    printf("UI_CLEANUP reports=%u presses=%u releases=%u resyncs=%u input_error=%u framebuffer=restored audio=%s\n",
+           touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
+    printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
+    printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
+    return touch.failed || controls_failed || audio_failed?1:0;
+}

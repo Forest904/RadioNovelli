@@ -9,6 +9,7 @@
 # Common local noise.
 Thumbs.db
 .DS_Store
+/.vscode/
 __pycache__/
 *.pyc
 

@@ -1,0 +1,930 @@
+# Prototipo UI LVGL
+
+## Scopo e stato
+
+Piano concordato per una v1 dimostrativa delle periferiche collaudate, con
+interfaccia completa, semplice e curata. Questo documento descrive requisiti,
+navigazione e milestone; non certifica nuove funzioni live.
+
+Decisioni dell'utente: LVGL, italiano, tema chiaro, tre strati distinti
+UI/backend/servizi Linux, Home, navigazione inferiore, nessun preferito o preset.
+Radio riunisce FM/DAB/Web; Musica riunisce CD/microSD. Avvio sempre silenzioso.
+Touch necessario; manopole come scorciatoie. Tutte le impostazioni persistono.
+
+L'utente ha autorizzato esplicitamente le scritture su eMMC il 30 settembre
+2026. La fase persistente non richiede di ripetere questa autorizzazione.
+L'autorizzazione non costituisce un collaudo dello storage o del boot persistente:
+prima delle modifiche si identificano contenuti e layout e si prepara un recupero.
+Le procedure RAM storiche mantengono il loro contratto senza mount eMMC.
+Questo piano non richiede modifiche hardware o a U-Boot/saveenv.
+
+Fonti operative: [matrice periferiche](../peripheral-status.md),
+[display e controlli](display-touch-controls-validated.md),
+[FM/audio](audio-fm-validated.md), [media](storage-media-status.md),
+[Bluetooth](bluetooth-status.md), [rete](wifi-network-validated.md).
+
+## Perimetro v1 e v2
+
+| Funzione | V1 desiderata | Limite o rinvio |
+| --- | --- | --- |
+| FM | Sintonia manuale, ricerca avanti/indietro, scansione, carosello stazioni, RDS | Ogni comando applicativo va verificato; mantenere il protocollo FM validato |
+| DAB | Scheda visibile con stato WIP | Nessun comando al tuner; ricezione/audio dopo gate RF, nessun ClearDB automatico |
+| Web radio | Catalogo preparato sul PC e incluso nel backend, selezione e ascolto | Nuova integrazione applicativa su rete collaudata; stream e decoder da qualificare |
+| CD audio | Tracce, play/pausa/stop, precedente/successiva, avanzamento, eject, ripetizione e casuale | Niente DVD, masterizzazione o ricerca metadati online |
+| microSD | Scansione ricorsiva MP3/WAV, lista unica, selezione e riproduzione | Decoder e player da integrare; supporto in sola lettura, niente libreria per artisti/album |
+| Bluetooth | Ricerca, pairing, connessione e invio audio a cuffie | Solo A2DP Source; nessuna ricezione dal telefono |
+| Uscite | Selezione manuale: speaker interni, esterni, cuffie cablate, Bluetooth | Non assumere che ogni combinazione sorgente/uscita sia gia verificata |
+| Wi-Fi | Elenco reti, password da tastiera, connessione e stato | Partire dal profilo WPA2 gia provato; niente enterprise/captive portal in v1 |
+| Impostazioni | Luminosita, timeout, data/ora, uscita audio, rete, Bluetooth, diagnostica | Nessuna pagina di controllo LED; RTC/retention non promossi a verificati |
+| Alimentazione | Standby applicativo e arresto ordinato | Spegnimento elettrico e sospensione SoC non dimostrati |
+| Persistenza | Impostazioni, reti, bond, catalogo, ultime selezioni | Implementazione e collaudo eMMC dedicati |
+
+V2: camera, LTE, microfoni, DAB operativo dopo validazione, sveglie, timer
+di spegnimento, schermata orologio, eventuali altri formati audio e funzioni DVD.
+Multilingua, temi aggiuntivi e consultazione di directory Web dalla radio restano fuori v1.
+Il catalogo italiano viene preparato sul PC da fonti esterne, con priorita a Roma,
+e distribuito al backend. Nessun inserimento di URL o editor di emittenti sul display.
+Preferiti, preset, coda modificabile e Bluetooth in ricezione sono esclusi:
+non diventano automaticamente impegni per la v2.
+
+La rete verificata non prova Web radio; la lettura della SD non prova MP3;
+il tono A2DP non prova FM verso Bluetooth. Sono integrazioni v1 da collaudare,
+non richieste di nuovo bring-up hardware. Se una necessita cambiamenti Linux
+non ancora qualificati, si registra il blocco e si concorda il rinvio anziche
+ampliare implicitamente il perimetro. Solo DAB resta visibile come WIP nella
+UI dimostrativa; le altre funzioni non qualificate non vengono esposte.
+
+## Struttura applicativa ad alto livello
+
+### U01: requisiti, evidenze e gate
+
+U01 completata come verifica documentale. Nessuna funzione applicativa e stata
+provata sulla radio. Le fonti sotto rimandano ai documenti operativi, che
+conservano procedure, artefatti e riferimenti alle catture live.
+
+| Requisito v1 | Evidenza disponibile | Integrazione necessaria | Gate di accettazione |
+| --- | --- | --- | --- |
+| Home, navigazione, mini-player e ritorno | Solo proposte raster; [pannello](display-touch-controls-validated.md) 1024x600 RGB565 verificato | Shell LVGL, stato di navigazione separato dallo stato audio, componenti comuni | U02-U05: percorsi completi sul PC, poi touch e resa sul pannello; avvio silenzioso |
+| Operazioni lente e cambio sorgente | Sequenze audio dei singoli moduli, nessun coordinatore applicativo | Un proprietario audio, richieste asincrone, esiti confermati e stop prioritario | U07: navigazione senza cambio audio; errore/annullamento non bloccano UI, nessuna attivazione dopo uno stop |
+| FM, volume, mute e RDS | [FM](audio-fm-validated.md): ascolto, volume da encoder, RDS same-tune | Adattatore T4B e audio, polling limitato, metadati invalidati al cambio sintonia | U10: selezione touch, ascolto/volume/mute, RDS coerente ove ricevuto e cleanup |
+| Sintonia, ricerca e scansione FM | Play e Search Forward provati; 78 risultati storici, ricerca inversa non qualificata | Comandi manuali/due versi, elenco in RAM, timeout e uscita controllata dalla scansione | U11-U12: ogni comando live; preavviso interruzione, nessun RDS vecchio sulle nuove card |
+| DAB WIP | [DAB](dab-status.md): controllo provato, ricezione/audio non qualificati | Pagina informativa senza adattatore operativo attivato | U02/U09: entrare, scorrere e uscire produce zero comandi al tuner |
+| Catalogo Web e tastiera | Nessuna implementazione applicativa | Importazione del catalogo sul PC, elenco locale esplorabile; tastiera per credenziali | U08/U14: password annullabile e assente dai log; catalogo valido, duplicati e dati assenti gestiti |
+| Ascolto Web | [Rete](wifi-network-validated.md): WPA2, DHCP, DNS e HTTP; nessuno stream audio | Trasporto, decoder, buffer e player PCM; formati esplicitamente supportati | U15: stream noto udibile, stop durante connessione/buffering, URL assente e perdita rete |
+| CD: TOC, selezione, play/stop/eject | [CD](storage-media-status.md): TOC, CD-DA 44,1 kHz S16_LE, musica speaker interni, eject/reinserimento | Lettura a blocchi interrompibile, stato supporto e adattatore PCM; preservare byte e attenuazione validati | U16: TOC sul display, traccia udibile, stop, disco assente; eject applicativo in U17 |
+| CD: pausa, precedente/successiva, seek, repeat/shuffle | Playback limitato e controllato; nessun player completo qualificato | Stato player e politica tracce separati dall'accesso CD | U17: comandi durante playback, limiti traccia, fine disco, repeat/shuffle, eject sicuro |
+| microSD: lista ricorsiva | [SD](storage-media-status.md): identita reader, exFAT ro, doppia lettura/hash; nessun indice applicativo | Identificazione stabile, mount ro, scansione progressiva annullabile e nomi disambiguati | U18: sottocartelle/omonimi, supporto assente e rimozione durante scansione senza bloccare UI |
+| microSD: WAV/MP3 e controlli player | WAV letto/esportato e ascoltato sul PC; nessun playback SD sulla radio | Player PCM condiviso con le altre sorgenti digitali, decoder WAV poi MP3, politica tracce comune | U19-U20: campioni udibili, controlli, file corrotto/non supportato e rimozione durante ascolto |
+| Quattro uscite manuali | Endpoint analogici in [audio](audio-fm-validated.md); tono A2DP in [Bluetooth](bluetooth-status.md) | Disponibilita per coppia sorgente/uscita, cambio sicuro e limiti volume per percorso | U22: matrice sotto; perdita BT senza trasferire il suono agli speaker |
+| Wi-Fi | [Rete](wifi-network-validated.md): scan 2,4/5 GHz, WPA2-PSK/CCMP e accesso IP | Adattatore supplicant/DHCP, selezione rete, password e dimentica | U13: connessione da display, IP/DNS, password errata/rete assente; salvataggio in U27 |
+| Bluetooth A2DP Source | [ram13q](bluetooth-status.md): discovery, bond in RAM, reconnect, stereo e coesistenza Wi-Fi | Adattatore BlueZ/BlueALSA, stati asincroni e gestione dispositivi audio | U21: associa/connetti/disconnetti/dimentica da display; persistenza dopo POR in U27 |
+| Encoder e push | [Input](display-touch-controls-validated.md): REL_DIAL, KEY_POWER, KEY_MUTE; volume FM/CD live | Eventi semantici comuni PC/Linux, timer pressione, focus e overlay volume | U06: versi distinti, mute, breve/lunga senza doppia azione; audio reale in U10 |
+| Luminosita, timeout e standby | [Backlight](display-touch-controls-validated.md) regolabile; zero resta acceso al minimo | Servizio display, inattivita e consumo del primo touch; standby coordinato con audio | U23: timeout mantiene ascolto, standby lo ferma, risveglio senza autoplay |
+| Arresto ordinato | Cleanup dei moduli provati separatamente; nessun arresto applicativo completo | Chiusura coordinata di player, servizi e storage, messaggio prima di halt | U24: pressione lunga, stato sicuro e comportamento elettrico osservato |
+| Data/ora e diagnostica | [Matrice](../peripheral-status.md): RTC driver-bound con power-loss; retention ignota | Lettura/regolazione ora, attendibilita distinta dal valore, stati/errori passivi | U25: modifica/rilettura, indicazione ora incerta, nessuna sonda invasiva |
+| Preferenze, reti, bond e catalogo persistenti | eMMC identificata; mai montata nelle prove RAM | Schema versionato, salvataggio atomico, default su dati assenti/corrotti, credenziali protette | U26-U27: layout e backup recuperabile prima di scrivere; rilettura dopo riavvio senza autoplay |
+| Installazione e uso integrato | Boot RAM dei singoli moduli; nessuna immagine UI persistente | Immagine riproducibile, avvio servizi e recupero, integrazione delle sole funzioni qualificate | U28-U30: cold boot Home, matrice audio, uso rete/audio, resa/touch e arresto; recupero praticabile |
+
+### U01: matrice sorgente/uscita
+
+**P** = percorso della sorgente gia ascoltato tramite strumenti di collaudo,
+da integrare e riprovare dalla UI. **E** = endpoint provato con un'altra
+sorgente/tono, combinazione ancora da qualificare. **N** = manca anche un
+passaggio specifico del percorso. Nessuna cella certifica ancora la UI.
+
+| Sorgente | Speaker interni | Speaker esterni | Cuffie cablate | Bluetooth A2DP Source |
+| --- | --- | --- | --- | --- |
+| FM analogica T4B | P: FM e volume live; U10/U22 | E: endpoint L/R a toni, FM specifica da provare; U22 | P: T4B analogico udibile, mapping L/R da preservare; U22 | N: acquisizione digitale T4B -> PCM -> A2DP mai qualificata; gate separato U22 |
+| CD-DA | P: musica 44,1 kHz e volume live; U16-U17/U22 | E: CD -> DAC -> rele -> speaker da provare; U22 | E: CD -> DAC -> jack da provare; U22 | E: tono A2DP 48 kHz non prova CD 44,1 kHz; negoziazione/eventuale conversione e ascolto in U22 |
+| microSD WAV/MP3 | E: lettura SD e endpoint provati separatamente; U19-U20/U22 | E: decoder/player e route da provare; U22 | E: decoder/player e route da provare; U22 | E: decoder -> PCM -> A2DP da provare; U22 |
+| Web radio | E: rete ed endpoint provati separatamente; U15/U22 | E: stream/decoder e route da provare; U22 | E: stream/decoder e route da provare; U22 | E: stream -> PCM -> A2DP con Wi-Fi da provare; U22 |
+
+Ogni cella richiede selezione esplicita, ascolto identificabile, volume/mute,
+stop, passaggio verso/da una coppia gia qualificata e cleanup. Annotare
+formato e dispositivo utilizzati: un esito con Beats Fit Pro non certifica
+ogni cuffia Bluetooth. L'app reale espone solo coppie abilitate da evidenze
+applicative; il simulatore puo mostrarle tutte con dati dichiaratamente fittizi.
+La selezione non supportata conserva l'uscita richiesta e spiega il limite,
+senza avviare audio su un'altra uscita.
+
+Per FM->BT il primo test discriminante e acquisire in RAM PCM riconoscibile
+della stessa sintonia T4B, con speaker spenti, verificando formato, durata e
+ascolto della copia. Solo dopo si prova l'invio A2DP. Capture ALSA generica
+non dimostra questa route; se richiede nuovo bring-up Linux il blocco viene
+registrato e discusso prima di chiudere U22/v1.
+
+### Vincoli emersi da U01
+
+- Il volume raw 0..31 e stato esplorato nelle sessioni FM/CD sorvegliate,
+  ma non qualifica tutti i percorsi o una scala acustica uniforme. Conservare
+  profili separati e i livelli iniziali delle procedure; nessuna estensione
+  automatica del limite FM interno 16 nelle nuove prove.
+- Strength FM pari a zero e comparsa anche con audio udibile: mostrare il
+  dato come diagnostica disponibile, senza usarlo da solo per negare ascolto.
+- Bond mantenuto in RAM durante ram13q non significa persistenza eMMC dopo
+  perdita di alimentazione. Questa resta parte di U27.
+- I cleanup USB dei test isolati spengono risorse condivise da CD e SD.
+  Nell'app l'adattatore storage deve coordinare il loro uso prima di rimuovere
+  controller/rail; non richiamare un cleanup globale mentre l'altro li usa.
+- UI, backend e adattatori hanno responsabilita distinte. Il backend possiede
+  stato confermato, transizioni e disponibilita; la UI presenta dati e invia
+  intenzioni; gli adattatori possiedono risorse e cleanup. La simulazione
+  sostituisce gli adattatori, senza duplicare le regole applicative. U07
+  completera il contratto operativo; U04 ha fissato build e dipendenze.
+
+### Moduli applicativi
+
+1. **UI LVGL:** pagine, componenti, focus, tastiera e presentazione dello stato.
+   Invia intenzioni e non controlla direttamente registri o sequenze hardware.
+2. **Backend applicativo:** sorgente in ascolto, sorgente esplorata, stato player,
+   volume, selezione uscita, indicizzazione media e preferenze. Un solo
+   responsabile coordina audio e transizioni fra sorgenti.
+3. **Servizi Linux e adattatori:** tuner, audio, input, display, rete, Bluetooth,
+   storage e arresto; riusano i percorsi validati e notificano risultati/errori.
+
+Comunicazione tramite comandi e aggiornamenti di stato espliciti. Operazioni
+lente asincrone, annullabili dove possibile; nessuna attesa hardware nel ciclo
+grafico. Stato confermato dal backend, non dedotto dall'ultimo pulsante premuto.
+Il primo eseguibile puo contenere UI e backend come moduli distinti; i servizi
+Linux esistenti restano autonomi. Non serve introdurre HTTP o un server web.
+La separazione futura in processi non e un requisito v1.
+
+Lo stesso modello alimenta un simulatore PC e l'app reale. Il simulatore deve
+essere chiaramente distinguibile e non vale come prova hardware. Primo percorso
+grafico candidato: framebuffer gia verificato, rendering software e input Linux;
+nessuna dipendenza iniziale da GPU o desktop. Versioni e build riproducibili
+verranno fissate nella milestone tecnica, senza servizi cloud obbligatori.
+
+## Navigazione e disposizione
+
+Schermo di riferimento: 1024x600. Fasce comuni: stato essenziale in alto,
+contenuto centrale, mini-player quando necessario e barra inferiore fissa.
+La barra inferiore contiene **Home / Radio / Musica / Impostazioni** con icona
+e testo. I dettagli nelle impostazioni hanno titolo e Indietro; tornare a una
+pagina conserva scheda, selezione e posizione di scorrimento della sessione.
+
+| Pagina | Disposizione | Collegamenti e azioni |
+| --- | --- | --- |
+| Home | Titolo, grandi accessi Radio e Musica con scorciatoie FM/DAB/Web e CD/SD; riepilogo ascolto | Le scorciatoie aprono il contenuto, senza avviare audio |
+| Radio | Selettore FM/DAB/Web in alto; carosello orizzontale centrale; metadati e comandi sotto | Scorrere esplora; toccare una card richiede la riproduzione |
+| Radio FM | Card con nome/frequenza e logo opzionale; sotto la card attiva RDS, stereo/segnale se disponibili; riga controlli | Sintonia manuale, ricerca precedente/successiva, scansione e relativo stato |
+| Radio DAB | Selettore comune e messaggio WIP | Nessun controllo operativo e nessun avvio implicito |
+| Radio Web | Carosello come FM; stato connessione/buffering; elenco Italia e selezione Roma | Esplorazione catalogo preinstallato, selezione card e stop |
+| Musica | Selettore CD/microSD in alto; elenco verticale a sinistra, dettagli player a destra | Toccare una traccia la riproduce; cambiare scheda esplora soltanto |
+| Musica CD | Elenco tracce con numero/durata; controlli e avanzamento nel player | Play/pausa/stop, precedente/successiva, seek, ripetizione, casuale, eject |
+| Musica microSD | Lista unica dei file riconosciuti in tutte le sottocartelle; titolo e percorso secondario per omonimi | Stessi controlli player pertinenti; nessuna coda o vista cartelle |
+| Impostazioni | Elenco sezioni con valore corrente; diagnostica in fondo | Display, Data/ora, Audio, Wi-Fi, Bluetooth, Diagnostica |
+| Display | Luminosita e timeout | Anteprima immediata e salvataggio |
+| Audio | Quattro uscite manuali, stato connessione e disponibilita | Bluetooth rimanda al pairing; nessun fallback audio automatico |
+| Wi-Fi | Reti rilevate e rete connessa | Selezione rete -> password -> connessione; dimentica rete |
+| Bluetooth | Dispositivi associati e risultati ricerca | Associa, connetti, disconnetti, dimentica; solo dispositivi audio compatibili |
+| Data/ora | Valore di sistema e modifica manuale | Nessuna promessa di retention RTC; segnalare ora non attendibile |
+| Diagnostica | Versione app, stati sintetici periferiche, ultimo errore | Nessuna sonda invasiva, ClearDB o azione hardware automatica |
+| Esplora catalogo Web | Elenco italiano preinstallato e selezione Roma | Selezione emittente; aggiornamenti del catalogo preparati sul PC |
+
+Il mini-player mostra la sorgente realmente in ascolto e il suo titolo, anche
+quando si esplora un'altra sorgente. Toccandolo si torna alla pagina relativa.
+Comando pausa solo dove supportato; per FM/Web si usa stop. Il volume compare
+in un overlay temporaneo e non sposta il contenuto della pagina.
+
+Distinguere sempre card centrata/esplorata e stazione in ascolto: la prima ha
+il focus visivo, la seconda un indicatore esplicito. Il cambio scheda non
+cambia audio; il successivo tocco su una card/brano lo cambia. Non e un doppio
+click temporizzato. Tornare a una sorgente ripristina l'ultima selezione senza
+riprodurla automaticamente. La scansione FM puo interrompere la sintonia:
+questa eccezione deve essere comunicata prima dell'avvio della scansione.
+
+La tastiera riutilizzabile copre password e campi testuali necessari, con layout adatto al
+campo, simboli, maiuscole, cancella, conferma e annulla. Password mascherata,
+rivelabile su richiesta, mai nei log. Il campo resta visibile sopra la tastiera.
+
+## Regole di interazione proposte
+
+Le seguenti scelte completano i requisiti e restano modificabili durante i mockup.
+
+| Controllo o evento | Comportamento v1 |
+| --- | --- |
+| Manopola destra | Volume globale della uscita selezionata; pressione mute/unmute |
+| Manopola sinistra in Radio | Sposta il carosello senza avviare; in modalita sintonia manuale regola la frequenza |
+| Manopola sinistra in Musica | Scorre la lista senza riprodurre; selezione sempre touch |
+| Manopola sinistra altrove | Scorre elenchi se presenti, altrimenti nessuna azione |
+| Pressione breve sinistra | Entra in standby applicativo; se gia in standby risveglia |
+| Pressione lunga sinistra | Arresto ordinato, con indicazione di avanzamento; non esegue anche l'azione breve |
+| Timeout schermo | Attenua al minimo, mantiene audio; primo touch risveglia senza attivare elementi sottostanti |
+| Standby | Ferma audio, mette la catena in stato sicuro, attenua display; touch o pressione breve risvegliano senza autoplay |
+| Avvio | Home, preferenze caricate, nessuna riproduzione o attivazione audio automatica |
+| Fine CD/supporto rimosso | Stop, nessun cambio sorgente; ripetizione esplicitamente attiva puo riavviare il CD |
+| Perdita rete/cuffie BT | Stato comprensibile e stop sicuro se necessario; nessun suono trasferito automaticamente agli speaker |
+
+Soglia pressione lunga proposta: 2 secondi, da provare sulla radio. L'azione
+breve scatta al rilascio solo se la soglia non e stata raggiunta. Ripetizione
+proposta: disattiva / singola / tutte; casuale opera sul disco o sulla lista SD.
+Lista SD ordinata stabilmente per titolo/nome, indicizzazione progressiva e
+annullamento alla rimozione. Metadati mancanti -> nome file, nessun blocco UI.
+
+Spegnimento v1 significa almeno arresto Linux ordinato e hardware sicuro.
+Se l'alimentazione non si interrompe via software, mostrare prima dell'halt
+che la radio puo essere disalimentata; non promettere spegnimento elettrico.
+Il backlight al minimo resta acceso sul percorso verificato. Il risveglio
+descritto vale per standby applicativo, non per Linux arrestato.
+
+Persistono preferenze display/audio, ultimo volume, ultime selezioni, modalita
+player, catalogo Web, configurazione Wi-Fi e bond Bluetooth. Il volume salvato
+non provoca autoplay e viene applicato entro limiti qualificati per l'uscita.
+L'ora corrente non e una semplice preferenza: senza RTC affidabile o una fonte
+temporale non possiamo garantirla dopo perdita di alimentazione. V1 consente
+regolazione manuale; sincronizzazione di rete e retention richiedono gate propri.
+
+## Direzione visiva
+
+### U02: wireframe navigabile
+
+[Apri il wireframe U02](ui-wireframes/v2/index.html). Funziona anche aprendo
+direttamente il file nel browser: non richiede installazione, rete o servizi.
+HTML, CSS e JavaScript sono un artefatto di progettazione, non lo stack della
+radio: l'implementazione resta LVGL. Non riusare questo mock come adattatore
+hardware o come evidenza dei gate U04 e successivi.
+
+Il display simulato misura 1024x600. La barra di revisione esterna consente
+di scegliere 16 viste e cinque scenari (normale, vuoto, caricamento, errore,
+disconnessione), oltre a simulare timeout e pulsanti fisici. Questi controlli
+esterni non fanno parte della UI del prodotto. Un'operazione simulata non
+attende un servizio: lo scenario Normale mostra il risultato, Interrompi
+mostra l'uscita controllata. Nessun comando raggiunge la radio e nessuno
+stream viene aperto; catalogo e preferenze restano in memoria fino al reload.
+
+| Percorso | Vista e azioni progettate | Ritorno e stati alternativi |
+| --- | --- | --- |
+| Home -> FM/DAB/Web o CD/microSD | Scorciatoie e accessi Radio/Musica; avvio senza audio | Navigazione inferiore sempre presente, ingresso senza autoplay |
+| Radio -> FM | Carosello con focus distinto dall'ascolto; ricerca, sintonia e scansione con conferma | Mini-player torna alla sorgente in ascolto; vuoto, ricerca, errore tuner e segnale indisponibile |
+| Radio -> DAB | Messaggio WIP, nessun comando operativo | Cambio scheda conserva l'eventuale ascolto precedente |
+| Radio -> Web -> Catalogo | Carosello, editor nome/URL con tastiera, aggiunta/modifica/eliminazione confermata | Indietro torna a Web; catalogo vuoto/illeggibile, buffering, errore stream e disconnessione |
+| Musica -> CD/microSD | Lista a scorrimento separata dal player; play/pausa/stop, tracce, seek, repeat/shuffle, eject CD | Cambio scheda conserva ascolto; supporto assente, lettura/scansione, file/disco errato, rimozione |
+| Impostazioni -> Display | Luminosita, timeout e salvataggio; limite del backlight indicato | Indietro torna alle impostazioni; timeout mantiene audio, standby lo ferma e risveglia senza autoplay |
+| Impostazioni -> Audio -> Bluetooth | Quattro uscite; pairing raggiungibile se cuffie assenti; mute e volume | Ritorno al selettore dopo pairing; FM->BT non disponibile, nessun fallback agli speaker |
+| Impostazioni -> Wi-Fi | Reti, password mascherata/rivelabile, connessione e dimentica con conferma | Indietro; nessuna rete, attesa, errore password/rete e disconnessione |
+| Impostazioni -> Bluetooth | Ricerca, associazione, connessione/disconnessione, dimentica con conferma | Indietro e Scegli uscita; assenza dispositivi, ricerca, errore e perdita cuffie |
+| Impostazioni -> Data e ora / Diagnostica | Modifica manuale, attendibilita separata; riepilogo passivo e ultimo errore | Indietro e annulla; stati generici di dato assente/servizio indisponibile |
+| Mini-player -> sorgente | Titolo della sorgente realmente selezionata nel modello, stop e pausa dove pertinenti | Conserva scheda, focus e scorrimento; nessuna riproduzione dovuta alla navigazione |
+| Controlli esterni -> standby/arresto | Stato attenuato, risveglio, conferma arresto e schermata finale | Il mock non arresta il PC; Ripristina demo e esterno al display |
+
+Verifica U02 completata offline nel browser: 80 combinazioni vista/scenario
+senza errori JavaScript o controlli fuori dall'area contenuto (elenchi con
+scorrimento intenzionale), 44 verifiche dei percorsi riuscite e ispezione
+delle catture delle pagine principali e della tastiera. Corrette durante
+la verifica la posizione di Espelli CD, la rete mostrata dopo connessione
+e l'attribuzione RDS quando si esplora una stazione diversa dall'ascolto.
+Le catture e i report locali sono sotto
+`firmware/ui-prototype/output/playwright/`, con gli script di audit in
+`firmware/ui-prototype/`; non sono evidenze hardware.
+
+Limiti intenzionali: formati, durate, risultati radio/rete e operazioni player
+sono dimostrativi; nessun timer di riproduzione, decoder, controllo encoder o
+salvataggio reale. I campi data/ora usano controlli nativi del browser; layout
+tastiera, focus e componenti definitivi vanno realizzati e collaudati in LVGL.
+La tavola U03 approvata dall'utente e disponibile sotto.
+La leggibilita RGB565 e il touch fisico restano da verificare in U05.
+
+### U03: componenti comuni approvati
+
+[Tavola 1024x600](ui-wireframes/v2/components.html), apribile direttamente
+nel browser. Riunisce card, selettore, elenco, pulsanti, mute, tipografia,
+palette, navigazione e stati vuoto/attesa/errore/disconnessione. E una tavola
+statica per confrontare componenti; i percorsi interattivi restano in U02.
+
+Il [tema condiviso](ui-wireframes/v2/theme.css) centralizza i valori usati
+da entrambe le viste. I componenti comuni riusano `wireframe.css`; soltanto
+la disposizione della tavola vive in `components.css`. In U04 i valori
+revisionati saranno tradotti nello stile LVGL, senza importare il modello
+JavaScript del mock nel backend applicativo.
+
+| Proprietà proposta | Valore / regola |
+| --- | --- |
+| Fondo / superficie / selezione | `#faf6ef` / `#fffcf7` / `#f2d4bc` |
+| Testo / secondario / focus / errore | `#35312d` / `#6f675e` / `#805334` / `#8b392b` |
+| Tipografia | Titolo 28 px; testo ordinario 21 px; dettagli 18 px; azioni della tavola 20 px |
+| Font | Segoe UI nel riferimento Windows; DejaVu Sans 2.37 nella build U04, metriche verificate sul PC |
+| Touch / geometria | Bersagli almeno 48x48 px, margini pagina 24 px, angoli controlli 10 px, spaziature ricorrenti 8/16/24 px |
+| Selezione / focus / ascolto | Fondo pesca per selezione; contorno per focus; indicatore e testo In ascolto separati, mai dedotti dalla sola card centrata |
+| Errore / attesa / assenza | Messaggio esplicito e azione pertinente; stato riconoscibile anche senza colore; nessuna animazione continua decorativa |
+| Disabilitato | Opacita ridotta e comando inerte; non rende visibili funzioni non qualificate nell'app reale |
+
+Verifiche offline: tavola renderizzata e ispezionata a 1024x600, nessun
+overflow rilevato, tutti i pulsanti della tavola almeno 48x48 px. Contrasto
+sRGB calcolato: testo principale sul fondo 11,97:1, secondario sul fondo
+5,16:1, testo sul pesca 9,16:1, errore su superficie 7,55:1. I dettagli delle
+righe selezionate usano ora il testo principale: il precedente secondario
+sul pesca era 3,95:1. Questi campioni non certificano l'accessibilita dell'app
+intera o la resa fisica del pannello. La tavola renderizzata e conservata in
+`firmware/ui-prototype/output/playwright/components-u03.png`.
+
+Stato: U03 chiusa. L'utente ha confermato la tavola ben leggibile e ha
+approvato lo stile, autorizzando il passaggio alla base LVGL U04.
+La revisione riguarda il riferimento PC; resta necessaria la prova sul pannello.
+
+### U04: base LVGL sul PC
+
+Completata offline. Sorgenti in [tools/prototype-ui](../../../tools/prototype-ui/):
+Home 1024x600 RGB565, navigazione Radio/Musica/Impostazioni, ritorno dal
+mini-player, catalogo dimostrativo e backend asincrono fittizio. La dicitura
+`SIMULAZIONE PC` resta visibile. DAB e inerte; avvio e navigazione non
+avviano audio. Nessuna periferica della radio viene aperta.
+
+Responsabilita separate:
+
+- `core/`: player C11 senza SDL/LVGL, porta audio con richieste e risultati
+  identificati; stop invalida le risposte precedenti. Catalogo di sola lettura.
+- `services/`: catalogo e adattatore fittizi, conferma ritardata ed errore
+  simulabile. Nessun accesso audio, rete o supporti.
+- `ui/`: tema, componenti comuni e pagine LVGL; navigazione separata dal
+  player, aggiornamenti dopo il completamento degli eventi.
+- `platform/`: ciclo SDL, input puntatore, chiusura ordinata e collaudo PC.
+  La futura piattaforma Linux riusera core e UI.
+
+Radio mostra tre elementi statici per sorgente; le impostazioni sono pagine
+dimostrative di sola lettura. Carosello, controlli completi e servizi reali
+restano nelle rispettive milestone. Il contratto minimo provato qui non
+chiude U07.
+
+Build fissata: LVGL 9.3.0, SDL 2.30.0 statico con renderer software e audio
+disabilitato, DejaVu Sans 2.37, `lv_font_conv` 1.5.3 con lock npm. Font
+18/21/28 px a 4 bpp, latino base/Latin-1 e simboli usati dalla UI. Archivi,
+font sorgente e font generati sono verificati con SHA-256 dagli script;
+licenze mantenute con le dipendenze locali.
+
+Ambiente provato: Ubuntu 24.04 WSLg, GCC 13.3.0, CMake 3.28.3, Ninja 1.11.1,
+`libx11-dev`, `libxext-dev`, `fonts-dejavu-core` 2.37-8; Node/npm Windows
+per la generazione dei font. Preparazione dalla radice del repository:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/prototype-ui/prepare.ps1
+wsl -d Ubuntu-24.04 --exec bash /mnt/c/Users/lucap/Documents/RadioNovelli/tools/prototype-ui/build.sh
+wsl -d Ubuntu-24.04 --exec bash /mnt/c/Users/lucap/Documents/RadioNovelli/tools/prototype-ui/run.sh
+```
+
+Adattare il percorso del checkout. Dipendenze e font rimangono sotto
+`firmware/ui-prototype/deps/`; build predefinita nel filesystem Linux
+`$HOME/radionovelli-6.18/firmware/ui-prototype/build-u04`, sovrascrivibile con
+`RADIO_UI_BUILD_DIR`. `build.sh` esegue anche CTest; `run.sh` apre la finestra
+WSLg. La croce della finestra ferma il mock e libera display e input.
+
+Verifiche concluse:
+
+- Due build in directory distinte, stesso eseguibile byte per byte:
+  SHA-256 `d4e38c82347eebdc3410418a591237675b953d22c825568ebdfe51abaf718252`.
+- Due test CTest superati: contratto player (stop, risposta obsoleta,
+  errore e wrap del timer) e 73 controlli tramite eventi SDL/LVGL.
+- Stessi 73 controlli superati su X11/WSLg: avvio silenzioso, navigazione
+  durante avvio simulato, ritorno al player, DAB inerte, annullamento,
+  errori, sei pagine impostazioni, 30 cambi pagina e chiusura ordinata.
+- Sette snapshot LVGL RGB565 ispezionati; verifica dei limiti delle etichette
+  nelle pagine campionate. Font accentati e indicazione simulazione leggibili.
+
+Artefatti locali in `firmware/ui-prototype/`: log `build-u04-linux.log`,
+`build-u04-repro.log`, `u04-x11-test.log`, immagini `output/u04-*.png`,
+eseguibile e manifesto `evidence-u04/`. Gli snapshot rappresentano l'albero
+LVGL renderizzato, non una fotografia del pannello o del desktop.
+Nessuna nuova prova live; prestazioni, touch e resa fisica restano U05.
+
+### U05: display/touch verificati in RAM
+
+Completata live da POR il 1 ottobre 2026, con conferma visiva dell'utente.
+Il port Linux
+riusa UI, player e catalogo U04. `platform/linux_display.c` accetta soltanto
+1024x600 RGB565, controlla stride e dimensione della memoria, conserva il
+framebuffer e lo ripristina in uscita senza cambiare modo video.
+`platform/linux_touch.c` usa ABS_X/ABS_Y e BTN_TOUCH, osservati nella cattura
+ram10 del `generic ft5x06 (79)`. Consuma report completi, ignora il traffico
+multitouch parallelo e risincronizza dopo SYN_DROPPED. Orientamento, resa
+e scorrimento sono stati verificati sulla UI reale; SYN_DROPPED resta
+coperto dal test offline, non provocato sulla radio.
+
+Il launcher `radio4g-ui-run` identifica il touch per nome, richiede il
+controller di sicurezza e storage interno non montato, esclude avvii UI
+concorrenti e ripristina la luminosita iniziale. Durata limitata a 1..600 s;
+SIGINT/SIGTERM eseguono il cleanup. Audio e cataloghi rimangono fittizi.
+La modalita `--touch-probe` mostra quattro bersagli agli angoli e dodici
+righe scorrevoli, con eventi di selezione/scorrimento sulla seriale.
+
+Build ARM statica con `build-linux.sh` e GCC `arm-linux-gnueabihf`; packaging
+con `package-ram.py --build <directory-build> --output <directory-artefatti>`.
+Lo script verifica gli hash ram13q, usa il repacker comune e controlla che
+tutti i 1305 elementi preesistenti restino invariati. Aggiunge solamente
+eseguibile, launcher e licenze; `/init`, kernel, DTB e configurazione della
+baseline non cambiano. Non monta storage e non avvia automaticamente la UI.
+
+Due build ARM e due packaging indipendenti producono file identici. SHA-256
+eseguibile: `3e708d9c48e4faed9cdfef509e1914a764caf11e62adb75bd73bff58f3cf043b`.
+Tre test CTest PC superati: player, 73 controlli SDL e contratto del port
+Linux con confine kernel simulato. Quest'ultimo verifica rifiuto di formato
+o dispositivo errato, stride con padding, ripristino completo del buffer,
+tap accodato, isolamento multitouch, risincronizzazione e drag della lista.
+Due catture RGB565 della prova touch sono state ispezionate sul PC.
+Questo non costituisce esecuzione del binario ARM o prova dei driver reali.
+
+Artefatto locale: `firmware/ram-test-6.18/artifacts-u05-ui-ram/`, con
+`manifest.json` e `u05-preservation.json`. Riproduzione in
+`artifacts-u05-ui-ram-repro/`; log e immagini in `firmware/ui-prototype/`
+(`build-u05-arm*.log`, `package-u05*.log`, `u05-pc-regression.log`,
+`output/u05-touch-*.png`).
+
+| File | Byte | SHA-256 | CRC32 U-Boot |
+| --- | ---: | --- | --- |
+| zImage | 4824752 | `766b72f1b7d2858c7fcbe483205ef3ad40524f7e1ee05b6ba39dd4c939d4ea0d` | `1a80f534` |
+| initramfs.cpio.gz | 14432351 | `be84f3c07125cf4c7de7db3751827a324fa1f698df046967f631bbb9b8a4238f` | `55f4489b` |
+| board.dtb | 38147 | `2cd613c87928c3ac28d5fb6b61e6a038c843b12220f8f20d438f52666037a47b` | `e76bbac1` |
+
+Procedura ripetibile, cattura seriale attiva prima del POR:
+
+1. Trasferire i tre file agli indirizzi comuni RAM e verificare i tre CRC.
+   Impostare soltanto bootargs temporanei e avviare con
+   `bootz 0x12000000 0x12c00000:0x00dc385f 0x18000000`.
+2. Eseguire `module3-probe.sh`: identita display/input, safety controller,
+   storage non montato e `tainted=0`; nessun comando audio.
+3. `radio4g-ui-run 180 --touch-probe`: toccare bersagli 1..4 in ordine,
+   scorrere fino alla riga 12 e tornare alla prima. Confrontare feedback
+   visivo ed eventi `UI_PROBE`; in caso di inversione fermare e correggere
+   il port, senza alterare retroattivamente la validazione hardware.
+4. `radio4g-ui-run 300`: Home, Radio, DAB, Musica e Impostazioni; ritorno al
+   player simulato. Verificare testi, colori, risposta e assenza di audio.
+5. Attendere scadenza o inviare TERM; controllare `UI_CLEANUP`, ripristino
+   luminosita, assenza processo UI, mount, log kernel e `tainted=0`.
+   Ripetere un avvio/uscita nello stesso boot per controllare il riuso.
+
+Evidenza: `firmware/evidence/serial/2026-10-01T-ui-u05-live/`, con
+`SHA256SUMS.txt`. Risultati live: POR riconosciuto, tre trasferimenti RAM e tre CRC
+corretti, boot Linux completato, hash dell'eseguibile e del launcher
+corrispondenti. Preflight: framebuffer 1024x600 RGB565 stride 2048, touch
+identificato questa volta come `/dev/input/event2` (risolto per nome dal
+launcher), controller di sicurezza attivo, storage interno non montato e
+`tainted=0`.
+
+- Prova touch: eventi bersaglio 1, 2, 3, 4 in ordine, scorrimento fino al
+  fondo e ritorno a zero, selezione di tutte le dodici righe. Utente:
+  funzionamento confermato. Cleanup: 323 report, 25 pressioni e 25 rilasci,
+  nessun errore input o risincronizzazione, framebuffer ripristinato.
+- Secondo avvio nello stesso boot: Home, Radio/FM, selezione simulata,
+  Musica, ritorno tramite mini-player, DAB, Impostazioni e stop. L'utente
+  ha confermato leggibilita, risposta corretta e assenza di audio reale.
+  Cleanup: 104 report, 13 pressioni e 13 rilasci, nessun errore input.
+- Entrambe le uscite tramite TERM: luminosita tornata a 0, nessun processo
+  UI residuo, lock rimosso, controller di sicurezza ancora attivo.
+  GPIO finali: amp power/unmute bassi, fault alto, speaker e T4B disabilitati,
+  reset T4B alto, PCA OE alto. Storage interno non montato, `tainted=0`;
+  nessun nuovo errore kernel durante le prove.
+
+La sessione locale Plink e stata terminata dopo `U05_LIVE_END` per chiudere
+la cattura; il suo codice di uscita non e un errore della UI o del kernel.
+Il gate U05 e chiuso. Audio reale, encoder applicativi, timeout automatico
+e integrazione dei servizi restano nelle milestone successive; il test
+non qualifica prestazioni sotto carico audio/rete o uso prolungato.
+
+### U06: input comuni e volume visuale
+
+Completata live e approvata dall'utente il 1 ottobre 2026. `core/input.c` traduce encoder
+e press/release in intenzioni comuni, senza dipendere da SDL o Linux.
+Pressione breve sinistra al rilascio prima di 2000 ms; lunga una sola volta
+alla soglia, senza successiva azione breve. Ripetizioni ignorate per i push;
+perdita del dispositivo o del focus annulla la pressione pendente.
+`core/controls.c` mantiene livello normalizzato 0..100, mute e stati di
+alimentazione simulati, separati dai guadagni raw hardware.
+
+La sinistra sposta il focus delle tre card dimostrative o delle righe,
+senza avviare il player. La destra regola il livello; il suo push cambia
+mute al rilascio. Cambiare volume non annulla mute. Overlay di 1800 ms,
+senza spostare la pagina. Standby simulato e arresto simulato fermano il
+mock; il primo tocco risveglia e viene consumato, senza autoplay. Backlight,
+arresto Linux e sequenze audio reali restano U23/U24/U10.
+
+| Input fisico | Simulatore PC |
+| --- | --- |
+| Encoder sinistro | Frecce sinistra/destra |
+| Encoder destro | Frecce giu/su |
+| Push destro | M, pressione/rilascio |
+| Push sinistro | Spazio, breve o almeno 2 secondi |
+
+L'adattatore SDL accoda gli eventi prima di consegnarli al thread UI.
+Quello Linux identifica `rotary-left`, `rotary-right` e
+`RadioNovelli controls` per nome/capacita e imposta CLOCK_MONOTONIC sul
+singolo descrittore evdev. Non cambia il DTB. Perdita del flusso o
+SYN_DROPPED fermano la prova e annullano gesti pendenti.
+
+Quattro test CTest superati, inclusi i limiti temporali, wrap del timer,
+annullamento, volume saturato, mute e risveglio silenzioso. I 90 controlli
+SDL/LVGL passano anche nella finestra X11/WSLg, con catture volume,
+standby e arresto simulati. Due build ARM identiche:
+`49060c5e02d3d3951fc5c0ac9f426a4d152c8866ef27c66a02e68274a1054762`.
+Binario statico dopo strip: 919100 byte, SHA-256
+`30cc4b612812e395e0b493c5cfb2b50af0880df8db6b03ccfeda9d197dafe81f`
+(`radio4g-ui-fixed`). Questi hash includono la correzione del verso sinistro.
+
+Artefatti in `firmware/ui-prototype/artifacts-u06/`; build Linux
+`build-u06-arm` e `build-u06-arm-repro` nella stessa workspace U05.
+Le sorgenti U05 precedenti sono conservate in
+`firmware/ui-prototype/evidence-u05/sources.zip`.
+La prova U06 usa il boot RAM U05 ancora attivo, con aggiornamento del solo
+eseguibile in rootfs RAM e copia di recupero U05. Il trasferimento seriale
+in due parti resta entro il timeout dello strumento esistente; hash delle
+parti e hash finale obbligatori prima dell'avvio. Cattura predisposta:
+`firmware/evidence/serial/2026-10-01T-ui-u06-live/`.
+La cattura comprende prova dei due versi, mute, breve/lunga e cleanup;
+`SHA256SUMS.txt` fissa i log dopo la chiusura della sessione locale.
+
+Prima prova live U06: entrambi gli encoder, mute, breve e lunga funzionano;
+log con una azione breve e una lunga, senza doppia azione al rilascio.
+L'utente conferma tutto salvo il verso della sinistra: orario sposta a
+sinistra, da invertire. La destra ha verso corretto. Correzione circoscritta
+in `platform/linux_controls.c`: inverte solo il delta dell'encoder sinistro,
+senza modificare DTB o adattatore PC. La riprova ha registrato focus
+0->1->2->1->0->1->2; l'utente ha confermato il verso corretto e approvato U06.
+Entrambe le prove sono terminate senza errori touch/controlli, con framebuffer
+e luminosita ripristinati, nessun processo UI residuo, GPIO audio sicuri,
+storage interno non montato e `tainted=0`. Nessun nuovo errore kernel.
+La chiusura riguarda input e stati simulati, non standby elettrico o audio reale.
+
+### U07: contratto asincrono verificato sul PC
+
+Il player possiede l'intenzione di ascolto e serializza gli adattatori.
+La porta audio espone start, stop e poll non bloccanti. Stop invalida il
+lavoro precedente; restituisce conferma immediata solo se tutte le risorse
+sono gia rilasciate, altrimenti richiede `AUDIO_RELEASED` con il nuovo ID.
+Nessun nuovo start prima del rilascio. Durante l'attesa l'ultima selezione
+sostituisce quella pendente; stop la annulla. Risposte con ID obsoleto
+non modificano lo stato applicativo.
+
+Stati aggiunti: STOPPING e FAULT. Timeout iniziali: 15 s per avvio e 5 s per
+rilascio. Un errore di avvio o di riproduzione richiede comunque cleanup;
+un rilascio fallito/scaduto blocca nuovi avvii, senza supporre hardware sicuro.
+Ogni poll consuma al massimo otto risposte per mantenere limitato il lavoro
+nel ciclo UI. Fine stream ferma senza selezionare automaticamente altro.
+
+Prima verifica PC: cinque test CTest superati, inclusi 90 controlli SDL.
+Il test asincrono usa un adattatore indipendente con rilascio ritardato e
+asserisce che due sorgenti non possiedano contemporaneamente le risorse;
+copre cambio multiplo, stop prioritario, risposta obsoleta, timeout con wrap,
+errore durante playback, stop fallito e fine stream. Log locale:
+`firmware/ui-prototype/u07-test.log`.
+
+Il mock ora permette anche rilascio ritardato e fallimento di rilascio.
+Seconda verifica: cinque CTest superati e 96 controlli SDL/LVGL superati
+anche su X11/WSLg. Cambio stazione con rilascio lento, navigazione durante
+STOPPING e annullamento tramite stop verificati attraverso eventi SDL.
+La chiusura della finestra durante playback attende il rilascio asincrono;
+il cleanup non dichiara successo se il player mantiene risorse.
+Snapshot `output/u07-stopping.png` ispezionato: stato di arresto visibile
+nel mini-player, focus distinto dalla sorgente in rilascio. Build ARM
+statica riuscita in `build-u07-arm`; log `u07-x11-test.log` e
+`build-u07-arm.log` sotto `firmware/ui-prototype/`.
+
+Verifica finale: sei CTest superati. `simulator-fault-exit` forza il
+fallimento del rilascio, verifica che navigazione e stop restino utilizzabili,
+che un nuovo tocco non avvii altre sorgenti e che FAULT rimanga memorizzato.
+Controlla inoltre codice di uscita 1 e messaggio `SIM_CLEANUP_FAILED`,
+escludendo esplicitamente un falso `SIM_CLEANUP_OK`. Lo stesso test passa
+su X11/WSLg (`u07-fault-x11.log`). Snapshot `output/u07-release-fault.png`
+ispezionato: messaggio leggibile nel mini-player, senza troncamenti.
+
+U07 completata nel perimetro del backend simulato. Nessun adattatore
+hardware e stato integrato o provato in questa fase. Ogni adattatore futuro
+dovra rispettare invalidazione delle richieste, rilascio confermato e
+assenza di attivazioni tardive; il filtro degli ID nel player, da solo,
+non puo impedire un'azione fisica eseguita da un adattatore scorretto.
+Il recupero da FAULT richiedera prova esplicita dello stato sicuro del
+servizio; non e previsto un reset automatico dell'errore.
+
+### Riferimenti raster e stile
+
+Prima proposta raster, generata con imagegen e dati dimostrativi:
+[Home](ui-wireframes/v1/01-home.png),
+[Radio FM](ui-wireframes/v1/02-radio.png),
+[Musica microSD](ui-wireframes/v1/03-musica.png),
+[Impostazioni](ui-wireframes/v1/04-impostazioni.png).
+I [prompt completi](ui-wireframes/v1/prompts.txt) conservano palette, layout,
+vincoli e contenuti; la Home e il riferimento visivo comune. Sono proposte
+iniziali, non layout pixel-perfect: U02/U03 sono chiuse dagli artefatti e
+dalle verifiche descritti sopra, mentre la validazione sul pannello resta aperta.
+
+- Tema unico chiaro: fondo crema, superfici leggermente distinte, arancione
+  pastello per selezioni e accenti, testo scuro per mantenere leggibilita.
+- Minimalismo contemporaneo, bordi sottili, angoli smussati, ombre quasi assenti.
+- Griglia e spaziature coerenti; pochi livelli tipografici, titoli leggibili e
+  metadati subordinati. Obiettivo iniziale testo ordinario 20-24 px e bersagli
+  touch di almeno 48 px, da validare sul pannello reale nell'uso ravvicinato.
+- Icone con testo per navigazione; icone convenzionali per player, con stato
+  evidente. Non affidare al solo colore la distinzione fra ascolto e selezione.
+- Loghi opzionali, proporzioni uniformi e fallback con nome/frequenza; nessuna
+  dipendenza da download di immagini per usare le sorgenti.
+- Transizioni brevi e discrete; nessuna animazione continua decorativa.
+  Verificare gradienti, contrasto e bordi sul display RGB565, non solo sul PC.
+- Stati vuoto, caricamento, errore e disconnessione progettati insieme agli
+  stati riusciti. Messaggi brevi in italiano; dettagli tecnici in Diagnostica.
+
+## Milestone atomiche
+
+**U01 completata offline** con le due matrici sopra e il confronto con i
+documenti operativi dei moduli. **U02 completata offline** con il wireframe
+navigabile e le verifiche descritte sopra. **U03 approvata dall'utente**;
+**U04 completata sul PC**, **U05 completata live e confermata dall'utente**,
+**U06 completata live e approvata dall'utente**, **U07 completata sul PC**,
+**U08 completata live e approvata**, **U09 completata live e approvata**, **U10 in corso**, **U11-U30 da fare**.
+Ogni milestone si chiude solo con la sua prova;
+un mock non chiude un gate live. Le dipendenze indicano prerequisiti, non
+impongono di attendere tutte le pagine prima della prima prova sulla radio.
+
+| ID | Risultato circoscritto | Dipende da | Criterio di completamento |
+| --- | --- | --- | --- |
+| U01 | Matrice requisiti e sorgente/uscita | Nessuna | Per ciascuna funzione: evidenza esistente, integrazione necessaria e gate; FM->BT esplicitamente distinto |
+| U02 | Wireframe di tutte le pagine e collegamenti | U01 | Percorsi Home->sorgente, impostazioni e ritorno al player completi, inclusi errori e DAB WIP |
+| U03 | Stile e componenti comuni | U02 | Una tavola 1024x600 con card, elenco, selettore, pulsanti, tipografia e stati, revisionata con l'utente |
+| U04 | Base LVGL riproducibile sul PC | U03 | Build fissata, Home simulata, navigazione e backend fittizio funzionanti |
+| U05 | Prima UI reale su display | U04 | Boot RAM, resa 1024x600, touch orientato e scorrimento senza errori osservabili; nessun nuovo audio automatico |
+| U06 | Gestione comune input e volume visuale | U05 | Encoder distinti, mute, pressione breve/lunga senza doppia azione; prova con backend simulato |
+| U07 | Contratto UI/backend e transizioni audio | U04 | Esplorare non cambia riproduzione; richieste lente/errori non bloccano UI; un solo proprietario dell'audio |
+| U08 | Tastiera e moduli riutilizzabili | U04 | Password inseribili, annullabili e validate; campo visibile e segreti assenti dai log |
+| U09 | Pagina Radio con dati simulati | U03,U07 | Carosello, focus/ascolto distinti, metadati opzionali, selettore e DAB inerte |
+| U10 | FM reale: ascolto e volume | U05,U06,U07,U09 | Selezione avvia FM, RDS dove disponibile, volume/mute reali e stop con cleanup sicuro |
+| U11 | FM: sintonia manuale e ricerca | U10 | Manuale e ricerca nei due versi verificate, timeout ed errori gestiti senza alterare golden baseline |
+| U12 | FM: scansione ed elenco stazioni | U11 | Scansione produce card utilizzabili, stato visibile e uscita dalla scansione controllata |
+| U13 | Impostazioni Wi-Fi reali | U05,U08 | Connessione WPA2 dal display, password errata/rete assente gestite, IP/DNS verificati |
+| U14 | Catalogo Web preinstallato | U09 | Catalogo Italia/Roma preparato sul PC e caricato nel backend; esplorazione, duplicati, dati invalidi e catalogo assente gestiti; nessun URL inserito dall'utente |
+| U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Audio reale, buffering/stop, URL irraggiungibile e perdita rete gestiti; formati supportati dichiarati |
+| U16 | Pagina Musica e CD reale | U05,U07 | TOC e selezione traccia sul display, ascolto e stop, disco assente gestito |
+| U17 | Controlli CD completi | U16 | Pausa/ripresa, precedente/successiva, seek, repeat/shuffle, fine disco ed eject verificati |
+| U18 | Indicizzazione ricorsiva microSD | U05,U07 | Tutti i candidati MP3/WAV in lista unica senza blocchi, omonimi distinguibili, rimozione gestita, mount ro |
+| U19 | Player WAV da microSD | U18 | Selezione e controlli player reali, file non supportato/corrotto e rimozione durante ascolto gestiti |
+| U20 | Decoder MP3 | U19 | MP3 riprodotti dalla SD con campioni rappresentativi; limiti dei formati documentati |
+| U21 | Pairing Bluetooth dal display | U05,U08 | Discovery, bond, connessione, disconnessione e rimozione da UI; nessun profilo ricevente |
+| U22 | Selettore uscite e matrice audio | U10,U15,U17,U20,U21 | Quattro uscite selezionabili solo per percorsi qualificati, cambi sicuri; PCM->BT provato, FM->BT qualificato separatamente o dichiarato bloccato |
+| U23 | Display, timeout e standby | U06,U10 | Luminosita, timeout senza stop, standby con stop, risveglio senza autoplay; limite backlight esplicito |
+| U24 | Arresto ordinato | U23 | Pressione lunga chiude player/servizi e storage in sicurezza; comportamento elettrico osservato e documentato |
+| U25 | Data/ora e diagnostica | U05,U07 | Modifica manuale e lettura ora, indicazione attendibilita, stati/errori reali; nessuna prova invasiva automatica |
+| U26 | Preparazione storage persistente | U01 | eMMC identificata, layout letto, backup recuperabile dei contenuti interessati con hash e strategia di recupero prima di scrivere |
+| U27 | Persistenza delle preferenze | U26,U13,U14,U21,U23 | Salvataggi robusti e rilettura dopo riavvio, credenziali protette, configurazione assente/corrotta gestita; boot ancora possibile in RAM |
+| U28 | Installazione e avvio persistente | U24,U27 | Immagine riproducibile su eMMC, cold boot fino a Home silenziosa e recupero praticabile; nessuna modifica bootloader implicita |
+| U29 | Integrazione completa v1 | U12,U15,U17,U20,U22,U25,U28 | Matrice funzioni/uscite provata, cambi sorgente e uso contemporaneo rete/audio senza regressioni; indisponibili nascosti salvo DAB |
+| U30 | Rifinitura e dimostrazione finale | U29 | Percorso dimostrativo ripetibile, nessun testo troncato, touch accurato, UI reattiva e arresto sicuro; evidenze e limiti aggiornati |
+
+U26 puo precedere il completamento delle schermate. U27 non richiede gia il
+boot da eMMC: separare persistenza dati e installazione del sistema facilita
+la diagnosi. Non modificare le baseline RAM congelate per aggiungervi mount.
+
+Per U22 costruire una tabella FM/CD/SD/Web per le quattro uscite: un percorso
+analogico FM verso speaker/cuffie non dimostra acquisizione digitale e invio
+A2DP. Non attivare combinazioni non provate e non sostituire automaticamente
+l'uscita scelta. Un blocco va dichiarato prima di considerare completa la v1.
+
+## Verifica, evidenze e prossima decisione
+
+Prima dei test live preservare UART5 PIO, compat time32, TinyALSA SYNC_PTR,
+attese T4B, routing e sequenze power/fault/unmute della golden baseline.
+Le nuove integrazioni non riducono il valore delle prove FM/audio gia riuscite.
+Registrare firmware, build, log e dati riservati sotto `firmware/`, fuori Git.
+
+Per ogni gate live annotare qui lo stato della milestone e aggiornare il
+documento del modulo coinvolto e la matrice periferiche con il solo risultato
+osservato. Verificare cleanup e `tainted=0`; dopo introduzione della persistenza
+il criterio storage diventa chiusura/sync/smontaggio sicuri secondo la fase,
+senza riscrivere retroattivamente i criteri delle prove RAM.
+
+Confidenza alta sui requisiti raccolti, sui percorsi periferici citati e sui
+gate UI U05/U06/U08/U09 verificati sull'unita. U10 ha verificato controllo
+FM e cleanup, ma non ascolto di stazione, volume/mute e RDS applicativi.
+Restano da dimostrare prestazioni UI sotto carico, combinazioni audio, spegnimento elettrico,
+affidabilita della persistenza e attendibilita dell'ora dopo perdita alimentazione.
+Il prossimo passo e U10: servizio FM reale e sequenza audio.
+Per U01-U04 non e stata eseguita alcuna nuova prova hardware.
+U05 ha chiuso il primo gate display/touch. Dopo U06, il test di integrazione
+discriminante resta scorrimento/touch mentre FM e volume reali funzionano in U10.
+
+### Preparazione catalogo Web sul PC (U14 non ancora completata)
+
+Decisione dell'utente: nessun URL da digitare sulla radio; catalogo italiano
+preinstallato nel backend, con selezione dedicata a Roma. Gli editor catalogo
+nei wireframe storici U02 sono superati da questa decisione.
+Lo script [prepare-web-catalog.py](../../../tools/prototype-ui/prepare-web-catalog.py)
+acquisisce le voci IT da [Radio Browser](https://api.radio-browser.info/),
+conserva la sorgente e genera JSON normalizzato, senza contattare gli stream.
+Snapshot e catalogo candidato sono in `firmware/ui-prototype/catalog-web/`.
+Il risultato distingue controlli della directory e verifica sul dispositivo;
+non promette completezza di tutte le emittenti italiane. Deduplica gli URL
+esatti, mantenendo le varianti di stream per successiva revisione sul PC.
+La selezione Roma richiede verifica delle emittenti, non il solo nome della regione.
+Restano U14 per integrazione backend/UI e U15 per decoder e ascolto reale.
+
+Prima acquisizione: 1861 voci, 1617 URL distinti validi sintatticamente;
+1531 con controllo positivo dichiarato dalla directory, nessuno collaudato
+sulla radio. Ricostruzione offline e unicita URL verificate.
+La [selezione Roma iniziale](../../../tools/prototype-ui/catalog-roma.json)
+include Dimensione Suono Roma e Radio Rock 106.6 con fonti ufficiali;
+e una base da ampliare, non un elenco completo delle emittenti romane.
+
+### U08 completata: tastiera e password
+
+Modello di validazione indipendente da LVGL e componente modale
+`tools/prototype-ui/ui/form.c`, provato dalla pagina Wi-Fi simulata.
+Annullamento, password mascherata, rivelazione durante la pressione,
+campo vuoto rifiutato e callback temporanea verificati; la prova scarta
+la password senza connessione o persistenza. Standby/arresto chiudono
+il modulo. Nessuna password nei messaggi applicativi.
+
+Sette test PC superati, inclusi inserimento tramite puntatore, mascheramento,
+conferma/annullamento e azzeramento della bozza. Snapshot 1024x600 ispezionato:
+corretti allineamento, icone e contrasto dei tasti speciali. Build ARM statica
+riuscita. Artefatti e sorgenti congelati con SHA-256 in
+`firmware/ui-prototype/evidence-u08/`.
+
+Applicazione stripped: 923196 byte, SHA-256
+`da3e7aa7ee0c0e6d23ef7a5481d48b252f9b0bf1981eea7e48a224b578cd1740`,
+verificata sul target dopo trasferimento in tre parti. Prova nella stessa
+baseline Linux RAM, storage interno non montato, audio mock e autoplay off.
+Sessione: `firmware/evidence/serial/2026-10-01T-ui-u08-live/`.
+Il marcatore UI_READY riporta ancora U06: identifica U08 l'hash sopra.
+
+L'utente conferma funzionamento completo e approva lo stile sul pannello.
+Primo avvio senza interazioni terminato regolarmente; secondo avvio
+interattivo: 108 report, 45 pressioni e 45 rilasci, nessun resync o errore
+input/controlli. Framebuffer ripristinato, rilascio audio confermato,
+brightness=0, tainted=0, U08_RETEST_RESULT=0. U08 completata live.
+
+### U09 completata: carosello Radio
+
+Creato `ui/carousel.c` separato dal player: metadati presi in prestito dal
+catalogo, callback distinte per focus e attivazione, scorrimento orizzontale
+con aggancio centrale, ripristino della selezione e navigazione da encoder.
+Integrato nelle schede FM/Web simulate; DAB resta inerte. Il testo secondario
+puo essere assente. Sette test di regressione passano dopo integrazione;
+snapshot FM ispezionato sul PC in `firmware/ui-prototype/u09-fm.png`.
+Verificati sul PC: trascinamento via SDL senza avvio al rilascio, aggiornamento
+del player durante il gesto senza ricreare il carosello, ritorno al primo
+elemento, catalogo vuoto e catalogo di 80 elementi senza metadati secondari.
+Ultima card centrata e indici fuori limite limitati correttamente. Sette test
+passano e build ARM statica riuscita. A quel punto U09 attendeva la prova
+sul pannello, completata sotto; 80 elementi non qualificano prestazioni del
+futuro catalogo Web completo.
+U09 trasferita e avviata in RAM dopo verifica SHA-256 sul target:
+`f95c334f37e96a75ad4984e0c7aba6feb383ea704928cd5d5ef8ea8d02783543`,
+923196 byte. Artefatti congelati in `firmware/ui-prototype/evidence-u09/`.
+La cattura continua nella sessione seriale U08, dal marcatore U09_PREFLIGHT.
+Preflight tainted=0, nessun player attivo o mount interno; framebuffer,
+touch e controlli aperti regolarmente. Audio mock, durata 600 secondi.
+Feedback utente ricevuto: U09 funziona bene, tutto corretto.
+Interazione e resa sul pannello approvate; cleanup finale ricevuto:
+441 report, 24 pressioni/rilasci, nessun resync o errore input/controlli,
+framebuffer ripristinato, rilascio audio confermato, brightness=0, tainted=0
+e U09_RUN_RESULT=0. U09 completata live.
+
+Card U09: titolo, dettaglio e indicatore di ascolto ora hanno aree separate.
+Titoli/dettagli lunghi scorrono nella propria riga senza troncamento del
+buffer o sovrapposizione allo stato. Il test usa 80 nomi lunghi e verifica
+i limiti delle etichette; verifica inoltre FM -> DAB -> FM conservando
+focus e ascolto senza nuovi avvii. Prova sul display ancora da effettuare.
+
+### U10 in corso: FM reale
+
+Il percorso reale e attivabile solo con `radio4g-ui-run 180 --fm-real` in
+RAM. La Home resta silenziosa; un tocco su una card FM avvia la sequenza
+asincrona. L'adattatore isola framing T4B, UART5 PIO, GPIO affidati a
+boardctl, mixer TinyALSA e player. La sequenza mantiene Reset/Ready/versione,
+volume T4B 2, verifica modo/indice, routing INB1/INB2, attese amp 2 s e
+fault 1 s prima dell'unmute. Stop esegue mute/fault/power, Stop tuner e
+power off prima di confermare il rilascio. Il launcher ripete il cleanup
+anche dopo errore; nuove partenze sono bloccate se il cleanup fallisce.
+
+Il volume iniziale richiesto dall'utente e 33%, equivalente a raw 5/16;
+il massimo resta raw 16/16. La prima card e `FM 87,9`, frequenza
+precedentemente udita ma senza identita stazione verificata; R1 a 87,6
+resta seconda. Le altre sorgenti rimangono simulate. I messaggi della UI
+indicano `In ascolto FM` o `Errore FM` nel percorso reale. RDS same-tune
+non e ancora integrato.
+
+Quindici test PC passano, inclusi framing, transaction, timeout, GPIO,
+mixer, stop durante startup e rilascio prima di Web; la build ARM statica
+riesce. Il test usa la risposta live `GetPlayStatus` da 3 byte (il primo
+adattatore richiedeva erroneamente 1 byte). Il binario ARM corrente,
+compreso il volume iniziale 33%, e conservato in
+`firmware/ui-prototype/evidence-u10/` con manifest e sorgenti. Questa
+ultima variazione del volume e verificata su PC ma non ancora live.
+
+Prova live da POR su COM8: zImage e initramfs U05 hanno dato CRC attesi;
+il DTB ha richiesto una ritrasmissione, dopo cui anche il suo CRC era
+corretto. Il preflight ha trovato 1024x600 RGB565, touch/encoder,
+MAX98089, un boardctl, storage interno non montato e `tainted=0`.
+L'app U10 ha eseguito reset, Ready, versione MCU 0.0.8.10, volume 2,
+Play FM, `GetPlayStatus` (3 byte), GetPlayMode e GetPlayIndex corretti;
+poi route, alimentazione amp, fault release e unmute. Stop ha ottenuto
+ACK dal tuner e cleanup con `release_confirmed=1`, GPIO sicuri,
+framebuffer ripristinato, luminosita 0 e `tainted=0`.
+
+**L'audio di stazione non e verificato.** L'utente non ha sentito audio
+con la UI a 87,6 e 87,9 MHz, anche quando il display mostrava
+`In ascolto FM`. La sonda FM/audio gia validata, nello stesso boot e a
+raw 16/16, ha dato silenzio a 87,9, statico a 99,6 e 98,7 MHz e
+statico a 89,55 MHz, indice trovato con `STREAM_Search Forward`.
+Il tono PCM sullo speaker interno a raw 15 era udibile: speaker, DAC e
+amplificatore funzionavano. Lo statico conferma anche un percorso
+analogico T4B->codec->speaker attivo; non prova ricezione utile di una
+stazione. L'utente ha confermato l'antenna FM visibilmente collegata come
+nelle prove riuscite. Strength T4B era 0 anche nelle prove audio passate
+e non va usata da sola per dichiarare assenza RF. Confidenza alta nel
+controllo FM e nel cleanup, bassa sulla causa della mancata ricezione.
+
+Gate U10 ancora aperto: trovare una stazione udibile con la sonda
+validata nella stessa sessione, poi provarla nell'app con volume/mute e
+Stop e confermare l'ascolto con l'utente. RDS same-tune resta un secondo
+gate; U11 ricerca/manuale non sostituisce l'ascolto richiesto da U10.
+
+Stato alla pausa richiesta dall'utente: radio lasciata accesa nella shell
+RAM sicura; Plink chiuso e COM8 liberata. Cattura locale
+`firmware/evidence/serial/2026-10-01T1444-ui-u10-live/`. L'ultimo
+controllo live ha dato `tainted=0`, nessun mount `/dev/mmcblk`,
+`amp_unmute=0`, `amp_fault=1`, `amp_power=0`, `dab_power=0`,
+backlight=0. Il binario attualmente in RAM e la versione precedente
+con volume iniziale 100% usata nelle prove a 87,9 MHz. Il binario
+con default 33% e solo nell'artefatto locale `evidence-u10/` e non e
+stato trasferito: non attribuire a esso le prove live. Se la radio
+viene spenta, avviare una nuova cattura prima del POR e ripetere il
+boot RAM U05 con i tre CRC documentati; non presumere che `/tmp` o la
+UI U10 siano persistenti. Se resta accesa, verificare comunque identita,
+stato GPIO e hash della UI prima di ogni nuovo ascolto.
+
+Ripresa nella stessa RAM, confermata dall'utente e dal preflight seriale:
+`firmware/evidence/serial/2026-10-01T-u10-resume/`. Nessun nuovo POR.
+Un solo boardctl, nessun player residuo, nessun mount eMMC, GPIO sicuri e
+`tainted=0`; hash UI ancora `4fa4900b0056870d2d7b369c4ee81509c726250e955d69f713f9907c55ab47d2`.
+Il nuovo binario al 33% non e stato trasferito. La sonda indipendente
+`fm-video-test.sh`, con speaker raw 5/16 e T4B volume 2, ha prodotto solo
+fruscio/statico confermato dall'utente a 87,9 e 101,25 MHz, per 10 s ciascuna.
+101,25 MHz e l'indice riletto dopo Search Forward da 99,6 MHz; non e una
+stazione identificata. Entrambi gli ascolti hanno terminato Stop e cleanup
+con codice 0. Verifica finale: volume 0/0, tuner/amp spenti, nessuna sonda
+residua, eMMC non montata e `tainted=0`. Una richiesta iniziale di 45 s e
+terminata prima della sintonia con codice 1 e log tuner vuoto; non vale come
+prova di ricezione. Nessuna di queste prove chiude il gate audio U10.
+
+Su richiesta dell'utente, migliorata la diagnosi della ricerca prima di
+promuoverla nella UI: `radio4g-fm-survey FREQUENZA_KHZ NUMERO_PUNTI`
+(1..12, primo punto diretto e successivi Search Forward). Riusa UART,
+framing, transazioni e GPIO dell'app; mantiene l'amplificatore spento,
+campiona per 8 s dopo Searching e legge PI/frequenza prima e dopo PS/RT.
+`services/fm_rds.c` decodifica UTF-16BE e scarta osservazioni discordanti o
+malformate; non e ancora integrato nel polling/display della UI.
+Sedici test PC superati, build ARM statica riuscita. Sonda trasferita con
+SHA-256 `92227c80cca79aa4224b10d0a04e0de16bdee7f6d0c9d3e4151b3d6f6c268f78`.
+Preflight senza UI/player, un boardctl, nessuna eMMC montata, `tainted=0`.
+Live, partendo da 98,7 MHz: prima sintonia 98700, poi indici 98800 e 104950.
+Strength a 98700 sempre 0; a 98800 sale dopo due secondi a 36..37, a 104950
+a 37..40. Tutte le risposte stereo hanno valore raw 3; PI restituisce NAK
+`fd` su tutti e tre, quindi nessun nome in cache viene accettato. Stop ACK,
+GPIO tuner sicuri e uscita 0. Questi dati qualificano la sonda diagnostica
+nel percorso provato, non la ricezione di una stazione o lo scanner UI U11.
+L'utente riferisce una posizione diversa dalla prova riuscita e indica
+98,7 MHz/Virgin Radio ricevibile sulla propria autoradio a Roma; non e una
+misura RF effettuata sulla Radio4G. La causa del diverso ascolto resta aperta.
+Anche il successivo ascolto diretto a 98,8 MHz (10 s, raw 5/16) ha prodotto
+solo statico, confermato dall'utente. Cleanup e preflight per POR: speaker
+0/0, amp/tuner spenti, nessun player residuo, backlight 0, nessun mount
+eMMC e `tainted=0`. Prossimo test discriminante preparato: cold boot della
+golden ram6b senza UI, con artefatti originali verificati via SHA-256;
+richiesto all'utente il POR, da osservare e confermare sulla seriale.
+Il POR e stato poi confermato dall'utente e da U-Boot. Trasferiti gli
+artefatti ram6b originali: CRC live `d1a63470`, `8a539637`, `7894ba43`,
+poi boot RAM con initramfs `0x2cda9c`. Preflight positivo: UART5 senza
+`dmas`/`dma-names`, attesa di 2 s reale, codec ALSA presente, un boardctl
+avviato esplicitamente, volume 0/0, GPIO sicuri, nessuna eMMC montata e
+`tainted=0`. Questa baseline non contiene l'app UI; la prova audio di
+confronto resta da eseguire dopo il trasferimento della sonda in `/tmp`.
+Trasferimento sonda intera rifiutato per gzip corrotto/hash errato: file
+non eseguito. Ritrasferimento in quattro parti verificato, hash ricomposto
+`a765472fe73f8cfad39247ea13c74c53049390daeade876a47ca4870190224f0`.
+Primo ascolto ram6b dopo POR, senza UI: 98,7 MHz per 10 s a raw 5/16,
+T4B volume 2. Utente: silenzio. Modo/indice 98700 riletti, Stop ACK,
+cleanup e codice 0. Questo esito non dimostra una regressione della UI;
+restano da distinguere condizioni di ricezione e livello rispetto alle
+prove storiche udibili a raw 14/16. La golden baseline resta qualificata
+per le prove storiche documentate, U10 rimane aperta.
+Nello stesso cold boot ram6b, 87,9 MHz e silenziosa sia a raw 5 sia a
+raw 14 (quest'ultimo autorizzato dall'utente), 10 s per prova. Il tono PCM
+originale e invece udibile a raw 14, confermato dall'utente: 148800 frame,
+3,092 s, codice 0. Usata solo una copia in `/tmp` dello script speaker
+per accettare 14; originale invariato. Cleanup confermato: amp/tuner off,
+volume 0/0, Speaker Switch e route DAC Off, nessuna eMMC montata,
+`tainted=0`. Confidenza alta nel percorso DAC->amp->speaker; ricezione
+T4B e percorso analogico INB restano da discriminare. Preparata una riprova
+FM dopo PCM, per verificare un possibile effetto dello stato del codec.
+Riprova effettuata: 87,9 MHz per 10 s a raw 14 dopo il tono PCM produce
+**statico**, confermato dall'utente, anziche il silenzio precedente al tono.
+Modo/indice e Stop corretti, codice 0. La differenza prima/dopo PCM e un
+indizio di inizializzazione/stato codec, non una causa dimostrata; non
+certifica ricezione utile. Prossimo discriminante: confrontare configurazione
+codec e stato DAPM prima/dopo apertura PCM, mantenendo amp spento, poi
+verificare separatamente ricezione e RDS. Nessuna modifica alla golden.
+Riesame delle catture storiche: il primo ascolto ram6b era preceduto da
+PCM capture; nel boot della ripresa FM del 29 settembre era gia stato
+riprodotto CD. Una dipendenza dall'inizializzazione PCM resta quindi da
+isolare, non va presentata come requisito gia dimostrato. Ripetuto ora
+`Play 87600 -> fine Searching -> Search Forward` con la medesima sonda
+`a765472f...`: indice 93250 dopo 6,7 s, anziche 87900 della sessione
+riuscita. Modo FM riletto, Stop ACK e cleanup codice 0. La differenza di
+ricerca e osservata; non ne e dimostrata la causa RF o software.
+Ascolto diretto del nuovo indice 93,25 MHz, 10 s a raw 5/16: solo statico
+confermato dall'utente. Il risultato di Search non certifica una stazione.

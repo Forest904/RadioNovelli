@@ -1,0 +1,138 @@
+#include "platform/fm_linux.h"
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+static const fm_board_step_t safe[]={
+    {BOARD_AMP_UNMUTE,0},{BOARD_AMP_FAULT,1},{BOARD_AMP_POWER,0},
+    {BOARD_SPEAKER_L,0},{BOARD_SPEAKER_R,0}
+};
+static const fm_board_step_t tuner_off[]={
+    {BOARD_TUNER_POWER,0},{BOARD_TUNER_ENABLE,0},{BOARD_TUNER_RESET,1}
+};
+static void cancel(void *context)
+{ fm_linux_t *f=context; t4b_uart_cancel(&f->uart); }
+static fm_operation_result_t command(fm_linux_t *f,bool first,uint32_t now,
+    t4b_frame_t request,uint8_t type,uint8_t message,size_t minimum,size_t maximum)
+{
+    if(first && !t4b_uart_begin(&f->uart,&request,type,message,minimum,maximum,now,
+                                request.type==1 && request.message>=0x10 && request.message<=0x12?3000:4000)) {
+        fprintf(stderr,"FM_UART_BEGIN_FAILED request=%u/%u reply=%u/%u status=%u failed=%u fd=%d\n",
+                request.type,request.message,type,message,f->uart.transaction.status,
+                f->uart.failed,f->uart.fd);
+        return FM_OP_FAILED;
+    }
+    t4b_uart_poll(&f->uart,now);
+    if(f->uart.failed) {
+        fprintf(stderr,"FM_UART_FAILED request=%u/%u status=%u sent=%zu errno=%d\n",
+                request.type,request.message,f->uart.transaction.status,f->uart.sent,errno);
+        return FM_OP_FAILED;
+    }
+    switch(f->uart.transaction.status) {
+        case T4B_DONE:
+            fprintf(stderr,"FM_UART_REPLY request=%u/%u reply=%u/%u bytes=%zu\n",
+                    request.type,request.message,f->uart.transaction.reply.type,
+                    f->uart.transaction.reply.message,f->uart.transaction.reply.length);
+            return FM_OP_DONE;
+        case T4B_WAITING: return FM_OP_PENDING;
+        default: return FM_OP_FAILED;
+    }
+}
+static fm_operation_result_t operation(void *context,fm_operation_t op,bool first,uint32_t now)
+{
+    fm_linux_t *f=context;
+    if(op==FM_SAFE_AUDIO || op==FM_TUNER_OFF) {
+        if(first) {
+            if(op==FM_SAFE_AUDIO) {
+                fm_board_begin(&f->board,safe,sizeof(safe)/sizeof(*safe));
+                f->mixer_failed=false;
+            } else {
+                t4b_uart_close(&f->uart);
+                fm_board_begin(&f->board,tuner_off,sizeof(tuner_off)/sizeof(*tuner_off));
+            }
+        }
+        fm_operation_result_t result=fm_board_poll(&f->board,now);
+        if(op==FM_SAFE_AUDIO && result!=FM_OP_PENDING) {
+            if(!f->mixer.handle && !fm_mixer_open(&f->mixer)) f->mixer_failed=true;
+            if(!fm_mixer_route(&f->mixer,false)) f->mixer_failed=true;
+            if(f->mixer_failed) return FM_OP_FAILED;
+        }
+        return result;
+    }
+    bool gpio=true;
+    switch(op) {
+        case FM_RESET_LOW: f->single=(fm_board_step_t){BOARD_TUNER_RESET,0}; break;
+        case FM_RESET_HIGH: f->single=(fm_board_step_t){BOARD_TUNER_RESET,1}; break;
+        case FM_POWER_ON: f->single=(fm_board_step_t){BOARD_TUNER_POWER,1}; break;
+        case FM_AMP_POWER: f->single=(fm_board_step_t){BOARD_AMP_POWER,1}; break;
+        case FM_AMP_FAULT_RELEASE: f->single=(fm_board_step_t){BOARD_AMP_FAULT,0}; break;
+        case FM_UNMUTE: f->single=(fm_board_step_t){BOARD_AMP_UNMUTE,1}; break;
+        default: gpio=false; break;
+    }
+    if(gpio) {
+        if(first) fm_board_begin(&f->board,&f->single,1);
+        return fm_board_poll(&f->board,now);
+    }
+    if(op==FM_ROUTE) return fm_mixer_route(&f->mixer,true)?FM_OP_DONE:FM_OP_FAILED;
+    if(op==FM_VOLUME) return fm_mixer_volume(&f->mixer,f->volume,f->muted)?FM_OP_DONE:FM_OP_FAILED;
+    t4b_frame_t request={0}; uint8_t type=0,message=1; size_t minimum=0,maximum=0;
+    switch(op) {
+        case FM_SYSTEM_RESET:
+            if(first && !t4b_uart_open(&f->uart,"/dev/ttymxc4")) {
+                fprintf(stderr,"FM_UART_OPEN_FAILED errno=%d\n",errno);
+                return FM_OP_FAILED;
+            }
+            request.message=1; request.length=1; break;
+        case FM_READY: request.message=0; break;
+        case FM_VERSION: request.message=2; message=2; minimum=maximum=4; break;
+        case FM_TUNER_VOLUME: request.type=1; request.message=0x22;
+            request.length=1; request.payload[0]=2; break;
+        case FM_TUNE:
+            request.type=1; request.length=5; request.payload[0]=1;
+            for(unsigned i=0;i<4;++i) request.payload[i+1]=(uint8_t)(f->frequency>>(24-i*8));
+            break;
+        case FM_STOP_TUNER:
+            if(f->uart.fd<0 || f->uart.failed) return FM_OP_DONE; /* Power-off is mandatory next. */
+            request.type=1; request.message=2; break;
+        case FM_CHECK_TUNE:
+            if(first) f->query=0;
+            request.type=type=1; request.message=message=(uint8_t)(0x10+f->query);
+            minimum=f->query==2?4:1;
+            maximum=f->query==0?3:minimum;
+            first=first || f->uart.transaction.status!=T4B_WAITING;
+            break;
+        default: return FM_OP_FAILED;
+    }
+    fm_operation_result_t result=command(f,first,now,request,type,message,minimum,maximum);
+    if(op==FM_VERSION && result==FM_OP_DONE) {
+        const uint8_t expected[]={0,0,8,10};
+        if(memcmp(f->uart.transaction.reply.payload,expected,sizeof(expected)))
+            return FM_OP_FAILED;
+    }
+    if(op!=FM_CHECK_TUNE || result!=FM_OP_DONE) return result;
+    const uint8_t *data=f->uart.transaction.reply.payload;
+    if(f->query==0 && data[0]!=0) return FM_OP_PENDING;
+    if(f->query==1 && data[0]!=1) return FM_OP_FAILED;
+    if(f->query==2) {
+        unsigned actual=((unsigned)data[0]<<24)|((unsigned)data[1]<<16)|((unsigned)data[2]<<8)|data[3];
+        return actual==f->frequency?FM_OP_DONE:FM_OP_FAILED;
+    }
+    ++f->query; return FM_OP_PENDING;
+}
+void fm_linux_init(fm_linux_t *f)
+{
+    memset(f,0,sizeof(*f)); f->uart.fd=-1; f->volume=33;
+    fm_sequence_init(&f->sequence,(fm_sequence_port_t){f,operation,cancel});
+}
+bool fm_linux_start(fm_linux_t *f,unsigned frequency)
+{
+    if(frequency<87600 || frequency>107900 || frequency%100) return false;
+    if(!fm_sequence_start(&f->sequence)) return false;
+    f->frequency=frequency; return true;
+}
+void fm_linux_stop(fm_linux_t *f) { fm_sequence_stop(&f->sequence); }
+void fm_linux_poll(fm_linux_t *f,uint32_t now)
+{
+    fm_sequence_poll(&f->sequence,now);
+    if(f->sequence.status==FM_SEQUENCE_STOPPED || f->sequence.status==FM_SEQUENCE_ERROR ||
+       f->sequence.status==FM_SEQUENCE_FAULT) fm_mixer_close(&f->mixer);
+}

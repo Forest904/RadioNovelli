@@ -1,0 +1,276 @@
+#include "ui/view.h"
+#include "ui/theme.h"
+#include <stdio.h>
+#include <string.h>
+
+enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
+       STOP, WAKE, EDIT_PASSWORD, TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60 };
+static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
+static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
+
+static radio_source_t explored(const radio_view_t *v)
+{
+    return v->page == PAGE_MUSIC ? v->music_tab : v->radio_tab;
+}
+static const char *item_name(const radio_view_t *v, radio_source_t source, unsigned index)
+{
+    const radio_item_t *item=radio_catalog_item(v->catalog,source,index);
+    return item ? item->title : "Elemento non disponibile";
+}
+static void password_result(void *context, const char *value)
+{
+    radio_view_t *v=context;
+    (void)value; /* U08 validates input only; no connection or credential storage. */
+    v->password_tested=true;
+    v->dirty=true;
+}
+static void on_action(lv_event_t *event)
+{
+    lv_obj_t *target = lv_event_get_target_obj(event);
+    radio_view_t *v = lv_obj_get_user_data(lv_obj_get_screen(target));
+    intptr_t action = (intptr_t)lv_event_get_user_data(event);
+    if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
+        v->detail = (unsigned)(action-DETAIL_BASE);
+        v->page = PAGE_DETAIL;
+    } else if(action >= PLAY_BASE && action < PLAY_BASE+3) {
+        radio_source_t source = explored(v);
+        unsigned item = (unsigned)(action-PLAY_BASE);
+        v->focus[source] = item;
+        player_request(v->player, source, item, lv_tick_get());
+    } else if(action >= TAB_BASE && action < TAB_BASE+RADIO_SOURCE_COUNT) {
+        radio_source_t source = (radio_source_t)(action-TAB_BASE);
+        if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
+        else { v->music_tab=source; v->page=PAGE_MUSIC; }
+    } else switch(action) {
+        case GO_HOME: v->page=PAGE_HOME; break;
+        case GO_RADIO: v->page=PAGE_RADIO; break;
+        case GO_MUSIC: v->page=PAGE_MUSIC; break;
+        case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
+        case EDIT_PASSWORD:
+            ui_form_open(&v->form,FORM_PASSWORD,"Password Wi-Fi - prova",password_result,v);
+            break;
+        case STOP: player_stop(v->player,lv_tick_get()); break;
+        case WAKE: controls_wake(v->controls); break;
+        case GO_PLAYING:
+            if(v->player->status == PLAYER_STOPPED) break;
+            if(v->player->source <= RADIO_WEB) { v->radio_tab=v->player->source; v->page=PAGE_RADIO; }
+            else { v->music_tab=v->player->source; v->page=PAGE_MUSIC; }
+            break;
+        default: break;
+    }
+    /* Rebuild only after LVGL finishes dispatching this input event. */
+    v->dirty=true;
+}
+static void btn(lv_obj_t *parent, const char *text, int x, int y, int w, int h, bool active, intptr_t action)
+{
+    ui_button(parent, text, x, y, w, h, active, on_action, action);
+}
+static void home(lv_obj_t *body)
+{
+    ui_text(body,"Scegli una sorgente",0,0,900,&radio_font_28,UI_INK);
+    ui_text(body,"Tocca per esplorare",0,42,900,&radio_font_21,UI_MUTED);
+    for(unsigned col=0;col<2;++col) {
+        int x=(int)col*500;
+        lv_obj_t *card=ui_panel(body,x,92,476,224,UI_SURFACE);
+        lv_obj_set_style_radius(card,16,0);
+        lv_obj_set_style_border_width(card,1,0);
+        lv_obj_set_style_border_color(card,lv_color_hex(UI_LINE),0);
+        btn(card,col?"♫  Musica":"◉  Radio",20,18,436,56,false,col?GO_MUSIC:GO_RADIO);
+        ui_text(card,col?"CD e microSD":"FM, DAB e Web",24,92,400,&radio_font_21,UI_MUTED);
+        if(col) {
+            btn(card,"CD",20,152,206,48,false,TAB_BASE+RADIO_CD);
+            btn(card,"microSD",240,152,216,48,false,TAB_BASE+RADIO_SD);
+        } else {
+            btn(card,"FM",20,152,132,48,false,TAB_BASE+RADIO_FM);
+            btn(card,"DAB · WIP",164,152,144,48,false,TAB_BASE+RADIO_DAB);
+            btn(card,"Web",320,152,136,48,false,TAB_BASE+RADIO_WEB);
+        }
+    }
+    ui_text(body,"Aprire una sorgente non avvia la riproduzione.",0,334,976,&radio_font_18,UI_MUTED);
+}
+static void carousel_action(void *context,unsigned index,bool activate)
+{
+    radio_view_t *v=context;
+    v->focus[v->radio_tab]=index;
+    if(activate) {
+        player_request(v->player,v->radio_tab,index,lv_tick_get());
+        v->dirty=true;
+    }
+}
+static void source_page(radio_view_t *v, lv_obj_t *body)
+{
+    bool radio=v->page==PAGE_RADIO;
+    radio_source_t source=explored(v);
+    unsigned begin=radio?RADIO_FM:RADIO_CD,end=radio?RADIO_WEB:RADIO_SD;
+    for(unsigned i=begin;i<=end;++i)
+        btn(body,i==RADIO_DAB?"DAB · WIP":radio_source_name((radio_source_t)i),
+            (int)(i-begin)*152,0,140,48,source==(radio_source_t)i,TAB_BASE+i);
+    if(source==RADIO_DAB) {
+        ui_text(body,"DAB · in preparazione",140,140,740,&radio_font_28,UI_INK);
+        ui_text(body,"Ricezione e audio non ancora qualificati.",140,194,740,&radio_font_21,UI_MUTED);
+        return;
+    }
+    player_t *p=v->player;
+    if(radio) {
+        int playing=p->status==PLAYER_PLAYING && p->source==source?(int)p->item:-1;
+        carousel_create(&v->carousel,body,&v->catalog->sources[source],v->focus[source],
+                        playing,carousel_action,v);
+        ui_text(body,"Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
+        return;
+    }
+    /* Music remains the U04 fixture until its dedicated milestone. */
+    unsigned count=v->catalog->sources[source].count;
+    for(unsigned i=0;i<count && i<3;++i) {
+        char text[160];
+        bool listening=p->status==PLAYER_PLAYING && p->source==source && p->item==i;
+        const char *detail=radio_catalog_item(v->catalog,source,i)->detail;
+        snprintf(text,sizeof(text),"%s\n%s\n%s",item_name(v,source,i),detail,listening?"■ In ascolto":"Tocca per ascoltare");
+        btn(body,text,0,68+(int)i*92,600,84,v->focus[source]==i,PLAY_BASE+i);
+    }
+    ui_text(body,"Ascolto",636,82,320,&radio_font_28,UI_INK);
+    ui_text(body,p->status==PLAYER_PLAYING && p->source==source?item_name(v,source,p->item):"Seleziona una traccia",636,132,320,&radio_font_21,UI_INK);
+    ui_text(body,"Nessun audio reale",636,220,320,&radio_font_18,UI_MUTED);
+}
+static void settings(radio_view_t *v, lv_obj_t *body)
+{
+    if(v->page==PAGE_SETTINGS) {
+        for(unsigned i=0;i<6;++i) {
+            char row[140];
+            snprintf(row,sizeof(row),"%s  ·  %s   ›",sections[i],values[i]);
+            btn(body,row,0,(int)i*60,976,52,v->settings_focus==i,DETAIL_BASE+i);
+        }
+    } else {
+        ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
+        ui_text(body,values[v->detail],0,66,976,&radio_font_21,UI_INK);
+        ui_text(body,v->detail==5?"Radio4G 0.4.0 · LVGL 9.3.0\nBackend simulato · nessun accesso alle periferiche":
+                "Valori dimostrativi",0,130,976,&radio_font_18,UI_MUTED);
+        if(v->detail==3) {
+            btn(body,"Prova inserimento password",0,194,500,56,false,EDIT_PASSWORD);
+            ui_text(body,v->password_tested?"Inserimento riuscito. Password scartata.":
+                "Prova tastiera: nessuna connessione o salvataggio.",0,272,976,&radio_font_18,UI_MUTED);
+        }
+    }
+}
+void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, const radio_catalog_t *catalog)
+{
+    memset(v,0,sizeof(*v));
+    v->player=player;
+    v->controls=controls;
+    v->catalog=catalog;
+    v->radio_tab=RADIO_FM;
+    v->music_tab=RADIO_CD;
+    v->screen=lv_screen_active();
+    lv_obj_set_user_data(v->screen,v);
+    v->dirty=true;
+    radio_view_refresh(v);
+}
+void radio_view_input(void *context, input_action_t action, int value, uint32_t now)
+{
+    radio_view_t *v=context;
+    controls_apply(v->controls,v->player,action,value,now);
+    if(v->controls->power!=CONTROL_AWAKE) ui_form_close(&v->form);
+    if(v->form.root) return;
+    if(action!=INPUT_NAVIGATE || v->controls->power!=CONTROL_AWAKE) return;
+    unsigned *focus=NULL,count=0;
+    if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) {
+        radio_source_t source=explored(v);
+        focus=&v->focus[source];
+        count=v->catalog->sources[source].count;
+        if(v->page==PAGE_MUSIC && count>3) count=3;
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=6; }
+    if(!focus || !count) return;
+    int64_t next=(int64_t)*focus+value;
+    *focus=(unsigned)(next<0?0:next>=count?count-1:next);
+    if(v->page==PAGE_RADIO && v->carousel.track)
+        carousel_focus(&v->carousel,*focus);
+    else v->dirty=true;
+}
+static void overlays(radio_view_t *v)
+{
+    controls_t *c=v->controls;
+    if(c->power!=CONTROL_AWAKE) {
+        lv_obj_t *cover=ui_panel(v->screen,0,0,1024,600,UI_PAPER);
+        lv_obj_add_flag(cover,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(cover,on_action,LV_EVENT_CLICKED,(void *)(intptr_t)WAKE);
+        ui_text(cover,c->power==CONTROL_STANDBY?"Standby simulato":"Arresto simulato",
+                240,220,640,&radio_font_28,UI_INK);
+        ui_text(cover,"Audio fermo. Tocca per tornare senza avviare l'ascolto.",
+                160,290,740,&radio_font_21,UI_MUTED);
+    } else if(c->volume_visible) {
+        lv_obj_t *box=ui_panel(v->screen,320,364,384,84,UI_SURFACE);
+        lv_obj_remove_flag(box,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_border_width(box,1,0);
+        lv_obj_set_style_border_color(box,lv_color_hex(UI_LINE),0);
+        lv_obj_set_style_radius(box,10,0);
+        char value[48];
+        snprintf(value,sizeof(value),"%u%% %s",c->volume,c->muted?"· Muto":"");
+        ui_text(box,v->fm_real && v->player->source==RADIO_FM?"Volume FM":"Volume simulato",
+                20,10,344,&radio_font_18,UI_MUTED);
+        ui_text(box,value,20,36,344,&radio_font_28,UI_INK);
+    }
+}
+void radio_view_refresh(radio_view_t *v)
+{
+    /* Preserve the pointer target and scroll animation across async updates.
+     * Power transitions remain immediate; ordinary revisions render on release. */
+    if(v->controls->power==CONTROL_AWAKE && v->carousel.track) {
+        lv_indev_t *input=NULL;
+        while((input=lv_indev_get_next(input))) {
+            if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
+               lv_indev_get_state(input)==LV_INDEV_STATE_PRESSED) return;
+        }
+        if(!v->dirty && lv_obj_is_scrolling(v->carousel.track)) return;
+    }
+
+    if(!v->dirty && v->rendered_revision==v->player->revision &&
+       v->rendered_controls==v->controls->revision) return;
+    v->carousel.track=NULL;
+    lv_obj_clean(v->screen);
+    lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
+    lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
+    const char *title=v->page==PAGE_HOME?"Radio4G":v->page==PAGE_RADIO?"Radio":
+                      v->page==PAGE_MUSIC?"Musica":"Impostazioni";
+    ui_text(v->screen,title,v->page==PAGE_DETAIL?88:24,17,420,&radio_font_28,UI_INK);
+    if(v->page==PAGE_DETAIL) btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
+#ifdef RADIO_UI_LINUX
+    ui_text(v->screen,v->fm_real?"FM REALE · ALTRO SIM.":"AUDIO SIMULATO",764,23,240,&radio_font_18,UI_MUTED);
+#else
+    ui_text(v->screen,"SIMULAZIONE PC",764,23,240,&radio_font_18,UI_MUTED);
+#endif
+    lv_obj_t *body=ui_panel(v->screen,24,80,976,368,UI_PAPER);
+    if(v->page==PAGE_HOME) home(body);
+    else if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) source_page(v,body);
+    else settings(v,body);
+    lv_obj_t *mini=ui_panel(v->screen,0,464,1024,68,UI_SURFACE);
+    player_t *p=v->player;
+    if(p->status==PLAYER_STOPPED) {
+        ui_text(mini,"Nessuna riproduzione",24,22,330,&radio_font_21,UI_INK);
+        ui_text(mini,"Seleziona una stazione o un brano",370,25,610,&radio_font_18,UI_MUTED);
+    } else {
+        char now[180];
+        const char *status=player_status_text(p);
+        if(v->fm_real && p->source==RADIO_FM) {
+            if(p->status==PLAYER_PLAYING) status="In ascolto FM";
+            else if(p->status==PLAYER_ERROR) status="Errore FM";
+        }
+        snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),item_name(v,p->source,p->item),
+            status);
+        btn(mini,now,24,10,864,48,false,GO_PLAYING);
+        btn(mini,"■",920,10,80,48,false,STOP);
+    }
+    lv_obj_t *nav=ui_panel(v->screen,0,532,1024,68,UI_PAPER);
+    const char *const names[]={"⌂  Home","◉  Radio","♫  Musica","⚙  Impostazioni"};
+    for(unsigned i=0;i<4;++i)
+        btn(nav,names[i],16+(int)i*252,8,240,52,v->page==(ui_page_t)i||(i==3&&v->page==PAGE_DETAIL),GO_HOME+i);
+    overlays(v);
+    v->dirty=false;
+    v->rendered_revision=p->revision;
+    v->rendered_controls=v->controls->revision;
+    lv_obj_update_layout(v->screen);
+}
+void radio_view_destroy(radio_view_t *v)
+{
+    ui_form_close(&v->form);
+    lv_obj_clean(v->screen);
+    lv_obj_set_user_data(v->screen,NULL);
+}

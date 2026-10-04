@@ -11,6 +11,10 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Cellulare LTE: ricerca e piano di collaudo](cellular-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
+Piano applicativo: [prototipo UI LVGL](prototype_ui.md), requisiti v1/v2,
+navigazione e milestone. Include l'autorizzazione alla futura persistenza eMMC;
+non modifica il contratto delle baseline RAM riportato sotto.
+
 ## Contratto comune
 
 - console UART4 `ttymxc3`, 115200 8N1;

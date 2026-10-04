@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "location": "Roma",
+  "status": "initial_selection_to_expand",
+  "stations": [
+    {
+      "id": "d5e27912-6201-4684-813d-6dd1f90fc127",
+      "name": "Dimensione Suono Roma",
+      "location_source": "https://www.dimensionesuonoroma.it/chi-siamo/"
+    },
+    {
+      "id": "24c13b56-d669-4127-98b3-b0b1c22b4676",
+      "name": "Radio Rock 106.6",
+      "location_source": "https://radiorock.it/"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+/* Shared visual values for the U02/U03 reference artifacts.
+ * These values are candidates for LVGL, pending the U03 visual review. */
+:root {
+  --paper: #faf6ef;
+  --surface: #fffcf7;
+  --accent: #f2d4bc;
+  --line: #d9d0c4;
+  --ink: #35312d;
+  --muted: #6f675e;
+  --focus: #805334;
+  --error: #8b392b;
+  --type-title: 28px;
+  --type-body: 21px;
+  --type-detail: 18px;
+  --touch-min: 48px;
+  --page-inset: 24px;
+  --control-radius: 10px;
+  font-family: "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: #e8e4dd;
+  font-synthesis: none;
+}

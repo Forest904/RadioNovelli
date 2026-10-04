@@ -20,9 +20,9 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | Wi-Fi WL1837 | verificato | USDHC1/SDIO -> `wl18xx` -> `wlan0` -> WPA2/DHCP/DNS/IP/HTTP -> cleanup | RF/throughput, enterprise, `regulatory.db` |
 | display LVDS | verificato | IPUv3 -> LDB -> LVDS -> 1024x600 RGB565, otto barre stabili da POR | nessuno nel profilo corrente |
 | backlight | verificato con limite | PWM1/GPIO_9 -> regolazione visibile fino al minimo | zero software resta acceso al minimo; spegnimento con alimentazione radio |
-| touch | verificato | I2C3 `0x38` -> `edt_ft5x06` -> eventi raw, bordi e cinque punti | orientamento semantico della futura UI |
-| manopole | verificate | GPIO quadratura -> due `rotary-encoder` -> `REL_DIAL` in entrambi i versi | comportamento applicativo UI |
-| power/mute | verificati | push sinistro -> `KEY_POWER`; push destro -> `KEY_MUTE`; press/release attivi bassi | comportamento applicativo UI |
+| touch | verificato | I2C3 `0x38` -> `edt_ft5x06` -> eventi raw, bordi e cinque punti; U05 LVGL: quattro bersagli, dodici righe e scorrimento confermati live | uso UI sotto carico audio/rete |
+| manopole | verificate | GPIO quadratura -> due `rotary-encoder` -> `REL_DIAL` in entrambi i versi | integrazione con audio reale nella UI |
+| power/mute | verificati | push sinistro -> `KEY_POWER`; push destro -> `KEY_MUTE`; press/release attivi bassi | integrazione con audio reale nella UI |
 | LED manopole | verificati | I2C3 `0x60` -> PCA9685 canale 0 -> entrambi gli anelli -> OE/registri ripristinati | altri canali/colori quando richiesti dalla UI |
 | Bluetooth/BLE | verificato | ram13q: WL1837MOD su UART3 PIO/RTS-CTS 3 Mbit/s -> HCI BR/EDR+LE -> BlueZ/BlueALSA A2DP Source -> Beats Fit Pro; `bondable`, bond/trust, SDP Audio Sink, stereo 60 s, reconnect, Wi-Fi+A2DP 120 s, regressione FM e cleanup completo `tainted=0` | profili diversi da A2DP Source e qualifica RF/throughput restano fuori gate; [procedura](ram-test-6.18/bluetooth-status.md) |
 | microSD J7 | verificata | USB2244 `0424:2240` -> U13 port 4 -> `2184200.usb` -> blocco rimovibile `/dev/sdN` (osservato `/dev/sda`, partizione `/dev/sda1`); exFAT letto `ro`, doppio SHA-256, copia audio seriale e cleanup `tainted=0`. Distinta dall'eMMC `/dev/mmcblk2`, mai montata | nessuno nel collaudo fondamentale; [procedura](ram-test-6.18/storage-media-status.md) |
@@ -41,6 +41,29 @@ distorsione percepita. Il cleanup ha chiuso con `tainted=0`; la candidata
 RAM integrata `ram11l-video-knob` attende un proprio cold boot.
 
 ## Documenti operativi
+
+La [UI LVGL](ram-test-6.18/prototype_ui.md) ha completato U01-U04 sul PC
+(requisiti, wireframe, stile approvato e simulatore) e U05/U06/U08/U09 live
+(display/touch, encoder e pulsanti, tastiera/password e carosello Radio).
+I gate live hanno concluso con cleanup sicuro e `tainted=0`; U07 ha
+verificato sul PC rilascio asincrono, stop prioritario e blocco dopo errore
+di cleanup. Le ultime rifiniture delle card U09 sono verificate solo sul PC.
+
+U10 resta aperta: controllo T4B, sintonia, mixer, sequenza amplificatore e
+cleanup sono verificati live, ma nessuna stazione e stata udita nelle prove
+applicative. Anche la sonda indipendente e il confronto da POR con ram6b
+originale senza UI hanno prodotto silenzio/statico. Il tono PCM e udibile;
+a 87,9 MHz il passaggio da silenzio a statico dopo PCM suggerisce uno stato
+codec da isolare, senza dimostrarne la causa o invalidare le prove storiche.
+Prossimo discriminante: confrontare codec/DAPM prima e dopo apertura PCM
+con amplificatore spento, poi verificare ricezione e RDS separatamente.
+Il default FM 33% (raw 5/16) resta verificato solo sul PC. Ascolto,
+volume/mute e RDS same-tune dalla UI attendono il proprio gate.
+
+Il piano distingue questi risultati dalle integrazioni ancora da provare
+(player MP3/Web, combinazioni sorgente/uscita e persistenza). Le scritture
+eMMC sono autorizzate dall'utente; lo stato di collaudo resta invariato.
+Procedure ed evidenze sono nel [documento UI](ram-test-6.18/prototype_ui.md).
 
 - [Audio, FM e speaker](ram-test-6.18/audio-fm-validated.md)
 - [Wi-Fi e rete](ram-test-6.18/wifi-network-validated.md)

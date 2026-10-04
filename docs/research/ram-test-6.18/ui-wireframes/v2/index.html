@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Radio4G — wireframe U02</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="wireframe.css" />
+    <script src="wireframe.js" defer></script>
+  </head>
+  <body>
+    <aside class="review" aria-label="Strumenti di revisione">
+      <strong>Radio4G · U02 · SIMULAZIONE</strong>
+      <a href="components.html">Tavola componenti U03</a>
+      <p>
+        Wireframe dei percorsi, 1024 × 600. Nessun audio, rete o hardware reale.
+        Le modifiche durano solo fino al ricaricamento.
+      </p>
+      <label
+        >Pagina
+        <select id="page-select"></select
+      ></label>
+      <label
+        >Scenario
+        <select id="scenario-select">
+          <option value="normal">Normale</option>
+          <option value="empty">Vuoto / assente</option>
+          <option value="loading">Caricamento</option>
+          <option value="error">Errore</option>
+          <option value="disconnected">Disconnessione / rimozione</option>
+        </select></label
+      >
+      <button id="reset-demo">Ripristina demo</button>
+      <div class="review-inputs">
+        <span>Controlli simulati:</span>
+        <button data-action="dim">Timeout schermo</button>
+        <button data-action="navigate" data-value="standby">
+          Pressione breve sinistra
+        </button>
+        <button data-action="confirm-shutdown">Pressione lunga sinistra</button>
+      </div>
+      <details>
+        <summary>Come verificare i percorsi</summary>
+        <p>
+          Home → FM → tocca una card → Musica → microSD: il mini-player resta
+          FM. Toccalo per tornare all'ascolto. Le frecce del carosello esplorano
+          senza riprodurre.
+        </p>
+        <p>
+          Impostazioni → Wi-Fi → rete → password → connetti; poi prova Bluetooth
+          e Audio. In Radio → Web apri Gestisci catalogo. Cambia Scenario per
+          vedere gli stati alternativi.
+        </p>
+        <p>
+          La tastiera è uno schema navigabile, utilizzabile anche con la
+          tastiera del PC. Non inserire credenziali reali. La finitura grafica e
+          i componenti definitivi appartengono a U03.
+        </p>
+      </details>
+    </aside>
+    <div id="screen" aria-label="Display radio simulato">
+      <header id="header"></header>
+      <main id="content"></main>
+      <section id="mini-player" aria-label="Riproduzione corrente"></section>
+      <nav id="navigation" aria-label="Navigazione principale"></nav>
+      <div id="overlay"></div>
+      <div id="toast" role="status" aria-live="polite"></div>
+    </div>
+  </body>
+</html>

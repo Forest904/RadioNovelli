@@ -50,7 +50,8 @@ Limite accettato: `brightness=0` lascia la retroilluminazione al minimo mentre l
 - estremi osservati in ram10: X `64..954`, Y `43..532`;
 - 125 report, cinque contatti simultanei, `five_point=PASS`.
 
-L'orientamento semantico appartiene alla futura UI, non al gate hardware.
+L'orientamento semantico e stato poi verificato nel gate applicativo U05
+descritto sotto; resta distinto dal collaudo raw ram10.
 
 ## Manopole e pulsanti
 
@@ -88,10 +89,35 @@ Su decisione dell'utente del 2026-09-22, i POR ram9 e ram10 e il collaudo end-to
 Fuori gate:
 
 - spegnimento software completo del backlight;
-- orientamento della futura UI;
+- uso UI sotto carico audio/rete (input applicativi verificati separatamente in U06);
 - canali/colori LED diversi dal gruppo canale 0.
 
 ## Evidenze e strumenti
+
+### Integrazione UI U05
+
+Il 1 ottobre 2026 la [UI LVGL](prototype_ui.md) e stata avviata da POR
+su una copia ram13q con aggiunta dell'applicazione; kernel e DTB invariati.
+Verificati quattro bersagli touch agli angoli, lista di dodici righe con
+scorrimento, Home e navigazione. L'utente ha confermato resa e risposta.
+Due avvii/uscite nello stesso boot, nessun errore input, framebuffer e
+luminosita ripristinati, GPIO sicuri, eMMC non montata e `tainted=0`.
+L'audio era simulato; nessuna nuova qualifica audio o encoder applicativi.
+Cattura: `firmware/evidence/serial/2026-10-01T-ui-u05-live/`, con
+`SHA256SUMS.txt`. Artefatto e procedura sono nel documento UI.
+
+### Integrazione input U06
+
+Il 1 ottobre 2026, nello stesso boot RAM U05, verificati i due encoder,
+volume visuale, mute e pressioni sinistre breve/lunga (soglia 2 s), con
+backend simulato. Il verso dell'encoder sinistro e invertito nel solo
+adattatore applicativo Linux dopo osservazione dell'utente; riprova e
+approvazione completate. Destra invariata. Nessuna doppia azione al rilascio
+della pressione lunga. Cleanup senza errori, GPIO sicuri e `tainted=0`.
+Cattura: `firmware/evidence/serial/2026-10-01T-ui-u06-live/`, con
+`SHA256SUMS.txt`. Standby e arresto restano simulati in questo gate.
+
+### Baseline ram10
 
 - cattura: `firmware/evidence/serial/2026-09-22T-module3-ram10-resume/`
 - manifesto: `firmware/evidence/serial/2026-09-22T-module3-ram10-resume/SHA256SUMS.txt`
