@@ -8,7 +8,8 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        STOP, WAKE, EDIT_PASSWORD, FM_DOWN, FM_UP, FM_PLAY, FM_SEEK_DOWN, FM_SEEK_UP,
        FM_RESCAN,
        TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
-       WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_NET_BASE=100 };
+       WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_NET_BASE=100,
+       WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_ROW_BASE=300 };
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -38,7 +39,10 @@ static void on_action(lv_event_t *event)
     lv_obj_t *target = lv_event_get_target_obj(event);
     radio_view_t *v = lv_obj_get_user_data(lv_obj_get_screen(target));
     intptr_t action = (intptr_t)lv_event_get_user_data(event);
-    if(action>=WIFI_NET_BASE && action<WIFI_NET_BASE+WIFI_MAX_NETWORKS && v->wifi) {
+    if(action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web) {
+        unsigned index=v->web_page[v->web_roma]*WEB_PAGE_SIZE+(unsigned)(action-WEB_ROW_BASE);
+        (void)web_catalog_select(v->web,v->web_roma,index);
+    } else if(action>=WIFI_NET_BASE && action<WIFI_NET_BASE+WIFI_MAX_NETWORKS && v->wifi) {
         unsigned index=(unsigned)(action-WIFI_NET_BASE);
         if(index<v->wifi->count && !v->wifi->busy && !v->wifi->connected && !v->wifi->fault &&
            v->wifi->networks[index].supported) {
@@ -59,6 +63,20 @@ static void on_action(lv_event_t *event)
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
         else { v->music_tab=source; v->page=PAGE_MUSIC; }
     } else switch(action) {
+        case WEB_ITALIA: case WEB_ROMA:
+            if(v->web_list) v->web_scroll[v->web_roma]=lv_obj_get_scroll_y(v->web_list);
+            v->web_roma=action==WEB_ROMA;
+            v->web_list=NULL;
+            break;
+        case WEB_PREV: case WEB_NEXT:
+            if(v->web) {
+                unsigned *page=&v->web_page[v->web_roma];
+                unsigned count=web_catalog_count(v->web,v->web_roma);
+                if(action==WEB_PREV && *page) --*page;
+                if(action==WEB_NEXT && (*page+1)*WEB_PAGE_SIZE<count) ++*page;
+                v->web_scroll[v->web_roma]=0; v->web_list=NULL;
+            }
+            break;
         case GO_HOME: v->page=PAGE_HOME; break;
         case GO_RADIO: v->page=PAGE_RADIO; break;
         case GO_MUSIC: v->page=PAGE_MUSIC; break;
@@ -178,6 +196,52 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         return;
     }
     player_t *p=v->player;
+    if(source==RADIO_WEB && v->web) {
+        web_catalog_t *c=v->web;
+        btn(body,"Italia",632,0,160,48,!v->web_roma,WEB_ITALIA);
+        btn(body,"Roma",808,0,160,48,v->web_roma,WEB_ROMA);
+        unsigned count=web_catalog_count(c,v->web_roma);
+        unsigned page=v->web_page[v->web_roma];
+        char summary[128];
+        snprintf(summary,sizeof(summary),"%u emittenti%s",count,
+            v->web_roma?" - selezione iniziale, non esaustiva":" - snapshot della directory, non esaustivo");
+        ui_text(body,summary,0,58,976,&radio_font_18,UI_MUTED);
+        if(!count) {
+            const char *message=c->status==WEB_ABSENT?"Catalogo non disponibile":
+                c->status==WEB_INVALID?"Catalogo non valido":
+                v->web_roma?"Nessuna emittente nella selezione Roma":"Catalogo vuoto";
+            ui_text(body,message,16,130,600,&radio_font_28,UI_INK);
+            ui_text(body,"Aggiornare il catalogo insieme all'app dal PC.",16,182,600,&radio_font_18,UI_MUTED);
+        } else {
+            v->web_list=ui_panel(body,0,88,568,206,UI_PAPER);
+            lv_obj_add_flag(v->web_list,LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scroll_dir(v->web_list,LV_DIR_VER);
+            lv_obj_set_scrollbar_mode(v->web_list,LV_SCROLLBAR_MODE_AUTO);
+            for(unsigned i=0;i<WEB_PAGE_SIZE && page*WEB_PAGE_SIZE+i<count;++i) {
+                const web_station_t *s=web_catalog_at(c,v->web_roma,page*WEB_PAGE_SIZE+i);
+                bool selected=c->has_selection && s==&c->stations[c->selected];
+                lv_obj_t *row=ui_button(v->web_list,s->name,0,(int)i*60,548,54,selected,on_action,WEB_ROW_BASE+i);
+                lv_obj_t *label=lv_obj_get_child(row,0);
+                lv_label_set_long_mode(label,LV_LABEL_LONG_DOT);
+                lv_obj_set_height(label,26); lv_obj_center(label);
+            }
+            lv_obj_scroll_to_y(v->web_list,v->web_scroll[v->web_roma],LV_ANIM_OFF);
+            lv_obj_t *prev=ui_button(body,"Precedenti",0,310,172,48,false,on_action,WEB_PREV);
+            lv_obj_t *next=ui_button(body,"Successive",396,310,172,48,false,on_action,WEB_NEXT);
+            if(!page) lv_obj_add_state(prev,LV_STATE_DISABLED);
+            if((page+1)*WEB_PAGE_SIZE>=count) lv_obj_add_state(next,LV_STATE_DISABLED);
+            char position[48]; snprintf(position,sizeof(position),"%u / %u",page+1,(count+WEB_PAGE_SIZE-1)/WEB_PAGE_SIZE);
+            ui_text(body,position,224,324,164,&radio_font_18,UI_MUTED);
+        }
+        const web_station_t *selected=c->has_selection?&c->stations[c->selected]:NULL;
+        ui_text(body,selected?"Emittente selezionata":"Tocca per selezionare",596,94,368,&radio_font_18,UI_MUTED);
+        lv_obj_t *name=ui_text(body,selected?selected->name:"Esplora il catalogo",596,124,368,&radio_font_28,UI_INK);
+        lv_obj_set_height(name,68); lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
+        ui_text(body,selected?(selected->directory_ok?"Directory: controllo positivo":"Directory: controllo non positivo"):
+            "Scorri l'elenco per esplorare.",596,202,368,&radio_font_18,UI_MUTED);
+        ui_text(body,"Ascolto Web non ancora disponibile.\nStream non verificati sulla radio.",596,254,368,&radio_font_18,UI_INK);
+        return;
+    }
     if(radio) {
         int playing=p->status==PLAYER_PLAYING && p->source==source?(int)p->item:-1;
         if(v->fm_real && source==RADIO_FM && p->source==RADIO_FM && p->status==PLAYER_PLAYING) {
@@ -301,6 +365,10 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
     if(v->controls->power!=CONTROL_AWAKE) ui_form_close(&v->form);
     if(v->form.root) return;
     if(action!=INPUT_NAVIGATE || v->controls->power!=CONTROL_AWAKE) return;
+    if(v->page==PAGE_RADIO && v->radio_tab==RADIO_WEB && v->web) {
+        if(v->web_list) lv_obj_scroll_by(v->web_list,0,-value*60,LV_ANIM_ON);
+        return;
+    }
     unsigned *focus=NULL,count=0;
     if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) {
         radio_source_t source=explored(v);
@@ -343,13 +411,14 @@ void radio_view_refresh(radio_view_t *v)
 {
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list)) {
+    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list || v->web_list)) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
                lv_indev_get_state(input)==LV_INDEV_STATE_PRESSED) return;
         }
         if(v->wifi_list && lv_obj_is_scrolling(v->wifi_list)) return;
+        if(v->web_list && lv_obj_is_scrolling(v->web_list)) return;
         if(!v->dirty && v->carousel.track && lv_obj_is_scrolling(v->carousel.track)) return;
     }
 
@@ -359,6 +428,8 @@ void radio_view_refresh(radio_view_t *v)
        v->player->status==PLAYER_PLAYING && fm_frequency_valid(v->player->fm_frequency))
         v->fm_draft=v->player->fm_frequency;
     v->carousel.track=NULL;
+    if(v->web_list) v->web_scroll[v->web_roma]=lv_obj_get_scroll_y(v->web_list);
+    v->web_list=NULL;
     int32_t wifi_scroll=v->wifi_list?lv_obj_get_scroll_y(v->wifi_list):0;
     v->wifi_list=NULL;
     v->fm_slider_label=NULL;

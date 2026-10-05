@@ -40,7 +40,7 @@ static uint32_t tick(void)
 int main(int argc, char **argv)
 {
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U13 Wi-Fi 1 (persistent development)");
+        puts("Radio4G U14 Web catalog 1 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -82,6 +82,10 @@ int main(int argc, char **argv)
     linux_wifi_t wifi;
     linux_wifi_init(&wifi);
     radio_catalog_t catalog=*mock_catalog();
+    web_catalog_t web;
+    web_catalog_open(&web,getenv("RADIO_WEB_CATALOG"));
+    printf("WEB_CATALOG status=%u count=%u roma=%u skipped=%u device_verified=0\n",
+        web.status,web.count,web.roma_count,web.skipped);
     radio_item_t fm_items[FM_SCAN_CAPACITY];
     char fm_titles[FM_SCAN_CAPACITY][32],fm_details[FM_SCAN_CAPACITY][32];
     unsigned displayed=0;
@@ -96,13 +100,15 @@ int main(int argc, char **argv)
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
+        view.web=&web;
     }
     input_init(&input,control_action,&view);
     if(!probing && !linux_controls_open(&keys,&input)) {
         radio_view_destroy(&view);
+        web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U13 wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
+    printf("UI_READY U14 web=1 wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick();
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
@@ -174,6 +180,7 @@ int main(int argc, char **argv)
     linux_touch_close(&touch);
     linux_display_close(&display);
     lv_deinit();
+    web_catalog_close(&web);
     printf("UI_CLEANUP reports=%u presses=%u releases=%u resyncs=%u input_error=%u framebuffer=restored audio=%s\n",
            touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
     printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);

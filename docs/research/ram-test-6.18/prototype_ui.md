@@ -904,7 +904,8 @@ navigabile e le verifiche descritte sopra. **U03 approvata dall'utente**;
 **U04 completata sul PC**, **U05 completata live e confermata dall'utente**,
 **U06 completata live e approvata dall'utente**, **U07 completata sul PC**,
 **U08 completata live e approvata**, **U09 completata live e approvata**,
-**U10 FM/audio collaudata live**, **U11 chiusa live per v1**, **U13 chiusa live per v1**.
+**U10 FM/audio collaudata live**, **U11 chiusa live per v1**, **U13 chiusa live per v1**,
+**U14 catalogo Web chiusa live per v1**.
 U12 e le restanti milestone applicative sono ancora aperte. I metadati RDS
 applicativi restano aperti come limite distinto.
 **U26 -> U28a completate** come base persistente; U10 FM/audio collaudata.
@@ -927,7 +928,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U11 | FM: sintonia manuale, ricerca e catalogo v1 | U10 | Chiuso live: slider e card, ricerca nei due versi, ascolto, scansione ordinata all'avvio, aggiornamento dalle Impostazioni e ripresa dopo Stop; timeout/errori provati sul PC senza alterare golden baseline |
 | U12 | FM: affinamenti del catalogo | U11 | Restano filtro del fruscio basato su misura affidabile e nomi stazione/RDS separati; il catalogo minimo e gia operativo in U11 v1 |
 | U13 | Impostazioni Wi-Fi reali | U05,U08 | Chiuso live per v1: ricerca e lista touch, connessione WPA2, IP/DNS, cleanup e POR; password errata/rete assente verificate solo nei test PC, salvataggio rinviato a U27 |
-| U14 | Catalogo Web preinstallato | U09 | Catalogo Italia/Roma preparato sul PC e caricato nel backend; esplorazione, duplicati, dati invalidi e catalogo assente gestiti; nessun URL inserito dall'utente |
+| U14 | Catalogo Web preinstallato | U09 | Chiuso live per v1: Italia/Roma, scorrimento e pagine Italia, selezione senza audio, stati assente/vuoto/invalido sul pannello; duplicati e dati invalidi provati sul PC; nessun URL inserito dall'utente |
 | U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Audio reale, buffering/stop, URL irraggiungibile e perdita rete gestiti; formati supportati dichiarati |
 | U16 | Pagina Musica e CD reale | U05,U07 | TOC e selezione traccia sul display, ascolto e stop, disco assente gestito |
 | U17 | Controlli CD completi | U16 | Pausa/ripresa, precedente/successiva, seek, repeat/shuffle, fine disco ed eject verificati |
@@ -983,7 +984,7 @@ Per U01-U04 non e stata eseguita alcuna nuova prova hardware.
 U05 ha chiuso il primo gate display/touch. Dopo U06, il test di integrazione
 discriminante resta scorrimento/touch mentre FM e volume reali funzionano in U10.
 
-### Preparazione catalogo Web sul PC (U14 non ancora completata)
+### U14: catalogo Web, dalla preparazione PC alla prova live
 
 Decisione dell'utente: nessun URL da digitare sulla radio; catalogo italiano
 preinstallato nel backend, con selezione dedicata a Roma. Gli editor catalogo
@@ -996,7 +997,8 @@ Il risultato distingue controlli della directory e verifica sul dispositivo;
 non promette completezza di tutte le emittenti italiane. Deduplica gli URL
 esatti, mantenendo le varianti di stream per successiva revisione sul PC.
 La selezione Roma richiede verifica delle emittenti, non il solo nome della regione.
-Restano U14 per integrazione backend/UI e U15 per decoder e ascolto reale.
+In questa prima preparazione restavano U14 per integrazione backend/UI e
+U15 per decoder e ascolto reale; gli esiti successivi di U14 sono sotto.
 
 Prima acquisizione: 1861 voci, 1617 URL distinti validi sintatticamente;
 1531 con controllo positivo dichiarato dalla directory, nessuno collaudato
@@ -1004,6 +1006,154 @@ sulla radio. Ricostruzione offline e unicita URL verificate.
 La [selezione Roma iniziale](../../../tools/prototype-ui/catalog-roma.json)
 include Dimensione Suono Roma e Radio Rock 106.6 con fonti ufficiali;
 e una base da ampliare, non un elenco completo delle emittenti romane.
+
+**U14 implementata offline; gate sul pannello ancora aperto.** Il backend
+`services/web_catalog.c` carica lo snapshot locale compilato nella sola app
+da `compile-web-catalog.py`, che riusa la normalizzazione dello script sopra.
+Sono inclusi 1617 stream, con 1531 controlli positivi dichiarati dalla directory
+e zero stream verificati sulla radio. Roma comprende soltanto i due ID della
+selezione documentata; il campo regione non assegna appartenenza a Roma.
+Il catalogo originale resta sotto `firmware/ui-prototype/catalog-web/`.
+
+La pagina Web espone Italia/Roma, elenco verticale scorrevole a pagine di
+24 righe, selezione e dettaglio. Questa implementazione sostituisce il
+carosello Web proposto con un elenco paginato per limitare gli oggetti LVGL
+anche con l'intero catalogo; FM mantiene il carosello esistente. Posizione
+e pagina sono conservate separatamente per Italia/Roma nella sessione.
+La selezione e separata dal player: non apre stream, non avvia un mock audio
+e non interrompe l'eventuale sorgente gia in ascolto. La UI indica che
+l'ascolto Web non e disponibile e che gli stream non sono verificati sul
+dispositivo. Nessun URL o editor e mostrato sul display.
+
+Il formato interno versionato ammette al massimo 10000 righe/4 MB, rifiuta
+struttura e UTF-8 invalidi, scarta duplicati per ID/URL e righe senza nome,
+ID o URL HTTP(S) valido. Metadati secondari assenti sono ammessi. Un file
+assente, vuoto o invalido produce uno stato esplicito senza dati dimostrativi
+di ripiego. Il caricamento avviene all'avvio; durante esplorazione e selezione
+non ci sono letture di file, rete o attese hardware. Il font attuale e Latin-1:
+i caratteri non coperti sono sostituiti con `?` nel solo asset visualizzato;
+lo snapshot originale e conservato. Nomi uguali con URL diversi restano
+varianti distinte, non sono dichiarati automaticamente duplicati editoriali.
+
+Verifiche **solo PC**: 20 test CTest, comprese regressioni FM/Wi-Fi,
+normalizzazione, selezione Roma indipendente dalla regione, catalogo completo,
+limite 10000 righe, duplicati, campi assenti, UTF-8/struttura errati e file
+assente. Il simulatore SDL/LVGL verifica swipe senza selezione involontaria,
+cambio pagina, ultima pagina, ritorno Home, mantenimento dello scorrimento,
+selezione senza richieste audio e stati assente/invalido/vuoto. Snapshot RGB565
+ispezionati sul PC; parser provato con ASan/UBSan. Build ARM statica riuscita.
+Artefatti, log, sorgenti e manifesto: `firmware/ui-prototype/evidence-u14/`.
+Binario finale offline SHA-256:
+`bf95bbee098e54764dd78f90c3004f4748de855a252b317d47b70ec0cd6c52b7`.
+Questa revisione finale non e stata trasferita alla radio.
+Queste prove non certificano fluidita o resa sul pannello reale. Il warning
+gia presente TinyALSA/glibc `dlopen` resta nel link statico; nessun nuovo
+percorso plugin audio e stato introdotto.
+
+Prima del rinvio delle prove, COM8 aveva osservato Linux 6.18.52, U13
+`a5e3dd70...85db35`, p10 `ro`, GPIO sicuri e `tainted=0`. Lo stop U13
+ha restituito 0 con rilascio Wi-Fi/audio confermato. La prima candidata
+U14 `6f51cf00be23b87eb7ff6f3c4265e55edb5148192e86fd5268f4edf5084a87ac`
+(1230864 byte) era arrivata esclusivamente in `/tmp` via XMODEM con hash
+confermato. **Nessun update persistente o avvio U14 eseguito.** La sessione
+si e chiusa; lo stato attuale della radio non e deducibile da quella cattura.
+Evidenza: `firmware/evidence/serial/u14-web-ui-live/`. Per richiesta
+dell'utente il completamento corrente e solo PC; non promuove U14 live o U15.
+
+#### Ripresa seriale U14 preparata, non eseguita
+
+1. Ricostruire con `build.sh` e `build-linux.sh`; il parametro CMake
+   `RADIO_WEB_SOURCE` permette un altro snapshot locale. Gli aggiornamenti
+   Roma si preparano nel JSON sul PC. Il catalogo compilato viaggia nel binario:
+   update e rollback della sola app includono automaticamente gli stessi dati.
+2. Aprire una nuova cattura COM8 e verificare stato reale, identita app,
+   p10 `ro`, un solo boardctl, GPIO amp/T4B/speaker sicuri e `tainted=0`.
+   Se l'app e attiva, fermarla con `radio4g-app stop` e verificare il cleanup.
+   Non presumere presenti i file `/tmp` della sessione precedente.
+3. Trasferire il binario finale da `evidence-u14/` con `push-xmodem`, rileggere
+   SHA-256 e confrontarlo con `SHA256SUMS` locale. Registrare `current` e
+   `previous`, quindi `radio4g-app update /tmp/radio4g-ui-u14 HASH`, controllare
+   codice 0, hash della release, p10 tornata `ro`, GPIO e `tainted=0`.
+   Avviare con `radio4g-app start`; attendere `WEB_CATALOG ... count=1617
+   roma=2` e `UI_READY U14`. Kernel/initramfs/DTB non vengono aggiornati.
+4. Richiedere touch: Home -> Web, swipe Italia, pagina successiva/precedente,
+   scelta emittente, Roma e scelta delle due emittenti, Home -> Radio -> Web.
+   Verificare selezione conservata e navigazione reattiva senza ascolto Web.
+   La scansione FM silenziosa esistente puo aggiornare la UI durante il gesto;
+   questo e un controllo mirato, non una nuova qualifica completa FM.
+5. Dopo stop/cleanup e nuovo preflight, provare gli stati con override temporaneo
+   `RADIO_WEB_CATALOG=/tmp/u14-catalog-test radio4g-app start`: percorso assente,
+   file contenente solo `RADIO4G-WEB-1` e newline (vuoto), file malformato
+   (invalido). Creare solo file in RAM; non modificare l'asset persistente.
+   Ogni avvio richiede verifica sul pannello e stop con cleanup prima del
+   successivo. Infine avviare senza override per ritrovare il catalogo incluso.
+6. Controllare stop, GPIO sicuri, p10 `ro` e `tainted=0`. Il recupero e
+   `radio4g-app rollback` seguito da `start`, con hash della precedente U13
+   riletto. Un problema U14 richiede rollback, non reinstallazione Linux.
+
+Confidenza alta nell'integrazione offline; risposta touch e aggiornamento U14
+persistente restano da osservare. Il prossimo test discriminante e la prova
+Italia/Roma sul pannello dopo update app-only. Il vecchio editor U02 e la
+proposta di carosello Web non descrivono questa candidata; completezza Roma,
+stream, decoder, buffering e ascolto restano fuori dalla verifica U14.
+
+**Ripresa live successiva, 5 ottobre 2026:** cattura COM8 avviata prima del
+POR (`firmware/evidence/serial/u14-web-ui-install/`). U-Boot ha riportato
+`Reset cause: POR`; Linux 6.18.52 si e avviato da p10 `ro` con U13
+`a5e3dd70...85db35` attiva. Preflight: `tainted=0`, un solo boardctl,
+amplificatore/speaker sicuri. La scansione FM silenziosa era attiva; lo stop
+U13 ha restituito 0, `UI_WIFI_CLEANUP release_confirmed=1`,
+`FM_SCAN_CLEANUP safe=1 complete=0 cancelled=1 failed=0`,
+`UI_AUDIO_CLEANUP release_confirmed=1`, T4B e amplificatore spenti, p10 `ro`.
+
+Il **binario finale** `bf95bbee...52b7` (1230864 byte) e stato trasferito
+via XMODEM in `/tmp` e verificato sul target con SHA-256. `radio4g-app update`
+ha restituito 0; la release `current` e ora U14 con hash riletto corretto,
+`previous` e U13 `a5e3dd70...85db35`; p10 e tornata `ro`, `tainted=0`.
+`radio4g-app start` ha restituito 0; il log live riporta
+`WEB_CATALOG status=0 count=1617 roma=2 skipped=0 device_verified=0` e
+`UI_READY U14 ... autoplay=off`. Questa e una verifica live di installazione,
+caricamento del backend e avvio UI, **non** ancora del percorso visivo/touch.
+Al momento della verifica non era arrivata alcuna selezione `WEB_SELECTED`;
+l'app U14 e stata lasciata attiva in attesa della prova dell'utente, con
+`tainted=0`. Non attribuire il vecchio trasferimento in `/tmp` della sezione
+precedente a questo binario finale. Stati assente/vuoto/invalido restano
+provati sul PC; la loro prova sul pannello e ancora da effettuare. U15 resta
+aperta e nessuno stream e stato contattato.
+
+**U14 chiusa live per v1** nella successiva prova touch, cattura
+`firmware/evidence/serial/u14-web-ui-touch-resume/`. L'utente ha confermato
+elenco Italia leggibile e reattivo, scorrimento, pagina successiva e precedente,
+selezione di una voce e ritorno a Roma senza blocchi. La console ha registrato
+selezioni delle due emittenti Roma (`d5e27912...` e `24c13b56...`) e di una
+voce Italia (`c88534de...`), ciascuna con `device_verified=0` e
+`playback=unavailable`; la riproduzione non e stata attivata. Le due voci Roma
+occupano una sola pagina, percio il cambio pagina e stato provato su Italia.
+L'utente ha riferito connessione Internet attiva durante la prova: non e
+una prova stream Web. Nessuna pretesa di completezza delle emittenti romane.
+
+Per i tre stati di errore, l'app e stata fermata e riavviata con override
+temporanei in `/tmp`, senza modifica della release persistente. Il backend
+ha riportato rispettivamente `WEB_CATALOG status=2` (assente), `status=1`
+(vuoto) e `status=3` (invalido), tutti con `count=0`; l'utente ha confermato
+su display i messaggi corrispondenti e il ritorno alla Home. Ogni stop ha
+restituito 0 con `UI_WIFI_CLEANUP release_confirmed=1`,
+`UI_AUDIO_CLEANUP release_confirmed=1`, framebuffer ripristinato e nessun
+errore input. Dopo la prova, i file temporanei sono stati rimossi e l'app
+U14 inclusa e stata riavviata: `count=1617 roma=2 skipped=0`, p10 `ro`,
+`tainted=0`, GPIO amplificatore/speaker sicuri. La scansione FM silenziosa
+e ripartita e ha terminato con `FM_SCAN_CLEANUP safe=1 complete=1 failed=0
+count=25`; il numero indica candidati non verificati all'ascolto, non una
+nuova misura di qualita FM. Stato finale: UI U14 attiva, nessun
+supplicant/DHCP, un solo boardctl, T4B e amplificatore spenti, speaker
+disattivati, p10 `ro`, hash della app corretto e `tainted=0`. Non e stata
+ripetuta la qualifica FM U11.
+
+Confidenza alta per caricamento, navigazione e selezione U14 nel percorso
+provato. Duplicati, formato errato e limite di 10000 voci restano test PC;
+non sono stati iniettati cataloghi grandi o corrotti sul pannello oltre ai
+tre stati vuoti. Il prossimo discriminante per U15 e uno stream noto,
+con formato dichiarato, ascolto udibile e stop/cleanup dopo buffering.
 
 ### U08 completata: tastiera e password
 

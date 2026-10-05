@@ -38,6 +38,8 @@ def fetch():
 
 
 def valid_url(value):
+    if not isinstance(value, str):
+        return False
     try:
         parsed = urlsplit(value)
         return (parsed.scheme in ('http', 'https') and bool(parsed.hostname)
@@ -49,15 +51,21 @@ def valid_url(value):
 
 
 def normalize(rows):
-    stations, seen = [], set()
-    for row in sorted(rows, key=lambda r: str(r.get('stationuuid', ''))):
+    if not isinstance(rows, list) or len(rows) > 10000:
+        raise ValueError('Invalid source catalog')
+    stations, seen, ids = [], set(), set()
+    for row in sorted((r for r in rows if isinstance(r, dict)),
+                      key=lambda r: str(r.get('stationuuid', ''))):
         url = row.get('url_resolved') or row.get('url', '')
-        name = str(row.get('name', '')).strip()
+        name = row.get('name', '')
+        name = name.strip() if isinstance(name, str) else ''
         identifier = row.get('stationuuid')
-        if (row.get('countrycode') != 'IT' or not identifier or not name
+        if (row.get('countrycode') != 'IT' or not isinstance(identifier, str)
+                or not identifier or identifier in ids or not name
                 or not valid_url(url) or url in seen):
             continue
         seen.add(url)
+        ids.add(identifier)
         stations.append(dict(id=identifier, name=name, url=url,
             homepage=row.get('homepage', ''), region_reported=row.get('state', ''),
             tags_reported=row.get('tags', ''), codec_reported=row.get('codec', ''),

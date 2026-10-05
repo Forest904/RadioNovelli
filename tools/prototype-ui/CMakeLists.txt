@@ -56,13 +56,22 @@ endif()
 
 add_library(radio_core core/player.c core/input.c core/controls.c core/form.c core/wifi.c)
 target_include_directories(radio_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(RADIO_WEB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/ui-prototype/catalog-web/radio-browser-it.json" CACHE FILEPATH "Local Radio Browser snapshot")
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/web_catalog_data.c
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compile-web-catalog.py
+    ${RADIO_WEB_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/catalog-roma.json ${CMAKE_CURRENT_BINARY_DIR}/web_catalog_data.c
+  DEPENDS ${RADIO_WEB_SOURCE} catalog-roma.json compile-web-catalog.py prepare-web-catalog.py)
+add_library(radio_web services/web_catalog.c ${CMAKE_CURRENT_BINARY_DIR}/web_catalog_data.c)
+target_include_directories(radio_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(radio_web PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_library(radio_mock services/mock_audio.c services/mock_catalog.c)
 target_link_libraries(radio_mock PUBLIC radio_core)
 add_library(radio_view ui/view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
   "${RADIO_DEPS_DIR}/radio_font_18.c"
   "${RADIO_DEPS_DIR}/radio_font_21.c"
   "${RADIO_DEPS_DIR}/radio_font_28.c")
-target_link_libraries(radio_view PUBLIC radio_core lvgl)
+target_link_libraries(radio_view PUBLIC radio_core radio_web lvgl)
 if(RADIO_UI_LINUX)
   set(RADIO_TINYALSA_ROOT "$ENV{HOME}/radionovelli-6.18/tinyalsa" CACHE PATH "Validated TinyALSA source tree")
   if(NOT EXISTS "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a")
@@ -95,6 +104,11 @@ foreach(target radio_core radio_mock radio_view ${RADIO_APP})
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endforeach()
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+add_executable(web-catalog-test tests/web_catalog_test.c)
+target_link_libraries(web-catalog-test PRIVATE radio_web)
+target_compile_options(web-catalog-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+add_test(NAME web-catalog-contract COMMAND web-catalog-test)
+add_test(NAME web-catalog-compiler COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_catalog_test.py)
 add_executable(wifi-test tests/wifi_test.c)
 target_link_libraries(wifi-test PRIVATE radio_core)
 target_compile_options(wifi-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)

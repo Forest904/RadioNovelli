@@ -22,6 +22,7 @@ typedef struct {
     input_t input;
     sdl_controls_t keys;
     radio_view_t view;
+    web_catalog_t web;
 } simulator_t;
 
 static int event_filter(void *context, SDL_Event *event)
@@ -416,6 +417,47 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u13-wifi-connected"));
     CHECK(s->player.status==PLAYER_PLAYING);
     s->view.wifi=NULL; s->view.dirty=true; pump(s,40);
+    /* U14 uses the full embedded snapshot, bounded to 24 LVGL rows per page. */
+    s->view.web=&s->web;
+    s->view.page=PAGE_RADIO; s->view.radio_tab=RADIO_WEB; s->view.dirty=true; pump(s,40);
+    CHECK(s->web.count>1000 && s->web.roma_count==2 && s->view.web_list);
+    CHECK(lv_obj_get_child_count(s->view.web_list)==WEB_PAGE_SIZE);
+    unsigned web_starts=s->mock.starts;
+    CHECK(capture(s,directory,"u14-italia"));
+    pointer_event(s,SDL_MOUSEBUTTONDOWN,270,345); pump(s,35);
+    for(int y=345;y>=210;y-=15) {
+        SDL_Event move={0}; move.type=SDL_MOUSEMOTION; move.motion.windowID=s->window_id;
+        move.motion.state=SDL_BUTTON_LMASK; move.motion.x=270; move.motion.y=y;
+        SDL_PushEvent(&move); pump(s,20);
+    }
+    pointer_event(s,SDL_MOUSEBUTTONUP,270,210); pump(s,350);
+    CHECK(lv_obj_get_scroll_y(s->view.web_list)>0 && !s->web.has_selection);
+    int32_t web_scroll=lv_obj_get_scroll_y(s->view.web_list);
+    s->view.dirty=true; pump(s,40);
+    CHECK(lv_obj_get_scroll_y(s->view.web_list)==web_scroll);
+    click(s,500,414); CHECK(s->view.web_page[0]==1);
+    CHECK(lv_obj_get_scroll_y(s->view.web_list)==0);
+    click(s,900,104); CHECK(s->view.web_roma && lv_obj_get_child_count(s->view.web_list)==2);
+    click(s,270,195); CHECK(s->web.has_selection && s->web.stations[s->web.selected].roma);
+    CHECK(s->mock.starts==web_starts && capture(s,directory,"u14-roma-selected"));
+    click(s,720,104); CHECK(!s->view.web_roma && s->view.web_page[0]==1);
+    click(s,270,195); CHECK(s->web.selected==WEB_PAGE_SIZE);
+    CHECK(s->mock.starts==web_starts);
+    click(s,100,566); click(s,390,566);
+    CHECK(s->view.radio_tab==RADIO_WEB && s->view.web_page[0]==1);
+    s->view.web_page[0]=(s->web.count-1)/WEB_PAGE_SIZE;
+    s->view.dirty=true; pump(s,40);
+    CHECK(lv_obj_get_child_count(s->view.web_list)==s->web.count%WEB_PAGE_SIZE);
+    click(s,270,195); CHECK(s->web.selected==s->view.web_page[0]*WEB_PAGE_SIZE);
+    CHECK(s->mock.starts==web_starts && capture(s,directory,"u14-last-page"));
+    web_catalog_t absent={.status=WEB_ABSENT};
+    s->view.web=&absent; s->view.dirty=true; pump(s,40);
+    CHECK(!s->view.web_list && capture(s,directory,"u14-absent"));
+    absent.status=WEB_INVALID; s->view.dirty=true; pump(s,40);
+    CHECK(!s->view.web_list && capture(s,directory,"u14-invalid"));
+    absent.status=WEB_EMPTY; s->view.dirty=true; pump(s,40);
+    CHECK(!s->view.web_list && capture(s,directory,"u14-empty"));
+    s->view.web=&s->web; s->view.dirty=true; pump(s,40);
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;
     SDL_PushEvent(&close);
@@ -466,6 +508,8 @@ int main(int argc, char **argv)
     player_init(&sim.player,mock_audio_port(&sim.mock));
     controls_init(&sim.controls);
     radio_view_init(&sim.view,&sim.player,&sim.controls,mock_catalog());
+    web_catalog_open(&sim.web,getenv("RADIO_WEB_CATALOG"));
+    if(!testing && !fault_testing) { sim.view.web=&sim.web; sim.view.dirty=true; }
     input_init(&sim.input,radio_view_input,&sim.view);
     if(!sdl_controls_init(&sim.keys,&sim.input)) { fprintf(stderr,"SDL input mutex failed\n"); return 1; }
     SDL_SetEventFilter(event_filter,&sim);
@@ -488,6 +532,7 @@ int main(int argc, char **argv)
     if(!released && result==0) result=1;
     sdl_controls_destroy(&sim.keys);
     radio_view_destroy(&sim.view);
+    web_catalog_close(&sim.web);
     lv_indev_delete(mouse);
     lv_display_delete(sim.display);
     lv_sdl_quit();

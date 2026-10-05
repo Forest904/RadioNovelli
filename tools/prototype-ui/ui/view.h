@@ -7,6 +7,7 @@
 #include "ui/form.h"
 #include "ui/carousel.h"
 #include "core/wifi.h"
+#include "services/web_catalog.h"
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
 typedef struct {
     player_t *player;
@@ -26,6 +27,11 @@ typedef struct {
     wifi_network_t wifi_selected;
     bool wifi_forget_confirm;
     lv_obj_t *wifi_list;
+    web_catalog_t *web;
+    bool web_roma;
+    unsigned web_page[2];
+    int32_t web_scroll[2];
+    lv_obj_t *web_list;
     ui_form_t form;
     carousel_t carousel;
     lv_obj_t *fm_slider_label,*fm_slider;
