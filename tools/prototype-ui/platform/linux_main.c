@@ -6,6 +6,7 @@
 #include "services/mock_catalog.h"
 #include "platform/linux_audio.h"
 #include "platform/web_audio.h"
+#include "platform/cd_audio.h"
 #include "services/web_decode.h"
 #include "platform/fm_scan.h"
 #include "platform/linux_wifi.h"
@@ -38,13 +39,17 @@ static uint32_t tick(void)
     clock_gettime(CLOCK_MONOTONIC,&now);
     return (uint32_t)((uint64_t)now.tv_sec*1000+now.tv_nsec/1000000);
 }
+static bool cd_view_command(void *context,cd_command_t command)
+{ return cd_audio_command(context,command); }
+static cd_snapshot_t cd_view_snapshot(void *context)
+{ return cd_audio_snapshot(context); }
 
 int main(int argc, char **argv)
 {
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U15 FFmpeg HTTPS AAC HLS 1 (persistent development)");
+        puts("Radio4G U16+U17 CD-DA 1 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -77,6 +82,7 @@ int main(int argc, char **argv)
     mock_audio_t mock;
     linux_audio_t real_audio;
     web_audio_t web_audio;
+    cd_audio_t cd_audio;
     player_t player;
     controls_t controls;
     input_t input;
@@ -99,6 +105,7 @@ int main(int argc, char **argv)
     if(scanning) catalog.sources[RADIO_FM]=(radio_collection_t){fm_items,0};
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
     if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
+    if(fm_real) port=cd_audio_port(&cd_audio,port);
     player_init(&player,port);
     if(scanning) linux_audio_set_scan(&real_audio,&scan);
     controls_init(&controls);
@@ -108,6 +115,7 @@ int main(int argc, char **argv)
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
         view.web=&web; view.web_real=fm_real;
+        if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot};
         /* Volatile bench shortcut: navigation/selection only, never autoplay. */
         const char *focus_id=getenv("RADIO_WEB_FOCUS_ID");
         for(unsigned i=0;focus_id && i<web.count;++i) if(!strcmp(focus_id,web.stations[i].id)) {
@@ -123,15 +131,20 @@ int main(int argc, char **argv)
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U15 web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-real":"mock");
+    printf("UI_READY U16+U17 cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-real":"mock");
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick(),metrics_at=start,loop_max=0;
+    uint32_t cd_refresh_at=0;
     unsigned loop_count=0;
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         uint32_t loop_start=tick();
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());
+        if(fm_real && !probing && view.page==PAGE_MUSIC && view.music_tab==RADIO_CD &&
+           view.cd_status.state==CD_ABSENT && tick()-cd_refresh_at>=3000) {
+            if(cd_audio_command(&cd_audio,CD_CMD_REFRESH)) cd_refresh_at=tick();
+        }
         if(!probing && linux_wifi_poll(&wifi)) view.dirty=true;
         if(scanning) {
             fm_scan_poll(&scan);
@@ -168,6 +181,7 @@ int main(int argc, char **argv)
         if(fm_real && !linux_audio_controls(&real_audio,controls.volume,controls.muted))
             player_stop(&player,tick());
         if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
+        if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
         controls_tick(&controls,tick());
         if(!probing) radio_view_refresh(&view);
         uint32_t elapsed=tick()-loop_start;
@@ -201,6 +215,7 @@ int main(int argc, char **argv)
         }
     }
     bool audio_failed=player.owned || (scanning && scan.running);
+    if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
     if(probing) touch_probe_destroy(&probe);
     else radio_view_destroy(&view);
     linux_touch_close(&touch);

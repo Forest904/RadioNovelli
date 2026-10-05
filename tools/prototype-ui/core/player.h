@@ -22,6 +22,7 @@ typedef struct {
     /* Zero uses the common default. Hardware adapters can declare the
      * verified maximum for asynchronous startup and safe release. */
     uint32_t start_timeout_ms, release_timeout_ms;
+    uint32_t cd_start_timeout_ms, cd_release_timeout_ms;
     /* Confirmed frequency, read only after AUDIO_STARTED. Zero if unavailable. */
     unsigned (*fm_frequency)(void *);
 } audio_port_t;

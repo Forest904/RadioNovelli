@@ -9,7 +9,10 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        FM_RESCAN,
        TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
        WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_NET_BASE=100,
-       WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_PLAY, WEB_ROW_BASE=300 };
+       WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_PLAY, WEB_ROW_BASE=300,
+       CD_PAUSE=WEB_ROW_BASE+WEB_PAGE_SIZE, CD_RESUME, CD_PREVIOUS,
+       CD_NEXT, CD_SEEK_BACK, CD_SEEK_FORWARD, CD_REPEAT, CD_SHUFFLE,
+       CD_EJECT, CD_ROW_BASE };
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -19,6 +22,11 @@ static radio_source_t explored(const radio_view_t *v)
 }
 static const char *item_name(const radio_view_t *v, radio_source_t source, unsigned index)
 {
+    if(source==RADIO_CD && v->cd.command && index<v->cd_status.count) {
+        static char cd_name[32];
+        snprintf(cd_name,sizeof(cd_name),"Traccia %u",v->cd_status.tracks[index]);
+        return cd_name;
+    }
     if(source==RADIO_WEB && v->web && index<v->web->count) return v->web->stations[index].name;
     const radio_item_t *item=radio_catalog_item(v->catalog,source,index);
     return item ? item->title : "Elemento non disponibile";
@@ -40,9 +48,17 @@ static void on_action(lv_event_t *event)
     lv_obj_t *target = lv_event_get_target_obj(event);
     radio_view_t *v = lv_obj_get_user_data(lv_obj_get_screen(target));
     intptr_t action = (intptr_t)lv_event_get_user_data(event);
+    if(v->page==PAGE_MUSIC && v->music_tab==RADIO_CD)
+        printf("UI_CD_DISPATCH obj=%p event=%u action=%ld disabled=%u player=%u cd=%u web_row=%u\n",
+            (void *)target,(unsigned)lv_event_get_code(event),(long)action,
+            lv_obj_has_state(target,LV_STATE_DISABLED),v->player->status,v->cd_status.state,
+            action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web);
     if(action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web) {
         unsigned index=v->web_page[v->web_roma]*WEB_PAGE_SIZE+(unsigned)(action-WEB_ROW_BASE);
         (void)web_catalog_select(v->web,v->web_roma,index);
+    } else if(action>=CD_ROW_BASE && action<CD_ROW_BASE+CD_MAX_TRACKS && v->cd.command) {
+        unsigned item=(unsigned)(action-CD_ROW_BASE);
+        if(item<v->cd_status.count) player_request(v->player,RADIO_CD,item,lv_tick_get());
     } else if(action>=WIFI_NET_BASE && action<WIFI_NET_BASE+WIFI_MAX_NETWORKS && v->wifi) {
         unsigned index=(unsigned)(action-WIFI_NET_BASE);
         if(index<v->wifi->count && !v->wifi->busy && !v->wifi->connected && !v->wifi->fault &&
@@ -62,11 +78,28 @@ static void on_action(lv_event_t *event)
     } else if(action >= TAB_BASE && action < TAB_BASE+RADIO_SOURCE_COUNT) {
         radio_source_t source = (radio_source_t)(action-TAB_BASE);
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
-        else { v->music_tab=source; v->page=PAGE_MUSIC; }
+        else { v->music_tab=source; v->page=PAGE_MUSIC;
+            if(source==RADIO_CD && v->cd.command && v->cd_status.state==CD_IDLE)
+                (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
+        }
     } else switch(action) {
         case WEB_PLAY:
             if(v->web_real && v->web && v->web->has_selection)
                 player_request(v->player,RADIO_WEB,v->web->selected,lv_tick_get());
+            break;
+        case CD_PAUSE: case CD_RESUME: case CD_PREVIOUS: case CD_NEXT:
+        case CD_SEEK_BACK: case CD_SEEK_FORWARD: case CD_REPEAT: case CD_SHUFFLE:
+        case CD_EJECT:
+            if(v->cd.command) {
+                cd_command_t cmd=action==CD_PAUSE?CD_CMD_PAUSE:action==CD_RESUME?CD_CMD_RESUME:
+                    action==CD_PREVIOUS?CD_CMD_PREVIOUS:action==CD_NEXT?CD_CMD_NEXT:
+                    action==CD_SEEK_BACK?CD_CMD_SEEK_BACK:action==CD_SEEK_FORWARD?CD_CMD_SEEK_FORWARD:
+                    action==CD_REPEAT?CD_CMD_REPEAT:action==CD_SHUFFLE?CD_CMD_SHUFFLE:
+                    CD_CMD_EJECT;
+                if(action==CD_EJECT && v->player->source==RADIO_CD)
+                    player_stop(v->player,lv_tick_get());
+                (void)v->cd.command(v->cd.context,cmd);
+            }
             break;
         case WEB_ITALIA: case WEB_ROMA:
             if(v->web_list) v->web_scroll[v->web_roma]=lv_obj_get_scroll_y(v->web_list);
@@ -84,7 +117,10 @@ static void on_action(lv_event_t *event)
             break;
         case GO_HOME: v->page=PAGE_HOME; break;
         case GO_RADIO: v->page=PAGE_RADIO; break;
-        case GO_MUSIC: v->page=PAGE_MUSIC; break;
+        case GO_MUSIC: v->page=PAGE_MUSIC;
+            if(v->cd.command && v->cd_status.state==CD_IDLE)
+                (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
+            break;
         case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
         case WIFI_SEARCH:
             if(v->wifi) (void)v->wifi_port.request(v->wifi_port.context,WIFI_SCAN,NULL,NULL);
@@ -129,6 +165,14 @@ static void on_action(lv_event_t *event)
 static void btn(lv_obj_t *parent, const char *text, int x, int y, int w, int h, bool active, intptr_t action)
 {
     ui_button(parent, text, x, y, w, h, active, on_action, action);
+}
+static lv_obj_t *cd_button(lv_obj_t *parent,const char *text,int x,int y,int w,int h,
+                            bool selected,intptr_t action)
+{
+    lv_obj_t *button=ui_button(parent,text,x,y,w,h,selected,NULL,0);
+    /* Transport controls act on press; TOC rows keep CLICKED for scrolling. */
+    lv_obj_add_event_cb(button,on_action,LV_EVENT_PRESSED,(void *)action);
+    return button;
 }
 static void home(lv_obj_t *body)
 {
@@ -251,6 +295,56 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             if(!supported) lv_obj_add_state(play,LV_STATE_DISABLED);
             btn(body,"Stop",788,310,172,48,false,STOP);
         } else ui_text(body,"Ascolto Web non ancora disponibile.\nStream non verificati sulla radio.",596,254,368,&radio_font_18,UI_INK);
+        return;
+    }
+    if(source==RADIO_CD && v->cd.command) {
+        cd_snapshot_t *s=&v->cd_status;
+        const char *state=s->state==CD_IDLE?"Apri CD per leggere il disco":
+            s->state==CD_READING?"Lettura disco in corso...":
+            s->state==CD_ABSENT?"Nessun disco audio":
+            s->state==CD_EJECTING?"Espulsione in corso...":
+            s->state==CD_ERROR?"Errore lettura CD":"Disco audio pronto";
+        ui_text(body,state,0,56,560,&radio_font_21,UI_INK);
+        if(s->count) {
+            v->cd_list=ui_panel(body,0,94,540,266,UI_PAPER);
+            lv_obj_add_flag(v->cd_list,LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scroll_dir(v->cd_list,LV_DIR_VER);
+            lv_obj_set_scrollbar_mode(v->cd_list,LV_SCROLLBAR_MODE_AUTO);
+            for(unsigned i=0;i<s->count;++i) {
+                char label[72]; snprintf(label,sizeof(label),"Traccia %02u    %u:%02u",
+                    s->tracks[i],s->durations[i]/60,s->durations[i]%60);
+                btn(v->cd_list,label,0,(int)i*54,516,50,
+                    p->source==RADIO_CD && s->track==s->tracks[i] && p->status==PLAYER_PLAYING,
+                    CD_ROW_BASE+i);
+            }
+            lv_obj_scroll_to_y(v->cd_list,v->cd_scroll,LV_ANIM_OFF);
+        }
+        bool playing=p->source==RADIO_CD && (p->status==PLAYER_PLAYING || p->status==PLAYER_STARTING);
+        if(!s->count) ui_text(body,"Inserisci un CD audio: la lista si aggiorna da sola.",0,170,540,&radio_font_18,UI_MUTED);
+        ui_text(body,"Speaker interni",580,56,380,&radio_font_18,UI_MUTED);
+        char position[96]; snprintf(position,sizeof(position),"Traccia %02u  %u:%02u / %u:%02u",
+            s->track,s->elapsed/60,s->elapsed%60,s->duration/60,s->duration%60);
+        ui_text(body,position,580,88,380,&radio_font_21,UI_INK);
+        lv_obj_t *pause=cd_button(body,s->state==CD_PAUSED?"Riprendi":"Pausa",580,130,118,48,false,
+            s->state==CD_PAUSED?CD_RESUME:CD_PAUSE);
+        if(!playing) lv_obj_add_state(pause,LV_STATE_DISABLED);
+        btn(body,"Stop",706,130,118,48,false,STOP);
+        lv_obj_t *eject=cd_button(body,"Espelli",832,130,128,48,false,CD_EJECT);
+        if(s->state==CD_IDLE || s->state==CD_ABSENT || s->state==CD_READING || s->state==CD_EJECTING)
+            lv_obj_add_state(eject,LV_STATE_DISABLED);
+        lv_obj_t *previous_track=cd_button(body,"|‹",580,190,88,48,false,CD_PREVIOUS);
+        lv_obj_t *seek_back=cd_button(body,"‹‹ 10s",676,190,88,48,false,CD_SEEK_BACK);
+        lv_obj_t *seek_forward=cd_button(body,"10s ››",772,190,88,48,false,CD_SEEK_FORWARD);
+        lv_obj_t *next_track=cd_button(body,"›|",868,190,92,48,false,CD_NEXT);
+        if(!playing) {
+            lv_obj_add_state(previous_track,LV_STATE_DISABLED);
+            lv_obj_add_state(seek_back,LV_STATE_DISABLED);
+            lv_obj_add_state(seek_forward,LV_STATE_DISABLED);
+            lv_obj_add_state(next_track,LV_STATE_DISABLED);
+        }
+        cd_button(body,s->repeat?"Ripeti 1 ON":"Ripeti 1",580,250,180,48,s->repeat,CD_REPEAT);
+        cd_button(body,s->shuffle?"Casuale ON":"Casuale",772,250,188,48,s->shuffle,CD_SHUFFLE);
+        ui_text(body,"Ripeti 1 = traccia corrente",580,316,380,&radio_font_18,UI_MUTED);
         return;
     }
     if(radio) {
@@ -376,6 +470,10 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
     if(v->controls->power!=CONTROL_AWAKE) ui_form_close(&v->form);
     if(v->form.root) return;
     if(action!=INPUT_NAVIGATE || v->controls->power!=CONTROL_AWAKE) return;
+    if(v->page==PAGE_MUSIC && v->music_tab==RADIO_CD && v->cd_list) {
+        lv_obj_scroll_by(v->cd_list,0,-value*54,LV_ANIM_ON);
+        return;
+    }
     if(v->page==PAGE_RADIO && v->radio_tab==RADIO_WEB && v->web) {
         if(v->web_list) lv_obj_scroll_by(v->web_list,0,-value*60,LV_ANIM_ON);
         return;
@@ -385,7 +483,7 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         radio_source_t source=explored(v);
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
-        if(v->page==PAGE_MUSIC && count>3) count=3;
+        if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
     } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=6; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
@@ -420,9 +518,13 @@ static void overlays(radio_view_t *v)
 }
 void radio_view_refresh(radio_view_t *v)
 {
+    if(v->cd.snapshot) {
+        cd_snapshot_t next=v->cd.snapshot(v->cd.context);
+        if(next.revision!=v->cd_status.revision) { v->cd_status=next; v->dirty=true; }
+    }
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list || v->web_list)) {
+    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list || v->web_list || v->cd_list)) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
@@ -430,6 +532,7 @@ void radio_view_refresh(radio_view_t *v)
         }
         if(v->wifi_list && lv_obj_is_scrolling(v->wifi_list)) return;
         if(v->web_list && lv_obj_is_scrolling(v->web_list)) return;
+        if(v->cd_list && lv_obj_is_scrolling(v->cd_list)) return;
         if(!v->dirty && v->carousel.track && lv_obj_is_scrolling(v->carousel.track)) return;
     }
 
@@ -441,6 +544,8 @@ void radio_view_refresh(radio_view_t *v)
     v->carousel.track=NULL;
     if(v->web_list) v->web_scroll[v->web_roma]=lv_obj_get_scroll_y(v->web_list);
     v->web_list=NULL;
+    if(v->cd_list) v->cd_scroll=lv_obj_get_scroll_y(v->cd_list);
+    v->cd_list=NULL;
     int32_t wifi_scroll=v->wifi_list?lv_obj_get_scroll_y(v->wifi_list):0;
     v->wifi_list=NULL;
     v->fm_slider_label=NULL;
@@ -471,6 +576,11 @@ void radio_view_refresh(radio_view_t *v)
         char now[180];
         char frequency[40];
         const char *name=item_name(v,p->source,p->item);
+        char cd_track_name[32];
+        if(v->cd.command && p->source==RADIO_CD && v->cd_status.track) {
+            snprintf(cd_track_name,sizeof(cd_track_name),"Traccia %u",v->cd_status.track);
+            name=cd_track_name;
+        }
         if(p->source==RADIO_FM) {
             unsigned khz=p->fm_frequency; int direction=0;
             if(!khz) (void)fm_request_decode(p->item,&khz,&direction);
@@ -496,6 +606,12 @@ void radio_view_refresh(radio_view_t *v)
         if(v->fm_real && p->source==RADIO_FM) {
             if(p->status==PLAYER_PLAYING) status="In ascolto FM";
             else if(p->status==PLAYER_ERROR) status="Errore FM";
+        }
+        if(v->cd.command && p->source==RADIO_CD) {
+            if(v->cd_status.state==CD_PAUSED) status="Pausa CD";
+            else if(p->status==PLAYER_PLAYING) status="In ascolto CD";
+            else if(p->status==PLAYER_STARTING) status="Lettura CD...";
+            else if(p->status==PLAYER_ERROR) status="Errore CD";
         }
         if(p->source==RADIO_FM && p->status==PLAYER_STARTING) status="Sintonia / ricerca...";
         snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),name,

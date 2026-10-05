@@ -80,6 +80,10 @@ void player_poll(player_t *p, uint32_t now)
     }
     uint32_t start_limit=p->audio.start_timeout_ms?p->audio.start_timeout_ms:PLAYER_START_TIMEOUT_MS;
     uint32_t release_limit=p->audio.release_timeout_ms?p->audio.release_timeout_ms:PLAYER_RELEASE_TIMEOUT_MS;
+    if(p->source==RADIO_CD) {
+        if(p->audio.cd_start_timeout_ms) start_limit=p->audio.cd_start_timeout_ms;
+        if(p->audio.cd_release_timeout_ms) release_limit=p->audio.cd_release_timeout_ms;
+    }
     if(p->status==PLAYER_STARTING && now-p->since>=start_limit) {
         p->error=PLAYER_START_TIMEOUT; p->queued=false; release(p,now);
     } else if(p->status==PLAYER_STOPPING && now-p->since>=release_limit) fault(p);

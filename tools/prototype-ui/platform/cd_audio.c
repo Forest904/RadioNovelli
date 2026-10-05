@@ -1,0 +1,397 @@
+#define _GNU_SOURCE
+#include "platform/cd_audio.h"
+#include "platform/board_port.h"
+#include <tinyalsa/asoundlib.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/cdrom.h>
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <unistd.h>
+
+static void sleep_ms(unsigned n)
+{ struct timespec t={n/1000,(long)(n%1000)*1000000}; nanosleep(&t,NULL); }
+static uint32_t ticks(void)
+{ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000); }
+static void publish(cd_audio_t *c,cd_state_t state)
+{
+    pthread_mutex_lock(&c->lock);
+    c->snapshot.state=state;
+    if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR) { c->snapshot.count=0; c->snapshot.track=0;
+        c->snapshot.elapsed=0; c->snapshot.duration=0; }
+    c->snapshot.repeat=c->repeat; c->snapshot.shuffle=c->shuffle;
+    ++c->snapshot.revision;
+    pthread_mutex_unlock(&c->lock);
+    fprintf(stderr,"CD_STATE state=%u\n",state);
+}
+static bool pin(board_control_t p,unsigned value)
+{
+    if(!board_request(p,value)) return false;
+    for(unsigned i=0;i<100;++i) { unsigned actual; if(board_read(p,&actual) && actual==value) return true; sleep_ms(5); }
+    return false;
+}
+static bool safe_audio(void)
+{
+    bool ok=pin(BOARD_AMP_UNMUTE,0);
+    if(!pin(BOARD_AMP_FAULT,1)) ok=false;
+    if(!pin(BOARD_AMP_POWER,0)) ok=false;
+    if(!pin(BOARD_SPEAKER_L,0)) ok=false;
+    if(!pin(BOARD_SPEAKER_R,0)) ok=false;
+    return ok;
+}
+static bool wait_cancel(cd_audio_t *c,unsigned delay)
+{
+    uint32_t began=ticks();
+    while(ticks()-began<delay) { if(atomic_load(&c->cancel)) return false; sleep_ms(10); }
+    return !atomic_load(&c->cancel);
+}
+static bool mix(cd_audio_t *c,const char *name,unsigned count,int value)
+{
+    struct mixer_ctl *ctl=c->mixer?mixer_get_ctl_by_name(c->mixer,name):NULL;
+    if(!ctl || mixer_ctl_get_num_values(ctl)!=count) return false;
+    bool ok=true;
+    for(unsigned i=0;i<count;++i) if(mixer_ctl_set_value(ctl,i,value)) ok=false;
+    for(unsigned i=0;i<count;++i) if(mixer_ctl_get_value(ctl,i)!=value) ok=false;
+    return ok;
+}
+static bool cd_pcm_close(cd_audio_t *c)
+{
+    bool ok=true;
+    if(c->sink) { (void)pcm_stop(c->sink); if(pcm_close(c->sink)) ok=false; c->sink=NULL; }
+    if(c->mixer) {
+        if(!mix(c,"Speaker Volume",2,0)) ok=false;
+        if(!mix(c,"Speaker Switch",2,0)) ok=false;
+        if(!mix(c,"Left SPK Mixer Left DAC Switch",1,0)) ok=false;
+        if(!mix(c,"Right SPK Mixer Right DAC Switch",1,0)) ok=false;
+        mixer_close(c->mixer); c->mixer=NULL;
+    }
+    return ok;
+}
+static bool cd_pcm_open(cd_audio_t *c)
+{
+    c->mixer=mixer_open(0); if(!c->mixer) return false;
+    if(!mix(c,"Speaker Volume",2,0) || !mix(c,"Speaker Switch",2,0) ||
+       !mix(c,"Left SPK Mixer INB1 Switch",1,0) || !mix(c,"Right SPK Mixer INB2 Switch",1,0)) return false;
+    struct pcm_config cfg={.channels=2,.rate=44100,.period_size=588,.period_count=4,
+        .format=PCM_FORMAT_S16_LE,.start_threshold=588,.stop_threshold=2352};
+    c->sink=pcm_open(0,0,PCM_OUT,&cfg);
+    if(!c->sink || !pcm_is_ready(c->sink)) return false;
+    return mix(c,"Left SPK Mixer Left DAC Switch",1,1) &&
+        mix(c,"Right SPK Mixer Right DAC Switch",1,1) && mix(c,"Speaker Switch",2,1);
+}
+static int lba(const struct cdrom_tocentry *entry)
+{ const struct cdrom_msf0 *m=&entry->cdte_addr.msf; return ((int)m->minute*60+m->second)*75+m->frame-150; }
+static bool toc(cd_audio_t *c)
+{
+    publish(c,CD_READING);
+    if(c->fd>=0) { close(c->fd); c->fd=-1; }
+    if(!pin(BOARD_DVD_POWER,1)) { publish(c,CD_ERROR); return false; }
+    uint32_t began=ticks();
+    while((c->fd=open("/dev/sr0",O_RDONLY|O_NONBLOCK|O_CLOEXEC))<0 && ticks()-began<10000) {
+        if(atomic_load(&c->cancel)) return false;
+        sleep_ms(100);
+    }
+    if(c->fd<0) { publish(c,CD_ABSENT); return false; }
+    int status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+    uint32_t ready_at=ticks();
+    while(status==CDS_DRIVE_NOT_READY && ticks()-ready_at<10000 && !atomic_load(&c->cancel)) {
+        sleep_ms(200); status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+    }
+    if(status!=CDS_DISC_OK) {
+        publish(c,status==CDS_NO_DISC || status==CDS_TRAY_OPEN?CD_ABSENT:CD_ERROR);
+        return false;
+    }
+    if(ioctl(c->fd,CDROM_DISC_STATUS,0)!=CDS_AUDIO) { publish(c,CD_ERROR); return false; }
+    struct cdrom_tochdr hdr;
+    if(ioctl(c->fd,CDROMREADTOCHDR,&hdr)<0 || hdr.cdth_trk1<hdr.cdth_trk0 ||
+       hdr.cdth_trk1-hdr.cdth_trk0+1>CD_MAX_TRACKS) { publish(c,CD_ERROR); return false; }
+    cd_snapshot_t next={.state=CD_READY,.safe=cd_audio_snapshot(c).safe};
+    int previous=-1;
+    for(unsigned track=hdr.cdth_trk0;track<=(unsigned)hdr.cdth_trk1+1;++track) {
+        struct cdrom_tocentry entry={.cdte_track=track>hdr.cdth_trk1?CDROM_LEADOUT:track,.cdte_format=CDROM_MSF};
+        if(atomic_load(&c->cancel) || ioctl(c->fd,CDROMREADTOCENTRY,&entry)<0) { publish(c,CD_ERROR); return false; }
+        int current=lba(&entry);
+        if(current<0) { publish(c,CD_ERROR); return false; }
+        if(previous>=0) {
+            unsigned i=track-hdr.cdth_trk0-1;
+            if(current<=previous) { publish(c,CD_ERROR); return false; }
+            c->end_lba[i]=current; next.durations[i]=(unsigned)(current-previous)/75;
+        }
+        if(track<=hdr.cdth_trk1) {
+            if(entry.cdte_ctrl&CDROM_DATA_TRACK) { publish(c,CD_ERROR); return false; }
+            c->start_lba[track-hdr.cdth_trk0]=current;
+            next.tracks[track-hdr.cdth_trk0]=track;
+        }
+        previous=current;
+    }
+    next.first=hdr.cdth_trk0; next.last=hdr.cdth_trk1;
+    next.count=hdr.cdth_trk1-hdr.cdth_trk0+1;
+    pthread_mutex_lock(&c->lock);
+    next.revision=c->snapshot.revision+1; c->snapshot=next;
+    pthread_mutex_unlock(&c->lock);
+    fprintf(stderr,"CD_TOC first=%u last=%u count=%u\n",next.first,next.last,next.count);
+    return true;
+}
+static bool cd_volume(cd_audio_t *c)
+{
+    unsigned percent=atomic_load(&c->volume);
+    unsigned raw=atomic_load(&c->muted)?0:(percent*18+50)/100;
+    if(raw>12) raw=12;
+    return mix(c,"Speaker Volume",2,(int)raw);
+}
+static bool route(cd_audio_t *c)
+{
+    if(!safe_audio()) return false;
+    if(!cd_pcm_open(c) || !cd_volume(c)) return false;
+    if(!pin(BOARD_AMP_POWER,1) || !wait_cancel(c,2000) ||
+       !pin(BOARD_AMP_FAULT,0) || !wait_cancel(c,1000) ||
+       !pin(BOARD_AMP_UNMUTE,1)) return false;
+    return true;
+}
+static void cleanup(cd_audio_t *c,bool opened)
+{
+    bool safe=safe_audio();
+    if((opened || c->sink || c->mixer) && !cd_pcm_close(c)) safe=false;
+    pthread_mutex_lock(&c->lock);
+    c->active=false; c->started=false; c->snapshot.safe=safe;
+    if(c->snapshot.state==CD_PLAYING || c->snapshot.state==CD_PAUSED) c->snapshot.state=CD_READY;
+    ++c->snapshot.revision;
+    pthread_mutex_unlock(&c->lock);
+    fprintf(stderr,"CD_CLEANUP safe=%u\n",safe);
+}
+static void order_prepare(cd_audio_t *c,unsigned count,unsigned first)
+{
+    c->order_pos=0;
+    if(!c->shuffle) {
+        c->order_count=count-first;
+        for(unsigned i=0;i<c->order_count;++i) c->order[i]=first+i;
+        return;
+    }
+    c->order_count=count;
+    for(unsigned i=0;i<count;++i) c->order[i]=i;
+    c->order[first]=c->order[0]; c->order[0]=first;
+    if(c->shuffle) {
+        uint32_t seed=ticks()|1;
+        for(unsigned i=count;i>2;--i) {
+            seed^=seed<<13; seed^=seed>>17; seed^=seed<<5;
+            unsigned j=1+seed%(i-1), temp=c->order[i-1];
+            c->order[i-1]=c->order[j]; c->order[j]=temp;
+        }
+    }
+}
+static void *worker(void *arg)
+{
+    cd_audio_t *c=arg; bool opened=false;
+    unsigned char data[CD_FRAMESIZE_RAW]; unsigned pending=0;
+    unsigned old_volume=101; bool old_mute=false;
+    c->fd=-1;
+    while(!atomic_load(&c->done)) {
+        cd_command_t command=CD_CMD_REFRESH; bool has=false;
+        pthread_mutex_lock(&c->lock);
+        if(c->command_pending) { command=c->command; c->command_pending=false; has=true; }
+        bool active=c->active, stopping=c->stopping;
+        pthread_mutex_unlock(&c->lock);
+        if(has) fprintf(stderr,"CD_ACTION command=%u\n",command);
+        if(stopping || atomic_load(&c->cancel)) {
+            cleanup(c,opened); opened=false; pending=0;
+            pthread_mutex_lock(&c->lock); c->stopping=false; c->selected=false; c->releasing=true; pthread_mutex_unlock(&c->lock);
+            atomic_store(&c->cancel,false);
+            continue;
+        }
+        if(has && command==CD_CMD_REFRESH) {
+            if(!toc(c)) {
+                if(c->fd>=0) { close(c->fd); c->fd=-1; }
+                (void)pin(BOARD_DVD_POWER,0);
+            }
+        } else if(has && command==CD_CMD_EJECT) {
+            publish(c,CD_EJECTING);
+            if(opened) { cleanup(c,true); opened=false; pending=0; }
+            if(c->fd>=0) (void)ioctl(c->fd,CDROM_LOCKDOOR,0);
+            if(c->fd>=0 && ioctl(c->fd,CDROMEJECT,0)==0) {
+                fprintf(stderr,"CD_EJECT ok=1\n"); publish(c,CD_ABSENT);
+            } else { fprintf(stderr,"CD_EJECT ok=0 errno=%d\n",errno); publish(c,CD_ERROR); }
+        } else if(has && command==CD_CMD_PAUSE && opened && !c->pause) {
+            if(!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink)) {
+                cleanup(c,true); opened=false;
+                pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
+            } else c->pause=true;
+        } else if(has && command==CD_CMD_RESUME && opened && c->pause) {
+            if(pcm_prepare(c->sink) || !pin(BOARD_AMP_UNMUTE,1)) {
+                cleanup(c,true); opened=false;
+                pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
+            } else c->pause=false;
+        }
+        else if(has && command==CD_CMD_REPEAT) { c->repeat=!c->repeat; publish(c,c->snapshot.state); }
+        else if(has && command==CD_CMD_SHUFFLE) {
+            c->shuffle=!c->shuffle;
+            cd_snapshot_t s=cd_audio_snapshot(c);
+            if(s.count && opened) order_prepare(c,s.count,c->cursor);
+            publish(c,c->snapshot.state);
+        }
+        else if(has && (command==CD_CMD_PREVIOUS || command==CD_CMD_NEXT ||
+                        command==CD_CMD_SEEK_BACK || command==CD_CMD_SEEK_FORWARD)) {
+            if(command==CD_CMD_PREVIOUS && c->order_pos) { --c->order_pos; c->cursor=c->order[c->order_pos]; c->sector=c->start_lba[c->cursor]; }
+            if(command==CD_CMD_NEXT && c->order_pos+1<c->order_count) { ++c->order_pos; c->cursor=c->order[c->order_pos]; c->sector=c->start_lba[c->cursor]; }
+            if(command==CD_CMD_SEEK_BACK) { unsigned lower=(unsigned)c->start_lba[c->cursor]; c->sector=c->sector<lower+750?lower:c->sector-750; }
+            if(command==CD_CMD_SEEK_FORWARD) { unsigned upper=(unsigned)c->end_lba[c->cursor]-1; c->sector=c->sector+750>upper?upper:c->sector+750; }
+            if(opened && (!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink) ||
+                          pcm_prepare(c->sink) || (!c->pause && !pin(BOARD_AMP_UNMUTE,1)))) {
+                cleanup(c,true); opened=false;
+                pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
+            }
+            pending=0;
+        }
+        if(active && !opened) {
+            cd_snapshot_t s=cd_audio_snapshot(c);
+            if(s.state!=CD_READY && !toc(c)) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
+            s=cd_audio_snapshot(c);
+            if(c->item>=s.count) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
+            order_prepare(c,s.count,c->item);
+            c->cursor=c->item; c->sector=c->start_lba[c->cursor];
+            if(!route(c)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+            opened=true;
+            pthread_mutex_lock(&c->lock); c->started=true; pthread_mutex_unlock(&c->lock);
+            fprintf(stderr,"CD_PLAY track=%u start_lba=%u format=44100/S16_LE/stereo attenuation_db=-12 output=internal\n",
+                s.tracks[c->cursor],c->sector);
+            publish(c,CD_PLAYING);
+        }
+        if(opened) {
+            if(c->pause) { if(c->snapshot.state!=CD_PAUSED) publish(c,CD_PAUSED); sleep_ms(20); continue; }
+            cd_snapshot_t s=cd_audio_snapshot(c);
+            if(s.state==CD_PAUSED) publish(c,CD_PLAYING);
+            unsigned volume=atomic_load(&c->volume); bool muted=atomic_load(&c->muted);
+            if(volume!=old_volume || muted!=old_mute) {
+                if(!cd_volume(c)) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+                old_volume=volume; old_mute=muted;
+            }
+            if(c->sector>=(unsigned)c->end_lba[c->cursor]) {
+                if(c->repeat) {
+                    fprintf(stderr,"CD_REPEAT track=%u\n",s.tracks[c->cursor]);
+                    c->sector=c->start_lba[c->cursor];
+                } else if(c->order_pos+1<c->order_count) c->cursor=c->order[++c->order_pos];
+                else {
+                    (void)wait_cancel(c,80); /* Four 588-frame periods hold at most 53 ms. */
+                    fprintf(stderr,"CD_END repeat=0\n"); cleanup(c,true); opened=false;
+                    pthread_mutex_lock(&c->lock); c->ended=true; pthread_mutex_unlock(&c->lock);
+                    continue;
+                }
+                if(!c->repeat) c->sector=c->start_lba[c->cursor];
+            }
+            if(!pending) {
+                struct cdrom_read_audio read={.addr_format=CDROM_LBA,.nframes=1,.buf=data}; read.addr.lba=c->sector;
+                if(ioctl(c->fd,CDROMREADAUDIO,&read)<0) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+                for(unsigned i=0;i<sizeof(data);i+=2) {
+                    int16_t sample=(int16_t)((uint16_t)data[i]|((uint16_t)data[i+1]<<8));
+                    sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
+                }
+                pending=588;
+            }
+            int n=pcm_writei(c->sink,data+(588-pending)*4,pending);
+            if(n<0 || (unsigned)n>pending) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+            pending-=(unsigned)n;
+            if(!pending) {
+                ++c->sector;
+                pthread_mutex_lock(&c->lock);
+                c->snapshot.track=s.tracks[c->cursor]; c->snapshot.duration=s.durations[c->cursor];
+                c->snapshot.elapsed=(unsigned)(c->sector-c->start_lba[c->cursor])/75;
+                c->snapshot.repeat=c->repeat; c->snapshot.shuffle=c->shuffle;
+                if(!(c->sector%75)) ++c->snapshot.revision;
+                pthread_mutex_unlock(&c->lock);
+            } else sleep_ms(2);
+        } else sleep_ms(20);
+    }
+    if(opened) cleanup(c,true);
+    if(c->fd>=0) close(c->fd);
+    bool dvd_safe=pin(BOARD_DVD_POWER,0);
+    pthread_mutex_lock(&c->lock);
+    if(!dvd_safe) c->snapshot.safe=false;
+    pthread_mutex_unlock(&c->lock);
+    return NULL;
+}
+static bool start(void *ctx,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
+{
+    cd_audio_t *c=ctx;
+    if(source!=RADIO_CD) return c->upstream.start(c->upstream.context,source,item,request,now);
+    pthread_mutex_lock(&c->lock);
+    bool ok=c->running && c->snapshot.safe && !c->selected && !c->active;
+    if(ok) { c->selected=true; c->active=true; c->stopping=false; c->started=false;
+        c->ended=false; c->failed=false; c->item=item; c->request=request; c->pause=false;
+        c->snapshot.track=0; c->snapshot.elapsed=0; c->snapshot.duration=0;
+        ++c->snapshot.revision; }
+    pthread_mutex_unlock(&c->lock); return ok;
+}
+static bool stop(void *ctx,uint32_t request)
+{
+    cd_audio_t *c=ctx;
+    pthread_mutex_lock(&c->lock);
+    bool selected=c->selected;
+    if(selected) { c->request=request; c->stopping=true; atomic_store(&c->cancel,true); }
+    pthread_mutex_unlock(&c->lock);
+    if(selected) (void)board_request(BOARD_AMP_UNMUTE,0);
+    return selected?false:c->upstream.stop(c->upstream.context,request);
+}
+static bool poll(void *ctx,uint32_t now,audio_result_t *result)
+{
+    cd_audio_t *c=ctx; bool selected,stopping,releasing,started,ended,failed,safe;
+    uint32_t request;
+    pthread_mutex_lock(&c->lock);
+    selected=c->selected; stopping=c->stopping; releasing=c->releasing; started=c->started;
+    ended=c->ended; failed=c->failed; safe=c->snapshot.safe; request=c->request;
+    if(started) c->started=false;
+    if(ended) c->ended=false;
+    if(failed) c->failed=false;
+    if(releasing && !stopping) c->releasing=false;
+    pthread_mutex_unlock(&c->lock);
+    if(releasing && !stopping) { *result=(audio_result_t){request,safe?AUDIO_RELEASED:AUDIO_FAILED}; return true; }
+    if(!selected && !stopping) return c->upstream.poll(c->upstream.context,now,result);
+    if(stopping) return false;
+    if(ended || failed || started) {
+        *result=(audio_result_t){request,failed?AUDIO_FAILED:ended?AUDIO_ENDED:AUDIO_STARTED}; return true;
+    }
+    return false;
+}
+static unsigned frequency(void *ctx)
+{ cd_audio_t *c=ctx; return c->upstream.fm_frequency?c->upstream.fm_frequency(c->upstream.context):0; }
+audio_port_t cd_audio_port(cd_audio_t *c,audio_port_t upstream)
+{
+    memset(c,0,sizeof(*c)); c->upstream=upstream; c->fd=-1;
+    pthread_mutex_init(&c->lock,NULL); atomic_init(&c->cancel,false); atomic_init(&c->done,false);
+    atomic_init(&c->volume,33); atomic_init(&c->muted,false);
+    c->snapshot.state=CD_IDLE; c->snapshot.safe=true;
+    if(pthread_create(&c->thread,NULL,worker,c)==0) c->running=true;
+    audio_port_t port=upstream; port.context=c; port.start=start; port.stop=stop; port.poll=poll;
+    port.fm_frequency=frequency; port.cd_start_timeout_ms=30000; port.cd_release_timeout_ms=12000;
+    return port;
+}
+bool cd_audio_command(cd_audio_t *c,cd_command_t command)
+{
+    pthread_mutex_lock(&c->lock);
+    bool ok=c->running && c->snapshot.safe &&
+        (!c->command_pending || command==CD_CMD_EJECT) &&
+        (command!=CD_CMD_EJECT || !c->active || c->stopping) &&
+        (command!=CD_CMD_REFRESH || !c->active);
+    if(ok) { c->command=command; c->command_pending=true; }
+    pthread_mutex_unlock(&c->lock); return ok;
+}
+cd_snapshot_t cd_audio_snapshot(cd_audio_t *c)
+{ pthread_mutex_lock(&c->lock); cd_snapshot_t s=c->snapshot; pthread_mutex_unlock(&c->lock); return s; }
+void cd_audio_controls(cd_audio_t *c,unsigned volume,bool muted)
+{ atomic_store(&c->volume,volume>100?100:volume); atomic_store(&c->muted,muted); }
+bool cd_audio_close(cd_audio_t *c)
+{
+    if(c->running) {
+        atomic_store(&c->cancel,true); atomic_store(&c->done,true);
+        struct timespec deadline; clock_gettime(CLOCK_REALTIME,&deadline); deadline.tv_sec+=5;
+        if(pthread_timedjoin_np(c->thread,NULL,&deadline)) {
+            (void)safe_audio(); (void)pin(BOARD_DVD_POWER,0);
+            pthread_detach(c->thread);
+            fprintf(stderr,"CD_CLOSE_TIMEOUT safe_gpio_attempted=1\n");
+            return false;
+        }
+    }
+    bool safe=cd_audio_snapshot(c).safe;
+    pthread_mutex_destroy(&c->lock); return safe;
+}

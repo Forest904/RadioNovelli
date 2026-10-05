@@ -509,11 +509,72 @@ static int fault_test(simulator_t *s, const char *directory)
     puts("FAULT_TEST_PASS: navigation responsive, restart blocked, fault retained");
     return 0;
 }
+typedef struct { cd_snapshot_t snapshot; cd_command_t last; unsigned commands; } cd_fixture_t;
+static bool cd_fixture_command(void *context,cd_command_t command)
+{
+    cd_fixture_t *f=context; f->last=command; ++f->commands;
+    if(command==CD_CMD_EJECT) { f->snapshot.state=CD_ABSENT; f->snapshot.count=0; }
+    else if(command==CD_CMD_PAUSE) f->snapshot.state=CD_PAUSED;
+    else if(command==CD_CMD_RESUME) f->snapshot.state=CD_PLAYING;
+    else if(command==CD_CMD_REPEAT) f->snapshot.repeat=!f->snapshot.repeat;
+    else if(command==CD_CMD_SHUFFLE) f->snapshot.shuffle=!f->snapshot.shuffle;
+    ++f->snapshot.revision; return true;
+}
+static cd_snapshot_t cd_fixture_snapshot(void *context)
+{ return ((cd_fixture_t *)context)->snapshot; }
+static int cd_test(simulator_t *s,const char *directory)
+{
+    /* The device keeps the Web catalog attached while displaying CD controls. */
+    s->view.web=&s->web;
+    bool web_selected=s->web.has_selection;
+    unsigned web_index=s->web.selected;
+    cd_fixture_t fixture={.snapshot={.state=CD_READY,.first=1,.last=10,.count=10,.safe=true,.revision=1}};
+    for(unsigned i=0;i<10;++i) { fixture.snapshot.tracks[i]=i+1; fixture.snapshot.durations[i]=155+i*10; }
+    s->view.cd=(cd_view_port_t){&fixture,cd_fixture_command,cd_fixture_snapshot};
+    s->view.dirty=true; pump(s,100);
+    if(s->mock.starts || !labels_fit(s->view.screen)) return 2;
+    click(s,650,348); /* Home -> CD: browsing must stay silent. */
+    if(s->view.page!=PAGE_MUSIC || s->view.music_tab!=RADIO_CD || s->mock.starts) return 2;
+    if(!labels_fit(s->view.screen) || !capture(s,directory,"u16-cd-toc")) return 2;
+    if(!s->view.cd_list || lv_obj_get_child_count(s->view.cd_list)!=10) return 2;
+    lv_obj_scroll_to_y(s->view.cd_list,270,LV_ANIM_OFF); pump(s,50);
+    if(lv_obj_get_scroll_y(s->view.cd_list)<200) return 2;
+    s->view.dirty=true; pump(s,80);
+    if(lv_obj_get_scroll_y(s->view.cd_list)<200) return 2;
+    lv_obj_scroll_to_y(s->view.cd_list,0,LV_ANIM_OFF); pump(s,50);
+    click(s,80,198); pump(s,250);
+    if(s->player.source!=RADIO_CD || s->player.item!=0 || s->player.status!=PLAYER_PLAYING) return 2;
+    fixture.snapshot.state=CD_PLAYING; ++fixture.snapshot.revision; pump(s,40);
+    unsigned pause_before=fixture.commands;
+    click(s,620,235); if(fixture.commands!=pause_before+1 || fixture.last!=CD_CMD_PAUSE) return 2;
+    click(s,620,235); if(fixture.last!=CD_CMD_RESUME) return 2;
+    unsigned before=fixture.commands;
+    pointer_event(s,SDL_MOUSEBUTTONDOWN,620,235); pump(s,35);
+    SDL_Event drift={0}; drift.type=SDL_MOUSEMOTION; drift.motion.windowID=s->window_id;
+    drift.motion.state=SDL_BUTTON_LMASK; drift.motion.x=641; drift.motion.y=229;
+    SDL_PushEvent(&drift); pump(s,35);
+    pointer_event(s,SDL_MOUSEBUTTONUP,641,229); pump(s,35);
+    if(fixture.commands!=before+1 || fixture.last!=CD_CMD_PAUSE) return 2;
+    click(s,620,235); if(fixture.last!=CD_CMD_RESUME) return 2;
+    click(s,620,295); if(fixture.last!=CD_CMD_PREVIOUS) return 2;
+    click(s,720,295); if(fixture.last!=CD_CMD_SEEK_BACK) return 2;
+    click(s,820,295); if(fixture.last!=CD_CMD_SEEK_FORWARD) return 2;
+    click(s,920,295); if(fixture.last!=CD_CMD_NEXT) return 2;
+    click(s,620,355); if(fixture.last!=CD_CMD_REPEAT || !fixture.snapshot.repeat) return 2;
+    click(s,820,355); if(fixture.last!=CD_CMD_SHUFFLE || !fixture.snapshot.shuffle) return 2;
+    if(!labels_fit(s->view.screen) || !capture(s,directory,"u17-cd-controls")) return 2;
+    click(s,882,235); if(fixture.last!=CD_CMD_EJECT || fixture.snapshot.state!=CD_ABSENT) return 2;
+    pump(s,200); if(!labels_fit(s->view.screen) || !capture(s,directory,"u16-cd-absent")) return 2;
+    if(s->web.has_selection!=web_selected || s->web.selected!=web_index) return 2;
+    puts("CD_UI_TEST_PASS: TOC, selection, pause/resume, track, seek, repeat, shuffle, eject, no autoplay");
+    return 0;
+}
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
     bool fault_testing=argc==3 && strcmp(argv[1],"--fault-test")==0;
-    if(argc!=1 && !testing && !fault_testing) {
+    bool cd_testing=argc==3 && strcmp(argv[1],"--cd-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -534,7 +595,7 @@ int main(int argc, char **argv)
     controls_init(&sim.controls);
     radio_view_init(&sim.view,&sim.player,&sim.controls,mock_catalog());
     web_catalog_open(&sim.web,getenv("RADIO_WEB_CATALOG"));
-    if(!testing && !fault_testing) { sim.view.web=&sim.web; sim.view.dirty=true; }
+    if(!testing && !fault_testing && !cd_testing) { sim.view.web=&sim.web; sim.view.dirty=true; }
     input_init(&sim.input,radio_view_input,&sim.view);
     if(!sdl_controls_init(&sim.keys,&sim.input)) { fprintf(stderr,"SDL input mutex failed\n"); return 1; }
     SDL_SetEventFilter(event_filter,&sim);
@@ -543,6 +604,7 @@ int main(int argc, char **argv)
     int result=0;
     if(testing) result=self_test(&sim,argv[2]);
     else if(fault_testing) result=fault_test(&sim,argv[2]);
+    else if(cd_testing) result=cd_test(&sim,argv[2]);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
     SDL_SetEventFilter(NULL,NULL);

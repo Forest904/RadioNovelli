@@ -1530,6 +1530,269 @@ uno Stop FM senza ACK con la nuova release, verificando potenza tuner off,
 UART chiusa, avvio Web e arresto app pulito. Non si promuovono altre
 coppie sorgente/uscita, Ogg/Vorbis/Opus o U25.
 
+### U16 e U17: bundle CD applicativo
+
+**Stato finale: U16 e U17 concluse per v1 (6 ottobre 2026).** L'utente
+conferma che tutti i punti del collaudo sono gia stati verificati con esito
+positivo anche in un'altra chat e richiede di registrarne la chiusura.
+Sono quindi accettati come superati: TOC e durate, selezione e scorrimento
+tracce, ascolto CD sugli speaker interni, Stop, Pausa/Riprendi,
+Precedente/Successiva, Seek nei due versi, Repeat della traccia corrente,
+Casuale, fine disco ed Espelli con stato disco assente.
+
+La chiusura funzionale si basa sulla conferma esplicita dell'utente;
+le sezioni successive conservano la cronologia delle prove e dei gate
+allora aperti, superati da questa conferma finale. Ultima release
+identificata in questa sessione:
+`070711b23d6560849309976191a96cdf1438b8a967c6d11d55f00a974b3b0312`.
+Su questa release sono osservati localmente i comandi Pausa/Riprendi e
+Precedente/Successiva correttamente instradati, oltre a 25/25 CTest,
+update con hash riletto, rollback disponibile, p10 `ro` e `tainted=0`.
+I transcript e l'hash delle ulteriori prove nell'altra chat non sono
+stati acquisiti qui: non si attribuisce loro una nuova cattura locale.
+Il cleanup sicuro e documentato nelle prove precedenti; non e stata
+eseguita una nuova verifica finale hardware per questo aggiornamento
+documentale. Nessuna estensione della qualifica a uscite diverse dagli
+speaker interni. Confidenza alta nella correzione del dispatch osservata
+live; completamento degli altri test attestato dall'utente.
+
+U16 e U17 condividono una sola release dell'app, ma hanno gate separati.
+Il codice ora offre in Musica una lista TOC con numero e durata, selezione
+traccia e player CD-DA sugli speaker interni; stato disco assente,
+rilettura automatica e Stop appartengono a U16. Pausa/ripresa, traccia precedente e
+successiva, seek a passi di 10 s, repeat della traccia corrente, shuffle senza duplicati
+nello stesso ciclo, fine disco ed eject appartengono a U17. Aprire Musica
+non avvia audio. Il cambio sorgente usa il proprietario unico del player;
+non abilita nuove uscite.
+
+Il worker CD mantiene TOC, ioctl e PCM fuori dal ciclo touch. Alimenta J8
+solo quando richiesto, usa `CDROMREADAUDIO` per 2352 byte/settore senza
+byte swap, TinyALSA a 44,1 kHz S16_LE stereo con 588 frame per periodo,
+attenuazione digitale di 12 dB e volume iniziale 6/31; il volume e limitato
+al massimo 12/31 gia provato con la manopola. Route DAC e sequenza
+power/fault/unmute seguono la prova CD congelata; Stop applica mute subito
+e il cleanup inverso nel worker. Il player impone 30 s all'avvio e 12 s
+al rilascio CD. L'attesa del device e limitata a 10 s e quella per lo
+spin-up a 10 s; una ioctl CD-ROM gia entrata nel kernel non e annullabile
+sincronamente. In quel caso il player passa a fault, blocca altre partenze,
+e l'uscita dell'app tenta il ripristino GPIO con join limitato a 5 s.
+
+**Verifiche offline:** build host con 25 CTest passati, incluso contratto CD
+con supporto assente, TOC sintetica, 12 settori CD-DA e controllo dei byte
+attenuati, pausa/ripresa, seek, fine disco, rilascio ed eject; test UI simulato con selezione,
+controlli e schermate TOC/disco assente. Build ARM statica e `--version`
+via QEMU riusciti. Il binario stripped candidato ha SHA-256
+`6ba0cbc1e61bcd459c21782110704d7259ec1c7617a858006021ade167a851b3`
+ed e conservato in `firmware/ui-prototype/evidence-u16-u17/` con build,
+test e screenshot. Il test PC non dimostra tempi reali del drive, audio
+acustico, touch fisico, eject meccanico o cleanup sulla radio.
+
+**Gate live U16 ancora aperto:** identificare la release U15 in p10 `ro`,
+unico boardctl, GPIO sicuri e `tainted=0`; installare solo l'app con hash
+verificato e rollback; vedere TOC e stato assente, selezionare una traccia,
+udire musica dagli speaker, Stop e cleanup. **Gate live U17 ancora aperto:**
+provare ciascun controllo, limite traccia, fine disco, eject e reinserimento
+nella stessa release, con risposta touch e cleanup. I controlli mirati FM,
+Wi-Fi/catalogo e Web restano separati da una nuova qualifica completa.
+
+Primo tentativo di preflight COM8: la porta era presente e non risultava
+occupata, ma la cattura non ha ricevuto prompt Linux ne risposte verificabili
+ai comandi read-only. Non si deduce da questo se la radio fosse spenta o se
+la seriale non rispondesse. Nessun trasferimento, update, mount o prova
+acustica e stato eseguito; Plink e stato chiuso e COM8 liberata. Cattura
+e manifesto SHA-256: `firmware/evidence/serial/u16-u17-live/`. Confidenza
+alta nella build e nei contratti PC, nulla per U16/U17 sulla release live.
+Il discriminante piu semplice e un avvio normale osservato su COM8, poi
+preflight U15/p10/GPIO prima di inviare l'unico binario U16+U17.
+
+Il successivo cold boot automatico e stato catturato su COM8: Linux
+`6.18.52-radionovelli-ram6-time32`, app U15 con SHA-256
+`baecf196c8e1a9447375a4bf6634a249b171dbb715ba885f17a3f91173fdff13`,
+p10 `ro`, boardctl unico e `tainted=0`. La scansione FM silenziosa rendeva
+`dab_power=1` ma l'amplificatore era sicuro; `radio4g-app stop` ha chiuso
+con codice 0, `FM_SCAN_CLEANUP safe=1` e `UI_AUDIO_CLEANUP release_confirmed=1`,
+quindi `dab_power=0`. La sola app U16+U17 e stata inviata in `/tmp` via
+XMODEM con hash target uguale al candidato, poi `radio4g-app update` ha
+restituito 0. Current e `6ba0cbc1...67a851b3`, previous e la U15
+`baecf196...fdff13`, p10 ancora `ro`. `start` ha riportato
+`UI_READY U16+U17 ... autoplay=off`, catalogo 1617/2, `tainted=0`.
+
+**U16 live sulla prima release:** il TOC ha letto 10 tracce (`1..10`);
+l'utente ha visto numeri e durate, udito musica corretta dagli speaker,
+confermato touch e Stop. L'eject ha prodotto `CD_EJECT ok=1` e stato
+disco assente; l'utente conferma il funzionamento delle altre azioni U16.
+Stop app finale 0, 183 report touch, 48 press/release, cleanup audio e Wi-Fi
+confermati, p10 `ro` e `tainted=0`. Confidenza alta per il percorso U16
+provato. Restava un difetto UI: l'elenco aveva pagine da quattro tracce
+anziche scorrimento verticale desiderato; U16 verra chiusa solo dopo la
+verifica sul pannello della correzione.
+
+**U17 live sulla prima release:** sono comparsi comandi seek, next,
+repeat/shuffle ed eject nel log, con player e touch reattivi; l'utente
+conferma musica e controlli generalmente funzionanti. Repeat pero
+ripeteva il disco a fine elenco, mentre l'utente chiede la traccia
+corrente. La correzione cambia il limite della traccia e mostra
+`Ripeti 1`/`Ripeti 1 ON`, con chiarimento sul display. I test PC
+verificano il riavvio della stessa traccia e lo scorrimento verticale
+con 10 elementi. Fine traccia con Repeat, shuffle e fine disco restano
+da qualificare acusticamente live, quindi U17 non e chiusa.
+
+La correzione e stata costruita come solo binario app, 25/25 CTest PC e
+build ARM/QEMU riusciti. SHA-256 della release corretta:
+`5467086aa01e545ba40639e3ce23814a17c81001a2326c51f99da3985ecd81ea`.
+Preflight dopo Stop della prima release: p10 `ro`, un boardctl, amp, speaker,
+DVD e tuner spenti, `tainted=0`. La stessa cattura COM8 ha trasferito il
+binario corretto in `/tmp` con hash target uguale; `radio4g-app update`
+ha restituito 0, current riletto uguale, `previous` ora punta a
+`6ba0cbc1...67a851b3`, p10 tornata `ro`. `start` ha riportato
+`UI_READY U16+U17 ... autoplay=off`, `tainted=0`. Sulla release corretta
+l'utente ha percorso verticalmente la lista fino alle tracce basse,
+selezionato una traccia e confermato ascolto corretto; non ci sono piu
+pagine ne pulsante Rileggi. Il log registra `CD_PLAY track=8` e cicli touch
+reattivi (massimo osservato 52 ms). **U16 chiusa** sul percorso CD verso
+speaker interni: TOC/durate, selezione, ascolto, Stop, disco assente e
+scorrimento sono verificati live, con cleanup sicuro osservato sulla prima
+release dello stesso bundle.
+
+Per U17, il log della release corretta registra due `CD_REPEAT track=6` e
+l'utente conferma di aver udito ripartire la stessa traccia. La prima
+conferma della fine disco non coincideva con la telemetria, ancora sulla
+traccia 6 con Repeat attivo. Ripetuta la prova in modo mirato, l'utente ha
+letto 10 sul player e udito il fermo a fine disco; il log registra
+`CD_PLAY track=10`, Seek +, `CD_END repeat=0` e `CD_CLEANUP safe=1`.
+Pausa/ripresa, precedente/successiva, seek, shuffle ed eject sono stati
+esercitati nella prima release, con conferma generale dell'utente per
+audio e controlli; l'utente conferma in particolare che Casuale ha scelto
+una traccia diversa e che l'audio l'ha seguita. Repeat traccia corrente e
+fine disco sono stati qualificati sulla correzione. Stop app finale sulla correzione: codice 0,
+`UI_AUDIO_CLEANUP release_confirmed=1`, `UI_WIFI_CLEANUP release_confirmed=1`,
+323 report touch, 75 press/release, `CD_CLEANUP safe=1`, p10 `ro`, un solo
+boardctl, GPIO amp/speaker/DVD/T4B sicuri e `tainted=0`. **U17 resta aperta**
+finche pausa/ripresa, precedente/successiva ed eject sono riconfermati
+sulla release corretta: la prova specifica di questi comandi era sulla
+prima versione del bundle. Confidenza alta per Repeat,
+fine disco ed eject, media per shuffle (selezione e ascolto live di una
+traccia diversa, ma nessuna sequenza casuale completa ascoltata). Il prossimo test
+discriminante per shuffle e ascoltare un ciclo completo verificando che
+ogni traccia compaia una sola volta.
+
+L'app corretta e stata riavviata in Home: current verificato
+`5467086aa01e545ba40639e3ce23814a17c81001a2326c51f99da3985ecd81ea`,
+previous `6ba0cbc1e61bcd459c21782110704d7259ec1c7617a858006021ade167a851b3`,
+`UI_READY ... autoplay=off`, player 0, catalogo 1617 Italia/2 Roma,
+FM scan silenzioso con candidate unverified, p10 `ro`, `tainted=0`.
+Questi sono controlli mirati; non ripetono la qualifica acustica FM/Web
+o di connessione Wi-Fi. La correzione ha richiesto una seconda build ARM
+e un secondo update app nella stessa sessione COM8, dopo il difetto di
+scorrimento e Repeat trovato durante la prima prova live.
+La cattura unica della sessione e chiusa e archiviata in
+`firmware/evidence/serial/u16-u17-boot/` con `MANIFEST.sha256`; i binari,
+test PC, build ARM e schermate sono in
+`firmware/ui-prototype/evidence-u16-u17/` con manifesto SHA-256 aggiornato.
+Il campo `phase` nel `session.json` proviene da una stringa statica del
+tool seriale e menziona U26/U28a: non descrive le operazioni di questa
+sessione U16/U17; valgono comandi, log e hash acquisiti.
+
+**Ripresa diagnostica U17, gate aperto.** Alla verifica finale sulla release
+`5467086a...ecd81ea`, l'utente ha riferito che Pausa e i tasti estremi
+precedente/successiva non funzionavano durante musica udibile con pulsanti
+attivi. Una nuova cattura COM8, dopo aver verificato che la precedente era
+chiusa, ha osservato player 2, tocchi in aumento, ma nessun `CD_ACTION`
+per questi tre comandi; Seek + continuava a produrre `CD_ACTION command=5`.
+La lettura indipendente di `/dev/input/event2` ha registrato una pressione
+su Pausa da x653,y235 fino a x674,y228 prima del rilascio: il tocco cade
+nel rettangolo previsto dal codice, con deriva di 21 pixel. Questa e
+evidenza di mancata consegna al callback, non prova da sola la causa LVGL.
+
+Una correzione circoscritta ha collegato Pausa/Riprendi, precedente,
+successiva, seek, Repeat, Casuale ed Espelli a `LV_EVENT_PRESSED`, lasciando
+le righe TOC a `LV_EVENT_CLICKED` per lo scorrimento. Build ARM/QEMU e 25/25
+CTest PC riusciti; il test UI mirato simula anche una deriva di 21 pixel e
+passa. Binario stripped `f36a8d4ad51a37624a05916bb44966b220fd20a3906902d7603fcf656ea1055e`.
+Dopo Stop e preflight sicuro, il binario e stato trasferito via XMODEM
+con hash target uguale e installato con `radio4g-app update` RC 0, solo
+app. Current riletto `f36a8d4a...ea1055e`, previous
+`5467086a...ecd81ea`, p10 `ro`, un boardctl, `tainted=0`.
+
+**Esito live della correzione touch:** l'utente conferma che Espelli e
+Stop funzionano, ma Pausa e precedente/successiva ancora no. Il log
+mostra `CD_ACTION command=5` e `command=4` (seek), `command=8` con
+`CD_EJECT ok=1`, ma nessun comando 0/1/2/3 per Pausa/Riprendi o
+precedente/successiva. Un secondo tentativo di eject a disco gia assente
+ha prodotto `CD_EJECT ok=0 errno=6`; non usare questo errore come prova
+di guasto dell'espulsione iniziale. Il difetto non e risolto e non e
+lecito chiudere U17. Il prossimo test discriminante e registrare in modo
+mirato l'oggetto restituito da `lv_indev_search_obj` per le coordinate
+dei tre pulsanti, le sue coordinate e lo stato `LV_STATE_DISABLED`, poi
+confrontarlo col callback ricevuto. Un'aggiunta diagnostica a
+`linux_main.c` e stata preparata ma non costruita/installata ed e stata
+rimossa dal working tree prima dell'handoff.
+
+Dopo la prova la app e stata fermata con RC 0: `CD_CLEANUP safe=1`,
+`UI_AUDIO_CLEANUP release_confirmed=1`, `UI_WIFI_CLEANUP release_confirmed=1`,
+26 report touch/13 press-release, GPIO amp/speaker/DVD/T4B sicuri. E stata
+riavviata in Home senza autoplay: catalogo 1617 Italia/2 Roma, p10 `ro`,
+`tainted=0`. La seconda cattura e in
+`firmware/evidence/serial/u16-u17-controls/` con manifesto SHA-256; il
+binario touchfix e il test PC mirato sono in
+`firmware/ui-prototype/evidence-u16-u17/`.
+
+**Diagnostica oggetto/dispatch U17:** preflight COM8 conferma current
+`f36a8d4a...ea1055e`, previous `5467086a...ecd81ea`, p10 `ro`, un boardctl,
+GPIO sicuri e `tainted=0`. La build diagnostica app-only
+`d2da3575be661eff6625bc2050bb8daa465606c7c2fafe5b2f212a980de15398`
+registra alle transizioni touch l'oggetto di `lv_indev_search_obj`, coordinate,
+rettangolo, label e disabled; il callback registra action, player, stato CD
+e appartenenza all'intervallo righe Web. Non modifica il dispatch.
+Stop/cleanup, trasferimento XMODEM, update e start riusciti; hash current
+riletto, previous `f36a8d4a...ea1055e`, p10 `ro`, `tainted=0`, Home senza
+autoplay e catalogo 1617/2. Cattura: `firmware/evidence/serial/u17-hit-test/`.
+
+Sul PC, collegando anche nel test CD il catalogo Web come sul target,
+Pausa arriva al callback con `action=320`, `disabled=0`, `player=2`,
+`web_row=1` e produce `WEB_SELECTED`: gli ID 320..323 coincidono con le
+ultime quattro righe Web (300..323). Il vecchio test CD lasciava `view.web`
+nullo. Il test ora riproduce il difetto; gli altri 24 CTest passano,
+build ARM e avvio `--version` QEMU riusciti. Log di riproduzione in
+`firmware/ui-prototype/evidence-u16-u17/hitdiag-cd-reproduction.log`.
+**Conferma live sulla diagnostica:** musica udibile riferita dall'utente,
+Pausa e tracce ancora inefficaci. Pausa a (668,233) colpisce il pulsante
+`0x16aefd8`, rettangolo (604,210)-(721,257); Successiva a (936,284) colpisce
+`0x16b6460`, (892,270)-(983,317); Precedente a (644,293) colpisce
+`0x16afb98`, (604,270)-(691,317). Tutti hanno `disabled=0`; il callback
+riceve rispettivamente action 320/323/322 con `player=2`, `cd=4` e
+`web_row=1`, seguito da `WEB_SELECTED`, senza `CD_ACTION` corrispondente.
+Quindi la consegna touch funziona: l'assenza di `CD_ACTION` nelle prove
+precedenti non dimostrava l'assenza del callback. Confidenza alta nella
+collisione degli ID CD/Web; deriva del dito esclusa come spiegazione di
+questi tre tocchi. Stop utente ha dato `CD_CLEANUP safe=1`; Stop app RC 0,
+cleanup audio/Wi-Fi confermati, GPIO sicuri, p10 `ro`, `tainted=0`.
+
+Correzione circoscritta: gli ID dei controlli CD iniziano dopo l'intervallo
+righe Web e quelli delle righe CD seguono i controlli, senza sovrapposizioni.
+Il test mantiene il catalogo Web collegato, verifica la consegna di Pausa
+e che i comandi CD non cambino la selezione Web. La diagnostica generica
+touch e rimossa dalla candidata, conservata nei sorgenti locali `hitdiag-*`;
+resta il log mirato del dispatch CD. Nessuna modifica ai worker audio,
+Linux, kernel, DTB, bootloader o altre partizioni. U17 resta aperta fino
+alla riqualifica live completa sulla stessa release corretta.
+
+La candidata corretta ha superato 25/25 CTest, build ARM e `--version`
+QEMU. SHA-256 `070711b23d6560849309976191a96cdf1438b8a967c6d11d55f00a974b3b0312`.
+Trasferita via XMODEM compressa in `/tmp`, verificata anche dopo
+decompressione, installata con update RC 0 e hash current riletto uguale.
+Previous `d2da3575...de15398`, start RC 0, p10 `ro`, `tainted=0`.
+La prova touch/ascolto di Pausa/Riprendi, Next/Previous e Seek e richiesta
+all'utente; Repeat, Casuale, fine disco ed Espelli devono seguire sulla
+medesima release, con cleanup finale prima della chiusura U17.
+
+Prima prova sulla `070711b2...b3b0312`: l'utente conferma funzionamento
+corretto di display e musica. Il log registra Pausa `command=0`, stato 5,
+Riprendi `command=1`, stato 4, Next `command=3` e Previous `command=2`,
+tutti con `web_row=0`. Il difetto di dispatch e risolto live. Seek/Stop
+non compaiono ancora nel segmento letto e sono richiesti esplicitamente
+insieme ai gate restanti; la conferma generale non chiude da sola U17.
+
 ### U08 completata: tastiera e password
 
 Modello di validazione indipendente da LVGL e componente modale

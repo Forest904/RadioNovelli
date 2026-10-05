@@ -8,6 +8,8 @@
 #include "ui/carousel.h"
 #include "core/wifi.h"
 #include "services/web_catalog.h"
+#include "platform/cd_audio.h"
+typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
 typedef struct {
     player_t *player;
@@ -28,6 +30,10 @@ typedef struct {
     bool wifi_forget_confirm;
     lv_obj_t *wifi_list;
     web_catalog_t *web;
+    cd_view_port_t cd;
+    cd_snapshot_t cd_status;
+    lv_obj_t *cd_list;
+    int32_t cd_scroll;
     bool web_real;
     bool web_roma;
     unsigned web_page[2];

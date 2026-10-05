@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 static const char *const names[]={"amp_power","amp_fault","amp_unmute",
-    "speaker_l","speaker_r","dab_enable","dab_power","dab_reset_n"};
+    "speaker_l","speaker_r","dab_enable","dab_power","dab_reset_n","dvd_power"};
 bool board_observe(const char *snapshot,board_control_t control,unsigned *value)
 {
     if(control<0 || control>=BOARD_CONTROL_COUNT || !snapshot || !value) return false;
