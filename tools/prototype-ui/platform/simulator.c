@@ -458,6 +458,31 @@ static int self_test(simulator_t *s, const char *directory)
     absent.status=WEB_EMPTY; s->view.dirty=true; pump(s,40);
     CHECK(!s->view.web_list && capture(s,directory,"u14-empty"));
     s->view.web=&s->web; s->view.dirty=true; pump(s,40);
+    /* U15 presentation uses the same page; only the audio adapter is mocked. */
+    player_stop(&s->player,lv_tick_get()); pump(s,400);
+    s->mock.release_delay=100;
+    web_station_t station={.id="test",.name="Radio Rock Roma",.url="http://127.0.0.1/live",.codec="MP3"};
+    web_catalog_t fixture={.stations=&station,.count=1,.status=WEB_READY};
+    s->view.web=&fixture; s->view.web_real=true; s->view.web_roma=false;
+    s->view.web_page[0]=0; s->view.web_scroll[0]=0; s->view.dirty=true; pump(s,40);
+    unsigned before=s->mock.starts;
+    click(s,270,195); CHECK(fixture.has_selection && s->mock.starts==before);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-selected"));
+    click(s,710,414); CHECK(s->player.status==PLAYER_STARTING);
+    s->player.progress=AUDIO_CONNECTED; ++s->player.revision; pump(s,10);
+    CHECK(capture(s,directory,"u15-connected"));
+    s->player.progress=AUDIO_BUFFERING; ++s->player.revision; pump(s,10);
+    CHECK(capture(s,directory,"u15-buffering"));
+    click(s,890,414); pump(s,150); CHECK(s->player.status==PLAYER_STOPPED);
+    click(s,710,414); pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-playing"));
+    click(s,890,414); pump(s,150); CHECK(s->player.status==PLAYER_STOPPED);
+    s->player.source=RADIO_WEB; s->player.status=PLAYER_ERROR; ++s->player.revision; pump(s,40);
+    CHECK(capture(s,directory,"u15-error"));
+    station.codec="AAC"; s->view.dirty=true; pump(s,40);
+    before=s->mock.starts; click(s,710,414); CHECK(s->mock.starts==before);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-unsupported"));
+    s->view.web=&s->web; s->view.web_real=false;
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;
     SDL_PushEvent(&close);

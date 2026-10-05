@@ -28,6 +28,7 @@ typedef struct {
     bool wifi_forget_confirm;
     lv_obj_t *wifi_list;
     web_catalog_t *web;
+    bool web_real;
     bool web_roma;
     unsigned web_page[2];
     int32_t web_scroll[2];

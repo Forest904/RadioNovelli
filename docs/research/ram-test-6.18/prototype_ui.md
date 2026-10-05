@@ -929,7 +929,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U12 | FM: affinamenti del catalogo | U11 | Restano filtro del fruscio basato su misura affidabile e nomi stazione/RDS separati; il catalogo minimo e gia operativo in U11 v1 |
 | U13 | Impostazioni Wi-Fi reali | U05,U08 | Chiuso live per v1: ricerca e lista touch, connessione WPA2, IP/DNS, cleanup e POR; password errata/rete assente verificate solo nei test PC, salvataggio rinviato a U27 |
 | U14 | Catalogo Web preinstallato | U09 | Chiuso live per v1: Italia/Roma, scorrimento e pagine Italia, selezione senza audio, stati assente/vuoto/invalido sul pannello; duplicati e dati invalidi provati sul PC; nessun URL inserito dall'utente |
-| U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Audio reale, buffering/stop, URL irraggiungibile e perdita rete gestiti; formati supportati dichiarati |
+| U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Quasi completa: audio MP3 HTTP confermato live, volume e cleanup osservati; residui mute/unmute, Stop durante buffering, URL irraggiungibile e perdita rete live |
 | U16 | Pagina Musica e CD reale | U05,U07 | TOC e selezione traccia sul display, ascolto e stop, disco assente gestito |
 | U17 | Controlli CD completi | U16 | Pausa/ripresa, precedente/successiva, seek, repeat/shuffle, fine disco ed eject verificati |
 | U18 | Indicizzazione ricorsiva microSD | U05,U07 | Tutti i candidati MP3/WAV in lista unica senza blocchi, omonimi distinguibili, rimozione gestita, mount ro |
@@ -1154,6 +1154,98 @@ provato. Duplicati, formato errato e limite di 10000 voci restano test PC;
 non sono stati iniettati cataloghi grandi o corrotti sul pannello oltre ai
 tre stati vuoti. Il prossimo discriminante per U15 e uno stream noto,
 con formato dichiarato, ascolto udibile e stop/cleanup dopo buffering.
+
+### U15: quasi completa, audio Web confermato live
+
+Il 5 ottobre 2026, cattura COM8 `firmware/evidence/serial/u15-web-stream/`:
+preflight Linux `6.18.52-radionovelli-ram6-time32`, hash U14
+`bf95bbee098e54764dd78f90c3004f4748de855a252b317d47b70ec0cd6c52b7`,
+p10 `ro`, un solo boardctl, GPIO amp/speaker/T4B sicuri e `tainted=0`.
+Wi-Fi inizialmente connesso; lo stop U14 ha restituito 0 e confermato
+rilascio Wi-Fi/audio, senza errori input. Non e una nuova qualifica U13.
+
+Trasferita la sola app via XMODEM, 1694728 byte, SHA-256 host e target
+`2cc2a55072ec59c089acfbe98a209dce6ebf02b9fca6337bddd5229da053baff`.
+`--version` eseguita sul target; update e start entrambi 0. Hash della
+release riletto, p10 tornata `ro`, `tainted=0`; `previous` e U14
+`bf95bbee...52b7`, mentre la release U13 resta conservata. Nessun
+aggiornamento di Linux/kernel/initramfs/DTB o bootloader.
+Avvio osservato: `UI_READY U15 ... autoplay=off`, catalogo 1617/2 caricato.
+L'override volatile `RADIO_WEB_FOCUS_ID` ha selezionato senza playback
+`c74405f4-c260-48f6-9074-88df76c4b18b`, Radio Rock Roma, variante MP3
+del catalogo Italia; non modifica la selezione Roma di due voci.
+
+La candidata espone MP3 Layer III via HTTP, 44,1/48 kHz, mono duplicato
+o stereo, PCM S16_LE sugli speaker interni. HTTPS, AAC, HLS, playlist e
+metadati ICY intercalati non sono supportati. Sono limiti del codice,
+non formati gia qualificati sulla radio. Verifiche PC dello stream e test
+offline sono separati in `firmware/ui-prototype/evidence-u15/`;
+non attribuirli al dispositivo. La directory continua a dichiarare soltanto
+il proprio controllo, con `device_verified=0`.
+
+**U15 quasi completa**, su conferma dell'utente: audio udito per alcune
+emittenti e pulsante Ascolta disabilitato per altre. Il pulsante e abilitato
+solo per URL HTTP e codec dichiarato MP3: il suo stato disabilitato indica
+un limite di supporto, non un tentativo di rete fallito. Non tutte le 1617
+voci sono riproducibili con questa candidata.
+
+La cattura registra tre percorsi con HTTP 200, decoder e scritture PCM:
+
+| Voce del catalogo | ID | Formato osservato | Frame PCM prima del cleanup |
+| --- | --- | --- | ---: |
+| GR Ultima Ora | `a717be48-bebb-4d1d-b7fd-215c976f5856` | MP3 stereo 48 kHz, 192 kbit/s | 701440 |
+| House Station Radio | `39f55ddf-ccb9-42bc-884e-e4053b0d0a7d` | MP3 stereo 44,1 kHz, 128 kbit/s | 2435072 |
+| INmyradio - Discosauro | `964311be-0601-11e8-ae97-52543be04c81` | MP3 stereo 44,1 kHz, 128 kbit/s | 232448 |
+
+L'utente conferma ascolto su alcune stazioni senza nominarle singolarmente:
+non attribuire una conferma acustica distinta a ogni riga. Radio Rock Roma,
+scelta e verificata sul PC, risulta selezionata ma non avviata nel log live.
+Due avvii di GR Ultima Ora sono stati annullati prima della conferma HTTP,
+con zero frame PCM e cleanup sicuro. I tre percorsi PCM sono terminati con
+`WEB_CLEANUP safe=1 failed=0 cancelled=1`; registrate variazioni volume nei
+due versi, raw 2..6. Questo prova applicazione dei controlli, non una misura
+acustica del guadagno. Navigazione/selezione di altre voci durante playback
+osservata senza avvio implicito.
+
+Verifica finale: nessun ascolto attivo, GPIO amp/speaker/T4B sicuri, p10 `ro`
+e `tainted=0`; UI e Wi-Fi lasciati attivi. U11/U13 non riqualificate.
+Confidenza alta sul percorso Web->PCM->speaker interni effettivamente
+ascoltato e sul cleanup osservato; nessuna promozione di speaker esterni,
+cuffie o Bluetooth. Restano per la chiusura completa: conferma mute/unmute,
+Stop specificamente durante buffering (gli annullamenti osservati erano
+prima di HTTP), URL irraggiungibile e perdita rete indotti live. Questi
+ultimi scenari restano coperti solo dai test PC. Il prossimo test
+discriminante e Ascolta/Stop durante buffering su una voce gia udita,
+seguito da mute/unmute e perdita rete controllata.
+Recupero: `radio4g-app rollback` e `radio4g-app start`, verificando hash U14.
+
+Ripresa COM8 in `firmware/evidence/serial/u15-web-final-tests/`: stessa app
+`2cc2a550...3baff`, Linux/hash/p10 `ro`, un boardctl e `tainted=0` riconfermati.
+Su Is Now Radio (`6c570b2b-7c25-11ea-8a3b-52543be04c81`) osservati due
+annullamenti dopo HTTP 200, MP3 stereo 44,1 kHz/192 kbit/s e stato buffering:
+entrambi zero frame PCM, `safe=1 failed=0 cancelled=1`. Un avvio intermedio
+ha scritto 91136 frame PCM prima di Stop con lo stesso cleanup sicuro.
+Stop durante buffering e quindi osservato dal backend; la conferma acustica
+specifica e mute/unmute restano da raccogliere. INmyradio - Network Satellite
+(`96431015-0601-11e8-ae97-52543be04c81`) ha restituito due volte `curl=1`,
+HTTP 0 e zero frame, con stato errore e cleanup `safe=1`: errore di trasporto
+osservato, non prova di URL irraggiungibile o perdita rete.
+
+Nella stessa ripresa, Italia Music Live Radio
+(`1344cee5-6376-4a7b-b6b6-c26cd94418a1`) ha raggiunto PCM MP3 stereo
+44,1 kHz/128 kbit/s. Pressione destra: `muted=1 raw=0`, poi
+`muted=0 raw=4`; Stop dopo 865280 frame con cleanup sicuro. L'utente
+conferma che tutto funziona correttamente, rispondendo alla richiesta di
+mute/unmute e silenzio dopo Stop durante buffering: questi controlli
+sono ora confermati anche all'ascolto. La risposta comprendeva una proposta
+condizionale di spegnere l'hotspot, ma non specifica se sia stata eseguita;
+non basta per promuovere la perdita rete. Un successivo avvio della stessa
+voce e terminato per errore network-or-format con zero frame e `safe=1`,
+mentre gli stati Wi-Fi continuavano a riportare connected=1. La causa
+remota non e dimostrata. Residui live: URL irraggiungibile controllato e
+perdita rete durante playback, con confronto dello stato UI e cleanup.
+
+
 
 ### U08 completata: tastiera e password
 

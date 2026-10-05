@@ -5,7 +5,7 @@
 
 typedef enum { RADIO_FM, RADIO_DAB, RADIO_WEB, RADIO_CD, RADIO_SD, RADIO_SOURCE_COUNT } radio_source_t;
 typedef enum { PLAYER_STOPPED, PLAYER_STARTING, PLAYER_PLAYING, PLAYER_ERROR, PLAYER_STOPPING, PLAYER_FAULT } player_status_t;
-typedef enum { AUDIO_STARTED, AUDIO_RELEASED, AUDIO_FAILED, AUDIO_ENDED } audio_event_t;
+typedef enum { AUDIO_STARTED, AUDIO_RELEASED, AUDIO_FAILED, AUDIO_ENDED, AUDIO_CONNECTED, AUDIO_BUFFERING } audio_event_t;
 typedef enum { PLAYER_OK, PLAYER_START_FAILED, PLAYER_START_TIMEOUT, PLAYER_PLAYBACK_FAILED, PLAYER_RELEASE_FAILED } player_error_t;
 typedef struct { uint32_t request; audio_event_t event; } audio_result_t;
 /* Commands return immediately. Only poll reports a confirmed result.
@@ -35,6 +35,7 @@ typedef struct {
     radio_source_t next_source;
     unsigned next_item;
     player_error_t error;
+    audio_event_t progress; /* Confirmed Web transport/buffering, not playback intent. */
 } player_t;
 void player_init(player_t *player, audio_port_t audio);
 bool player_request(player_t *player, radio_source_t source, unsigned item, uint32_t now);

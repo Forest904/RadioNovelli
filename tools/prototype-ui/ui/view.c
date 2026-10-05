@@ -9,7 +9,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        FM_RESCAN,
        TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
        WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_NET_BASE=100,
-       WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_ROW_BASE=300 };
+       WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_PLAY, WEB_ROW_BASE=300 };
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -19,6 +19,7 @@ static radio_source_t explored(const radio_view_t *v)
 }
 static const char *item_name(const radio_view_t *v, radio_source_t source, unsigned index)
 {
+    if(source==RADIO_WEB && v->web && index<v->web->count) return v->web->stations[index].name;
     const radio_item_t *item=radio_catalog_item(v->catalog,source,index);
     return item ? item->title : "Elemento non disponibile";
 }
@@ -63,6 +64,10 @@ static void on_action(lv_event_t *event)
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
         else { v->music_tab=source; v->page=PAGE_MUSIC; }
     } else switch(action) {
+        case WEB_PLAY:
+            if(v->web_real && v->web && v->web->has_selection)
+                player_request(v->player,RADIO_WEB,v->web->selected,lv_tick_get());
+            break;
         case WEB_ITALIA: case WEB_ROMA:
             if(v->web_list) v->web_scroll[v->web_roma]=lv_obj_get_scroll_y(v->web_list);
             v->web_roma=action==WEB_ROMA;
@@ -239,7 +244,13 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         lv_obj_set_height(name,68); lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
         ui_text(body,selected?(selected->directory_ok?"Directory: controllo positivo":"Directory: controllo non positivo"):
             "Scorri l'elenco per esplorare.",596,202,368,&radio_font_18,UI_MUTED);
-        ui_text(body,"Ascolto Web non ancora disponibile.\nStream non verificati sulla radio.",596,254,368,&radio_font_18,UI_INK);
+        if(v->web_real) {
+            bool supported=selected && !strncmp(selected->url,"http://",7) && !strcmp(selected->codec,"MP3");
+            ui_text(body,supported?"MP3 HTTP - speaker interni":"Supportati: MP3 via HTTP\nHTTPS / AAC / HLS non disponibili",596,250,368,&radio_font_18,UI_INK);
+            lv_obj_t *play=ui_button(body,"Ascolta",596,310,172,48,false,on_action,WEB_PLAY);
+            if(!supported) lv_obj_add_state(play,LV_STATE_DISABLED);
+            btn(body,"Stop",788,310,172,48,false,STOP);
+        } else ui_text(body,"Ascolto Web non ancora disponibile.\nStream non verificati sulla radio.",596,254,368,&radio_font_18,UI_INK);
         return;
     }
     if(radio) {
@@ -442,7 +453,7 @@ void radio_view_refresh(radio_view_t *v)
     ui_text(v->screen,title,v->page==PAGE_DETAIL?88:24,17,420,&radio_font_28,UI_INK);
     if(v->page==PAGE_DETAIL) btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
 #ifdef RADIO_UI_LINUX
-    ui_text(v->screen,v->fm_real?"FM REALE · ALTRO SIM.":"AUDIO SIMULATO",764,23,240,&radio_font_18,UI_MUTED);
+    ui_text(v->screen,v->fm_real?"FM / WEB · ALTRO SIM.":"AUDIO SIMULATO",764,23,240,&radio_font_18,UI_MUTED);
 #else
     ui_text(v->screen,"SIMULAZIONE PC",764,23,240,&radio_font_18,UI_MUTED);
 #endif
@@ -467,6 +478,12 @@ void radio_view_refresh(radio_view_t *v)
             name=frequency;
         }
         const char *status=player_status_text(p);
+        if(v->web_real && p->source==RADIO_WEB) {
+            if(p->status==PLAYER_PLAYING) status="In ascolto Web";
+            else if(p->status==PLAYER_ERROR) status="Errore stream / rete";
+            else if(p->status==PLAYER_STARTING) status=p->progress==AUDIO_BUFFERING?"Buffering...":
+                p->progress==AUDIO_CONNECTED?"Connesso - attesa audio":"Connessione...";
+        }
         if(v->fm_real && p->source==RADIO_FM) {
             if(p->status==PLAYER_PLAYING) status="In ascolto FM";
             else if(p->status==PLAYER_ERROR) status="Errore FM";

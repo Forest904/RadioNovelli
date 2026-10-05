@@ -5,6 +5,8 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "platform/linux_audio.h"
+#include "platform/web_audio.h"
+#include "services/web_decode.h"
 #include "platform/fm_scan.h"
 #include "platform/linux_wifi.h"
 #include "ui/view.h"
@@ -39,8 +41,9 @@ static uint32_t tick(void)
 
 int main(int argc, char **argv)
 {
+    if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U14 Web catalog 1 (persistent development)");
+        puts("Radio4G U15 Web MP3 HTTP 1 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -72,6 +75,7 @@ int main(int argc, char **argv)
     }
     mock_audio_t mock;
     linux_audio_t real_audio;
+    web_audio_t web_audio;
     player_t player;
     controls_t controls;
     input_t input;
@@ -92,7 +96,9 @@ int main(int argc, char **argv)
     bool scanning=persistent && fm_real && !probing;
     fm_scan_init(&scan);
     if(scanning) catalog.sources[RADIO_FM]=(radio_collection_t){fm_items,0};
-    player_init(&player,fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock));
+    audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
+    if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
+    player_init(&player,port);
     if(scanning) linux_audio_set_scan(&real_audio,&scan);
     controls_init(&controls);
     if(fm_real) { controls.volume=33; linux_audio_controls(&real_audio,33,false); }
@@ -100,7 +106,15 @@ int main(int argc, char **argv)
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
-        view.web=&web;
+        view.web=&web; view.web_real=fm_real;
+        /* Volatile bench shortcut: navigation/selection only, never autoplay. */
+        const char *focus_id=getenv("RADIO_WEB_FOCUS_ID");
+        for(unsigned i=0;focus_id && i<web.count;++i) if(!strcmp(focus_id,web.stations[i].id)) {
+            (void)web_catalog_select(&web,false,i);
+            view.web_page[0]=i/WEB_PAGE_SIZE;
+            view.web_scroll[0]=(int32_t)(i%WEB_PAGE_SIZE)*60;
+            break;
+        }
     }
     input_init(&input,control_action,&view);
     if(!probing && !linux_controls_open(&keys,&input)) {
@@ -108,7 +122,7 @@ int main(int argc, char **argv)
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U14 web=1 wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-real":"mock");
+    printf("UI_READY U15 web=MP3_HTTP wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-real":"mock");
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick();
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
@@ -128,7 +142,7 @@ int main(int argc, char **argv)
                 }
             }
             if(!view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
-               !(player.owned && player.source==RADIO_FM) &&
+               !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
                 (void)fm_scan_start(&scan);
             unsigned available=atomic_load(&scan.count);
@@ -150,6 +164,7 @@ int main(int argc, char **argv)
         }
         if(fm_real && !linux_audio_controls(&real_audio,controls.volume,controls.muted))
             player_stop(&player,tick());
+        if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
         controls_tick(&controls,tick());
         if(!probing) radio_view_refresh(&view);
         const struct timespec delay={0,5000000};

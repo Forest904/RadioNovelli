@@ -115,6 +115,6 @@ bool web_catalog_select(web_catalog_t *c,bool roma,unsigned index)
     const web_station_t *s=web_catalog_at(c,roma,index);
     if(!s) return false;
     c->selected=(unsigned)(s-c->stations); c->has_selection=true;
-    printf("WEB_SELECTED id=%s directory_ok=%u device_verified=0 playback=unavailable\n",s->id,s->directory_ok);
+    printf("WEB_SELECTED id=%s directory_ok=%u device_verified=0 playback=not_requested\n",s->id,s->directory_ok);
     return true;
 }

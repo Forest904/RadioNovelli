@@ -1,0 +1,197 @@
+#define _GNU_SOURCE
+#include "platform/web_linux.h"
+#include "platform/web_pcm.h"
+#include "platform/board_port.h"
+#include "services/web_decode.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+extern char **environ;
+static uint32_t ms(void)
+{
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
+    return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000);
+}
+static void pause_ms(unsigned n)
+{ struct timespec t={n/1000,(long)(n%1000)*1000000}; nanosleep(&t,NULL); }
+static bool delay(web_linux_t *w,unsigned n)
+{
+    uint32_t start=ms();
+    while(ms()-start<n) { if(atomic_load(&w->cancel)) return false; pause_ms(5); }
+    return !atomic_load(&w->cancel);
+}
+static bool gpio(board_control_t pin,unsigned value)
+{
+    if(!board_request(pin,value)) return false;
+    uint32_t start=ms();
+    do {
+        unsigned actual;
+        if(board_read(pin,&actual) && actual==value) return true;
+        pause_ms(5);
+    } while(ms()-start<500);
+    return false;
+}
+static bool safe_gpio(void)
+{
+    bool ok=gpio(BOARD_AMP_UNMUTE,0);
+    if(!gpio(BOARD_AMP_FAULT,1)) ok=false;
+    if(!gpio(BOARD_AMP_POWER,0)) ok=false;
+    if(!gpio(BOARD_SPEAKER_L,0)) ok=false;
+    if(!gpio(BOARD_SPEAKER_R,0)) ok=false;
+    return ok;
+}
+static void phase(web_linux_t *w,web_phase_t p)
+{
+    if(atomic_exchange(&w->phase,p)!=(int)p)
+        fprintf(stderr,"WEB_STATE phase=%u\n",p);
+}
+static bool spawn_decoder(const char *url,int *fd,pid_t *pid)
+{
+    int pipefd[2]; if(pipe2(pipefd,O_CLOEXEC)) return false;
+    posix_spawn_file_actions_t actions;
+    if(posix_spawn_file_actions_init(&actions)) { close(pipefd[0]); close(pipefd[1]); return false; }
+    bool ok=posix_spawn_file_actions_adddup2(&actions,pipefd[1],STDOUT_FILENO)==0;
+    char *args[]={"radio4g-ui","--web-decode",(char *)url,NULL};
+    if(ok) ok=posix_spawn(pid,"/proc/self/exe",&actions,NULL,args,environ)==0;
+    posix_spawn_file_actions_destroy(&actions); close(pipefd[1]);
+    if(!ok) { close(pipefd[0]); return false; }
+    *fd=pipefd[0];
+    if(fcntl(*fd,F_SETFL,O_NONBLOCK)<0) { kill(*pid,SIGKILL); waitpid(*pid,NULL,0); close(*fd); *fd=-1; *pid=0; return false; }
+    return true;
+}
+static void *run(void *context)
+{
+    web_linux_t *w=context;
+    int fd=-1; pid_t child=0;
+    enum { CAPACITY=96000 };
+    int16_t *buffer=calloc(CAPACITY,4);
+    unsigned head=0,count=0,rate=0;
+    unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
+    bool connected=false,opened=false,powered=false,playing=false;
+    bool failed=true;
+    uint32_t last=ms(),started=last;
+    unsigned old_volume=101; bool old_mute=false;
+    uint64_t total=0;
+    const char *stage="preflight";
+    if(!buffer || !safe_gpio() || atomic_load(&w->cancel) || !spawn_decoder(w->url,&fd,&child)) goto cleanup;
+    while(!atomic_load(&w->cancel)) {
+        stage="network-or-format";
+        /* One bounded packet per iteration; a full PCM ring backpressures the child. */
+        if(count<=CAPACITY-1152) {
+            size_t target=sizeof(web_packet_t);
+            web_packet_t packet;
+            if(used>=sizeof(packet)) {
+                memcpy(&packet,wire,sizeof(packet));
+                if(packet.magic!=WEB_PACKET_MAGIC || packet.frames>1152 ||
+                   (packet.kind!=WEB_PACKET_CONNECTED && packet.kind!=WEB_PACKET_PCM)) goto cleanup;
+                target+=packet.frames*4;
+            }
+            ssize_t n=read(fd,wire+used,target-used);
+            if(n>0) used+=(size_t)n;
+            else if(n==0) goto cleanup;
+            else if(errno!=EAGAIN && errno!=EINTR) goto cleanup;
+            if(used>=sizeof(packet)) {
+                memcpy(&packet,wire,sizeof(packet));
+                if(packet.magic!=WEB_PACKET_MAGIC || packet.frames>1152) goto cleanup;
+                if(packet.kind==WEB_PACKET_CONNECTED && packet.frames==0) {
+                    if(connected) goto cleanup;
+                    connected=true; phase(w,WEB_CONNECTED); used=0;
+                } else if(packet.kind==WEB_PACKET_PCM && used==sizeof(packet)+packet.frames*4) {
+                    if(!connected || !packet.frames || (packet.rate!=44100 && packet.rate!=48000) ||
+                       (rate && rate!=packet.rate)) goto cleanup;
+                    rate=packet.rate;
+                    for(unsigned i=0;i<packet.frames;++i)
+                        memcpy(buffer+2*((head+count+i)%CAPACITY),wire+sizeof(packet)+i*4,4);
+                    count+=packet.frames; used=0; last=ms();
+                    if(!playing) phase(w,WEB_BUFFERING);
+                }
+            }
+        }
+        if(ms()-last>8000 || (!playing && !powered && ms()-started>20000)) goto cleanup;
+        if(!playing && rate && count>=rate) {
+            stage="pcm-open-route";
+            if(!opened) { opened=true; if(!web_pcm_open(rate) || !web_pcm_route()) goto cleanup; }
+            stage="amp-start";
+            if(!powered) {
+                if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_POWER,1) || !delay(w,2000) ||
+                   !gpio(BOARD_AMP_FAULT,0) || !delay(w,1000)) goto cleanup;
+                powered=true;
+            }
+            if(atomic_load(&w->cancel)) goto cleanup;
+            if(!web_pcm_volume(atomic_load(&w->volume),atomic_load(&w->muted))) goto cleanup;
+            if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_UNMUTE,1)) goto cleanup;
+            playing=true;
+        }
+        if(playing) {
+            stage="pcm-playback";
+            unsigned volume=atomic_load(&w->volume); bool muted=atomic_load(&w->muted);
+            if(volume!=old_volume || muted!=old_mute) {
+                if(!web_pcm_volume(volume,muted)) goto cleanup;
+                old_volume=volume; old_mute=muted;
+                fprintf(stderr,"WEB_VOLUME percent=%u muted=%u raw=%u\n",volume,muted,muted?0:(volume*16+50)/100);
+            }
+            if(!count) {
+                if(!gpio(BOARD_AMP_UNMUTE,0) || !web_pcm_reset()) goto cleanup;
+                playing=false; phase(w,WEB_BUFFERING);
+            } else {
+                unsigned frames=count<1024?count:1024;
+                if(frames>CAPACITY-head) frames=CAPACITY-head;
+                if(atomic_load(&w->cancel)) goto cleanup;
+                int n=web_pcm_write(buffer+head*2,frames);
+                if(n<0 || (unsigned)n>frames) goto cleanup;
+                if(n) {
+                    head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; total+=(unsigned)n;
+                    phase(w,WEB_LISTENING);
+                }
+            }
+        }
+        pause_ms(2);
+    }
+    failed=false;
+cleanup:
+    if(failed && !atomic_load(&w->cancel)) fprintf(stderr,"WEB_ERROR stage=%s errno=%d\n",stage,errno);
+    if(atomic_load(&w->cancel)) failed=false;
+    /* Mute and power down before stopping PCM/decoder; attempt every cleanup. */
+    w->safe=safe_gpio();
+    if(opened && !web_pcm_close()) w->safe=false;
+    if(child>0) {
+        if(kill(child,SIGKILL)<0 && errno!=ESRCH) w->safe=false;
+        int status; pid_t result;
+        do { result=waitpid(child,&status,0); } while(result<0 && errno==EINTR);
+        if(result!=child) w->safe=false;
+    }
+    if(fd>=0) close(fd);
+    free(buffer); w->failed=failed;
+    if(failed || !w->safe) phase(w,WEB_FAILED);
+    fprintf(stderr,"WEB_CLEANUP safe=%u failed=%u cancelled=%u pcm_frames=%llu\n",w->safe,failed,
+        atomic_load(&w->cancel),(unsigned long long)total);
+    atomic_store(&w->done,true);
+    return NULL;
+}
+void web_linux_init(web_linux_t *w)
+{
+    memset(w,0,sizeof(*w)); atomic_init(&w->cancel,false); atomic_init(&w->done,false);
+    atomic_init(&w->volume,33); atomic_init(&w->muted,false); atomic_init(&w->phase,WEB_CONNECTING);
+}
+bool web_linux_start(web_linux_t *w,const char *url)
+{
+    if(w->running || !url || strlen(url)>=sizeof(w->url) || strncmp(url,"http://",7)) return false;
+    strcpy(w->url,url); w->safe=false; w->failed=false;
+    atomic_store(&w->cancel,false); atomic_store(&w->done,false); atomic_store(&w->phase,WEB_CONNECTING);
+    if(pthread_create(&w->thread,NULL,run,w)) return false;
+    w->running=true; return true;
+}
+void web_linux_stop(web_linux_t *w) { atomic_store(&w->cancel,true); }
+bool web_linux_poll(web_linux_t *w)
+{
+    if(!w->running || !atomic_load(&w->done)) return false;
+    pthread_join(w->thread,NULL); w->running=false; return true;
+}

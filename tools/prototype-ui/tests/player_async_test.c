@@ -101,6 +101,16 @@ int main(void)
     event(&f,f.id,AUDIO_ENDED); player_poll(&p,2);
     event(&f,f.stop_id,AUDIO_RELEASED); player_poll(&p,3);
     CHECK(p.status==PLAYER_STOPPED && f.starts==1);
-    puts("PASS: exclusive owner, delayed release, latest intent, stop priority, stale result, start timeout, runtime error, failed release, end of stream");
+    init(&p,&f); CHECK(player_request(&p,RADIO_WEB,0,0));
+    event(&f,f.id,AUDIO_CONNECTED); player_poll(&p,10);
+    CHECK(p.status==PLAYER_STARTING && p.progress==AUDIO_CONNECTED);
+    event(&f,f.id,AUDIO_BUFFERING); player_poll(&p,20);
+    CHECK(p.status==PLAYER_STARTING && p.progress==AUDIO_BUFFERING);
+    event(&f,f.id,AUDIO_STARTED); player_poll(&p,30); CHECK(p.status==PLAYER_PLAYING);
+    event(&f,f.id,AUDIO_BUFFERING); player_poll(&p,40); CHECK(p.status==PLAYER_STARTING);
+    old=f.id; player_stop(&p,50);
+    event(&f,old,AUDIO_STARTED); player_poll(&p,60); CHECK(p.status==PLAYER_STOPPING);
+    event(&f,f.stop_id,AUDIO_RELEASED); player_poll(&p,70); CHECK(p.status==PLAYER_STOPPED);
+    puts("PASS: exclusive owner, delayed release, latest intent, stop priority, stale result, start timeout, runtime error, failed release, end of stream, Web progress");
     return 0;
 }

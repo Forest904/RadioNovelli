@@ -23,6 +23,7 @@ static void begin(player_t *p, uint32_t now)
     p->fm_frequency=0;
     p->queued=false; p->owned=true; p->error=PLAYER_OK;
     p->status=PLAYER_STARTING; p->since=now;
+    p->progress=AUDIO_RELEASED;
     ++p->request; ++p->revision;
     if(!p->audio.start(p->audio.context,p->source,p->item,p->request,now)) {
         p->error=PLAYER_START_FAILED;
@@ -60,6 +61,10 @@ void player_poll(player_t *p, uint32_t now)
         if(p->status==PLAYER_STOPPING) {
             if(result.event==AUDIO_RELEASED) released(p,now);
             else if(result.event==AUDIO_FAILED) fault(p);
+        } else if((result.event==AUDIO_CONNECTED || result.event==AUDIO_BUFFERING) && p->source==RADIO_WEB) {
+            p->progress=result.event;
+            if(p->status==PLAYER_PLAYING) { p->status=PLAYER_STARTING; p->since=now; }
+            ++p->revision;
         } else if(result.event==AUDIO_STARTED && p->status==PLAYER_STARTING) {
             if(p->source==RADIO_FM && p->audio.fm_frequency)
                 p->fm_frequency=p->audio.fm_frequency(p->audio.context);
