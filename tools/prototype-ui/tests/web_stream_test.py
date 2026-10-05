@@ -63,7 +63,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-def packets(data, expected_rate=44100):
+def packets(data, expected_rate=48000):
     frames = 0
     connected = False
     while data:
@@ -74,6 +74,8 @@ def packets(data, expected_rate=44100):
         if kind == 1:
             assert not connected and not count
             connected = True
+        elif kind == 3:
+            assert not count
         else:
             assert kind == 2 and connected and rate == expected_rate and 0 < count <= 1152
             assert len(data) >= count * 4
@@ -89,13 +91,13 @@ if __name__ == "__main__":
     for path in ("/finite", "/redirect", "/chunked"):
         p = subprocess.run([decoder, base+path], capture_output=True, timeout=5)
         assert p.returncode == 1 and packets(p.stdout) > 44100, (path, p.stderr)
-    for path in ("/404", "/html", "/metadata"):
+    for path in ("/404", "/html"):
         p = subprocess.run([decoder, base+path], capture_output=True, timeout=5)
         assert p.returncode == 1 and packets(p.stdout) == 0, (path, p.stderr)
     p = subprocess.run([decoder, base+"/mono48"], capture_output=True, timeout=5)
     assert p.returncode == 1 and packets(p.stdout, 48000) > 48000, p.stderr
     p = subprocess.run([decoder, base+"/unsupported32"], capture_output=True, timeout=5)
-    assert p.returncode == 1 and packets(p.stdout) == 0, p.stderr
+    assert p.returncode == 1 and packets(p.stdout) > 48000, p.stderr
     for path, mode in (("/hang", "stop-connect"), ("/buffer", "stop-buffer"),
                        ("/live", "stop-play"), ("/404", "error"),
                        ("/loss", "network-loss"), ("/live", "pcm-error"),

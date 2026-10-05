@@ -929,7 +929,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U12 | FM: affinamenti del catalogo | U11 | Restano filtro del fruscio basato su misura affidabile e nomi stazione/RDS separati; il catalogo minimo e gia operativo in U11 v1 |
 | U13 | Impostazioni Wi-Fi reali | U05,U08 | Chiuso live per v1: ricerca e lista touch, connessione WPA2, IP/DNS, cleanup e POR; password errata/rete assente verificate solo nei test PC, salvataggio rinviato a U27 |
 | U14 | Catalogo Web preinstallato | U09 | Chiuso live per v1: Italia/Roma, scorrimento e pagine Italia, selezione senza audio, stati assente/vuoto/invalido sul pannello; duplicati e dati invalidi provati sul PC; nessun URL inserito dall'utente |
-| U15 | Riproduzione Web di uno stream noto | U07,U13,U14 | Quasi completa: audio MP3 HTTP confermato live, volume e cleanup osservati; residui mute/unmute, Stop durante buffering, URL irraggiungibile e perdita rete live |
+| U15 | Riproduzione Web HTTP/HTTPS, MP3, AAC e HLS sugli speaker interni | U07,U13,U14 | Chiusa per il perimetro v1: varianti e controlli acustici confermati live, errori URL/TLS e perdita rete provati; limiti di ora, formati e sorgenti documentati sotto |
 | U16 | Pagina Musica e CD reale | U05,U07 | TOC e selezione traccia sul display, ascolto e stop, disco assente gestito |
 | U17 | Controlli CD completi | U16 | Pausa/ripresa, precedente/successiva, seek, repeat/shuffle, fine disco ed eject verificati |
 | U18 | Indicizzazione ricorsiva microSD | U05,U07 | Tutti i candidati MP3/WAV in lista unica senza blocchi, omonimi distinguibili, rimozione gestita, mount ro |
@@ -1155,7 +1155,7 @@ non sono stati iniettati cataloghi grandi o corrotti sul pannello oltre ai
 tre stati vuoti. Il prossimo discriminante per U15 e uno stream noto,
 con formato dichiarato, ascolto udibile e stop/cleanup dopo buffering.
 
-### U15: quasi completa, audio Web confermato live
+### U15: prima release MP3 HTTP, poi estensione FFmpeg chiusa per v1
 
 Il 5 ottobre 2026, cattura COM8 `firmware/evidence/serial/u15-web-stream/`:
 preflight Linux `6.18.52-radionovelli-ram6-time32`, hash U14
@@ -1183,7 +1183,7 @@ offline sono separati in `firmware/ui-prototype/evidence-u15/`;
 non attribuirli al dispositivo. La directory continua a dichiarare soltanto
 il proprio controllo, con `device_verified=0`.
 
-**U15 quasi completa**, su conferma dell'utente: audio udito per alcune
+**Prima release U15 quasi completa**, su conferma dell'utente: audio udito per alcune
 emittenti e pulsante Ascolta disabilitato per altre. Il pulsante e abilitato
 solo per URL HTTP e codec dichiarato MP3: il suo stato disabilitato indica
 un limite di supporto, non un tentativo di rete fallito. Non tutte le 1617
@@ -1246,6 +1246,289 @@ remota non e dimostrata. Residui live: URL irraggiungibile controllato e
 perdita rete durante playback, con confronto dello stato UI e cleanup.
 
 
+
+#### Estensione U15 FFmpeg: HTTPS/AAC/HLS chiusa per v1
+
+Preparata il 5 ottobre 2026 dopo verifica Git: la milestone precedente e
+gia nel commit `d94d09f`; checkout iniziale pulito. La release installata
+resta inizialmente `2cc2a550...3baff`, rollback U14 `bf95bbee...52b7`.
+La nuova build app-only usa FFmpeg 8.0.3 e mbedTLS 3.6.7 statici nel
+processo `--web-decode` dello stesso eseguibile. Si conserva l'isolamento
+del decoder, il worker PCM, TinyALSA SYNC_PTR e il cleanup hardware U15.
+Nessuna modifica kernel/initramfs/DTB, bootloader o altre partizioni.
+
+Codice e limiti della build (le qualifiche acustiche sono riportate sotto):
+
+- MP3 Layer III e AAC-LC/HE-AAC v1/v2, mono/stereo 8..96 kHz;
+  ADTS, MP4/fMP4, MPEG-TS e HLS classico master/media. Decoder video,
+  encoder, Ogg/Vorbis/Opus e protocolli locali non abilitati. HLS cifrato,
+  DRM, LL-HLS e selezione adattiva non supportati. Le dipendenze interne
+  del demuxer HLS includono AC3/EAC3, ma i relativi decoder non sono presenti
+  e la whitelist dei formati non li espone come stream diretti.
+- Probing sui dati; il codec dichiarato dal catalogo non disabilita Ascolta.
+  Anche segmenti con suffisso opaco sono provati. HLS risolve URL relativi,
+  rinnovi e discontinuita; sceglie la variante audio supportata con minor
+  banda dichiarata, altrimenti la prima, senza cambio adattivo. La fase di
+  probing puo leggere piu varianti prima della selezione.
+- Conversione a PCM stereo S16_LE 48 kHz; guadagno fisso 0,5 prima della
+  conversione intera per lasciare circa 6 dB di margine. Nessun AGC.
+  Cambi frequenza/canali ricreano il resampler e scartano la sua breve coda:
+  non si promette continuita gapless. Canali >2 e profili AAC diversi dai
+  tre richiesti sono rifiutati. Livello finale da ascoltare sulla radio.
+- Ring PCM 384000 byte, pacchetti <=1152 frame, prebuffer 1 s;
+  processo decoder con spazio virtuale massimo 128 MiB, singola allocazione
+  FFmpeg <=16 MiB, probe 64 KiB/64 pacchetti. Timeout rete 5 s,
+  watchdog worker 8 s senza PCM e limite avvio 20 s. Stop spegne hardware,
+  chiude PCM, termina e raccoglie il figlio prima del rilascio; nessun
+  reconnect o autoplay. CPU/RSS decoder e durata massima ciclo UI sono
+  registrate, ma non equivalgono a una misura touch-to-photon.
+- Errori distinti per formato, URL irraggiungibile, TLS, ora incerta e
+  interruzione stream/rete. La fine di uno stream finito e trattata come
+  interruzione radio; non viene inferita una disconnessione Wi-Fi dal solo EOF.
+
+HTTPS verifica catena, validita temporale e hostname, inclusi redirect e
+URL annidati HLS. La patch locale rende obbligatoria la verifica mbedTLS;
+nessun `verify=0`. Le CA Mozilla del 25 settembre 2026 sono incorporate
+nel binario (MPL-2.0): aggiornare archivio/hash in `prepare-web-deps.py`
+e `cmake/web.cmake`, ricostruire e usare il normale update/rollback app.
+La copia temporanea CA e subito scollegata dal filesystem e resta tramite
+fd, quindi scompare anche dopo SIGKILL. Nessun asset persistente separato.
+Fonte: [CA curl/Mozilla](https://curl.se/docs/caextract.html).
+
+Non si presume RTC o NTP qualificato. Per ogni boot, da console seriale
+di manutenzione, eseguire `/persist/app/current/radio4g-ui --web-trust-time
+EPOCH_UTC_CORRENTE`, usando l'ora verificata del PC e rileggendo `date -u`.
+Il marker in `/run` contiene boot ID e tempo monotono, scade dopo 24 ore
+e viene rifiutato per salto dell'orologio >5 s. Dopo POR HTTPS mostra
+"Ora da verificare per HTTPS" finche non viene fornita questa attestazione.
+Questo e un limite esplicito del prototipo, non una chiusura di U25/RTC.
+
+Build offline ripetibile (Ubuntu 24.04, GCC/ARM GCC 13.3, CMake/Ninja):
+
+```sh
+python3 tools/prototype-ui/prepare-web-deps.py
+bash tools/prototype-ui/build-web-media.sh host
+bash tools/prototype-ui/build-web-media.sh arm
+python3 tools/prototype-ui/prepare-web-test-fixtures.py
+bash tools/prototype-ui/build.sh
+bash tools/prototype-ui/build-linux.sh
+```
+
+Le prime preparazioni scaricano soltanto dipendenze con hash fissati;
+build senza rete. Il manifesto media lega librerie, configurazione e
+ricetta/patch; CMake rifiuta una build obsoleta. FFmpeg e LGPL-3.0-or-later
+in questa configurazione `--enable-version3`, senza GPL/nonfree; mbedTLS
+Apache-2.0 OR GPL-2.0-or-later, usato sotto Apache-2.0. Archivi originali,
+patch, licenze, sorgenti applicativi e oggetti di link restano locali per
+ricostruzione/relink; non distribuire solo il binario statico senza il
+materiale corrispondente. [Licenze FFmpeg](https://ffmpeg.org/legal.html).
+Le fixture AAC di terzi sono soltanto test PC locali, con pacchetto completo
+e licenza conservati; non sono incorporate nell'app.
+
+Verifiche PC: 23 CTest superati, quindi test Web mirati ripetuti sulle
+correzioni finali. Coperti MP3 HTTP, chunked, redirect HTTP/HTTPS nei due
+versi, AAC-LC, HE-AAC v1/v2, mono/32 kHz, cambio formato, canali non
+supportati, metadato codec assente/errato, master a due varianti, TS/fMP4,
+rinnovo HLS, discontinuita, segmenti opachi e falliti, 404, CA sconosciuta,
+hostname errato anche dentro HLS, certificato scaduto, ora assente/invalida,
+Stop durante DNS bloccato, handshake TLS, playlist/segmenti in attesa,
+buffering/playback, perdita stream, errore PCM e cleanup fallito.
+I test worker simulano soltanto GPIO/PCM: non sono prove hardware.
+
+Tre URL del catalogo hanno prodotto PCM sul PC, senza promozione sulla radio:
+
+| ID/voce | Trasporto/contenitore osservato | Audio osservato |
+| --- | --- | --- |
+| `5cf3bd5f...`, ITALIA Rock Italiano | HTTPS diretto MP3 | MP3 stereo 44,1 kHz |
+| `24c13b56...`, Radio Rock 106.6 | HTTPS ADTS | AAC-LC mono 44,1 kHz, non AAC+ come dichiarato dalla directory |
+| `d5e27912...`, Dimensione Suono Roma | HTTPS HLS | AAC-LC stereo 48 kHz |
+
+Il primo campione MP3 senza margine aveva 142 campioni saturati; il nuovo
+campione con guadagno 0,5 ne ha zero (picco 18494). Sono contenuti live
+diversi, non un confronto bit-identico. Fixture controllate finali senza
+saturazioni. HE-AAC v1/v2 verificati con fixture identificate, non dedotti
+dalla dicitura AAC+ di Radio Rock. Evidenze, URL e hash:
+`firmware/ui-prototype/evidence-u15-ffmpeg/`.
+
+Due build app ARM in directory distinte producono lo stesso binario
+strippato, 2932224 byte, SHA-256
+`0f01427568c1f2c2d37ff274489d8cdda7a79598371c636d49266339e62bd24a`.
+Incremento 1237496 byte rispetto a U15. `--version` eseguito via QEMU;
+questa verifica non misura CPU/RAM dell'ARM fisico. Restano warning glibc
+statici `dlopen` TinyALSA e `getaddrinfo`: DNS da verificare sul target.
+
+Riesame cattura finale precedente: nessun registratore host ancora attivo,
+`u15-web-final-tests/MANIFEST.sha256` completato. La coda contiene
+disassociazione WLAN durante playback, buffering, errore e `safe=1` dopo
+542592 frame. E evidenza backend di perdita rete, non conferma specifica
+di stato visuale/acustico o dell'azione che l'ha indotta; i due gate
+controllati URL irraggiungibile/perdita rete rimangono aperti.
+
+Ripresa COM8 in `firmware/evidence/serial/u15-ffmpeg-resume/`: il vecchio
+`tail -f` aveva occupato la shell PID1 senza controlling tty, quindi i
+caratteri Ctrl-C/Z non lo fermavano. Dopo Stop/POR richiesti e confermati
+dall'utente, autoboot normale, Linux 6.18.52, U15 originale hash corretto,
+p10 `ro`, un boardctl, `tainted=0`. Ora osservata: 1 gennaio 1970.
+Stop app 0, Wi-Fi/audio rilasciati, scansione FM annullata safe=1, GPIO
+tuner/amp/speaker sicuri. Trasferimento candidata in `/tmp` avviato;
+installazione poi riuscita: XMODEM 2932224 byte con SHA-256 target corretto,
+`--version` ARM reale, `radio4g-app update` exit 0, hash current riletto,
+previous `2cc2a550...3baff`, p10 tornata `ro`, `tainted=0`.
+App avviata senza autoplay con catalogo di collaudo temporaneo in `/tmp`
+(7 voci, 3 candidate emittenti e 4 prove controllate; non modifica quello
+incorporato). Sonda decoder senza audio con ora 1970: error=3, zero frame,
+pacchetto errore da 16 byte. L'utente ha confermato il messaggio UI
+"Ora da verificare per HTTPS" e la risposta touch.
+Non usare nuovamente un `tail -f` in primo piano: letture finite del log.
+
+L'app candidata e installata come sola app; rollback app-only verso
+`2cc2a550...3baff`, con U14/U13 ancora archiviati. Sono stati superati
+il blocco HTTPS con ora non attendibile, l'attestazione seriale dell'ora,
+MP3 HTTPS e AAC-LC live. Restano HE-AAC v2, HLS e i due scenari controllati
+URL irraggiungibile/perdita rete. Prima di cambiare sorgente verificare
+cleanup completo, processi/rete player assenti e GPIO sicuri. Misurare
+RSS/CPU con `WEB_DECODER_USAGE` e `/proc`, risposta touch con
+`UI_LOOP_METRICS` piu osservazione dell'utente; p10 `ro` e `tainted=0`.
+
+Prima qualifica live della candidata: utente conferma il messaggio di ora
+non attendibile e touch corretto; log `error=3 frames=0`, cleanup safe=1.
+Ora UTC attestata via seriale, comando exit 0 e rilettura corretta; non
+scritta nel RTC. MP3 HTTPS ITALIA Rock Italiano: utente conferma audio,
+volume nei due versi, mute/unmute, scorrimento e silenzio dopo Stop.
+Log MP3 stereo 44,1 kHz -> PCM 48 kHz; due stop sicuri dopo 654507 e
+131640 frame, nessun decoder residuo, GPIO sicuri, p10 ro, tainted=0.
+Il primo ascolto ha registrato ritorni in buffering: non e prova di
+continuita senza interruzioni, pur con giudizio acustico positivo dell'utente.
+Decoder: maxrss 4656 KiB, CPU 1,226581 s in 27,688 s (circa 4,4% di un core,
+include avvio e attese); app VmRSS 3548 KiB nel campione, ciclo UI massimo
+48 ms durante controlli. Non e una misura strumentale della latenza touch.
+`/proc/asound/card0/pcm0p/sub0/status` non e disponibile in questo kernel:
+il controllo di chiusura usa cleanup confermato e assenza fd `/dev/snd`;
+non attribuire al file proc assente un risultato PCM.
+
+AAC-LC live: Radio Rock confermata dall'utente per audio, volume,
+mute/unmute e touch; Stop poi confermato separatamente, con cleanup
+`safe=1`, zero decoder/fd PCM/socket del player e GPIO amp sicuri, tainted=0.
+AAC mono 44,1 kHz -> stereo 48 kHz; ultimo ascolto 2273280 frame,
+53,109 s, decoder maxrss 4652 KiB, CPU 3,496864 s (circa 6,6% di un core).
+Il primo "tutto funzionante" era arrivato con playback ancora attivo:
+la chiusura si basa sul successivo Stop osservato, non su quella sola frase.
+
+HE-AAC v1 live: voce di collaudo temporanea `Test HE-AAC v1`, MP4 con
+profilo AAC 4, ingresso stereo 44,1 kHz e uscita PCM stereo 48 kHz.
+L'utente ha confermato il funzionamento richiesto (ascolto e controlli).
+Il file e finito spontaneamente: `WEB_DECODE_END error=5`, 868352 frame
+inviati al PCM, picco 0,772705 prima del guadagno 0,5, zero clipping;
+`WEB_CLEANUP safe=1 failed=1 cancelled=0`. L'indicazione "Stream
+interrotto" e attesa per questo campione finito, non prova perdita rete.
+Nessun decoder o fd audio residuo, amplificatore spento, `tainted=0`.
+Maxrss decoder 5308 KiB; CPU 2,442654 s in 24,399 s; ciclo UI massimo
+49 ms nel campione. Stop durante questo brano non e stato isolato come
+prova, poiche il file e terminato prima del controllo finale. La sessione
+COM8 e poi terminata con errore di lettura seriale quando la radio e stata
+spenta; nessun esito ulteriore e attribuito a quella sessione.
+
+Ripresa successiva: nuova cattura `firmware/evidence/serial/u15-ffmpeg-final/`,
+Linux 6.18.52, app current `0f014275...62bd24a`, previous U15
+`2cc2a550...3baff`, p10 `ro`, un boardctl e `tainted=0`; ora di nuovo
+1970 dopo POR, poi attestata via seriale a UTC verificata. Il primo
+catalogo di collaudo trasferito con CRLF e stato rifiutato
+(`WEB_CATALOG status=3`): convertito in LF in `/tmp`, riavvio app,
+`status=0 count=7`. Nessun cambiamento al catalogo incorporato.
+HE-AAC v2 live: l'utente conferma audio e controlli; `codec=aac profile=28`,
+ingresso stereo 44,1 kHz, uscita stereo 48 kHz. Prima richiesta annullata
+durante avvio con zero PCM e cleanup sicuro, seconda 291840 frame PCM,
+volume e mute nel log; il file e terminato spontaneamente con
+`WEB_DECODE_END error=5` e `WEB_CLEANUP safe=1 failed=1 cancelled=0`.
+Maxrss decoder 6148 KiB, CPU 1,770804 s in 12,992 s; zero clipping.
+Nessun figlio/fd PCM residuo, GPIO amp sicuri, p10 `ro`, `tainted=0`.
+
+Primo tentativo HLS live: dopo selezione, la scansione FM automatica era
+ancora attiva; `FM_SCAN_STOP_UNCONFIRMED`, `FM_SCAN_CLEANUP safe=1
+complete=0 cancelled=1 failed=1`. Il player ha mostrato "Rilascio non
+confermato" e ha correttamente bloccato HLS senza audio. Il successivo
+`radio4g-app stop` ha restituito 1 e lasciato il lock di sicurezza per
+`UI_AUDIO_CLEANUP release_confirmed=0`. Verificati processo app/decoder
+assente, un boardctl, nessun fd tuner del boardctl, GPIO tuner/speaker/amp
+sicuri, p10 `ro` e `tainted=0`, il solo lock volatile e stato rimosso
+manualmente per ripartire. Dopo riavvio e scansione completata
+(`safe=1 complete=1 failed=0 count=71`), Dimensione Suono Roma HLS e
+stata udibile secondo l'utente, con volume, mute, touch e Stop/silenzio.
+Log: `container=hls codec=aac profile=1`, ingresso stereo 48 kHz,
+1447936 frame PCM, `WEB_CLEANUP safe=1 failed=0 cancelled=1`, decoder
+maxrss 4380 KiB, CPU 3,278761 s in 36,430 s. Nessun figlio/fd audio
+residuo, GPIO sicuri, p10 `ro`, `tainted=0`. La prova HLS positiva non
+cancella il difetto di arbitraggio osservato durante scansione FM.
+
+Errori controllati live: `http://127.0.0.1:1/` produce zero PCM,
+`error=1`, messaggio "URL non raggiungibile" confermato dall'utente;
+hostname TLS errato produce zero PCM, `error=2`, messaggio "Connessione
+non sicura" confermato. Entrambi `WEB_CLEANUP safe=1`, nessun decoder
+residuo e GPIO amp sicuri. Un secondo tentativo HLS ha poi avuto due
+timeout prima di PCM (`WEB_DECODER_USAGE wall_ms=8011/8010`, zero frame,
+`safe=1`): disponibilita della sorgente variabile, non regressione
+dimostrata del demuxer. Un tentativo seguente ha ripreso HLS con audio
+confermato dall'utente. Durante quell'ascolto, disconnessione controllata
+via `wpa_cli disable_network all`, `disconnect` e `ifconfig wlan0 down`:
+link `down`, `WIFI_RESULT connected=0`, decoder terminato dopo 3250176
+frame PCM, `WEB_CLEANUP safe=1`, nessun decoder residuo. L'utente ha
+confermato "Stream interrotto", silenzio e touch reattivo. E una prova
+specifica di perdita rete durante playback. La manomissione seriale
+esterna al manager Wi-Fi ha prodotto `WIFI_RESULT safe=0` e
+`UI_WIFI_CLEANUP release_confirmed=0` al successivo arresto, nonostante
+moduli/processi Wi-Fi assenti, GPIO audio sicuri, p10 `ro` e `tainted=0`.
+Dopo queste verifiche il lock volatile della sola app e stato rimosso
+manualmente. Non si attribuisce un cleanup Wi-Fi pienamente confermato
+a questo metodo di iniezione; la prova radio normale resta distinta.
+
+Per il difetto di arbitraggio e stata installata una correzione minima: la
+scansione registra separatamente il rilascio fisico (GPIO tuner off e
+UART chiusa) e l'esito funzionale/ACK; Web puo partire solo dopo il
+rilascio fisico confermato, anche se l'ACK Stop FM manca. Un rilascio
+fisico non confermato continua a bloccare il player, anche se la scansione
+era gia fallita prima della richiesta Web. 23 CTest PC superati dopo la
+prima correzione, test mirato Web/FM superato dopo l'ultimo controllo;
+due build ARM finali identiche, 2932224 byte, SHA-256
+`baecf196c8e1a9447375a4bf6634a249b171dbb715ba885f17a3f91173fdff13`.
+La release finale e stata installata come sola app via XMODEM e
+`radio4g-app update`: SHA-256 current riletto
+`baecf196c8e1a9447375a4bf6634a249b171dbb715ba885f17a3f91173fdff13`,
+previous `0f014275...62bd24a` (la candidata precedente); U15 MP3 HTTP,
+U14 e U13 restano fra le release precedenti. Update exit 0, p10 tornata
+`ro`, `tainted=0`. Non sono stati toccati Linux, kernel, initramfs, DTB,
+bootloader o altre partizioni. La build intermedia `4bd684e2...d666cf`
+e stata trasferita in `/tmp` ma non installata.
+
+Con release finale: richiesta Web su URL irraggiungibile mentre la
+scansione FM era attiva. `FM_SCAN_CLEANUP safe=1 complete=0 cancelled=1
+failed=0 count=14`, poi `WEB_START`, zero PCM, `WEB_CLEANUP safe=1`;
+l'utente ha confermato "URL non raggiungibile", non "Rilascio non
+confermato". In questa ripetizione l'ACK Stop FM e arrivato: il ramo di
+ACK mancante ma hardware spento rimane coperto dal contratto PC, non da
+una seconda osservazione live. Dopo connessione Wi-Fi, Dimensione Suono
+Roma HLS ha riprodotto ancora audio udibile, touch e Stop/silenzio
+confermati dall'utente; 308224 frame PCM, `WEB_CLEANUP safe=1`, decoder
+maxrss 4380 KiB e CPU 0,954581 s in 11,748 s. Nessun processo decoder o
+fd PCM residuo, GPIO sicuri, p10 `ro`, `tainted=0`. Stop app exit 0,
+`UI_WIFI_CLEANUP release_confirmed=1` e
+`UI_AUDIO_CLEANUP release_confirmed=1`. Riavvio normale senza variabili
+di collaudo: catalogo incorporato `status=0 count=1617 roma=2`, UI attiva
+senza autoplay, un boardctl, p10 `ro`, `tainted=0`. Cattura COM8 chiusa
+e manifesto SHA-256: `firmware/evidence/serial/u15-ffmpeg-final/`.
+
+**U15 chiusa per v1 nel solo percorso Web -> PCM -> speaker interni.**
+Confidenza alta per MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2 e HLS classico
+nelle condizioni provate, con limiti di contenitore/varianti indicati
+sopra. I controlli della directory sono evidenze PC, non stream verificati
+sulla radio. Restano limiti espliciti: ora HTTPS da attestare a ogni boot
+senza RTC/NTP qualificato; HE-AAC v1/v2 provati con campioni finiti, quindi
+Stop durante quei profili non isolato live; possibili timeout della singola
+emittente HLS; ramo ACK FM mancante coperto solo sul PC; iniezione di
+perdita rete via seriale provoca cleanup Wi-Fi non confermato pur con
+cleanup audio sicuro. Il prossimo test discriminante minimo e ripetere
+uno Stop FM senza ACK con la nuova release, verificando potenza tuner off,
+UART chiusa, avvio Web e arresto app pulito. Non si promuovono altre
+coppie sorgente/uscita, Ogg/Vorbis/Opus o U25.
 
 ### U08 completata: tastiera e password
 

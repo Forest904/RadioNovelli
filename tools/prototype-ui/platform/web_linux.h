@@ -3,9 +3,8 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
-/* U15: HTTP MP3 Layer III at 44.1/48 kHz, mono (duplicated) or stereo,
- * decoded to S16_LE stereo, internal speakers only. No TLS, AAC, HLS,
- * playlists, ICY metadata, automatic retries or autoplay. PCM ring <=384 kB;
+/* U15: isolated FFmpeg decoder, HTTP(S) MP3/AAC/HLS, S16_LE stereo 48 kHz,
+ * internal speakers only. No automatic retries or autoplay. PCM ring <=384 kB;
  * 1 s prebuffer, 8 s without decoded packets is a stream/network error. */
 typedef enum { WEB_CONNECTING, WEB_CONNECTED, WEB_BUFFERING, WEB_LISTENING, WEB_FAILED } web_phase_t;
 typedef struct {
@@ -13,7 +12,7 @@ typedef struct {
     atomic_bool cancel, done;
     atomic_uint volume;
     atomic_bool muted;
-    atomic_int phase;
+    atomic_int phase, error;
     bool running, safe, failed;
     char url[2049];
 } web_linux_t;

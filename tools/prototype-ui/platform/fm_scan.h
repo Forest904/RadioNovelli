@@ -12,7 +12,7 @@ typedef struct {
     unsigned frequencies[FM_SCAN_CAPACITY];
     unsigned cursor;
     bool running;
-    atomic_bool complete,failed;
+    atomic_bool complete,failed,released;
 } fm_scan_t;
 void fm_scan_init(fm_scan_t *scan);
 bool fm_scan_start(fm_scan_t *scan);

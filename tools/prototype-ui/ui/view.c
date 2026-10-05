@@ -245,8 +245,8 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         ui_text(body,selected?(selected->directory_ok?"Directory: controllo positivo":"Directory: controllo non positivo"):
             "Scorri l'elenco per esplorare.",596,202,368,&radio_font_18,UI_MUTED);
         if(v->web_real) {
-            bool supported=selected && !strncmp(selected->url,"http://",7) && !strcmp(selected->codec,"MP3");
-            ui_text(body,supported?"MP3 HTTP - speaker interni":"Supportati: MP3 via HTTP\nHTTPS / AAC / HLS non disponibili",596,250,368,&radio_font_18,UI_INK);
+            bool supported=selected && (!strncmp(selected->url,"http://",7) || !strncmp(selected->url,"https://",8));
+            ui_text(body,"MP3 / AAC / HLS - HTTP(S)\nSpeaker interni",596,250,368,&radio_font_18,UI_INK);
             lv_obj_t *play=ui_button(body,"Ascolta",596,310,172,48,false,on_action,WEB_PLAY);
             if(!supported) lv_obj_add_state(play,LV_STATE_DISABLED);
             btn(body,"Stop",788,310,172,48,false,STOP);
@@ -480,7 +480,16 @@ void radio_view_refresh(radio_view_t *v)
         const char *status=player_status_text(p);
         if(v->web_real && p->source==RADIO_WEB) {
             if(p->status==PLAYER_PLAYING) status="In ascolto Web";
-            else if(p->status==PLAYER_ERROR) status="Errore stream / rete";
+            else if(p->status==PLAYER_ERROR) {
+                switch(p->error) {
+                    case PLAYER_WEB_TLS: status="Connessione sicura non riuscita"; break;
+                    case PLAYER_WEB_CLOCK: status="Ora da verificare per HTTPS"; break;
+                    case PLAYER_WEB_FORMAT: status="Formato non supportato"; break;
+                    case PLAYER_WEB_NETWORK: status="Stream interrotto / perdita rete"; break;
+                    case PLAYER_WEB_UNREACHABLE: status="URL non raggiungibile"; break;
+                    default: status="Errore stream / rete"; break;
+                }
+            }
             else if(p->status==PLAYER_STARTING) status=p->progress==AUDIO_BUFFERING?"Buffering...":
                 p->progress==AUDIO_CONNECTED?"Connesso - attesa audio":"Connessione...";
         }

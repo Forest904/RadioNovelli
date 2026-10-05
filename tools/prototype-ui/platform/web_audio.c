@@ -1,10 +1,11 @@
 #include "platform/web_audio.h"
+#include "services/web_decode.h"
 #include <stdio.h>
 #include <string.h>
 static bool launch(web_audio_t *a)
 {
     const web_station_t *s=&a->catalog->stations[a->item];
-    fprintf(stderr,"WEB_START id=%s format=MP3_HTTP output=internal\n",s->id);
+    fprintf(stderr,"WEB_START id=%s format=probe output=internal\n",s->id);
     return web_linux_start(&a->web,s->url);
 }
 static bool start(void *context,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
@@ -14,7 +15,9 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     if(source!=RADIO_WEB) return a->fm.start(a->fm.context,source,item,request,now);
     if(!a->catalog || item>=a->catalog->count) return false;
     const web_station_t *s=&a->catalog->stations[item];
-    if(strncmp(s->url,"http://",7) || strcmp(s->codec,"MP3")) return false;
+    if(strncmp(s->url,"http://",7) && strncmp(s->url,"https://",8)) return false;
+    if(a->scan && !a->scan->running && a->scan->failed &&
+       !atomic_load(&a->scan->released)) return false;
     a->selected=true; a->stopping=false; a->reported=false;
     a->request=request; a->item=item; a->phase=WEB_CONNECTING;
     if(a->scan && a->scan->running) {
@@ -42,10 +45,11 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
         a->deferred=false;
         if(a->stopping) {
             a->selected=false;
-            result->event=a->scan->failed?AUDIO_FAILED:AUDIO_RELEASED; return true;
+            result->event=atomic_load(&a->scan->released)?AUDIO_RELEASED:AUDIO_FAILED;
+            return true;
         }
-        if(a->scan->failed || !launch(a)) {
-            a->web.safe=!a->scan->failed; a->web.failed=true;
+        if(!atomic_load(&a->scan->released) || !launch(a)) {
+            a->web.safe=atomic_load(&a->scan->released); a->web.failed=true;
             a->reported=true; return true;
         }
     }
@@ -55,7 +59,12 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
             a->selected=false;
             result->event=a->web.safe?AUDIO_RELEASED:AUDIO_FAILED; return true;
         }
-        if(!a->reported) { a->reported=true; return true; }
+        if(!a->reported) {
+            int error=atomic_load(&a->web.error);
+            if(error>=WEB_ERROR_UNREACHABLE && error<=WEB_ERROR_NETWORK)
+                result->event=(audio_event_t)(AUDIO_WEB_UNREACHABLE+error-WEB_ERROR_UNREACHABLE);
+            a->reported=true; return true;
+        }
         return false;
     }
     if(a->stopping) return false;

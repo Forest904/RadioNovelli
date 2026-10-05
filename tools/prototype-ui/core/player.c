@@ -69,6 +69,9 @@ void player_poll(player_t *p, uint32_t now)
             if(p->source==RADIO_FM && p->audio.fm_frequency)
                 p->fm_frequency=p->audio.fm_frequency(p->audio.context);
             p->status=PLAYER_PLAYING; ++p->revision;
+        } else if(result.event>=AUDIO_WEB_UNREACHABLE && result.event<=AUDIO_WEB_NETWORK) {
+            p->error=(player_error_t)(PLAYER_WEB_UNREACHABLE+result.event-AUDIO_WEB_UNREACHABLE);
+            p->queued=false; release(p,now);
         } else if(result.event==AUDIO_FAILED || result.event==AUDIO_ENDED) {
             p->error=result.event==AUDIO_ENDED?PLAYER_OK:
                 p->status==PLAYER_STARTING?PLAYER_START_FAILED:PLAYER_PLAYBACK_FAILED;

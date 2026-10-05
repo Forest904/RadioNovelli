@@ -122,6 +122,7 @@ cleanup:
     safe=gpio(BOARD_TUNER_ENABLE,0) && safe;
     safe=gpio(BOARD_TUNER_RESET,1) && safe;
     t4b_uart_close(&uart);
+    atomic_store(&s->released,safe && uart.fd<0);
     if(!safe || !stop_confirmed || (!okay && !cancelled)) s->failed=true;
     fprintf(stderr,"FM_SCAN_CLEANUP safe=%u complete=%u cancelled=%u failed=%u count=%u\n",
             safe,s->complete,cancelled,s->failed,atomic_load(&s->count));
@@ -133,11 +134,13 @@ void fm_scan_init(fm_scan_t *s)
     memset(s,0,sizeof(*s));
     atomic_init(&s->cancel,false); atomic_init(&s->done,false); atomic_init(&s->count,0);
     atomic_init(&s->complete,false); atomic_init(&s->failed,false);
+    atomic_init(&s->released,false);
 }
 bool fm_scan_start(fm_scan_t *s)
 {
     if(s->running || s->complete || s->failed) return false;
     atomic_store(&s->cancel,false); atomic_store(&s->done,false);
+    atomic_store(&s->released,false);
     if(pthread_create(&s->thread,NULL,run,s)) { s->failed=true; return false; }
     s->running=true; return true;
 }

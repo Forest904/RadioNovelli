@@ -118,6 +118,14 @@ target_compile_options(web-linux-test PRIVATE -Wall -Wextra -Wpedantic -Werror -
 add_test(NAME web-stream-contract COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_stream_test.py $<TARGET_FILE:web-decode-probe> $<TARGET_FILE:web-linux-test>)
 set_tests_properties(web-stream-contract PROPERTIES TIMEOUT 60)
+find_program(RADIO_TEST_FFMPEG ffmpeg)
+find_program(RADIO_TEST_OPENSSL openssl)
+if(RADIO_TEST_FFMPEG AND RADIO_TEST_OPENSSL AND EXISTS "${RADIO_DEPS_DIR}/he-aac-v1.mp4")
+  add_test(NAME web-media-contract COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_media_test.py $<TARGET_FILE:web-decode-probe>
+    $<TARGET_FILE:web-linux-test> ${RADIO_DEPS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/media-test-evidence)
+  set_tests_properties(web-media-contract PROPERTIES TIMEOUT 90)
+endif()
 add_executable(web-catalog-test tests/web_catalog_test.c)
 target_link_libraries(web-catalog-test PRIVATE radio_web)
 target_compile_options(web-catalog-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)

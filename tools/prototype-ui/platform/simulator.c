@@ -480,8 +480,8 @@ static int self_test(simulator_t *s, const char *directory)
     s->player.source=RADIO_WEB; s->player.status=PLAYER_ERROR; ++s->player.revision; pump(s,40);
     CHECK(capture(s,directory,"u15-error"));
     station.codec="AAC"; s->view.dirty=true; pump(s,40);
-    before=s->mock.starts; click(s,710,414); CHECK(s->mock.starts==before);
-    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-unsupported"));
+    before=s->mock.starts; click(s,710,414); CHECK(s->mock.starts==before+1);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-aac-available"));
     s->view.web=&s->web; s->view.web_real=false;
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;

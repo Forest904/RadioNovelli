@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 extern char **environ;
@@ -91,7 +92,7 @@ static void *run(void *context)
             if(used>=sizeof(packet)) {
                 memcpy(&packet,wire,sizeof(packet));
                 if(packet.magic!=WEB_PACKET_MAGIC || packet.frames>1152 ||
-                   (packet.kind!=WEB_PACKET_CONNECTED && packet.kind!=WEB_PACKET_PCM)) goto cleanup;
+                   (packet.kind!=WEB_PACKET_CONNECTED && packet.kind!=WEB_PACKET_PCM && packet.kind!=WEB_PACKET_ERROR)) goto cleanup;
                 target+=packet.frames*4;
             }
             ssize_t n=read(fd,wire+used,target-used);
@@ -101,7 +102,10 @@ static void *run(void *context)
             if(used>=sizeof(packet)) {
                 memcpy(&packet,wire,sizeof(packet));
                 if(packet.magic!=WEB_PACKET_MAGIC || packet.frames>1152) goto cleanup;
-                if(packet.kind==WEB_PACKET_CONNECTED && packet.frames==0) {
+                if(packet.kind==WEB_PACKET_ERROR && packet.frames==0) {
+                    atomic_store(&w->error,packet.rate<=WEB_ERROR_NETWORK?(int)packet.rate:WEB_ERROR_FORMAT);
+                    goto cleanup;
+                } else if(packet.kind==WEB_PACKET_CONNECTED && packet.frames==0) {
                     if(connected) goto cleanup;
                     connected=true; phase(w,WEB_CONNECTED); used=0;
                 } else if(packet.kind==WEB_PACKET_PCM && used==sizeof(packet)+packet.frames*4) {
@@ -157,6 +161,7 @@ static void *run(void *context)
     }
     failed=false;
 cleanup:
+    if(failed && !atomic_load(&w->error)) atomic_store(&w->error,total?WEB_ERROR_NETWORK:WEB_ERROR_UNREACHABLE);
     if(failed && !atomic_load(&w->cancel)) fprintf(stderr,"WEB_ERROR stage=%s errno=%d\n",stage,errno);
     if(atomic_load(&w->cancel)) failed=false;
     /* Mute and power down before stopping PCM/decoder; attempt every cleanup. */
@@ -164,9 +169,12 @@ cleanup:
     if(opened && !web_pcm_close()) w->safe=false;
     if(child>0) {
         if(kill(child,SIGKILL)<0 && errno!=ESRCH) w->safe=false;
-        int status; pid_t result;
-        do { result=waitpid(child,&status,0); } while(result<0 && errno==EINTR);
+        int status; pid_t result; struct rusage usage={0};
+        do { result=wait4(child,&status,0,&usage); } while(result<0 && errno==EINTR);
         if(result!=child) w->safe=false;
+        else fprintf(stderr,"WEB_DECODER_USAGE wall_ms=%u maxrss_kib=%ld cpu_us=%lld\n",ms()-started,
+            usage.ru_maxrss,(long long)(usage.ru_utime.tv_sec+usage.ru_stime.tv_sec)*1000000+
+            usage.ru_utime.tv_usec+usage.ru_stime.tv_usec);
     }
     if(fd>=0) close(fd);
     free(buffer); w->failed=failed;
@@ -179,13 +187,13 @@ cleanup:
 void web_linux_init(web_linux_t *w)
 {
     memset(w,0,sizeof(*w)); atomic_init(&w->cancel,false); atomic_init(&w->done,false);
-    atomic_init(&w->volume,33); atomic_init(&w->muted,false); atomic_init(&w->phase,WEB_CONNECTING);
+    atomic_init(&w->volume,33); atomic_init(&w->muted,false); atomic_init(&w->phase,WEB_CONNECTING); atomic_init(&w->error,0);
 }
 bool web_linux_start(web_linux_t *w,const char *url)
 {
-    if(w->running || !url || strlen(url)>=sizeof(w->url) || strncmp(url,"http://",7)) return false;
+    if(w->running || !url || strlen(url)>=sizeof(w->url) || (strncmp(url,"http://",7) && strncmp(url,"https://",8))) return false;
     strcpy(w->url,url); w->safe=false; w->failed=false;
-    atomic_store(&w->cancel,false); atomic_store(&w->done,false); atomic_store(&w->phase,WEB_CONNECTING);
+    atomic_store(&w->cancel,false); atomic_store(&w->done,false); atomic_store(&w->phase,WEB_CONNECTING); atomic_store(&w->error,0);
     if(pthread_create(&w->thread,NULL,run,w)) return false;
     w->running=true; return true;
 }

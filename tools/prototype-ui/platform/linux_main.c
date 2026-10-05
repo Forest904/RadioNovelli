@@ -42,8 +42,9 @@ static uint32_t tick(void)
 int main(int argc, char **argv)
 {
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
+    if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U15 Web MP3 HTTP 1 (persistent development)");
+        puts("Radio4G U15 FFmpeg HTTPS AAC HLS 1 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -122,10 +123,12 @@ int main(int argc, char **argv)
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U15 web=MP3_HTTP wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-real":"mock");
+    printf("UI_READY U15 web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-real":"mock");
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
-    uint32_t start=tick();
+    uint32_t start=tick(),metrics_at=start,loop_max=0;
+    unsigned loop_count=0;
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
+        uint32_t loop_start=tick();
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());
@@ -167,6 +170,14 @@ int main(int argc, char **argv)
         if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
         controls_tick(&controls,tick());
         if(!probing) radio_view_refresh(&view);
+        uint32_t elapsed=tick()-loop_start;
+        if(elapsed>loop_max) loop_max=elapsed;
+        ++loop_count;
+        if(tick()-metrics_at>=10000) {
+            printf("UI_LOOP_METRICS interval_ms=%u iterations=%u work_max_ms=%u touch_reports=%u player=%u\n",
+                tick()-metrics_at,loop_count,loop_max,touch.reports,player.status);
+            metrics_at=tick(); loop_max=0; loop_count=0;
+        }
         const struct timespec delay={0,5000000};
         nanosleep(&delay,NULL);
     }

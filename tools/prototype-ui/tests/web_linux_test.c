@@ -20,7 +20,7 @@ bool board_request(board_control_t pin,unsigned value)
     levels[pin]=value; return true;
 }
 bool board_read(board_control_t pin,unsigned *value) { *value=levels[pin]; return true; }
-bool web_pcm_open(unsigned rate) { assert(rate==44100); assert(!levels[BOARD_AMP_POWER]); opened=true; return true; }
+bool web_pcm_open(unsigned rate) { assert(rate==48000); assert(!levels[BOARD_AMP_POWER]); opened=true; return true; }
 bool web_pcm_route(void) { assert(opened); return true; }
 bool web_pcm_volume(unsigned v,bool muted) { (void)muted; assert(v<=100); return true; }
 int web_pcm_write(const int16_t *p,unsigned frames)
@@ -55,7 +55,7 @@ int main(int argc,char **argv)
         const struct timespec t={0,1000000}; nanosleep(&t,NULL);
     }
     assert(!w.running); assert(!opened);
-    if(cancelled) assert(clock_ms()-cancel_at<3500);
+    if(cancelled) { printf("WEB_STOP elapsed_ms=%u\n",clock_ms()-cancel_at); assert(clock_ms()-cancel_at<3500); }
     if(fail_cleanup) assert(!w.safe); else assert(w.safe && !levels[BOARD_AMP_POWER]);
     assert(!levels[BOARD_AMP_UNMUTE] && levels[BOARD_AMP_FAULT]);
     if(!strcmp(mode,"stop-connect") || !strcmp(mode,"stop-buffer")) assert(!unmutes && !writes);
