@@ -17,7 +17,8 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        SD_PREVIOUS, SD_NEXT, SD_SEEK_BACK, SD_SEEK_FORWARD, SD_REPEAT, SD_SHUFFLE,
        SD_ROW_BASE,
        BT_SEARCH=SD_ROW_BASE+SD_MAX_FILES, BT_ASSOCIATE, BT_LINK, BT_UNLINK,
-       BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE };
+       BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
+       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -164,6 +165,11 @@ static void on_action(lv_event_t *event)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
             break;
         case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
+        case DISPLAY_TIMEOUT_NEXT:
+            v->timeout_seconds=v->timeout_seconds==30?60:v->timeout_seconds==60?120:
+                v->timeout_seconds==120?300:30;
+            if(v->display_change) v->display_change(v->display_context,v->brightness,v->timeout_seconds);
+            break;
         case WIFI_SEARCH:
             if(v->wifi) (void)v->wifi_port.request(v->wifi_port.context,WIFI_SCAN,NULL,NULL);
             break;
@@ -193,7 +199,11 @@ static void on_action(lv_event_t *event)
             v->scan_requested=true;
             player_stop(v->player,lv_tick_get());
             break;
-        case WAKE: controls_wake(v->controls); break;
+        case WAKE:
+#ifndef RADIO_UI_LINUX
+            controls_wake(v->controls);
+#endif
+            break;
         case GO_PLAYING:
             if(v->player->status == PLAYER_STOPPED) break;
             if(v->player->source <= RADIO_WEB) { v->radio_tab=v->player->source; v->page=PAGE_RADIO; }
@@ -299,6 +309,33 @@ static void fm_slider_event(lv_event_t *event)
     unsigned item=best<=FM_NEAR_RADIUS_KHZ?fm_request(nearest,0):fm_request(khz,2);
     (void)player_request(v->player,RADIO_FM,item,lv_tick_get());
     v->dirty=true;
+}
+static void display_slider_event(lv_event_t *event)
+{
+    radio_view_t *v=lv_event_get_user_data(event);
+    lv_obj_t *slider=lv_event_get_target_obj(event);
+    unsigned step=(unsigned)lv_slider_get_value(slider);
+    unsigned percent=step?70+step*10:0;
+    if(percent==v->brightness) return;
+    v->brightness=percent;
+    if(v->display_slider_label)
+        lv_label_set_text_fmt(v->display_slider_label,"Luminosita: livello %u/4",step+1);
+    if(v->display_change) v->display_change(v->display_context,percent,v->timeout_seconds);
+}
+static lv_obj_t *radio_slider(lv_obj_t *parent,int y,int maximum,int value,
+                              lv_event_cb_t changed,radio_view_t *view)
+{
+    lv_obj_t *slider=lv_slider_create(parent);
+    lv_obj_set_pos(slider,24,y);
+    lv_obj_set_size(slider,928,18);
+    lv_slider_set_range(slider,0,maximum);
+    lv_slider_set_value(slider,value,LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(slider,lv_color_hex(UI_LINE),LV_PART_MAIN);
+    lv_obj_set_style_bg_color(slider,lv_color_hex(UI_ACCENT),LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(slider,lv_color_hex(UI_FOCUS),LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider,18,LV_PART_KNOB);
+    lv_obj_add_event_cb(slider,changed,LV_EVENT_VALUE_CHANGED,view);
+    return slider;
 }
 static void source_page(radio_view_t *v, lv_obj_t *body)
 {
@@ -471,17 +508,9 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         if(source==RADIO_FM) {
             v->fm_slider_label=ui_text(body,"",8,278,960,&radio_font_21,UI_INK);
             lv_label_set_text_fmt(v->fm_slider_label,"%u,%02u MHz",v->fm_draft/1000,(v->fm_draft%1000)/10);
-            lv_obj_t *slider=lv_slider_create(body);
+            lv_obj_t *slider=radio_slider(body,324,(FM_MAX_KHZ-FM_MIN_KHZ)/FM_STEP_KHZ,
+                (int32_t)((v->fm_draft-FM_MIN_KHZ)/FM_STEP_KHZ),fm_slider_event,v);
             v->fm_slider=slider;
-            lv_obj_set_pos(slider,24,324);
-            lv_obj_set_size(slider,928,18);
-            lv_slider_set_range(slider,0,(FM_MAX_KHZ-FM_MIN_KHZ)/FM_STEP_KHZ);
-            lv_slider_set_value(slider,(int32_t)((v->fm_draft-FM_MIN_KHZ)/FM_STEP_KHZ),LV_ANIM_OFF);
-            lv_obj_set_style_bg_color(slider,lv_color_hex(UI_LINE),LV_PART_MAIN);
-            lv_obj_set_style_bg_color(slider,lv_color_hex(UI_ACCENT),LV_PART_INDICATOR);
-            lv_obj_set_style_bg_color(slider,lv_color_hex(UI_FOCUS),LV_PART_KNOB);
-            lv_obj_set_style_pad_all(slider,18,LV_PART_KNOB);
-            lv_obj_add_event_cb(slider,fm_slider_event,LV_EVENT_VALUE_CHANGED,v);
             lv_obj_add_event_cb(slider,fm_slider_event,LV_EVENT_RELEASED,v);
             bool busy=p->status==PLAYER_STARTING || p->status==PLAYER_STOPPING || p->status==PLAYER_FAULT;
             if(busy) lv_obj_add_state(slider,LV_STATE_DISABLED);
@@ -590,6 +619,21 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         }
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
+        if(v->detail==0) {
+            char setting[80];
+            unsigned level=v->brightness? v->brightness/10-7:0;
+            snprintf(setting,sizeof(setting),"Luminosita: livello %u/4",level+1);
+            v->display_slider_label=ui_text(body,setting,0,66,976,&radio_font_21,UI_INK);
+            (void)radio_slider(body,132,3,(int32_t)level,display_slider_event,v);
+            char timeout[90];
+            snprintf(timeout,sizeof(timeout),"Timeout %u s (tocca per cambiare)",v->timeout_seconds);
+            btn(body,timeout,0,184,976,52,false,DISPLAY_TIMEOUT_NEXT);
+            ui_text(body,"Quattro livelli visibili. Al minimo la luce resta accesa; timeout senza stop audio.",
+                0,254,976,&radio_font_18,UI_MUTED);
+            ui_text(body,"Valori per questa sessione; preferenze permanenti in U27.",
+                0,294,976,&radio_font_18,UI_MUTED);
+            return;
+        }
         ui_text(body,values[v->detail],0,66,976,&radio_font_21,UI_INK);
         ui_text(body,v->detail==5?"Radio4G 0.4.0 · LVGL 9.3.0\nBackend simulato · nessun accesso alle periferiche":
                 "Valori dimostrativi",0,130,976,&radio_font_18,UI_MUTED);
@@ -615,6 +659,7 @@ void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, co
     v->catalog=catalog;
     v->radio_tab=RADIO_FM;
     v->fm_draft=98700;
+    v->brightness=80; v->timeout_seconds=60;
     v->music_tab=RADIO_CD;
     v->screen=lv_screen_active();
     lv_obj_set_user_data(v->screen,v);
@@ -660,7 +705,7 @@ static void overlays(radio_view_t *v)
         lv_obj_t *cover=ui_panel(v->screen,0,0,1024,600,UI_PAPER);
         lv_obj_add_flag(cover,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(cover,on_action,LV_EVENT_CLICKED,(void *)(intptr_t)WAKE);
-        ui_text(cover,c->power==CONTROL_STANDBY?"Standby simulato":"Arresto simulato",
+        ui_text(cover,c->power==CONTROL_STANDBY?"Standby":"Arresto simulato",
                 240,220,640,&radio_font_28,UI_INK);
         ui_text(cover,"Audio fermo. Tocca per tornare senza avviare l'ascolto.",
                 160,290,740,&radio_font_21,UI_MUTED);
@@ -723,6 +768,7 @@ void radio_view_refresh(radio_view_t *v)
     v->bluetooth_list=NULL;
     v->fm_slider_label=NULL;
     v->fm_slider=NULL;
+    v->display_slider_label=NULL;
     lv_obj_clean(v->screen);
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);

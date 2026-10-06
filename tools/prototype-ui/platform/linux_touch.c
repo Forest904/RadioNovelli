@@ -41,8 +41,11 @@ static void read_touch(lv_indev_t *input, lv_indev_data_t *data)
         if(e.type==EV_ABS && e.code==ABS_Y) s->y=e.value;
         if(e.type==EV_KEY && e.code==BTN_TOUCH) {
             bool pressed=e.value!=0;
-            if(pressed && !s->pressed) ++s->presses;
-            if(!pressed && s->pressed) ++s->releases;
+            if(pressed && !s->pressed) {
+                ++s->presses;
+                if(s->activity) s->activity(s->activity_context);
+            }
+            if(!pressed && s->pressed) { ++s->releases; s->consume_until_release=false; }
             s->pressed=pressed;
         }
     }
@@ -52,7 +55,8 @@ static void read_touch(lv_indev_t *input, lv_indev_data_t *data)
     }
     data->point.x=LV_CLAMP(0,s->x,1023);
     data->point.y=LV_CLAMP(0,s->y,599);
-    data->state=s->pressed && !s->failed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+    data->state=s->pressed && !s->failed && !s->consume_until_release?
+        LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
 }
 
 bool linux_touch_open(linux_touch_t *s, const char *path, lv_display_t *display)

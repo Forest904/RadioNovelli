@@ -945,7 +945,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U20 | Decoder MP3 | U19 | MP3 riprodotti dalla SD con campioni rappresentativi; limiti dei formati documentati |
 | U21 | Pairing Bluetooth dal display | U05,U08 | Discovery, bond, connessione, disconnessione e rimozione da UI; nessun profilo ricevente |
 | U22 | Matrice audio e priorita Bluetooth Web/CD | U10,U15,U17,U21 | Web/CD->BT ascoltati live e milestone accettata; CD speaker->BT durante Play resta da osservare dopo connessione BlueZ riuscita; quattro uscite descritte, FM->BT bloccata fino a cattura PCM T4B |
-| U23 | Display, timeout e standby | U06,U10 | Luminosita, timeout senza stop, standby con stop, risveglio senza autoplay; limite backlight esplicito |
+| U23 | Display, timeout e standby | U06,U10 | Chiusa live: slider a quattro livelli effettivi, timeout con FM ancora udibile, standby sicuro, primo touch consumato e Home senza autoplay; zero software resta acceso |
 | U24 | Arresto ordinato | U23 | Pressione lunga chiude player/servizi e storage in sicurezza; comportamento elettrico osservato e documentato |
 | U25 | Data/ora e diagnostica | U05,U07 | Modifica manuale e lettura ora, indicazione attendibilita, stati/errori reali; nessuna prova invasiva automatica |
 | U26 | Identificazione storage e recupero | U01 | Partizione app e limiti identificati, bootloader preservato, configurazione di avvio registrata e rescue disponibile; nessun backup richiesto del contenuto app da sovrascrivere |
@@ -1918,6 +1918,90 @@ runtime, helper start e discovery dalla nuova UI con Wi-Fi connesso, senza
 audio Bluetooth. Nessuna garanzia di coprire ogni comportamento RF/BlueZ o
 endpoint: i residui e gli errori osservati live vanno registrati prima di
 dichiarare U21 conclusa.
+
+### U23: display, timeout e standby — conclusa live
+
+U23 parte dalla release U22 r9 verificata prima dell'update, SHA-256
+`7aaad88978c14df26e3bc4c98a0f581f89c1a3df6daa19adaf9026aeabfd54d0`.
+La release finale r4, installata come sola app, e
+`firmware/ui-prototype/evidence-u23/radio4g-ui-r4`, SHA-256
+`50b89fd78a4165b9b11bb60d0c53673e29a32d45583f4a21e39154110d33b633`.
+I binari r1/r2/r3 e i log di build restano sotto `firmware/ui-prototype/`;
+r2 e stata trasferita soltanto in `/tmp`, mai installata. Kernel,
+initramfs, DTB, launcher e backend FM/Web/CD/Bluetooth non sono stati cambiati.
+`radio4g-app update` ha verificato ogni hash sul target e rimontato p10 `ro`.
+La `previous` immediata e r3; r9 resta archiviata come release separata.
+
+Impostazioni -> Display offre uno slider che riusa costruzione e stile di
+quello FM. L'unita osservata ha `max_brightness=10`, ma l'utente vede la
+stessa luminosita ai valori PWM 0..7: lo slider finale espone quindi i
+quattro livelli percepibili 0, 8, 9 e 10, con anteprima immediata e
+etichetta 1/4..4/4. Al livello 1/4, con **zero software**, il backlight
+resta acceso al minimo; non e uno spegnimento elettrico. Il timeout ciclico
+30/60/120/300 s e la luminosita sono volatili fino a U27. Il dispositivo
+backlight e identificato come unica istanza sysfs e il massimo e letto live;
+un errore di scrittura fa uscire l'app mediante cleanup.
+
+Il timer usa il clock monotono. Touch, entrambi gli encoder, tasto sinistro
+breve/lungo e mute azzerano il tempo inattivo. Playback, notifiche Wi-Fi/BT,
+scansione FM e aggiornamenti dello schermo non lo azzerano. Al timeout il
+PWM va a zero software e il player rimane attivo: il primo touch ripristina
+la luce ma viene consumato, incluso il rilascio; un nuovo tocco puo azionare
+la UI. Encoder e mute risvegliano il display consumando l'azione; il tasto
+sinistro breve entra direttamente in standby anche a display attenuato.
+
+Standby ferma la sorgente, scarta richieste audio accodate e cancella la
+scansione FM. Encoder e mute non risvegliano ne avviano audio. Touch o tasto
+sinistro breve chiedono il wake; la Home appare soltanto dopo rilascio
+player e fine scansione. Il primo touch e consumato, senza autoplay. Un
+`PLAYER_FAULT` impedisce il wake e richiede cleanup. U24 resta l'arresto
+ordinato di Linux: la pressione lunga conserva soltanto l'anteprima attuale,
+non realizza U24.
+
+**Prove live COM8.** Dopo aver chiuso una sessione Plink residua, la radio
+era in una shell RAM di prova RTC, p10 non montata, GPIO sicuri e `tainted=0`.
+Il tentativo di `reboot -f` e terminato con `Reboot failed -- System halted`;
+il POR eseguito dall'utente ha avviato automaticamente Linux 6.18.52 e la
+UI persistente r9. Preflight: hash r9 riletto, p10 `ro`, Home senza player,
+amplificatore sicuro, `tainted=0`; il tuner poteva essere alimentato dalla
+scansione FM silenziosa. Cattura e comandi in
+`firmware/evidence/serial/u23-live2/`, con manifesto SHA-256. Il primo
+tentativo di apertura COM8 rifiutato e separato in `u23-live/` e non e una
+prova della radio.
+
+Su r1 l'utente ha ascoltato FM dagli speaker. Il timeout a 60 s ha portato
+backlight a 0, mantenuto player `PLAYING`/`owned=1` e amplificatore attivo;
+l'utente ha confermato che la FM continuava e che il primo touch era
+consumato. Il tasto sinistro ha fermato la FM; l'utente ha confermato
+silenzio, minimo display e wake touch in Home senza autoplay. Una seconda
+prova ha misurato **durante** standby: nessun `aplay`, PWM 0, tuner spento,
+amp power/unmute bassi, fault alto, p10 `ro`, `tainted=0`. Dopo wake la
+scansione FM silenziosa ha potuto riaccendere il tuner: non e autoplay audio.
+
+Su r3 l'utente ha confermato che lo slider seguiva il dito e che zero
+restava acceso; ha osservato che 0..7 erano indistinguibili mentre 8/9/10
+scalavano. Questa contraddizione tra scala sysfs e luminosita percepita ha
+portato alle quattro posizioni di r4. Su r4 l'utente ha confermato tutte le
+quattro variazioni visibili e FM udibile con timeout e standby corretti.
+Il log r4 registra `UI_DISPLAY_TIMEOUT player=2 owned=1`, poi player fermo,
+GPIO audio sicuri, p10 `ro`, `tainted=0`; non registra una nuova sequenza
+`UI_STANDBY`/`UI_WAKE` r4 distinta dalla prova completa r1. La chiusura
+U23 e accettata dall'utente su queste evidenze combinate. Nessun nuovo
+ascolto Web/CD/Bluetooth e stato eseguito con r4: i loro percorsi U22
+restano qualificati dalle prove precedenti, senza attribuire loro una
+regressione acustica U23.
+
+Verifiche offline: build ARM statica, `--version` QEMU, 36/36 CTest PC sulla
+prima candidata e test mirati input/navigazione sulle revisioni successive.
+Stop finale r4: `radio4g-app stop` exit 0, `UI_AUDIO_CLEANUP
+release_confirmed=1`, scansione `safe=1`, nessun player/`aplay`, PWM 0,
+GPIO tuner/amp sicuri, hash current r4 riletto, p10 `ro`, `tainted=0`.
+L'app e lasciata fermata in shell sicura. Per U24 il test discriminante piu
+semplice resta pressione lunga con prova di arresto Linux, storage smontato
+e comportamento elettrico osservato; per U27, riavvio e rilettura di
+preferenze salvate. Per Web/CD/BT su U23, se richiesta una regressione
+acustica specifica, ripetere selezione, ascolto e Stop dalla UI r4 con
+conferma dell'utente e stesso snapshot finale.
 
 ### U22: Web e CD verso Bluetooth, ascolto live verificato
 

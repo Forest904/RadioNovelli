@@ -21,17 +21,97 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <glob.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static volatile sig_atomic_t stopping;
+static bool backlight_failed;
 static void stop_signal(int sig) { (void)sig; stopping=1; }
+typedef struct {
+    radio_view_t *view;
+    linux_touch_t *touch;
+    char backlight[256];
+    unsigned maximum;
+    uint32_t last_activity;
+    bool dimmed, wake_pending;
+} display_policy_t;
+static display_policy_t display_policy;
+static uint32_t tick(void);
+static bool backlight_set(display_policy_t *d,unsigned percent)
+{
+    unsigned level=percent*d->maximum/100;
+    char value[24]; int length=snprintf(value,sizeof(value),"%u\n",level);
+    int fd=open(d->backlight,O_WRONLY|O_CLOEXEC);
+    bool good=fd>=0 && write(fd,value,(size_t)length)==length;
+    if(fd>=0) close(fd);
+    if(!good) { perror("UI_BACKLIGHT_WRITE"); backlight_failed=true; stopping=1; }
+    else printf("UI_BACKLIGHT requested=%u level=%u zero_still_lit=1\n",percent,level);
+    return good;
+}
+static bool backlight_open(display_policy_t *d)
+{
+    glob_t paths={0};
+    int result=glob("/sys/class/backlight/*/brightness",0,NULL,&paths);
+    if(result || paths.gl_pathc!=1) { globfree(&paths); fprintf(stderr,"UI_BACKLIGHT_NOT_UNIQUE\n"); return false; }
+    snprintf(d->backlight,sizeof(d->backlight),"%s",paths.gl_pathv[0]);
+    globfree(&paths);
+    char max_path[280]; snprintf(max_path,sizeof(max_path),"%.*smax_brightness",
+        (int)(strlen(d->backlight)-strlen("brightness")),d->backlight);
+    FILE *file=fopen(max_path,"r");
+    bool good=file && fscanf(file,"%u",&d->maximum)==1 && d->maximum>0 && d->maximum<=100000;
+    if(file) fclose(file);
+    if(!good) fprintf(stderr,"UI_BACKLIGHT_MAX_INVALID\n");
+    return good;
+}
+static void display_change(void *context,unsigned brightness,unsigned timeout_seconds)
+{
+    display_policy_t *d=context;
+    d->last_activity=tick();
+    if(!d->dimmed && d->view->controls->power==CONTROL_AWAKE) (void)backlight_set(d,brightness);
+    printf("UI_DISPLAY_SETTINGS brightness=%u timeout_s=%u volatile=1\n",brightness,timeout_seconds);
+}
+static void touch_activity(void *context)
+{
+    display_policy_t *d=context;
+    d->last_activity=tick();
+    if(d->view->controls->power==CONTROL_STANDBY) {
+        d->touch->consume_until_release=true;
+        d->wake_pending=true;
+        printf("UI_WAKE_REQUEST touch=consumed\n");
+    } else if(d->dimmed) {
+        d->touch->consume_until_release=true;
+        d->dimmed=false;
+        (void)backlight_set(d,d->view->brightness);
+        printf("UI_DISPLAY_WAKE touch=consumed audio=unchanged\n");
+    }
+}
 static void probe_report(const char *event, int value)
 {
     printf("UI_PROBE %s=%d\n",event,value);
 }
 static void control_action(void *context, input_action_t action, int value, uint32_t now)
 {
-    radio_view_t *v=context;
+    display_policy_t *d=context;
+    radio_view_t *v=d->view;
+    d->last_activity=now;
+    if(v->controls->power==CONTROL_STANDBY) {
+        if(action==INPUT_POWER_SHORT) { d->wake_pending=true; printf("UI_WAKE_REQUEST power=short\n"); }
+        return;
+    }
+    if(d->dimmed && action!=INPUT_POWER_SHORT && action!=INPUT_POWER_LONG) {
+        d->dimmed=false; (void)backlight_set(d,v->brightness);
+        printf("UI_DISPLAY_WAKE control=consumed audio=unchanged\n");
+        return;
+    }
     radio_view_input(v,action,value,now);
+    if(v->controls->power==CONTROL_STANDBY) {
+        d->wake_pending=false;
+        d->dimmed=false;
+        d->touch->consume_until_release=true;
+        (void)backlight_set(d,0);
+        printf("UI_STANDBY player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
+    }
     const char *names[]={"navigate","volume","mute","power-short","power-long"};
     printf("UI_INPUT action=%s delta=%d volume=%u muted=%u power=%u page=%u focus_fm=%u focus_sd=%u\n",
            names[action],value,v->controls->volume,v->controls->muted,v->controls->power,
@@ -61,7 +141,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U22 Web/CD Bluetooth candidate + U18/U19/U20 (persistent development)");
+        puts("Radio4G U23 display timeout standby candidate (U22 r9 audio base)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -92,6 +172,10 @@ int main(int argc, char **argv)
     if(!linux_display_open(&display,argv[1])) { lv_deinit(); return 1; }
     if(!linux_touch_open(&touch,argv[2],display.display)) {
         linux_display_close(&display); lv_deinit(); return 1;
+    }
+    memset(&display_policy,0,sizeof(display_policy));
+    if(!backlight_open(&display_policy)) {
+        linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
     mock_audio_t mock;
     linux_audio_t real_audio;
@@ -154,14 +238,18 @@ int main(int argc, char **argv)
             break;
         }
     }
-    input_init(&input,control_action,&view);
+    display_policy.view=&view; display_policy.touch=&touch; display_policy.last_activity=tick();
+    if(!probing) { touch.activity=touch_activity; touch.activity_context=&display_policy; }
+    input_init(&input,control_action,&display_policy);
     if(!probing && !linux_controls_open(&keys,&input)) {
         if(bluetooth_started) bluetooth_close(&bluetooth);
         radio_view_destroy(&view);
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U18+U19+U20 sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
+    printf("UI_READY U23 display=timeout_standby sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
+    if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
+        (void)backlight_set(&display_policy,view.brightness); }
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick(),metrics_at=start,loop_max=0;
     uint32_t cd_refresh_at=0;
@@ -171,6 +259,20 @@ int main(int argc, char **argv)
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());
+        if(!probing && controls.power==CONTROL_STANDBY && display_policy.wake_pending &&
+           !player.owned && (!scanning || !scan.running) &&
+           player.status!=PLAYER_STOPPING && player.status!=PLAYER_FAULT) {
+            controls_wake(&controls); view.page=PAGE_HOME; view.dirty=true;
+            display_policy.wake_pending=false; display_policy.dimmed=false;
+            display_policy.last_activity=tick();
+            (void)backlight_set(&display_policy,view.brightness);
+            printf("UI_WAKE home=1 autoplay=0 player=%u owned=%u\n",player.status,player.owned);
+        }
+        if(!probing && controls.power==CONTROL_AWAKE && !display_policy.dimmed &&
+           view.timeout_seconds && tick()-display_policy.last_activity>=view.timeout_seconds*1000U) {
+            display_policy.dimmed=true; (void)backlight_set(&display_policy,0);
+            printf("UI_DISPLAY_TIMEOUT player=%u owned=%u audio=unchanged\n",player.status,player.owned);
+        }
         if(fm_real && !probing && view.page==PAGE_MUSIC && view.music_tab==RADIO_CD &&
            view.cd_status.state==CD_ABSENT && tick()-cd_refresh_at>=3000) {
             if(cd_audio_command(&cd_audio,CD_CMD_REFRESH)) cd_refresh_at=tick();
@@ -191,6 +293,7 @@ int main(int argc, char **argv)
         unsigned output_state=(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(scanning) {
+            if(controls.power==CONTROL_STANDBY) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
             if(view.scan_requested) {
                 fm_scan_cancel(&scan);
@@ -201,7 +304,7 @@ int main(int argc, char **argv)
                     view.scan_requested=false; view.dirty=true;
                 }
             }
-            if(!view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
+            if(controls.power==CONTROL_AWAKE && !view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
                !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
                 (void)fm_scan_start(&scan);
@@ -241,6 +344,7 @@ int main(int argc, char **argv)
         nanosleep(&delay,NULL);
     }
     player_stop(&player,tick());
+    if(!probing) (void)backlight_set(&display_policy,0);
     bt_output_publish(NULL);
     if(scanning) fm_scan_cancel(&scan);
     bool wifi_failed=!linux_wifi_close(&wifi);
@@ -276,5 +380,5 @@ int main(int argc, char **argv)
            touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
     printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
     printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
-    return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed?1:0;
+    return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || backlight_failed?1:0;
 }

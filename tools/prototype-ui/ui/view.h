@@ -27,6 +27,9 @@ typedef struct {
     uint32_t rendered_revision, rendered_controls;
     bool dirty, password_tested;
     bool fm_real;
+    unsigned brightness, timeout_seconds;
+    void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
+    void *display_context;
     wifi_port_t wifi_port;
     const wifi_state_t *wifi;
     wifi_network_t wifi_selected;
@@ -59,6 +62,7 @@ typedef struct {
     ui_form_t form;
     carousel_t carousel;
     lv_obj_t *fm_slider_label,*fm_slider;
+    lv_obj_t *display_slider_label;
 } radio_view_t;
 void radio_view_init(radio_view_t *view, player_t *player, controls_t *controls, const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);
