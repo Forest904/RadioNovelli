@@ -15,7 +15,9 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        CD_EJECT, CD_ROW_BASE,
        SD_SCAN=CD_ROW_BASE+CD_MAX_TRACKS, SD_CANCEL, SD_PAUSE, SD_RESUME,
        SD_PREVIOUS, SD_NEXT, SD_SEEK_BACK, SD_SEEK_FORWARD, SD_REPEAT, SD_SHUFFLE,
-       SD_ROW_BASE };
+       SD_ROW_BASE,
+       BT_SEARCH=SD_ROW_BASE+SD_MAX_FILES, BT_ASSOCIATE, BT_LINK, BT_UNLINK,
+       BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -65,7 +67,13 @@ static void on_action(lv_event_t *event)
             (void *)target,(unsigned)lv_event_get_code(event),(long)action,
             lv_obj_has_state(target,LV_STATE_DISABLED),v->player->status,v->cd_status.state,
             action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web);
-    if(action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web) {
+    if(action>=BT_ROW_BASE && action<BT_ROW_BASE+BT_MAX_DEVICES && v->bluetooth) {
+        unsigned i=(unsigned)(action-BT_ROW_BASE);
+        if(bt_find(v->bluetooth,v->bluetooth_rows[i])>=0 && !v->bluetooth->busy) {
+            snprintf(v->bluetooth_selected,sizeof(v->bluetooth_selected),"%s",v->bluetooth_rows[i]);
+            v->bluetooth_forget_confirm=false;
+        }
+    } else if(action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web) {
         unsigned index=v->web_page[v->web_roma]*WEB_PAGE_SIZE+(unsigned)(action-WEB_ROW_BASE);
         (void)web_catalog_select(v->web,v->web_roma,index);
     } else if(action>=SD_ROW_BASE && action<SD_ROW_BASE+SD_MAX_FILES && v->sd.command) {
@@ -100,6 +108,16 @@ static void on_action(lv_event_t *event)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
         }
     } else switch(action) {
+        case BT_SEARCH: case BT_ASSOCIATE: case BT_LINK: case BT_UNLINK: case BT_REMOVE_YES: case BT_ABORT:
+            if(v->bluetooth_port.request) {
+                bt_action_t a=action==BT_SEARCH?BT_SCAN:action==BT_ASSOCIATE?BT_PAIR:action==BT_LINK?BT_CONNECT:
+                    action==BT_UNLINK?BT_DISCONNECT:action==BT_REMOVE_YES?BT_FORGET:BT_CANCEL;
+                (void)v->bluetooth_port.request(v->bluetooth_port.context,a,v->bluetooth_selected);
+                v->bluetooth_forget_confirm=false;
+            }
+            break;
+        case BT_REMOVE: v->bluetooth_forget_confirm=true; break;
+        case BT_REMOVE_NO: v->bluetooth_forget_confirm=false; break;
         case SD_SCAN: if(v->sd_catalog) sd_catalog_scan(v->sd_catalog); break;
         case SD_CANCEL: if(v->sd_catalog) sd_catalog_cancel(v->sd_catalog); break;
         case SD_PAUSE: case SD_RESUME: case SD_PREVIOUS: case SD_NEXT:
@@ -485,8 +503,55 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     ui_text(body,p->status==PLAYER_PLAYING && p->source==source?item_name(v,source,p->item):"Seleziona una traccia",636,132,320,&radio_font_21,UI_INK);
     ui_text(body,"Nessun audio reale",636,220,320,&radio_font_18,UI_MUTED);
 }
+static lv_obj_t *bluetooth_button(lv_obj_t *parent,const char *text,int x,int y,int w,int h,bool selected,intptr_t action)
+{
+    lv_obj_t *button=ui_button(parent,text,x,y,w,h,selected,on_action,action);
+    lv_obj_set_style_opa(button,LV_OPA_40,LV_STATE_DISABLED);
+    return button;
+}
 static void settings(radio_view_t *v, lv_obj_t *body)
 {
+    if(v->page==PAGE_DETAIL && v->detail==4 && v->bluetooth) {
+        const bt_state_t *s=v->bluetooth;
+        ui_text(body,"Bluetooth",0,0,320,&radio_font_28,UI_INK);
+        lv_obj_t *search=bluetooth_button(body,s->busy?"Annulla":"Cerca dispositivi",680,0,296,48,false,s->busy?BT_ABORT:BT_SEARCH);
+        if(s->cleanup_failed || (!s->available && !s->busy) || (s->busy && (s->phase==BT_FORGETTING || s->phase==BT_DISCONNECTING))) lv_obj_add_state(search,LV_STATE_DISABLED);
+        ui_text(body,s->message,0,50,976,&radio_font_18,UI_INK);
+        int selected=bt_find(s,v->bluetooth_selected);
+        if(v->bluetooth_forget_confirm) {
+            char question[180]; snprintf(question,sizeof(question),"Dimenticare %s? L'associazione verra rimossa.",selected>=0?s->devices[selected].name:"il dispositivo selezionato");
+            ui_text(body,question,0,124,976,&radio_font_21,UI_INK);
+            lv_obj_t *yes=bluetooth_button(body,"Dimentica",0,204,300,52,false,BT_REMOVE_YES);
+            if(selected<0 || s->busy || !s->available) lv_obj_add_state(yes,LV_STATE_DISABLED);
+            btn(body,"Annulla",324,204,300,52,false,BT_REMOVE_NO);
+            return;
+        }
+        lv_obj_t *list=ui_panel(body,0,92,976,158,UI_PAPER); v->bluetooth_list=list;
+        lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(list,LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_ON);
+        for(unsigned i=0;i<s->count;i++) {
+            const bt_device_t *d=&s->devices[i]; char row[240];
+            snprintf(v->bluetooth_rows[i],sizeof(v->bluetooth_rows[i]),"%s",d->path);
+            const char *status=d->connected?(d->pcm?"Connesso A2DP":"Link connesso"):d->paired?"Associato":"Da associare";
+            snprintf(row,sizeof(row),"%s  %s\n%s%s",d->name,status,d->address,
+                d->resolved?(d->sink?"  Audio Sink":"  Non compatibile"):"  Servizi da verificare");
+            lv_obj_t *button=bluetooth_button(list,row,0,(int)i*64,952,60,(int)i==selected,BT_ROW_BASE+i);
+            lv_obj_t *label=lv_obj_get_child(button,0);
+            lv_obj_set_height(label,56); lv_label_set_long_mode(label,LV_LABEL_LONG_DOT); lv_obj_center(label);
+            if(s->busy) lv_obj_add_state(button,LV_STATE_DISABLED);
+        }
+        const bt_device_t *d=selected>=0?&s->devices[selected]:NULL;
+        const char *names[]={"Associa","Connetti","Disconnetti","Dimentica"};
+        intptr_t actions[]={BT_ASSOCIATE,BT_LINK,BT_UNLINK,BT_REMOVE};
+        bool enabled[]={d && !d->paired,d && d->paired && !d->pcm,d && d->connected,d!=NULL};
+        for(unsigned i=0;i<4;i++) {
+            lv_obj_t *button=bluetooth_button(body,names[i],(int)i*246,262,238,48,false,actions[i]);
+            if(!enabled[i] || s->busy || !s->available || s->cleanup_failed) lv_obj_add_state(button,LV_STATE_DISABLED);
+        }
+        ui_text(body,v->bluetooth_selected[0] && !d?"Dispositivo assente. Cerca nuovamente.":
+            "Solo cuffie / Audio Sink. Uscita e riproduzione non cambiano.",0,326,976,&radio_font_18,UI_MUTED);
+        return;
+    }
     if(v->page==PAGE_DETAIL && v->detail==3 && v->wifi) {
         const wifi_state_t *w=v->wifi;
         ui_text(body,"Wi-Fi",0,0,200,&radio_font_28,UI_INK);
@@ -626,13 +691,14 @@ void radio_view_refresh(radio_view_t *v)
     }
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list)) {
+    if(v->controls->power==CONTROL_AWAKE && (v->bluetooth || v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list)) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
                lv_indev_get_state(input)==LV_INDEV_STATE_PRESSED) return;
         }
         if(v->wifi_list && lv_obj_is_scrolling(v->wifi_list)) return;
+        if(v->bluetooth_list && lv_obj_is_scrolling(v->bluetooth_list)) return;
         if(v->web_list && lv_obj_is_scrolling(v->web_list)) return;
         if(v->cd_list && lv_obj_is_scrolling(v->cd_list)) return;
         if(v->sd_list && lv_obj_is_scrolling(v->sd_list)) return;
@@ -653,6 +719,8 @@ void radio_view_refresh(radio_view_t *v)
     v->sd_list=NULL;
     int32_t wifi_scroll=v->wifi_list?lv_obj_get_scroll_y(v->wifi_list):0;
     v->wifi_list=NULL;
+    int32_t bluetooth_scroll=v->bluetooth_list?lv_obj_get_scroll_y(v->bluetooth_list):0;
+    v->bluetooth_list=NULL;
     v->fm_slider_label=NULL;
     v->fm_slider=NULL;
     lv_obj_clean(v->screen);
@@ -672,6 +740,7 @@ void radio_view_refresh(radio_view_t *v)
     else if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) source_page(v,body);
     else settings(v,body);
     if(v->wifi_list) lv_obj_scroll_to_y(v->wifi_list,wifi_scroll,LV_ANIM_OFF);
+    if(v->bluetooth_list) lv_obj_scroll_to_y(v->bluetooth_list,bluetooth_scroll,LV_ANIM_OFF);
     lv_obj_t *mini=ui_panel(v->screen,0,464,1024,68,UI_SURFACE);
     player_t *p=v->player;
     if(p->status==PLAYER_STOPPED) {

@@ -2,6 +2,7 @@
 #include "core/fm_request.h"
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
+#include "services/mock_bluetooth.h"
 #include "ui/view.h"
 #include "platform/sdl_controls.h"
 #include "lvgl.h"
@@ -23,6 +24,9 @@ typedef struct {
     sdl_controls_t keys;
     radio_view_t view;
     web_catalog_t web;
+    bluetooth_t bluetooth;
+    mock_bluetooth_t bluetooth_mock;
+    bool bluetooth_started;
 } simulator_t;
 
 static int event_filter(void *context, SDL_Event *event)
@@ -44,6 +48,8 @@ static void step(simulator_t *sim)
     input_tick(&sim->input,lv_tick_get());
     player_poll(&sim->player, lv_tick_get());
     controls_tick(&sim->controls,lv_tick_get());
+    if(sim->bluetooth_started && bluetooth_poll(&sim->bluetooth) &&
+       sim->view.page==PAGE_DETAIL && sim->view.detail==4) sim->view.dirty=true;
     radio_view_refresh(&sim->view);
     SDL_Delay(5);
 }
@@ -121,6 +127,9 @@ static void key(simulator_t *sim, SDL_Keycode code, bool down)
 }
 
 typedef struct { unsigned calls; wifi_action_t action; char password[64]; wifi_network_t network; } wifi_fixture_t;
+typedef struct { unsigned calls; bt_action_t action; char path[128]; } bt_fixture_t;
+static bool bt_request_fixture(void *context,bt_action_t action,const char *path)
+{ bt_fixture_t *f=context; f->calls++; f->action=action; snprintf(f->path,sizeof(f->path),"%s",path?path:""); return true; }
 static bool wifi_request_fixture(void *context,wifi_action_t action,const wifi_network_t *network,const char *password)
 {
     wifi_fixture_t *f=context; ++f->calls; f->action=action;
@@ -417,6 +426,41 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u13-wifi-connected"));
     CHECK(s->player.status==PLAYER_PLAYING);
     s->view.wifi=NULL; s->view.dirty=true; pump(s,40);
+    bt_state_t bt={.available=true,.count=2}; bt_fixture_t bf={0};
+    snprintf(bt.devices[0].path,128,"/org/bluez/hci0/dev_01_02_03_04_05_06");
+    snprintf(bt.devices[0].name,96,"Beats Fit Pro"); snprintf(bt.devices[0].address,18,"01:02:03:04:05:06");
+    snprintf(bt.devices[1].path,128,"/org/bluez/hci0/dev_01_02_03_04_05_07");
+    snprintf(bt.devices[1].name,96,"01:02:03:04:05:07");
+    snprintf(bt.message,160,"Stato aggiornato. Solo uscita A2DP; nessun avvio audio.");
+    s->view.bluetooth=&bt; s->view.bluetooth_port=(bt_port_t){&bf,bt_request_fixture};
+    s->view.page=PAGE_SETTINGS; s->view.dirty=true; pump(s,40);
+    click(s,300,348); CHECK(s->view.detail==4 && s->view.bluetooth_list);
+    unsigned bt_starts=s->mock.starts;
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u21-devices"));
+    click(s,840,102); CHECK(bf.action==BT_SCAN && bf.calls==1);
+    click(s,240,198); CHECK(!strcmp(s->view.bluetooth_selected,bt.devices[0].path));
+    click(s,120,365); CHECK(bf.action==BT_PAIR && !strcmp(bf.path,bt.devices[0].path));
+    bt.busy=true; bt.phase=BT_PAIRING; snprintf(bt.message,160,"Associazione in corso...");
+    s->view.dirty=true; pump(s,40); unsigned bt_calls=bf.calls;
+    click(s,375,365); CHECK(bf.calls==bt_calls);
+    click(s,840,102); CHECK(bf.action==BT_CANCEL);
+    click(s,100,566); CHECK(s->view.page==PAGE_HOME); /* Navigation remains responsive while backend waits. */
+    s->view.page=PAGE_DETAIL; s->view.detail=4;
+    bt.busy=false; bt.phase=BT_IDLE; snprintf(bt.message,160,"Stato aggiornato. Solo uscita A2DP; nessun avvio audio.");
+    bt.devices[0].paired=true; bt.devices[0].resolved=true; bt.devices[0].sink=true;
+    s->view.dirty=true; pump(s,40); click(s,375,365); CHECK(bf.action==BT_CONNECT);
+    bt.devices[0].connected=true; bt.devices[0].pcm=true; s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u21-connected"));
+    click(s,620,365); CHECK(bf.action==BT_DISCONNECT);
+    click(s,870,365); CHECK(s->view.bluetooth_forget_confirm);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u21-forget-confirm"));
+    click(s,440,307); CHECK(!s->view.bluetooth_forget_confirm && bf.action==BT_DISCONNECT);
+    click(s,870,365); click(s,130,307); CHECK(bf.action==BT_FORGET && !strcmp(bf.path,bt.devices[0].path));
+    bt.count=0; s->view.dirty=true; pump(s,40); CHECK(capture(s,directory,"u21-absent"));
+    bt.available=false; snprintf(bt.message,160,"Servizio Bluetooth non disponibile.");
+    s->view.dirty=true; pump(s,40); CHECK(labels_fit(s->view.screen) && capture(s,directory,"u21-unavailable"));
+    CHECK(s->mock.starts==bt_starts && s->player.status==PLAYER_PLAYING);
+    s->view.bluetooth=NULL;
     /* U14 uses the full embedded snapshot, bounded to 24 LVGL rows per page. */
     s->view.web=&s->web;
     s->view.page=PAGE_RADIO; s->view.radio_tab=RADIO_WEB; s->view.dirty=true; pump(s,40);
@@ -615,13 +659,35 @@ static int sd_test(simulator_t *s,const char *directory)
     puts("SD_UI_PASS full Web/CD/FM configuration, 2048 virtual rows, browse preserves audio, dispatch, controls");
     return 0;
 }
+static int bluetooth_test(simulator_t *s,const char *directory)
+{
+#define BT_CHECK(condition) do { if(!(condition)) { fprintf(stderr,"BT_UI_CHECK line=%d phase=%u busy=%u count=%u page=%u detail=%u\n",__LINE__,s->bluetooth.state.phase,s->bluetooth.state.busy,s->bluetooth.state.count,s->view.page,s->view.detail); return 2; } } while(0)
+    pump(s,200); click(s,885,566); click(s,300,348);
+    BT_CHECK(s->view.bluetooth_list);
+    click(s,840,102); pump(s,800);
+    BT_CHECK(s->bluetooth.state.busy && s->bluetooth.state.count==1);
+    click(s,100,566); BT_CHECK(s->view.page==PAGE_HOME);
+    click(s,885,566); click(s,300,348); click(s,840,102); pump(s,900);
+    BT_CHECK(!s->bluetooth.state.busy && s->bluetooth.state.phase==BT_CANCELLED);
+    click(s,240,198); click(s,120,365); pump(s,1000);
+    BT_CHECK(s->bluetooth.state.devices[0].paired);
+    click(s,375,365); pump(s,1000); BT_CHECK(s->bluetooth.state.devices[0].pcm);
+    BT_CHECK(capture(s,directory,"u21-worker-connected"));
+    click(s,620,365); pump(s,1000); BT_CHECK(!s->bluetooth.state.devices[0].connected);
+    click(s,870,365); click(s,130,307); pump(s,1000);
+    BT_CHECK(!s->bluetooth.state.count && !s->mock.starts);
+    puts("BT_UI_WORKER_PASS: discovery/cancel, navigation, pairing, connection, disconnect, forget, no audio");
+    return 0;
+#undef BT_CHECK
+}
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
     bool fault_testing=argc==3 && strcmp(argv[1],"--fault-test")==0;
     bool cd_testing=argc==3 && strcmp(argv[1],"--cd-test")==0;
     bool sd_testing=argc==3 && strcmp(argv[1],"--sd-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing) {
+    bool bt_testing=argc==3 && strcmp(argv[1],"--bt-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -641,6 +707,11 @@ int main(int argc, char **argv)
     player_init(&sim.player,mock_audio_port(&sim.mock));
     controls_init(&sim.controls);
     radio_view_init(&sim.view,&sim.player,&sim.controls,mock_catalog());
+    if(argc==1 || bt_testing) {
+        sim.bluetooth_started=bluetooth_init(&sim.bluetooth,mock_bluetooth_io(&sim.bluetooth_mock));
+        sim.view.bluetooth=&sim.bluetooth.state; sim.view.bluetooth_port=bluetooth_port(&sim.bluetooth);
+        sim.view.dirty=true;
+    }
     web_catalog_open(&sim.web,getenv("RADIO_WEB_CATALOG"));
     if(!testing && !fault_testing && !cd_testing) { sim.view.web=&sim.web; sim.view.dirty=true; }
     input_init(&sim.input,radio_view_input,&sim.view);
@@ -653,6 +724,7 @@ int main(int argc, char **argv)
     else if(fault_testing) result=fault_test(&sim,argv[2]);
     else if(cd_testing) result=cd_test(&sim,argv[2]);
     else if(sd_testing) result=sd_test(&sim,argv[2]);
+    else if(bt_testing) result=bluetooth_test(&sim,argv[2]);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
     SDL_SetEventFilter(NULL,NULL);
@@ -664,6 +736,7 @@ int main(int argc, char **argv)
         SDL_Delay(5);
     }
     bool released=!sim.player.owned;
+    if(sim.bluetooth_started && !bluetooth_close(&sim.bluetooth)) result=1;
     if(!released && result==0) result=1;
     sdl_controls_destroy(&sim.keys);
     radio_view_destroy(&sim.view);

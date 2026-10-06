@@ -20,6 +20,10 @@ esplicitamente dall'utente come chiusura del Modulo 5.
 
 ## Risultato live ram13q
 
+La parola "persistente" riferita al bond della prova ram13q indica la sua
+conservazione nel filesystem RAM durante la sessione, non dopo POR/eMMC.
+La persistenza dopo riavvio appartiene a U27.
+
 - controller pubblico `3C:A3:08:C8:6F:27`, version `10`, manufacturer TI `13`;
 - UART3 in PIO con RTS/CTS hardware a 3 Mbit/s, firmware
   `TIInit_11.8.32.bts`, BR/EDR e LE;
@@ -38,6 +42,71 @@ esplicitamente dall'utente come chiusura del Modulo 5.
   `STEREO=3`, hold 15 s e cleanup inverso;
 - eMMC mai montata; fine prova con `BT_EN` al pull-down, `hci0` assente, nessun
   daemon o modulo Wi-Fi residuo, amplificatore/T4B/DVD sicuri e `tainted=0`.
+
+## U21: integrazione UI, candidata offline
+
+La pagina Impostazioni -> Bluetooth e implementata con backend asincrono e
+adattatore D-Bus BlueZ/BlueALSA: discovery, pairing, connessione A2DP Source,
+disconnessione e rimozione selettiva con conferma. **Non installata ne
+collaudata sulla radio; U21 resta aperta.** Le prove ram13q sopra non
+certificano questa integrazione ne la persistenza dei bond dopo POR.
+Dipendenze U05/U08; nessuna subordinazione ai gate U18-U20, ancora aperti.
+U22 routing/selettore uscite e U27 persistenza restano fuori perimetro.
+
+Sono riusati i daemon 5.85/4.3.1 presenti nell'initramfs U28a archiviata,
+verificata per hash; nessun nuovo preflight della radio in questa sessione.
+La UI usa connessione bus privata e agent non-default NoInputNoOutput,
+limitato al pairing locale selezionato e al sender BlueZ corrente. Rifiuta
+PIN/passkey/numeric comparison invece di accettarli automaticamente.
+UUID assenti prima del pairing non escludono il device; dopo SDP occorrono
+ServicesResolved e Audio Sink. Connessione confermata da link e PCM
+BlueALSA Source del selezionato; nessun PCM viene aperto per riprodurre.
+Lo stack deve esporre soltanto A2DP-source: altri profili lo rendono
+indisponibile alla UI. Non si accetta audio dal telefono.
+
+Il helper esterno `tools/prototype-ui/persistent/bluetooth-services.sh`
+possiede i daemon tramite PID/starttime/exe; rifiuta processi estranei e
+stop con UI attiva o dispositivi connessi. Il bus e il controller restano
+attivi/bound; Wi-Fi, bond e collegamenti estranei non vengono ripuliti.
+L'app rilascia soltanto agent/discovery propri; su annullamento puo
+disconnettere il selezionato solo se il collegamento non preesisteva.
+Gli esiti tardivi vengono riletti, i bond gia creati restano conservati;
+cleanup non confermato blocca ulteriori operazioni e update.
+Questi criteri applicativi sono diversi dal cleanup RAM congelato sotto.
+Nessun unbind/rebind, nessun reset WL1837 o cancellazione globale dei bond.
+
+Verifiche PC/ARM-QEMU: contratti di stato e annullamento, D-Bus reale privato
+con daemon simulati, assenza servizi, autenticazione/timeout, agent estraneo,
+SDP/PCM, profilo ricevente rifiutato, ownership e PID riciclati; simulatore
+con touch e worker, navigazione durante discovery e mantenimento dell'audio
+precedente. Regressioni offline FM/Wi-Fi/Web/CD/U18-U20 e decoder ARM incluse.
+Non sono prove RF, acustiche, di coesistenza live, di latenza SoC o POR.
+
+Artefatti locali in `firmware/ui-prototype/evidence-u21/`: bundle versionato,
+`manifest.json`, `SHA256SUMS`, `RUNTIME-SHA256SUMS`, log e schermate.
+Il pacchetto **non e app-only**: app ARM con client libdbus statico e helper
+per avviare i servizi esistenti, da rieseguire dopo POR. Il helper resta
+volatilmente in `/tmp`; sistema U28a e autoboot non cambiano. Bond in
+`/var/lib/bluetooth` RAM, nessuna persistenza U27 implicita.
+Release finale `bundle-u21-r2.tar.gz`, SHA-256
+`1febde91225d548207e402dacab7c9f6e7f47e1794b9a4da829693942871b023`.
+App ARM `bundle-u21-r2/radio4g-ui`, SHA-256
+`6f6ea885f17bf4ec031eef4e7ccad8009f4e9f6d7d28e97cc8a2d3a0e214695e`.
+La prima cartella `bundle-u21` e una candidata superata, da non installare.
+Il helper usa `--bt-run` del binario U21 per i timeout, poiche il BusyBox
+installato non ha l'applet timeout. Conservare la copia app verificata
+in `/tmp` se occorre fermare i servizi dopo il rollback a una app precedente.
+
+Procedura concreta di installazione, rollback e prove live nel
+[piano U21](prototype_ui.md#procedura-di-installazione-e-collaudo-u21-da-eseguire-successivamente).
+Primo discriminante: controllare runtime/hci0, avviare il helper posseduto e
+fare discovery da display con Wi-Fi attivo. Proseguire con Beats: pairing,
+cancel/errori, connessione/disconnessione/reconnect, perdita device,
+dimentica/annulla e conferma selettiva, Wi-Fi/Web contemporanei, stop UI
+e cleanup. Non serve e non va introdotto routing audio U22 per chiudere U21.
+Confidenza alta sui contratti offline coperti; integrazione hardware ancora
+da dimostrare. Il solo test sul PC non puo escludere tutte le eccezioni RF
+o le differenze degli endpoint.
 
 ## Artefatto ram13q
 

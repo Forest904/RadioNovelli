@@ -7,6 +7,7 @@
 #include "ui/form.h"
 #include "ui/carousel.h"
 #include "core/wifi.h"
+#include "core/bluetooth.h"
 #include "services/web_catalog.h"
 #include "platform/cd_audio.h"
 #include "platform/sd_audio.h"
@@ -31,6 +32,12 @@ typedef struct {
     wifi_network_t wifi_selected;
     bool wifi_forget_confirm;
     lv_obj_t *wifi_list;
+    bt_port_t bluetooth_port;
+    const bt_state_t *bluetooth;
+    char bluetooth_selected[128];
+    char bluetooth_rows[BT_MAX_DEVICES][128];
+    bool bluetooth_forget_confirm;
+    lv_obj_t *bluetooth_list;
     web_catalog_t *web;
     cd_view_port_t cd;
     cd_snapshot_t cd_status;

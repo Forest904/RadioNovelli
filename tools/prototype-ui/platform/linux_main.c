@@ -11,6 +11,8 @@
 #include "services/sd_decode.h"
 #include "platform/fm_scan.h"
 #include "platform/linux_wifi.h"
+#include "platform/linux_bluetooth.h"
+#include "platform/bounded_command.h"
 #include "ui/view.h"
 #include "ui/touch_probe.h"
 #include <signal.h>
@@ -49,11 +51,16 @@ static sd_play_snapshot_t sd_view_snapshot(void *context) { return sd_audio_snap
 
 int main(int argc, char **argv)
 {
+    if(argc>=4 && !strcmp(argv[1],"--bt-run")) {
+        char *end; unsigned long seconds=strtoul(argv[2],&end,10);
+        if(!argv[2][0] || *end || seconds<1 || seconds>10) return 2;
+        return bounded_command((unsigned)seconds,&argv[3]);
+    }
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U18+U19+U20 microSD 1 (persistent development)");
+        puts("Radio4G U21 Bluetooth 1 + U18/U19/U20 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -98,6 +105,9 @@ int main(int argc, char **argv)
     fm_scan_t scan;
     linux_wifi_t wifi;
     linux_wifi_init(&wifi);
+    bluetooth_t bluetooth;
+    linux_bluetooth_t bluetooth_linux;
+    bool bluetooth_started=bluetooth_init(&bluetooth,linux_bluetooth_io(&bluetooth_linux));
     radio_catalog_t catalog=*mock_catalog();
     web_catalog_t web;
     web_catalog_open(&web,getenv("RADIO_WEB_CATALOG"));
@@ -113,7 +123,11 @@ int main(int argc, char **argv)
     if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
     if(fm_real) port=cd_audio_port(&cd_audio,port);
     if(fm_real) {
-        if(!sd_catalog_init(&sd_catalog)) { fprintf(stderr,"SD_INIT_FAILED\n"); return 1; }
+        if(!sd_catalog_init(&sd_catalog)) {
+            fprintf(stderr,"SD_INIT_FAILED\n");
+            if(bluetooth_started) bluetooth_close(&bluetooth);
+            return 1;
+        }
         port=sd_audio_port(&sd_audio,port,&sd_catalog,scanning?&scan:NULL);
     }
     player_init(&player,port);
@@ -124,6 +138,7 @@ int main(int argc, char **argv)
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
+        view.bluetooth=&bluetooth.state; view.bluetooth_port=bluetooth_port(&bluetooth);
         view.web=&web; view.web_real=fm_real;
         if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot};
         if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_audio,sd_view_command,sd_view_snapshot}; }
@@ -138,6 +153,7 @@ int main(int argc, char **argv)
     }
     input_init(&input,control_action,&view);
     if(!probing && !linux_controls_open(&keys,&input)) {
+        if(bluetooth_started) bluetooth_close(&bluetooth);
         radio_view_destroy(&view);
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
@@ -157,6 +173,8 @@ int main(int argc, char **argv)
             if(cd_audio_command(&cd_audio,CD_CMD_REFRESH)) cd_refresh_at=tick();
         }
         if(!probing && linux_wifi_poll(&wifi)) view.dirty=true;
+        if(bluetooth_started && bluetooth_poll(&bluetooth) && !probing &&
+           view.page==PAGE_DETAIL && view.detail==4) view.dirty=true;
         if(scanning) {
             fm_scan_poll(&scan);
             if(view.scan_requested) {
@@ -210,6 +228,8 @@ int main(int argc, char **argv)
     player_stop(&player,tick());
     if(scanning) fm_scan_cancel(&scan);
     bool wifi_failed=!linux_wifi_close(&wifi);
+    bool bluetooth_failed=bluetooth_started && !bluetooth_close(&bluetooth);
+    printf("UI_BLUETOOTH_CLEANUP confirmed=%u services=external bonds=preserved\n",!bluetooth_failed);
     bool controls_failed=!probing && keys.failed;
     if(!probing) linux_controls_close(&keys);
     lv_indev_enable(touch.input,false);
@@ -240,5 +260,5 @@ int main(int argc, char **argv)
            touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
     printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
     printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
-    return touch.failed || controls_failed || audio_failed || wifi_failed?1:0;
+    return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed?1:0;
 }

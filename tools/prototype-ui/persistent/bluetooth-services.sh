@@ -1,0 +1,96 @@
+#!/bin/sh
+# U21 development service owner. Separate from app lifetime; RAM bond store.
+# No unbind/rebind, rfkill, module removal, audio playback or Wi-Fi commands.
+set -eu
+root=/run/radio4g-bluetooth
+# The installed BusyBox has no timeout applet. U21 provides a bounded
+# posix_spawn/waitpid runner in the separately updated executable.
+timeout() { "${RADIO_U21_RUNNER:-/persist/app/current/radio4g-ui}" --bt-run "$@"; }
+owned() {
+    [ -r "$root/$1.pid" ] && [ -r "$root/$1.start" ] || return 1
+    pid=$(cat "$root/$1.pid")
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ -r "/proc/$pid/stat" ] || return 1
+    [ "$(awk '{print $22}' /proc/"$pid"/stat)" = "$(cat "$root/$1.start")" ] || return 1
+    [ "$(readlink /proc/"$pid"/exe)" = "/usr/bin/$1" ] || return 1
+    [ "$(pidof "$1" 2>/dev/null || true)" = "$pid" ]
+}
+record() {
+    echo "$2" > "$root/$1.pid"
+    awk '{print $22}' /proc/"$2"/stat > "$root/$1.start"
+}
+wait_service() {
+    n=0
+    while [ "$n" -lt 30 ]; do
+        if owned "$1" && timeout 3 "$2" "$3" > "$root/$1.status" 2>&1; then return 0; fi
+        sleep 0.1; n=$((n+1))
+    done
+    return 1
+}
+case "${1:-}" in
+start)
+    [ "$(cat /proc/sys/kernel/tainted)" = 0 ]
+    [ -d /sys/class/bluetooth/hci0 ] || { echo 'hci0 absent: POR required after unbind; no rebind attempted'; exit 1; }
+    mkdir -p "$root"
+    mkdir "$root/lock" || { echo 'Another service operation or incomplete lock'; exit 1; }
+    trap 'rmdir "$root/lock"' EXIT
+    # Reject an existing Bluetooth stack whose endpoint configuration we do not own.
+    for service in bluetoothd bluealsa; do
+        if [ -n "$(pidof "$service" 2>/dev/null || true)" ]; then
+            owned "$service" || { echo "Unowned $service: inspect configuration, do not replace it"; exit 1; }
+        fi
+    done
+    mkdir -p /run/dbus /var/lib/dbus /var/lib/bluetooth /var/lib/bluealsa
+    if [ ! -S /run/dbus/system_bus_socket ]; then
+        [ -z "$(pidof dbus-daemon 2>/dev/null || true)" ] || { echo 'Bus process without ready socket'; exit 1; }
+        timeout 3 dbus-uuidgen --ensure=/var/lib/dbus/machine-id
+        timeout 5 dbus-daemon --config-file=/etc/dbus-1/dbus-radio4g.conf --fork --print-pid > "$root/dbus-daemon.pid"
+        record dbus-daemon "$(cat "$root/dbus-daemon.pid")"
+    fi
+    # The bus is shared infrastructure, retained even when this helper started it.
+    if ! owned bluetoothd; then
+        bluetoothd --nodetach > "$root/bluetoothd.log" 2>&1 &
+        record bluetoothd "$!"
+    fi
+    wait_service bluetoothd bluetoothctl show
+    timeout 8 btmgmt --index 0 power on
+    sleep 2
+    timeout 5 btmgmt --index 0 bondable on
+    timeout 5 btmgmt --index 0 info > "$root/controller.status"
+    grep -Eq 'current settings:.*(^|[[:space:]])bondable([[:space:]]|$)' "$root/controller.status"
+    if ! owned bluealsa; then
+        bluealsa -p a2dp-source > "$root/bluealsa.log" 2>&1 &
+        record bluealsa "$!"
+    fi
+    wait_service bluealsa bluealsa-cli status
+    echo 'U21_SERVICES_READY source_only=1 bonds=RAM lifetime=boot no_audio=1'
+    ;;
+status)
+    owned bluetoothd
+    owned bluealsa
+    timeout 3 bluetoothctl show
+    timeout 3 bluealsa-cli status
+    ;;
+stop)
+    # Operator-only operation, never invoked by app navigation/update/cleanup.
+    [ ! -e /run/radio4g-ui.lock ] || { echo 'Stop the UI first'; exit 1; }
+    owned bluetoothd
+    owned bluealsa
+    mkdir "$root/lock"
+    trap 'rmdir "$root/lock"' EXIT
+    timeout 5 bluetoothctl --timeout 3 devices Connected > "$root/connected.status"
+    if grep -q '^Device ' "$root/connected.status"; then
+        echo 'Connections remain: disconnect only authorized devices; stop refused'; exit 1
+    fi
+    for service in bluealsa bluetoothd; do
+        owned "$service"
+        kill -TERM "$(cat "$root/$service.pid")"
+        n=0
+        while owned "$service" && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
+        if owned "$service"; then echo "Cleanup unconfirmed: $service"; exit 1; fi
+        rm -f "$root/$service.pid" "$root/$service.start"
+    done
+    echo 'U21_SERVICES_STOPPED bonds=preserved bus=retained hci=bound wifi=untouched'
+    ;;
+*) echo 'Usage: bluetooth-services.sh start|status|stop'; exit 2;;
+esac

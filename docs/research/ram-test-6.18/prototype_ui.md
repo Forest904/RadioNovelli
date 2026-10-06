@@ -1530,6 +1530,194 @@ uno Stop FM senza ACK con la nuova release, verificando potenza tuner off,
 UART chiusa, avvio Web e arresto app pulito. Non si promuovono altre
 coppie sorgente/uscita, Ogg/Vorbis/Opus o U25.
 
+### U21: pairing Bluetooth dal display, candidata offline
+
+**Implementata e verificata offline; installazione e gate live ancora aperti.**
+U21 dipende da U05/U08, non dal collaudo U18-U20. Questi ultimi restano
+implementati ma non installati/collaudati; U16/U17 v1 e U26/U28a restano chiuse.
+Working tree iniziale pulito; nessuna modifica a procedure RAM congelate,
+kernel, DTB, initramfs, bootloader, routing audio o sorgenti U18-U20.
+
+Implementazione in `core/bluetooth.*`, `platform/linux_bluetooth.*` e
+`ui/view.*`: Impostazioni -> Bluetooth, lista scorrevole, Cerca, Associa,
+Connetti, Disconnetti e Dimentica con conferma del solo dispositivo scelto.
+Nomi mancanti usano l'indirizzo, duplicati sono uniti per path/indirizzo,
+massimo 48 dispositivi con avviso. Le righe conservano il path renderizzato:
+un aggiornamento/riordino durante il touch non cambia il destinatario.
+Se il dispositivo sparisce dal backend, selezione e comandi diventano inerti.
+Un dispositivo spento puo restare nella cache BlueZ: non e dichiarato
+fisicamente presente dalla sola presenza in lista; connessione/timeout e
+`Connected` sono i riscontri pertinenti. Nessuna cancellazione automatica.
+
+Il worker possiede tutta la comunicazione; LVGL invia richieste e legge
+snapshot con try-lock, senza attese hardware. Una sola operazione in corso,
+discovery 20 s, Pair 45 s, connessione/disconnessione/rimozione 15 s e fino
+a 10 s per confermare le proprieta. Letture D-Bus limitate a 0,75/1 s per
+chiamata, autenticazione/Hello 1 s; aggiornamento ogni 0,5 s durante ricerca
+e ogni 2 s a riposo. Ricerca/pairing/connessione sono annullabili;
+disconnessione e rimozione gia inviate vengono riconciliate, non annullate.
+Una risposta positiva al metodo non basta: stato, SDP e PCM vengono riletti.
+La chiusura attende al massimo 12 s; errore o cleanup non confermato produce
+exit nonzero, bloccando l'update del gestore U28a.
+
+L'adattatore usa [BlueZ Device1](https://bluez.readthedocs.io/en/latest/device-api/)/Adapter1
+e [BlueALSA 4.3.1 ObjectManager](https://github.com/arkq/bluez-alsa/blob/v4.3.1/src/bluealsa-dbus.c),
+non la vecchia API GetPCMs. Verifica che `Profiles` contenga esclusivamente
+`A2DP-source`; Connetti usa `ConnectProfile` col UUID remoto Audio Sink
+`0000110b-0000-1000-8000-00805f9b34fb`. Non esclude device con UUID mancanti
+prima del pairing: dopo SDP richiede `ServicesResolved` e Audio Sink.
+Connessione A2DP confermata soltanto con `Connected` e PCM BlueALSA di quel
+device, Transport `A2DP-source`, Mode `sink`. Nessuna apertura PCM, autoplay,
+modifica dell'uscita, trust globale o fallback agli speaker. U22 resta separata.
+
+[Agent privato](https://bluez.readthedocs.io/en/latest/agent-api/) `NoInputNoOutput`, come la baseline, mai default: autorizza
+soltanto Just Works del pairing locale selezionato, nel relativo intervallo,
+con sender uguale all'owner univoco BlueZ. Rifiuta device/sender estranei,
+richieste tardive e profili non ammessi. PIN/passkey/numeric comparison
+non sono supportati da questa candidata e sono rifiutati, non confermati
+automaticamente; vanno qualificati separatamente se necessari al dispositivo.
+Timeout/cancel del Pair pendente invia CancelPairing e, se la connessione
+non preesisteva, Disconnect sul solo selezionato. Un bond creato prima
+dell'annullamento viene conservato e mostrato dopo rilettura. Un collegamento
+preesistente non viene abbattuto dal cleanup di un nuovo tentativo fallito.
+Discovery e agent appartengono alla connessione D-Bus privata; chiudere
+l'app non elimina bond, non termina daemon e non disconnette link riusciti.
+
+**Stack persistente: evidenza archivio, non nuovo preflight live.** Il packager
+ha verificato l'initramfs U28a archiviata, hash
+`7817a7486963187497a97ce3be08aaf1b200069c7073247922fd553001a3ec31`, gia
+identificata nell'installazione documentata sopra. Contiene BlueZ 5.85,
+BlueALSA 4.3.1, D-Bus, firmware TI e relative librerie ram13q; il manifesto
+del bundle elenca gli hash dei programmi/config/firmware richiesti.
+Non e provata qui la loro disponibilita o attivazione nel boot corrente.
+L'app incorpora il solo client libdbus 1.14.10 statico; builder dedicato,
+archivio fissato SHA-256 e licenza nel pacchetto. Nessuna nuova libreria
+dinamica da installare. Restano warning del linker statico glibc su NSS,
+oltre ai preesistenti media/TinyALSA: trasporto Unix/EXTERNAL provato anche
+ARM-QEMU, ma ambiente passwd/NSS reale e latenza SoC attendono il preflight.
+
+**Servizi esterni all'app:** `persistent/bluetooth-services.sh` prepara
+esplicitamente i daemon della baseline, verifica `hci0`, power/bondable e
+avvia BlueALSA soltanto con `-p a2dp-source`. Rifiuta processi Bluetooth
+estranei; riusa solo quelli posseduti, confrontando PID, starttime e exe.
+Il bus condiviso viene conservato. Errori di avvio conservano log/processi
+gia avviati per ispezione; non eseguono cleanup globale o tentativi hardware.
+Stop e un comando operatore separato, richiede UI ferma e nessun dispositivo
+connesso; non rimuove bond, moduli o bus. Nessun rfkill, unbind/rebind o comando
+Wi-Fi. Il controller resta bound: lo stato sicuro applicativo non significa
+BT_EN basso. Dopo qualsiasi unbind fatto esternamente serve POR, mai rebind.
+I bond restano nella rootfs RAM `/var/lib/bluetooth`: nessuna prova U27.
+Il helper va rieseguito dopo POR; non si modifica l'autoboot U28a in U21.
+
+Verifiche offline: **35/35 CTest passati**, incluso il simulatore con
+worker Bluetooth reale e adattatore fittizio; test mirati dopo le correzioni.
+Copertura: stati, duplicati/limite,
+UUID pre/post SDP, errore/timeout, servizio assente, bus che non completa
+autenticazione, agent estraneo, profilo ricevente rifiutato, cancel e bond
+tardivo, shutdown durante pairing, ACK di cleanup senza disconnessione,
+preservazione link estranei, ownership/PID riciclati e rifiuto stop con link.
+AddressSanitizer/UndefinedBehaviorSanitizer sul contratto backend senza errori.
+Il test D-Bus usa un daemon reale privato e servizi BlueZ/BlueALSA simulati;
+backend/adattatore passano anche compilati ARM sotto QEMU. Il simulatore
+verifica azioni touch, conferma/annulla, navigazione durante operazione,
+assenza autoplay e schermate 1024x600; simulatore normale con demo Bluetooth
+pilotata dallo stesso worker. FM, Wi-Fi, Web HTTP/HTTPS/AAC/HLS, CD, indice
+SD e decoder U18-U20 restano nella suite; campioni/seek SD verificati anche
+col binario ARM finale. Cinque test update/rollback passati; sintassi helper
+verificata col BusyBox estratto dall'immagine U28a via QEMU, non col receiver
+seriale ridotto (quest'ultimo non supporta l'aritmetica shell).
+La BusyBox di U28a non include `timeout`: il helper usa il comando separato
+`radio4g-ui --bt-run SECONDI COMANDO...`, implementato con posix_spawn,
+gruppo di processi posseduto, SIGTERM/SIGKILL e waitpid non bloccante.
+Non viene chiamato dal ciclo LVGL; sono provati successo, errore, eseguibile
+assente e processo che ignora SIGTERM. In caso di rollback si puo indicare
+`RADIO_U21_RUNNER=/tmp/radio4g-ui` per usare la copia U21 verificata rimasta
+in RAM, poiche le release precedenti non hanno questo comando.
+
+Build: preparare in `firmware/ui-prototype/deps/` l'archivio
+`https://dbus.freedesktop.org/releases/dbus/dbus-1.14.10.tar.xz`, SHA-256
+`ba1f21d2bd9d339da2d4aa8780c09df32fea87998b73da24f49ab9df1e36a50f`.
+Da WSL eseguire `bash tools/prototype-ui/build-bluetooth-client.sh host`,
+poi `arm`, quindi i builder host/ARM esistenti `build.sh` e `build-linux.sh`.
+I test del bus privato richiedono `dbus-daemon`, `/usr/bin/python3` con
+`dbus` e `gi`; i test ARM usano `verify-bluetooth-arm.sh` e QEMU.
+Il packager `package-bluetooth.py --help` espone app, source D-Bus,
+media-root e directory di output nuova, rifiutando di sovrascrivere bundle.
+
+Bundle, log, schermate, manifesti e hash sotto
+`firmware/ui-prototype/evidence-u21/`, fuori Git. Il bundle contiene app ARM,
+copia gzip per seriale, helper servizi, hash runtime, manifesti e licenze:
+**non e app-only**, anche se l'aggiornamento persistente sostituisce solo
+l'eseguibile. Il helper resta in `/tmp` per il collaudo e non cambia il sistema
+installato. Artefatto finale e hash sono riportati nel manifesto locale e
+nella sezione U21 del [documento Bluetooth](bluetooth-status.md#u21-integrazione-ui-candidata-offline).
+
+#### Procedura di installazione e collaudo U21, da eseguire successivamente
+
+1. Avviare cattura seriale; rilevare `uname -a`, `tainted`, p10 `ro`,
+   `readlink /persist/app/current`, `previous`, SHA dell'app, GPIO audio sicuri,
+   presenza `hci0`, processi/command line Bluetooth e stato Wi-Fi. Se hci0
+   manca dopo unbind, arresto sicuro e POR. Non usare gli script RAM start,
+   pair o cleanup sul sistema persistente.
+2. Estrarre il bundle sul PC, verificarne SHA e manifesto; trasferire app,
+   helper e `RUNTIME-SHA256SUMS` in `/tmp` con il trasporto seriale gia
+   qualificato. Verificare SHA trasferiti e `sha256sum -c` del manifesto
+   runtime sulla radio. Se il runtime differisce, fermarsi e identificarlo:
+   il bundle non aggiorna kernel/userspace di sistema.
+3. Annotare current/previous prima dell'update. Eseguire
+   `radio4g-app update /tmp/radio4g-ui HASH_APP_DEL_MANIFESTO`, poi
+   `sh /tmp/bluetooth-services.sh start` e `radio4g-app start`.
+   Confermare versione U21, Home silenziosa, p10 `ro`, `tainted=0`.
+   In caso di errore del helper non abbattere daemon estranei; conservare
+   `/run/radio4g-bluetooth/` e identificare il processo/configurazione.
+4. Impostazioni -> Bluetooth: Cerca con Beats in pairing; osservare stato
+   ricerca e lista senza duplicati, nome/indirizzo e scorrimento. Navigare
+   Home e tornare mentre cerca; Annulla deve terminare soltanto la discovery
+   di questo client. Ripetere una ricerca lasciandola scadere dopo 20 s.
+5. Selezionare Beats, Associa; confermare `Paired`, `ServicesResolved` e UUID
+   Audio Sink via `bluetoothctl info MAC`. Provare cancel durante pairing
+   e device non raggiungibile/che rifiuta: UI reattiva, esito coerente,
+   eventuale bond tardivo conservato. Un telefono non deve diventare una
+   sorgente audio: i servizi non Audio Sink sono rifiutati dopo SDP.
+6. Connetti: confrontare UI, `bluetoothctl info MAC` e
+   `bluealsa-cli list-pcms`; nessun suono o cambio uscita. Disconnetti e
+   reconnect senza nuovo pairing, due cicli; chiudere/riaprire app con
+   connessione riuscita e verificare che il link non venga interrotto.
+7. Spegnere/allontanare Beats: dopo la rilevazione BlueZ la UI deve perdere
+   lo stato connesso; il device puo restare in cache come associato.
+   Riconnettere esplicitamente dopo il ritorno. Dimentica -> Annulla conserva
+   il bond; Dimentica -> conferma rimuove solo Beats, poi nuovo pairing.
+   Con un secondo device/bond di prova, confrontare prima/dopo e preservarlo.
+8. Con Wi-Fi gia connesso eseguire discovery/pair/reconnect mantenendo ping
+   e, separatamente, Web sugli speaker. Bluetooth non deve interrompere
+   Wi-Fi, Web o cambiare uscita. Regressioni FM, CD e controlli UI; test SD
+   solo con reader identificato, mantenendo distinti i gate U18-U20.
+   Nessun routing di queste sorgenti verso Bluetooth: appartiene a U22.
+9. Provare servizio indisponibile solo in finestra senza link estranei:
+   UI ferma, helper stop, riavvio UI -> messaggio indisponibile; helper start
+   -> recupero tramite polling. Non simulare il guasto con unbind.
+10. Stop UI anche durante ricerca/pairing; verificare
+    `UI_BLUETOOTH_CLEANUP confirmed=1`, audio safe, Wi-Fi ancora operativo,
+    nessun agent/discovery applicativo residuo, bond conservati. Disconnettere
+    dal display soltanto i device di prova prima di fermare i servizi.
+    `sh /tmp/bluetooth-services.sh stop` deve rifiutare link residui, conservare
+    bus e hci0 e lasciare `tainted=0`. Per spegnere seguire U28a sync/umount,
+    non i criteri di storage delle prove RAM congelate.
+
+Rollback: `radio4g-app rollback` verifica e ripristina la release precedente;
+`radio4g-app start` riparte senza modificare i tre artefatti di sistema.
+Il helper/daemon hanno vita separata: non vengono fermati dal rollback;
+arrestarli prima del rollback alle condizioni del punto 10, oppure usare
+`RADIO_U21_RUNNER=/tmp/radio4g-ui sh /tmp/bluetooth-services.sh stop` dopo
+il rollback, conservando la copia U21 verificata. Non eliminare
+`/var/lib/bluetooth` e non eseguire remove su device non selezionati.
+Confidenza alta sui contratti offline coperti, moderata sull'integrazione
+nel sistema reale finche manca il gate. Primo discriminante: verifica hash
+runtime, helper start e discovery dalla nuova UI con Wi-Fi connesso, senza
+audio Bluetooth. Nessuna garanzia di coprire ogni comportamento RF/BlueZ o
+endpoint: i residui e gli errori osservati live vanno registrati prima di
+dichiarare U21 conclusa.
+
 ### U18, U19 e U20: bundle microSD, candidata offline
 
 **Bundle di aggiornamento app preparato e verificato offline; non ancora
