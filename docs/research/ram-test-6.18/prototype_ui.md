@@ -309,7 +309,7 @@ il controller usa quindi protocollo completo e hash, non il solo exit status.
 | CD audio | Tracce, play/pausa/stop, precedente/successiva, avanzamento, eject, ripetizione e casuale | Niente DVD, masterizzazione o ricerca metadati online |
 | microSD | Scansione ricorsiva MP3/WAV, lista unica, selezione e riproduzione | Decoder e player da integrare; supporto in sola lettura, niente libreria per artisti/album |
 | Bluetooth | Ricerca, pairing, connessione e invio audio a cuffie | Solo A2DP Source; nessuna ricezione dal telefono |
-| Uscite | Selezione manuale: speaker interni, esterni, cuffie cablate, Bluetooth | Non assumere che ogni combinazione sorgente/uscita sia gia verificata |
+| Uscite | Speaker interni, esterni, cuffie cablate e Bluetooth; in U22 Web/CD passano automaticamente a Bluetooth quando connesso | Non assumere che ogni combinazione sorgente/uscita sia gia verificata |
 | Wi-Fi | Elenco reti, password da tastiera, connessione e stato | Partire dal profilo WPA2 gia provato; niente enterprise/captive portal in v1 |
 | Impostazioni | Luminosita, timeout, data/ora, uscita audio, rete, Bluetooth, diagnostica | Nessuna pagina di controllo LED; RTC/retention non promossi a verificati |
 | Alimentazione | Standby applicativo e arresto ordinato | Spegnimento elettrico e sospensione SoC non dimostrati |
@@ -351,7 +351,7 @@ conservano procedure, artefatti e riferimenti alle catture live.
 | CD: pausa, precedente/successiva, seek, repeat/shuffle | Playback limitato e controllato; nessun player completo qualificato | Stato player e politica tracce separati dall'accesso CD | U17: comandi durante playback, limiti traccia, fine disco, repeat/shuffle, eject sicuro |
 | microSD: lista ricorsiva | [SD](storage-media-status.md): identita reader, exFAT ro, doppia lettura/hash; nessun indice applicativo | Identificazione stabile, mount ro, scansione progressiva annullabile e nomi disambiguati | U18: sottocartelle/omonimi, supporto assente e rimozione durante scansione senza bloccare UI |
 | microSD: WAV/MP3 e controlli player | WAV letto/esportato e ascoltato sul PC; nessun playback SD sulla radio | Player PCM condiviso con le altre sorgenti digitali, decoder WAV poi MP3, politica tracce comune | U19-U20: campioni udibili, controlli, file corrotto/non supportato e rimozione durante ascolto |
-| Quattro uscite manuali | Endpoint analogici in [audio](audio-fm-validated.md); tono A2DP in [Bluetooth](bluetooth-status.md) | Disponibilita per coppia sorgente/uscita, cambio sicuro e limiti volume per percorso | U22: matrice sotto; perdita BT senza trasferire il suono agli speaker |
+| Uscite audio | Endpoint analogici in [audio](audio-fm-validated.md); tono A2DP in [Bluetooth](bluetooth-status.md) | Disponibilita per coppia sorgente/uscita, priorita automatica BT per Web/CD, cambio sicuro e limiti volume per percorso | U22: matrice sotto; perdita BT senza trasferire il suono agli speaker |
 | Wi-Fi | [Rete](wifi-network-validated.md): scan 2,4/5 GHz, WPA2-PSK/CCMP e accesso IP | Adattatore supplicant/DHCP, selezione rete, password e dimentica | U13: connessione da display, IP/DNS, password errata/rete assente; salvataggio in U27 |
 | Bluetooth A2DP Source | [ram13q](bluetooth-status.md): discovery, bond in RAM, reconnect, stereo e coesistenza Wi-Fi | Adattatore BlueZ/BlueALSA, stati asincroni e gestione dispositivi audio | U21: associa/connetti/disconnetti/dimentica da display; persistenza dopo POR in U27 |
 | Encoder e push | [Input](display-touch-controls-validated.md): REL_DIAL, KEY_POWER, KEY_MUTE; volume FM/CD live | Eventi semantici comuni PC/Linux, timer pressione, focus e overlay volume | U06: versi distinti, mute, breve/lunga senza doppia azione; audio reale in U10 |
@@ -375,13 +375,22 @@ passaggio specifico del percorso. Nessuna cella certifica ancora la UI.
 | microSD WAV/MP3 | E: lettura SD e endpoint provati separatamente; U19-U20/U22 | E: decoder/player e route da provare; U22 | E: decoder/player e route da provare; U22 | E: decoder -> PCM -> A2DP da provare; U22 |
 | Web radio | E: rete ed endpoint provati separatamente; U15/U22 | E: stream/decoder e route da provare; U22 | E: stream/decoder e route da provare; U22 | E: stream -> PCM -> A2DP con Wi-Fi da provare; U22 |
 
-Ogni cella richiede selezione esplicita, ascolto identificabile, volume/mute,
+Ogni cella richiede attivazione della sorgente, ascolto identificabile, volume/mute,
 stop, passaggio verso/da una coppia gia qualificata e cleanup. Annotare
 formato e dispositivo utilizzati: un esito con Beats Fit Pro non certifica
 ogni cuffia Bluetooth. L'app reale espone solo coppie abilitate da evidenze
 applicative; il simulatore puo mostrarle tutte con dati dichiaratamente fittizi.
 La selezione non supportata conserva l'uscita richiesta e spiega il limite,
 senza avviare audio su un'altra uscita.
+
+Requisito U22 precisato dopo il collaudo U21: quando un'uscita Bluetooth e
+connessa, Web e CD devono riprodurre nelle cuffie, senza suono dagli speaker
+interni. Provare collegamento prima dell'avvio e durante l'ascolto, volume,
+mute, Stop, perdita link e ritorno; sulla perdita non passare automaticamente
+agli speaker. Non promuovere la sola presenza del PCM BlueALSA come ascolto.
+FM -> Bluetooth resta bloccata finche una cattura PCM riconoscibile della FM
+T4B non supera la prova separata indicata sotto. Questa priorita automatica
+Web/CD aggiorna la precedente richiesta generica di selezione manuale.
 
 Per FM->BT il primo test discriminante e acquisire in RAM PCM riconoscibile
 della stessa sintonia T4B, con speaker spenti, verificando formato, durata e
@@ -451,7 +460,7 @@ pagina conserva scheda, selezione e posizione di scorrimento della sessione.
 | Musica microSD | Lista unica dei file riconosciuti in tutte le sottocartelle; titolo e percorso secondario per omonimi | Stessi controlli player pertinenti; nessuna coda o vista cartelle |
 | Impostazioni | Elenco sezioni con valore corrente; diagnostica in fondo | Display, Data/ora, Audio, Wi-Fi, Bluetooth, Diagnostica |
 | Display | Luminosita e timeout | Anteprima immediata e salvataggio |
-| Audio | Quattro uscite manuali, stato connessione e disponibilita | Bluetooth rimanda al pairing; nessun fallback audio automatico |
+| Audio | Uscite e stato connessione; Web/CD verso Bluetooth connesso in U22 | Bluetooth rimanda al pairing; nessun fallback agli speaker su perdita link |
 | Wi-Fi | Reti rilevate e rete connessa | Selezione rete -> password -> connessione; dimentica rete |
 | Bluetooth | Dispositivi associati e risultati ricerca | Associa, connetti, disconnetti, dimentica; solo dispositivi audio compatibili |
 | Data/ora | Valore di sistema e modifica manuale | Nessuna promessa di retention RTC; segnalare ora non attendibile |
@@ -1530,11 +1539,12 @@ uno Stop FM senza ACK con la nuova release, verificando potenza tuner off,
 UART chiusa, avvio Web e arresto app pulito. Non si promuovono altre
 coppie sorgente/uscita, Ogg/Vorbis/Opus o U25.
 
-### U21: pairing Bluetooth dal display, candidata offline
+### U21: pairing Bluetooth dal display
 
-**Implementata e verificata offline; installazione e gate live ancora aperti.**
+**Installata; percorso principale verificato live, gate di errore aperti.**
 U21 dipende da U05/U08, non dal collaudo U18-U20. Questi ultimi restano
-implementati ma non installati/collaudati; U16/U17 v1 e U26/U28a restano chiuse.
+implementati ma non collaudati; il binario U21 installato li include senza
+promuoverli. U16/U17 v1 e U26/U28a restano chiuse.
 Working tree iniziale pulito; nessuna modifica a procedure RAM congelate,
 kernel, DTB, initramfs, bootloader, routing audio o sorgenti U18-U20.
 
@@ -1583,18 +1593,20 @@ preesistente non viene abbattuto dal cleanup di un nuovo tentativo fallito.
 Discovery e agent appartengono alla connessione D-Bus privata; chiudere
 l'app non elimina bond, non termina daemon e non disconnette link riusciti.
 
-**Stack persistente: evidenza archivio, non nuovo preflight live.** Il packager
+**Stack persistente:** il packager
 ha verificato l'initramfs U28a archiviata, hash
 `7817a7486963187497a97ce3be08aaf1b200069c7073247922fd553001a3ec31`, gia
 identificata nell'installazione documentata sopra. Contiene BlueZ 5.85,
 BlueALSA 4.3.1, D-Bus, firmware TI e relative librerie ram13q; il manifesto
 del bundle elenca gli hash dei programmi/config/firmware richiesti.
-Non e provata qui la loro disponibilita o attivazione nel boot corrente.
+La disponibilita e stata poi verificata nel boot live U21 con i nove hash
+runtime e l'avvio del helper; vedere il risultato sotto.
 L'app incorpora il solo client libdbus 1.14.10 statico; builder dedicato,
 archivio fissato SHA-256 e licenza nel pacchetto. Nessuna nuova libreria
 dinamica da installare. Restano warning del linker statico glibc su NSS,
 oltre ai preesistenti media/TinyALSA: trasporto Unix/EXTERNAL provato anche
-ARM-QEMU, ma ambiente passwd/NSS reale e latenza SoC attendono il preflight.
+ARM-QEMU. Il percorso principale live e riuscito; latenza SoC e casi NSS
+non coperti restano fuori dalla prova.
 
 **Servizi esterni all'app:** `persistent/bluetooth-services.sh` prepara
 esplicitamente i daemon della baseline, verifica `hci0`, power/bondable e
@@ -1650,9 +1662,52 @@ copia gzip per seriale, helper servizi, hash runtime, manifesti e licenze:
 **non e app-only**, anche se l'aggiornamento persistente sostituisce solo
 l'eseguibile. Il helper resta in `/tmp` per il collaudo e non cambia il sistema
 installato. Artefatto finale e hash sono riportati nel manifesto locale e
-nella sezione U21 del [documento Bluetooth](bluetooth-status.md#u21-integrazione-ui-candidata-offline).
+nella sezione U21 del [documento Bluetooth](bluetooth-status.md#u21-integrazione-ui-bluetooth).
 
-#### Procedura di installazione e collaudo U21, da eseguire successivamente
+**Risultato live U21.** Da POR, Linux 6.18.52 ha avviato la UI su eMMC p10
+`ro`, `tainted=0` e `hci0` presente. Il bundle `r2` sul PC ha superato SHA-256
+`1febde91...871b023`; i nove hash di programmi/config/firmware Bluetooth
+sono stati riletti sulla radio e confrontati col manifesto. Il file
+`RUNTIME-SHA256SUMS` non e stato trasferito per un `sha256sum -c` remoto.
+App e helper sono stati trasferiti via XMODEM in `/tmp`, ciascuno con SHA
+target verificato. `radio4g-app update` ha installato la release
+`6f6ea885f17bf4ec031eef4e7ccad8009f4e9f6d7d28e97cc8a2d3a0e214695e`, lasciando
+`070711b2...b3b0312` come previous; p10 e tornata `ro`. Helper `start`
+ha avviato `bluetoothd`, BlueALSA solo A2DP Source e D-Bus posseduti;
+la nuova UI e partita senza autoplay.
+
+L'utente ha trovato le Beats Fit Pro fra 48 righe, quasi tutte con nome pari
+all'indirizzo. Cerca, Associa, Connetti, Disconnetti e riconnessione dalla UI
+sono riusciti. La perdita fisica del link e stata mostrata dalla UI con un
+ritardo: BlueZ era gia `Connected: no` e il PCM assente, poi la pagina si e
+aggiornata; dopo il ritorno delle cuffie Connetti e riuscito. Dimentica ->
+Annulla ha conservato il bond; Dimentica -> conferma lo ha rimosso; nuova
+associazione/connessione riuscita. Sul target sono stati osservati
+`Paired: yes`, `Connected: yes`, UUID Audio Sink e PCM BlueALSA
+`/org/bluealsa/hci0/dev_F0_D3_1F_3D_29_F7/a2dpsrc/sink` dopo i collegamenti
+confermati. Lo stop/start della sola app ha registrato
+`UI_BLUETOOTH_CLEANUP confirmed=1` e `UI_AUDIO_CLEANUP release_confirmed=1`,
+preservando link, bond e PCM; la UI e stata riavviata. Wi-Fi e tornato con
+IP `10.99.2.70`, ping 3/3 e Web riprodotto sugli speaker mentre Beats restava
+collegata. Il primo tentativo Web prima dell'IP ha fallito; un passaggio
+FM -> Web ha registrato `FM_SCAN_STOP_UNCONFIRMED`, residuo gia noto del
+percorso FM. Il log BlueALSA ha segnalato `/usr/var/lib/bluealsa` assente;
+nessun effetto sul pairing/PCM e stato osservato. Nessun audio Web o CD e
+stato inviato alle Beats. Alla fine dell'osservazione app e servizi erano
+attivi, Beats collegate con PCM, p10 `ro`, `tainted=0`. La seriale e stata
+chiusa; log e hash sono in `firmware/evidence/serial/u21-live*` e nel
+manifesto seriale, fuori Git.
+
+**Gate U21 ancora aperti:** annullamento durante Pair, device assente o che
+rifiuta, secondo bond per rimozione selettiva, servizio indisponibile/helper
+stop, ripetizione e POR. Il bond resta in RAM; non attribuire persistenza U27.
+Il prossimo test discriminante U21 e un Pair annullato con un dispositivo
+in pairing, seguito da verifica di agent/discovery e cleanup. L'utente ha
+fissato per U22 il routing automatico di Web e CD verso le cuffie connesse,
+senza suono dagli speaker; FM segue una prova PCM T4B separata. Nessuna
+modifica sperimentale U22 e stata lasciata nei sorgenti o installata.
+
+#### Procedura di installazione e collaudo U21, con gate residui
 
 1. Avviare cattura seriale; rilevare `uname -a`, `tainted`, p10 `ro`,
    `readlink /persist/app/current`, `previous`, SHA dell'app, GPIO audio sicuri,
@@ -1720,9 +1775,10 @@ dichiarare U21 conclusa.
 
 ### U18, U19 e U20: bundle microSD, candidata offline
 
-**Bundle di aggiornamento app preparato e verificato offline; non ancora
-installato ne collaudato sulla radio. U18-U20 mantengono tre gate live aperti.** Il 6 ottobre
-2026 l'utente ha rinviato esplicitamente installazione e prove sulla radio.
+**Bundle separato preparato e verificato offline; U18-U20 mantengono tre gate
+live aperti.** Il binario U21 installato ne incorpora il codice senza
+costituire collaudo microSD. Il 6 ottobre 2026 l'utente aveva rinviato
+installazione e prove del bundle separato sulla radio.
 U16/U17 restano concluse per v1; questa candidata non le riapre. Il working
 tree iniziale era pulito su `main`, HEAD `966ef4dd209c38c4860eae61cf493e54c9572f04`.
 Prima del rinvio il solo preflight seriale ha riletto la app installata

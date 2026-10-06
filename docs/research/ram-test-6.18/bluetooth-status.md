@@ -43,18 +43,19 @@ La persistenza dopo riavvio appartiene a U27.
 - eMMC mai montata; fine prova con `BT_EN` al pull-down, `hci0` assente, nessun
   daemon o modulo Wi-Fi residuo, amplificatore/T4B/DVD sicuri e `tainted=0`.
 
-## U21: integrazione UI, candidata offline
+## U21: integrazione UI Bluetooth
 
 La pagina Impostazioni -> Bluetooth e implementata con backend asincrono e
 adattatore D-Bus BlueZ/BlueALSA: discovery, pairing, connessione A2DP Source,
-disconnessione e rimozione selettiva con conferma. **Non installata ne
-collaudata sulla radio; U21 resta aperta.** Le prove ram13q sopra non
+disconnessione e rimozione selettiva con conferma. **Installata e verificata
+live nel percorso principale; i gate di errore restano aperti.** Le prove ram13q sopra non
 certificano questa integrazione ne la persistenza dei bond dopo POR.
 Dipendenze U05/U08; nessuna subordinazione ai gate U18-U20, ancora aperti.
 U22 routing/selettore uscite e U27 persistenza restano fuori perimetro.
 
-Sono riusati i daemon 5.85/4.3.1 presenti nell'initramfs U28a archiviata,
-verificata per hash; nessun nuovo preflight della radio in questa sessione.
+Sono riusati i daemon 5.85/4.3.1 presenti nell'initramfs U28a archiviata.
+Il preflight live U21 ha confrontato i nove hash runtime del bundle con i
+file della radio; tutti coincidono.
 La UI usa connessione bus privata e agent non-default NoInputNoOutput,
 limitato al pairing locale selezionato e al sender BlueZ corrente. Rifiuta
 PIN/passkey/numeric comparison invece di accettarli automaticamente.
@@ -98,15 +99,31 @@ installato non ha l'applet timeout. Conservare la copia app verificata
 in `/tmp` se occorre fermare i servizi dopo il rollback a una app precedente.
 
 Procedura concreta di installazione, rollback e prove live nel
-[piano U21](prototype_ui.md#procedura-di-installazione-e-collaudo-u21-da-eseguire-successivamente).
-Primo discriminante: controllare runtime/hci0, avviare il helper posseduto e
-fare discovery da display con Wi-Fi attivo. Proseguire con Beats: pairing,
-cancel/errori, connessione/disconnessione/reconnect, perdita device,
-dimentica/annulla e conferma selettiva, Wi-Fi/Web contemporanei, stop UI
-e cleanup. Non serve e non va introdotto routing audio U22 per chiudere U21.
-Confidenza alta sui contratti offline coperti; integrazione hardware ancora
-da dimostrare. Il solo test sul PC non puo escludere tutte le eccezioni RF
-o le differenze degli endpoint.
+[piano U21](prototype_ui.md#procedura-di-installazione-e-collaudo-u21-con-gate-residui).
+Nella prova live U21, `bundle-u21-r2` e stato installato via COM8 con SHA app
+`6f6ea885...14695e`; il helper `/tmp/bluetooth-services.sh` ha restituito
+`U21_SERVICES_READY source_only=1`. Dalla UI sono riusciti ricerca, pairing,
+connessione, disconnessione/riconnessione, perdita link rilevata dopo un
+ritardo, Dimentica annullato e confermato e nuovo pairing delle Beats Fit Pro
+`F0:D3:1F:3D:29:F7`. BlueZ ha mostrato Paired/Connected e UUID Audio Sink;
+BlueALSA ha esposto `/a2dpsrc/sink`. Le 48 righe di ricerca erano quasi tutte
+nomi-indirizzo, mentre Beats aveva il nome corretto. Lo stop/start della sola
+app ha prodotto `UI_BLUETOOTH_CLEANUP confirmed=1` e ha preservato bond,
+link e PCM. Con Beats collegate, Wi-Fi ha ottenuto IP, ping 3/3 e Web e stato
+ascoltato dagli speaker interni; questo prova coesistenza, non audio BT.
+Stato finale: UI e servizi attivi, Beats collegate, p10 `ro`, `tainted=0`.
+Catture `firmware/evidence/serial/u21-live*` con hash in
+`firmware/evidence/serial/SHA256SUMS.txt` (fuori Git).
+
+Restano da indurre live cancel durante Pair, device non raggiungibile/rifiuto,
+secondo bond per dimentica selettiva, servizio indisponibile e helper stop;
+nessun POR o persistenza bond U27 e stato provato. Il log BlueALSA segnala
+storage `/usr/var/lib/bluealsa` assente, senza impedire il PCM osservato;
+verificarne l'effetto su volume/codec quando U22 apre il flusso. Confidenza
+alta nel percorso principale osservato, moderata nei gate residui.
+L'utente ha precisato il requisito U22: con cuffie connesse, Web e CD devono
+suonare nelle cuffie e non negli speaker; FM segue la prova PCM T4B. Il
+collegamento U21 non equivale alla verifica di quel routing.
 
 ## Artefatto ram13q
 

@@ -43,14 +43,17 @@ Bootloader e p6 rescue sono conservati. [Layout e recupero](ram-test-6.18/protot
 U10 FM/audio e U11 FM v1 sono collaudate dalla UI; U13 Wi-Fi dalla UI e
 chiusa per v1 dopo connessione WPA2/IP/DNS e cold boot da POR. RDS UI resta
 limitato, e la persistenza delle reti appartiene a U27.
-Le evidenze RAM restano invariate.
+Le evidenze RAM restano invariate. U21 e installata come sola app: ricerca,
+pairing, connessione, disconnessione, perdita link e dimentica delle Beats Fit Pro
+sono stati provati dalla UI. Restano gate di errore e servizi. L'utente richiede
+Web e CD verso cuffie Bluetooth connesse in U22; FM segue una prova PCM separata.
 
-U16/U17 CD sono concluse per v1. Il **bundle di aggiornamento della sola app
-U18-U20 e preparato e verificato offline, ma non ancora installato ne
-collaudato sulla radio**: indice microSD, player WAV e decoder MP3 mantengono
+U16/U17 CD sono concluse per v1. Il **bundle separato U18-U20 resta non
+collaudato sulla radio**. Il binario U21 installato ne incorpora le funzioni,
+senza promuoverne i gate: indice microSD, player WAV e decoder MP3 mantengono
 tre gate live aperti. Il primo controllo alla ripresa e l'enumerazione del
-reader USB2244 nel sistema persistente; seguono update con hash e rollback,
-prove funzionali e regressioni. [Artefatto, limiti e collaudo](ram-test-6.18/prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+reader USB2244 nel sistema persistente; seguono prove funzionali e
+regressioni. [Artefatto, limiti e collaudo](ram-test-6.18/prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
 
 ## Percorso di lettura
 

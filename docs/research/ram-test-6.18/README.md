@@ -14,9 +14,11 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 Piano applicativo: [prototipo UI LVGL](prototype_ui.md), requisiti v1/v2,
 navigazione e milestone. U26/U28a sono concluse: Linux 6.18 su eMMC con
 avvio automatico Linux/UI e app aggiornabile separatamente via seriale.
-U16/U17 CD sono concluse per v1; il bundle app U18-U20 (indice microSD,
-WAV e MP3) e preparato e verificato offline, ma non ancora installato ne
-collaudato sulla radio. [Artefatto e gate live](prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+U16/U17 CD sono concluse per v1. Il bundle separato U18-U20 (indice microSD,
+WAV e MP3) e preparato ma non collaudato; il binario U21 installato contiene
+quelle funzioni senza chiuderne i gate live. [Artefatto e gate live](prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+U21 ha superato live il percorso principale UI Bluetooth con Beats Fit Pro;
+restano prove di errore e stop dei servizi. Il routing audio e in U22.
 La fase persistente ha criteri propri di installazione e recupero e non
 modifica il contratto delle baseline RAM sotto.
 

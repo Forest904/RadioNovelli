@@ -59,13 +59,21 @@ con recupero e regressioni, preservando le baseline RAM originali.
 
 ## Moduli successivi alla base eMMC
 
-Per la UI, U16/U17 CD sono concluse per v1. **U18-U20 sono implementate
-offline e il bundle di aggiornamento app e preparato; installazione e
-collaudo sulla radio restano da eseguire.** I test PC/ARM-QEMU non chiudono
+Per la UI, U16/U17 CD sono concluse per v1. **U18-U20 sono implementate,
+ma il collaudo sulla radio resta da eseguire.** Il bundle separato e preparato;
+la app U21 installata ne include gia il codice. I test PC/ARM-QEMU non chiudono
 i gate di indice microSD, ascolto WAV e ascolto MP3. Alla ripresa verificare
 prima l'enumerazione del reader USB2244 nel sistema persistente, poi
-aggiornare la sola app con hash e rollback, eseguire i tre gate live e le
+eseguire i tre gate live e le
 regressioni FM/Web/CD. [Dettagli e criteri](ram-test-6.18/prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+
+U21 ha installato via seriale la app `6f6ea885...14695e` e verificato live
+il percorso principale Bluetooth UI con Beats Fit Pro: pairing, link A2DP,
+disconnessione/riconnessione, perdita, dimentica e nuova associazione.
+Restano prove di errore e stop dei servizi. U22 porta Web e CD alle cuffie
+Bluetooth connesse secondo la nuova richiesta dell'utente; FM segue una
+prova separata di acquisizione PCM T4B. Non promuovere il routing dal solo
+link o PCM BlueALSA. [Stato e gate](ram-test-6.18/prototype_ui.md#u21-pairing-bluetooth-dal-display).
 
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del
 collaudo fondamentale del Modulo 4 e restano non qualificate. Anche la
