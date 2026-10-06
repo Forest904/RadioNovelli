@@ -51,6 +51,7 @@ typedef struct {
     int32_t sd_scroll;
     uint32_t sd_render_at;
     bool web_real;
+    unsigned output_state;
     bool web_roma;
     unsigned web_page[2];
     int32_t web_scroll[2];

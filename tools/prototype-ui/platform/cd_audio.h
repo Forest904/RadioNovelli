@@ -5,6 +5,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "platform/bt_output.h"
 
 enum { CD_MAX_TRACKS=99 };
 typedef enum { CD_IDLE, CD_READING, CD_ABSENT, CD_READY, CD_PLAYING,
@@ -40,6 +41,8 @@ typedef struct {
     atomic_bool muted;
     struct pcm *sink;
     struct mixer *mixer;
+    bt_output_t bt;
+    bool bt_mode;
 } cd_audio_t;
 audio_port_t cd_audio_port(cd_audio_t *cd, audio_port_t upstream);
 bool cd_audio_command(cd_audio_t *cd, cd_command_t command);

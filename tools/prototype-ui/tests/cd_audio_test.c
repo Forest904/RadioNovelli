@@ -27,6 +27,39 @@ static unsigned pins[BOARD_CONTROL_COUNT], writes, pcm_opens, pcm_closes;
 static bool disc_present;
 static unsigned sectors_per_track=6;
 static atomic_uint track2_first_reads;
+static atomic_bool read_fail_once;
+static atomic_uint transient_failures;
+static atomic_bool bt_link;
+static atomic_uint bt_writes,bt_opens,bt_closes;
+static bool fail_bt_open;
+static audio_output_state_t output_state;
+void bt_output_publish(const char *address) { atomic_store(&bt_link,address && *address); }
+bool bt_output_target(char address[18])
+{ if(!atomic_load(&bt_link)) { address[0]=0; return false; } strcpy(address,"F0:D3:1F:3D:29:F7"); return true; }
+void bt_output_lock_target(const char *address) { (void)address; }
+bool bt_output_preferred(char address[18]) { address[0]=0; return false; }
+void bt_output_set_state(audio_output_state_t state) { output_state=state; }
+audio_output_state_t bt_output_state(void) { return output_state; }
+bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
+{
+    assert(rate==48000 && !strcmp(address,"F0:D3:1F:3D:29:F7"));
+    assert(!pins[BOARD_AMP_POWER] && !pins[BOARD_AMP_UNMUTE]);
+    if(fail_bt_open) return false;
+    *b=(bt_output_t){.fd=99,.pid=1,.rate=rate}; strcpy(b->address,address);
+    atomic_fetch_add(&bt_opens,1); return true;
+}
+int bt_output_write(bt_output_t *b,const int16_t *data,unsigned frames,unsigned volume,bool muted)
+{
+    assert(b->fd==99 && frames==640 && volume<=100);
+    assert(!pins[BOARD_AMP_POWER] && !pins[BOARD_AMP_UNMUTE]);
+    assert(data[0]==0x048d && data[1]==0x048d);
+    assert(data[160*2]==0x048d+147 && data[160*2+1]==0x048d+147);
+    assert(data[320*2]==0x048d+294 && data[320*2+1]==0x048d+294);
+    (void)muted;
+    atomic_fetch_add(&bt_writes,1); usleep(12000); return (int)frames;
+}
+bool bt_output_close(bt_output_t *b)
+{ if(b->fd>=0) atomic_fetch_add(&bt_closes,1); b->fd=-1; b->pid=0; return true; }
 bool board_request(board_control_t p,unsigned v) { pins[p]=v; return true; }
 bool board_read(board_control_t p,unsigned *v) { *v=pins[p]; return true; }
 struct mixer *mixer_open(unsigned card) { assert(card==0); return &fake_mixer; }
@@ -79,10 +112,17 @@ int __wrap_ioctl(int fd,unsigned long request,...)
         e->cdte_addr.msf.frame=sector%75; return 0;
     }
     if(request==CDROMREADAUDIO) {
+        if(atomic_exchange(&read_fail_once,false)) {
+            atomic_fetch_add(&transient_failures,1); errno=EIO; return -1;
+        }
         struct cdrom_read_audio *r=arg; assert(r->nframes==1 && (unsigned)r->addr.lba<2*sectors_per_track);
         if(sectors_per_track==75 && r->addr.lba==75) atomic_fetch_add(&track2_first_reads,1);
         unsigned char *bytes=r->buf;
-        for(unsigned i=0;i<CD_FRAMESIZE_RAW;i+=2) { bytes[i]=0x34; bytes[i+1]=0x12; }
+        for(unsigned i=0;i<CD_FRAMESIZE_RAW;i+=4) {
+            unsigned sample=0x1234+i;
+            bytes[i]=(unsigned char)sample; bytes[i+1]=(unsigned char)(sample>>8);
+            bytes[i+2]=(unsigned char)sample; bytes[i+3]=(unsigned char)(sample>>8);
+        }
         return 0;
     }
     if(request==CDROM_LOCKDOOR || request==CDROMEJECT) return 0;
@@ -168,6 +208,64 @@ int main(void)
         usleep(5000);
     }
     assert(released && pins[BOARD_AMP_UNMUTE]==0 && pins[BOARD_AMP_POWER]==0);
+    /* Connect during CD playback: speaker route must be closed first. */
+    unsigned speaker_before=pcm_opens;
+    assert(port.start(port.context,RADIO_CD,0,5,0));
+    wait_state(&cd,CD_PLAYING);
+    assert(pins[BOARD_AMP_POWER] && pcm_opens==speaker_before+1);
+    bt_output_publish("F0:D3:1F:3D:29:F7");
+    for(unsigned i=0;i<500 && atomic_load(&bt_writes)<5;++i) usleep(5000);
+    assert(atomic_load(&bt_writes)>=5 && cd.bt_mode && !pins[BOARD_AMP_POWER]);
+    assert(!port.stop(port.context,6));
+    released=false;
+    for(unsigned i=0;i<500 && !released;++i) {
+        audio_result_t result;
+        if(port.poll(port.context,0,&result) && result.event==AUDIO_RELEASED) released=true;
+        usleep(5000);
+    }
+    assert(released);
+    /* Start on Bluetooth, lose the link, retain the CD sector, then resume. */
+    unsigned bt_before=atomic_load(&bt_opens),written_before=atomic_load(&bt_writes);
+    atomic_store(&read_fail_once,true);
+    assert(port.start(port.context,RADIO_CD,0,7,0));
+    for(unsigned i=0;i<500 && atomic_load(&bt_writes)<written_before+5;++i) usleep(5000);
+    assert(atomic_load(&bt_writes)>=written_before+5 && cd.bt_mode && !pins[BOARD_AMP_POWER]);
+    assert(atomic_load(&transient_failures)==1);
+    bt_output_publish(NULL);
+    for(unsigned i=0;i<200 && cd.bt.fd>=0;++i) usleep(5000);
+    assert(cd.bt.fd<0 && bt_output_state()==AUDIO_OUTPUT_BT_WAIT);
+    unsigned held=cd.sector;
+    usleep(50000);
+    assert(cd.sector==held && !pins[BOARD_AMP_POWER]);
+    bt_output_publish("F0:D3:1F:3D:29:F7");
+    for(unsigned i=0;i<500 && atomic_load(&bt_opens)<bt_before+2;++i) usleep(5000);
+    assert(atomic_load(&bt_opens)>=bt_before+2);
+    assert(!port.stop(port.context,8));
+    released=false;
+    for(unsigned i=0;i<500 && !released;++i) {
+        audio_result_t result;
+        if(port.poll(port.context,0,&result) && result.event==AUDIO_RELEASED) released=true;
+        usleep(5000);
+    }
+    assert(released && atomic_load(&bt_closes)==atomic_load(&bt_opens));
+    bt_output_publish("F0:D3:1F:3D:29:F7"); fail_bt_open=true;
+    assert(port.start(port.context,RADIO_CD,0,9,0));
+    bool failed=false;
+    for(unsigned i=0;i<500 && !failed;++i) {
+        audio_result_t result;
+        if(port.poll(port.context,0,&result) && result.event==AUDIO_FAILED) failed=true;
+        usleep(5000);
+    }
+    assert(failed && !pins[BOARD_AMP_POWER] && !pins[BOARD_AMP_UNMUTE]);
+    assert(!port.stop(port.context,10));
+    released=false;
+    for(unsigned i=0;i<500 && !released;++i) {
+        audio_result_t result;
+        if(port.poll(port.context,0,&result) && result.event==AUDIO_RELEASED) released=true;
+        usleep(5000);
+    }
+    assert(released); fail_bt_open=false;
+    bt_output_publish(NULL);
     assert(cd_audio_command(&cd,CD_CMD_EJECT));
     wait_state(&cd,CD_ABSENT);
     assert(cd_audio_close(&cd));

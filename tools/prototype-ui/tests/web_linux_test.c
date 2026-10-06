@@ -2,6 +2,7 @@
 #include "platform/web_linux.h"
 #include "platform/web_pcm.h"
 #include "platform/board_port.h"
+#include "platform/bt_output.h"
 #include "services/web_decode.h"
 #include <assert.h>
 #include <stdio.h>
@@ -11,6 +12,30 @@
 static unsigned levels[BOARD_CONTROL_COUNT]={0,1,0,0,0,0,0,1};
 static bool opened,fail_write,fail_cleanup;
 static unsigned writes,unmutes;
+static atomic_bool bt_link;
+static unsigned bt_writes,bt_opens,bt_closes;
+static atomic_int output_state;
+static bool fail_bt_open;
+void bt_output_publish(const char *address) { atomic_store(&bt_link,address && *address); }
+bool bt_output_target(char address[18])
+{ if(!atomic_load(&bt_link)) { address[0]=0; return false; } strcpy(address,"F0:D3:1F:3D:29:F7"); return true; }
+void bt_output_lock_target(const char *address) { (void)address; }
+bool bt_output_preferred(char address[18]) { address[0]=0; return false; }
+void bt_output_set_state(audio_output_state_t state) { atomic_store(&output_state,state); }
+audio_output_state_t bt_output_state(void) { return (audio_output_state_t)atomic_load(&output_state); }
+bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
+{
+    assert(!levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE]);
+    assert(rate==48000 && !strcmp(address,"F0:D3:1F:3D:29:F7"));
+    if(fail_bt_open) return false;
+    *b=(bt_output_t){.fd=99,.pid=1,.rate=rate}; strcpy(b->address,address); ++bt_opens; return true;
+}
+int bt_output_write(bt_output_t *b,const int16_t *p,unsigned frames,unsigned volume,bool muted)
+{
+    (void)p; assert(b->fd==99 && volume<=100 && !levels[BOARD_AMP_POWER]);
+    (void)muted; ++bt_writes; const struct timespec t={0,20000000}; nanosleep(&t,NULL); return (int)frames;
+}
+bool bt_output_close(bt_output_t *b) { if(b->fd>=0) ++bt_closes; b->fd=-1; b->pid=0; return true; }
 static uint32_t clock_ms(void)
 { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000); }
 bool board_request(board_control_t pin,unsigned value)
@@ -38,18 +63,36 @@ int main(int argc,char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     assert(argc==3);
     const char *mode=argv[2];
+    bool bt_case=!strncmp(mode,"bt-",3);
+    fail_bt_open=!strcmp(mode,"bt-open-error");
+    if(!strcmp(mode,"bt-before") || !strcmp(mode,"bt-loss") || fail_bt_open)
+        bt_output_publish("F0:D3:1F:3D:29:F7");
     fail_write=!strcmp(mode,"pcm-error"); fail_cleanup=!strcmp(mode,"cleanup-error");
     web_linux_t w; web_linux_init(&w);
     assert(web_linux_start(&w,argv[1]));
     uint32_t start=clock_ms(),cancel_at=0;
     bool cancelled=false,heard=false,buffered=false;
+    bool lost=false,returned=false,saw_bt_error=false;
     while(w.running && clock_ms()-start<16000) {
         int phase=atomic_load(&w.phase);
         if(phase==WEB_LISTENING) heard=true;
         if(phase==WEB_BUFFERING) buffered=true;
+        if(bt_output_state()==AUDIO_OUTPUT_BT_ERROR) saw_bt_error=true;
+        if(!strcmp(mode,"bt-switch") && writes>5 && !atomic_load(&bt_link))
+            bt_output_publish("F0:D3:1F:3D:29:F7");
+        if(!strcmp(mode,"bt-ramp") && levels[BOARD_AMP_POWER] && !atomic_load(&bt_link))
+            bt_output_publish("F0:D3:1F:3D:29:F7");
+        if(!strcmp(mode,"bt-loss") && bt_writes>5 && !lost) {
+            bt_output_publish(NULL); lost=true;
+        }
+        if(!strcmp(mode,"bt-loss") && lost && !returned && clock_ms()-start>4000) {
+            bt_output_publish("F0:D3:1F:3D:29:F7"); returned=true;
+        }
         bool stop=(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
             (!strcmp(mode,"stop-buffer") && phase==WEB_BUFFERING) ||
-            ((!strcmp(mode,"stop-play") || fail_cleanup) && phase==WEB_LISTENING);
+            ((!strcmp(mode,"stop-play") || fail_cleanup) && phase==WEB_LISTENING) ||
+            (fail_bt_open && saw_bt_error) ||
+            (bt_case && !fail_bt_open && (strcmp(mode,"bt-loss")?bt_writes>12:returned && bt_opens>=2 && bt_writes>12));
         if(stop && !cancelled) { cancel_at=clock_ms(); cancelled=true; web_linux_stop(&w); }
         (void)web_linux_poll(&w);
         const struct timespec t={0,1000000}; nanosleep(&t,NULL);
@@ -62,6 +105,14 @@ int main(int argc,char **argv)
     if(!strcmp(mode,"stop-buffer")) assert(buffered);
     if(!strcmp(mode,"stop-play")) assert(heard && writes);
     if(!strcmp(mode,"network-loss")) assert(heard && buffered && w.failed);
+    if(fail_bt_open) assert(saw_bt_error && !unmutes && !writes && !bt_writes);
+    if(bt_case && !fail_bt_open) {
+        assert(bt_opens>=1 && bt_writes>12 && bt_closes==bt_opens);
+        if(!strcmp(mode,"bt-before")) assert(!unmutes && !writes);
+        if(!strcmp(mode,"bt-ramp")) assert(!unmutes && !writes);
+        if(!strcmp(mode,"bt-switch")) assert(writes>5 && !opened);
+        if(!strcmp(mode,"bt-loss")) assert(lost && returned && bt_opens>=2 && !unmutes);
+    }
     if(!cancelled) assert(w.failed);
     puts("WEB_WORKER_TEST_OK"); return 0;
 }

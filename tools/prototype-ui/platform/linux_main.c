@@ -12,6 +12,7 @@
 #include "platform/fm_scan.h"
 #include "platform/linux_wifi.h"
 #include "platform/linux_bluetooth.h"
+#include "platform/bt_output.h"
 #include "platform/bounded_command.h"
 #include "ui/view.h"
 #include "ui/touch_probe.h"
@@ -60,7 +61,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U21 Bluetooth 1 + U18/U19/U20 (persistent development)");
+        puts("Radio4G U22 Web/CD Bluetooth candidate + U18/U19/U20 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -81,6 +82,8 @@ int main(int argc, char **argv)
     sigaction(SIGINT,&action,NULL);
     sigaction(SIGTERM,&action,NULL);
     sigaction(SIGHUP,&action,NULL);
+    action.sa_handler=SIG_IGN;
+    sigaction(SIGPIPE,&action,NULL);
     setvbuf(stdout,NULL,_IOLBF,0);
     lv_init();
     lv_tick_set_cb(tick);
@@ -175,6 +178,18 @@ int main(int argc, char **argv)
         if(!probing && linux_wifi_poll(&wifi)) view.dirty=true;
         if(bluetooth_started && bluetooth_poll(&bluetooth) && !probing &&
            view.page==PAGE_DETAIL && view.detail==4) view.dirty=true;
+        char bt_address[18]="",preferred[18];
+        bool locked=bt_output_preferred(preferred);
+        if(bluetooth_started) for(unsigned i=0;i<bluetooth.state.count;++i) {
+            const bt_device_t *d=&bluetooth.state.devices[i];
+            if(d->connected && d->resolved && d->sink && d->pcm &&
+               (!locked || !strcmp(preferred,d->address))) {
+                snprintf(bt_address,sizeof(bt_address),"%s",d->address); break;
+            }
+        }
+        bt_output_publish(bt_address);
+        unsigned output_state=(unsigned)bt_output_state();
+        if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(scanning) {
             fm_scan_poll(&scan);
             if(view.scan_requested) {
@@ -226,6 +241,7 @@ int main(int argc, char **argv)
         nanosleep(&delay,NULL);
     }
     player_stop(&player,tick());
+    bt_output_publish(NULL);
     if(scanning) fm_scan_cancel(&scan);
     bool wifi_failed=!linux_wifi_close(&wifi);
     bool bluetooth_failed=bluetooth_started && !bluetooth_close(&bluetooth);

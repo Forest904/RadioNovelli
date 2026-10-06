@@ -125,6 +125,58 @@ L'utente ha precisato il requisito U22: con cuffie connesse, Web e CD devono
 suonare nelle cuffie e non negli speaker; FM segue la prova PCM T4B. Il
 collegamento U21 non equivale alla verifica di quel routing.
 
+## U22: Web/CD A2DP ascoltati live
+
+L'app usa il link e il PCM confermati dal worker U21 per scegliere un
+solo MAC Audio Sink. `aplay` e il plugin BlueALSA gia presenti nell'initramfs
+U28a ricevono Web stereo S16_LE a 44,1/48 kHz. Il CD e letto S16_LE a
+44,1 kHz; da r8 l'app lo converte esplicitamente a 48 kHz prima di `aplay`,
+poiche BlueALSA ha rifiutato l'apertura CD a 44,1 kHz live nonostante ALSA
+`plug`. La sintassi del device e stata esercitata con
+`aplay` ARM sotto QEMU fino alla richiesta D-Bus, attesa fallita per assenza
+del daemon nel test offline. Il packager confronta gli hash
+dei relativi file runtime e non altera il sistema installato. Volume/mute BT
+sono applicati ai campioni. La sessione che ha scelto BT rimane su quel MAC:
+perdita del link = silenzio, senza fallback speaker; al ritorno dello stesso
+PCM riprende automaticamente. L'amplificatore viene spento prima del passaggio
+dagli speaker e resta spento sul percorso BT.
+
+Test PC con sink simulato coprono link prima dell'avvio, passaggio Web/CD,
+perdita e ritorno, arresto, MAC/rate, volume, GPIO e un errore CD transitorio.
+Build ARM e versione sotto QEMU riuscite. Il bundle corrente
+`bundle-u22-r9.tar.gz` (SHA-256
+`07588e21ac74fb597408ce08dbb1fd5cfec8c893d5d9dded31b1aac031585374`)
+e il manifesto sono in `firmware/ui-prototype/evidence-u22/`, esclusi da Git;
+le candidate precedenti fino a r8 sono superate. La r6 iniziale e stata
+installata come sola app via COM8 dopo il confronto di 15 hash runtime;
+allora current `6971f8ad...eaab3`, previous
+U21 `6f6ea885...14695e`, UI avviata senza autoplay, p10 `ro`, `tainted=0` e
+amplificatore spento. Cattura in `firmware/evidence/serial/u22-live/`.
+**Web->Bluetooth verificato live il 6 ottobre 2026 con Beats Fit Pro e Wi-Fi.**
+Dopo `--web-trust-time` seriale (orologio inizialmente al 1970), l'utente ha
+ascoltato Web nelle Beats e confermato speaker muti, volume, mute, Stop,
+perdita senza fallback, ripresa e passaggio dagli speaker alle cuffie durante
+Play. La seriale mostra `aplay` A2DP S16 stereo a 48 kHz, GPIO amplificatore
+spenti sul percorso BT e alla perdita; dopo Stop non restano decoder o sink,
+p10 `ro` e `tainted=0`. Il PCM da solo non sarebbe prova di ascolto:
+questa promozione usa l'osservazione acustica dell'utente. Dopo POR, helper
+riavviato e nuovo pairing (bond RAM), la r9 ha confermato CD->Beats:
+CD-DA 44,1 kHz convertito dall'app a 48 kHz, `aplay` A2DP 48 kHz, speaker
+muti, volume/mute/Stop e oltre un minuto di ascolto. Errori di lettura CD
+`EIO` transitori sono stati recuperati con retry limitato e registrati.
+Durante una sessione CD la disconnessione seriale ha lasciato speaker muti;
+la riconnessione ha ripreso l'audio nelle stesse Beats. Un nuovo Play senza
+link ha suonato sugli speaker. Il tentativo di collegamento durante questa
+sessione speaker e fallito in BlueZ (`le-connection-abort-by-local`), quindi
+il passaggio CD speaker->BT resta da osservare live. U22 e stata accettata
+dall'utente con questo limite; latenza ed errore A2DP persistente restano
+prove mirate. La r9 corrente ha SHA
+`7aaad88978c14df26e3bc4c98a0f581f89c1a3df6daa19adaf9026aeabfd54d0`,
+r8 e `previous`, p10 `ro`, GPIO sicuri e `tainted=0` dopo Stop/start.
+FM->BT resta bloccata
+fino alla cattura PCM T4B riconoscibile con speaker spenti. U18-U20 e U27
+mantengono i propri gate.
+
 ## Artefatto ram13q
 
 Directory locale:

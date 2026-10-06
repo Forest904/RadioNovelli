@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/web_linux.h"
 #include "platform/web_pcm.h"
+#include "platform/bt_output.h"
 #include "platform/board_port.h"
 #include "services/web_decode.h"
 #include <errno.h>
@@ -77,6 +78,8 @@ static void *run(void *context)
     unsigned head=0,count=0,rate=0;
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     bool connected=false,opened=false,powered=false,playing=false;
+    bool bt_mode=false;
+    bt_output_t bt={.fd=-1};
     bool failed=true;
     uint32_t last=ms(),started=last;
     unsigned old_volume=101; bool old_mute=false;
@@ -84,6 +87,23 @@ static void *run(void *context)
     const char *stage="preflight";
     if(!buffer || !safe_gpio() || atomic_load(&w->cancel) || !spawn_decoder(w->url,&fd,&child)) goto cleanup;
     while(!atomic_load(&w->cancel)) {
+        char address[18]; bool linked=bt_output_target(address);
+        if(linked && !bt_mode) {
+            /* The speaker path is closed before any Bluetooth PCM is opened. */
+            if((opened || powered) && !safe_gpio()) goto cleanup;
+            if(opened && !web_pcm_close()) goto cleanup;
+            opened=powered=playing=false; bt_mode=true;
+            bt_output_lock_target(address);
+            bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+            fprintf(stderr,"WEB_OUTPUT bluetooth pending=1\n");
+        }
+        if(bt_mode && bt.fd>=0 && (!linked || strcmp(bt.address,address))) {
+            if(!bt_output_close(&bt)) goto cleanup;
+            playing=false; phase(w,WEB_BUFFERING);
+            bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+            fprintf(stderr,"WEB_OUTPUT bluetooth waiting_link=1\n");
+        }
+        if(bt_mode && !linked) { head=count=0; }
         stage="network-or-format";
         /* One bounded packet per iteration; a full PCM ring backpressures the child. */
         if(count<=CAPACITY-1152) {
@@ -119,37 +139,62 @@ static void *run(void *context)
                 }
             }
         }
-        if(ms()-last>8000 || (!playing && !powered && ms()-started>20000)) goto cleanup;
+        if(ms()-last>8000 || (!playing && !powered && !bt_mode && ms()-started>20000)) goto cleanup;
         if(!playing && rate && count>=rate) {
             stage="pcm-open-route";
-            if(!opened) { opened=true; if(!web_pcm_open(rate) || !web_pcm_route()) goto cleanup; }
-            stage="amp-start";
-            if(!powered) {
-                if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_POWER,1) || !delay(w,2000) ||
-                   !gpio(BOARD_AMP_FAULT,0) || !delay(w,1000)) goto cleanup;
-                powered=true;
+            if(bt_mode) {
+                if(!linked) { head=count=0; continue; }
+                if(bt.fd<0 && !bt_output_open(&bt,address,rate)) {
+                    fprintf(stderr,"WEB_OUTPUT bluetooth open_failed=1\n");
+                    bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
+                    head=count=0; pause_ms(500); continue;
+                }
+                bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
+            } else {
+                if(!opened) { opened=true; if(!web_pcm_open(rate) || !web_pcm_route()) goto cleanup; }
+                stage="amp-start";
+                if(!powered) {
+                    if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_POWER,1) || !delay(w,2000) ||
+                       !gpio(BOARD_AMP_FAULT,0) || !delay(w,1000)) goto cleanup;
+                    powered=true;
+                }
+                char latest[18];
+                if(bt_output_target(latest)) {
+                    if(!safe_gpio() || !web_pcm_close()) goto cleanup;
+                    opened=powered=false; bt_mode=true;
+                    bt_output_lock_target(latest);
+                    bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+                    continue;
+                }
+                if(atomic_load(&w->cancel)) goto cleanup;
+                if(!web_pcm_volume(atomic_load(&w->volume),atomic_load(&w->muted))) goto cleanup;
+                if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_UNMUTE,1)) goto cleanup;
+                bt_output_set_state(AUDIO_OUTPUT_INTERNAL);
             }
-            if(atomic_load(&w->cancel)) goto cleanup;
-            if(!web_pcm_volume(atomic_load(&w->volume),atomic_load(&w->muted))) goto cleanup;
-            if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_UNMUTE,1)) goto cleanup;
             playing=true;
         }
         if(playing) {
             stage="pcm-playback";
             unsigned volume=atomic_load(&w->volume); bool muted=atomic_load(&w->muted);
             if(volume!=old_volume || muted!=old_mute) {
-                if(!web_pcm_volume(volume,muted)) goto cleanup;
+                if(!bt_mode && !web_pcm_volume(volume,muted)) goto cleanup;
                 old_volume=volume; old_mute=muted;
                 fprintf(stderr,"WEB_VOLUME percent=%u muted=%u raw=%u\n",volume,muted,muted?0:(volume*16+50)/100);
             }
             if(!count) {
-                if(!gpio(BOARD_AMP_UNMUTE,0) || !web_pcm_reset()) goto cleanup;
+                if(!bt_mode && (!gpio(BOARD_AMP_UNMUTE,0) || !web_pcm_reset())) goto cleanup;
                 playing=false; phase(w,WEB_BUFFERING);
             } else {
                 unsigned frames=count<1024?count:1024;
                 if(frames>CAPACITY-head) frames=CAPACITY-head;
                 if(atomic_load(&w->cancel)) goto cleanup;
-                int n=web_pcm_write(buffer+head*2,frames);
+                int n=bt_mode?bt_output_write(&bt,buffer+head*2,frames,volume,muted):
+                    web_pcm_write(buffer+head*2,frames);
+                if(bt_mode && n<0) {
+                    (void)bt_output_close(&bt); playing=false; head=count=0;
+                    bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
+                    phase(w,WEB_BUFFERING); pause_ms(500); continue;
+                }
                 if(n<0 || (unsigned)n>frames) goto cleanup;
                 if(n) {
                     head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; total+=(unsigned)n;
@@ -167,6 +212,9 @@ cleanup:
     /* Mute and power down before stopping PCM/decoder; attempt every cleanup. */
     w->safe=safe_gpio();
     if(opened && !web_pcm_close()) w->safe=false;
+    if(bt.fd>=0 && !bt_output_close(&bt)) w->safe=false;
+    if(bt_mode) bt_output_lock_target(NULL);
+    bt_output_set_state(AUDIO_OUTPUT_NONE);
     if(child>0) {
         if(kill(child,SIGKILL)<0 && errno!=ESRCH) w->safe=false;
         int status; pid_t result; struct rusage usage={0};

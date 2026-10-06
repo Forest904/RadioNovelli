@@ -101,7 +101,10 @@ if __name__ == "__main__":
     for path, mode in (("/hang", "stop-connect"), ("/buffer", "stop-buffer"),
                        ("/live", "stop-play"), ("/404", "error"),
                        ("/loss", "network-loss"), ("/live", "pcm-error"),
-                       ("/live", "cleanup-error")):
+                       ("/live", "cleanup-error"),
+                       ("/live", "bt-before"), ("/live", "bt-ramp"),
+                       ("/live", "bt-switch"),
+                       ("/live", "bt-loss"), ("/live", "bt-open-error")):
         p = subprocess.run([worker, base+path, mode], capture_output=True, timeout=18)
         assert p.returncode == 0, (path, mode, p.stdout, p.stderr)
         print(mode, "OK")

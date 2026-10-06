@@ -145,16 +145,39 @@ static bool cd_volume(cd_audio_t *c)
 static bool route(cd_audio_t *c)
 {
     if(!safe_audio()) return false;
+    char address[18];
+    if(bt_output_target(address)) {
+        c->bt_mode=true;
+        bt_output_lock_target(address);
+        bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+        if(!bt_output_open(&c->bt,address,48000)) return false;
+        bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
+        return true;
+    }
+    c->bt_mode=false;
+    bt_output_lock_target(NULL);
     if(!cd_pcm_open(c) || !cd_volume(c)) return false;
     if(!pin(BOARD_AMP_POWER,1) || !wait_cancel(c,2000) ||
-       !pin(BOARD_AMP_FAULT,0) || !wait_cancel(c,1000) ||
-       !pin(BOARD_AMP_UNMUTE,1)) return false;
+       !pin(BOARD_AMP_FAULT,0) || !wait_cancel(c,1000)) return false;
+    if(bt_output_target(address)) {
+        if(!safe_audio() || !cd_pcm_close(c)) return false;
+        c->bt_mode=true; bt_output_lock_target(address);
+        bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+        if(!bt_output_open(&c->bt,address,48000)) return false;
+        bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
+        return true;
+    }
+    if(!pin(BOARD_AMP_UNMUTE,1)) return false;
+    bt_output_set_state(AUDIO_OUTPUT_INTERNAL);
     return true;
 }
 static void cleanup(cd_audio_t *c,bool opened)
 {
     bool safe=safe_audio();
+    if(c->bt.fd>=0 && !bt_output_close(&c->bt)) safe=false;
     if((opened || c->sink || c->mixer) && !cd_pcm_close(c)) safe=false;
+    c->bt_mode=false;
+    bt_output_set_state(AUDIO_OUTPUT_NONE);
     pthread_mutex_lock(&c->lock);
     c->active=false; c->started=false; c->snapshot.safe=safe;
     if(c->snapshot.state==CD_PLAYING || c->snapshot.state==CD_PAUSED) c->snapshot.state=CD_READY;
@@ -185,7 +208,8 @@ static void order_prepare(cd_audio_t *c,unsigned count,unsigned first)
 static void *worker(void *arg)
 {
     cd_audio_t *c=arg; bool opened=false;
-    unsigned char data[CD_FRAMESIZE_RAW]; unsigned pending=0;
+    unsigned char data[CD_FRAMESIZE_RAW]; int16_t bt_data[640*2];
+    unsigned pending=0;
     unsigned old_volume=101; bool old_mute=false;
     c->fd=-1;
     while(!atomic_load(&c->done)) {
@@ -214,12 +238,13 @@ static void *worker(void *arg)
                 fprintf(stderr,"CD_EJECT ok=1\n"); publish(c,CD_ABSENT);
             } else { fprintf(stderr,"CD_EJECT ok=0 errno=%d\n",errno); publish(c,CD_ERROR); }
         } else if(has && command==CD_CMD_PAUSE && opened && !c->pause) {
-            if(!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink)) {
+            if(c->bt_mode ? !bt_output_close(&c->bt) :
+               (!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink))) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             } else c->pause=true;
         } else if(has && command==CD_CMD_RESUME && opened && c->pause) {
-            if(pcm_prepare(c->sink) || !pin(BOARD_AMP_UNMUTE,1)) {
+            if(!c->bt_mode && (pcm_prepare(c->sink) || !pin(BOARD_AMP_UNMUTE,1))) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             } else c->pause=false;
@@ -237,8 +262,12 @@ static void *worker(void *arg)
             if(command==CD_CMD_NEXT && c->order_pos+1<c->order_count) { ++c->order_pos; c->cursor=c->order[c->order_pos]; c->sector=c->start_lba[c->cursor]; }
             if(command==CD_CMD_SEEK_BACK) { unsigned lower=(unsigned)c->start_lba[c->cursor]; c->sector=c->sector<lower+750?lower:c->sector-750; }
             if(command==CD_CMD_SEEK_FORWARD) { unsigned upper=(unsigned)c->end_lba[c->cursor]-1; c->sector=c->sector+750>upper?upper:c->sector+750; }
-            if(opened && (!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink) ||
+            if(opened && !c->bt_mode && (!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink) ||
                           pcm_prepare(c->sink) || (!c->pause && !pin(BOARD_AMP_UNMUTE,1)))) {
+                cleanup(c,true); opened=false;
+                pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
+            }
+            if(opened && c->bt_mode && c->bt.fd>=0 && !bt_output_close(&c->bt)) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             }
@@ -254,17 +283,46 @@ static void *worker(void *arg)
             if(!route(c)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
             opened=true;
             pthread_mutex_lock(&c->lock); c->started=true; pthread_mutex_unlock(&c->lock);
-            fprintf(stderr,"CD_PLAY track=%u start_lba=%u format=44100/S16_LE/stereo attenuation_db=-12 output=internal\n",
-                s.tracks[c->cursor],c->sector);
+            fprintf(stderr,"CD_PLAY track=%u start_lba=%u format=44100/S16_LE/stereo attenuation_db=-12 output=%s\n",
+                s.tracks[c->cursor],c->sector,c->bt_mode?"bluetooth":"internal");
             publish(c,CD_PLAYING);
         }
         if(opened) {
+            char address[18]; bool linked=bt_output_target(address);
+            if(linked && !c->bt_mode) {
+                if(!safe_audio() || !cd_pcm_close(c)) {
+                    cleanup(c,true); opened=false;
+                    pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
+                }
+                c->bt_mode=true; pending=0;
+                bt_output_lock_target(address);
+                bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+                fprintf(stderr,"CD_OUTPUT bluetooth switched=1 sector=%u\n",c->sector);
+            }
             if(c->pause) { if(c->snapshot.state!=CD_PAUSED) publish(c,CD_PAUSED); sleep_ms(20); continue; }
+            if(c->bt_mode) {
+                if(c->bt.fd>=0 && (!linked || strcmp(c->bt.address,address))) {
+                    if(!bt_output_close(&c->bt)) {
+                        cleanup(c,true); opened=false;
+                        pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
+                    }
+                    pending=0;
+                    bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+                    fprintf(stderr,"CD_OUTPUT bluetooth waiting_link=1 sector=%u\n",c->sector);
+                }
+                if(!linked) { sleep_ms(20); continue; }
+                if(c->bt.fd<0 && !bt_output_open(&c->bt,address,48000)) {
+                    fprintf(stderr,"CD_OUTPUT bluetooth open_failed=1\n");
+                    bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
+                    sleep_ms(500); continue;
+                }
+                bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
+            }
             cd_snapshot_t s=cd_audio_snapshot(c);
             if(s.state==CD_PAUSED) publish(c,CD_PLAYING);
             unsigned volume=atomic_load(&c->volume); bool muted=atomic_load(&c->muted);
             if(volume!=old_volume || muted!=old_mute) {
-                if(!cd_volume(c)) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+                if(!c->bt_mode && !cd_volume(c)) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
                 old_volume=volume; old_mute=muted;
             }
             if(c->sector>=(unsigned)c->end_lba[c->cursor]) {
@@ -282,14 +340,52 @@ static void *worker(void *arg)
             }
             if(!pending) {
                 struct cdrom_read_audio read={.addr_format=CDROM_LBA,.nframes=1,.buf=data}; read.addr.lba=c->sector;
-                if(ioctl(c->fd,CDROMREADAUDIO,&read)<0) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+                int read_rc=-1, read_errno=0;
+                for(unsigned attempt=0;attempt<5 && !atomic_load(&c->cancel);++attempt) {
+                    read_rc=ioctl(c->fd,CDROMREADAUDIO,&read);
+                    if(read_rc>=0) {
+                        if(attempt) fprintf(stderr,"CD_READ_RETRY sector=%u attempts=%u last_errno=%d\n",
+                            c->sector,attempt+1,read_errno);
+                        break;
+                    }
+                    read_errno=errno;
+                    if(attempt<4) sleep_ms(100);
+                }
+                if(read_rc<0) {
+                    fprintf(stderr,"CD_READ_FAILED sector=%u errno=%d\n",c->sector,read_errno);
+                    cleanup(c,true); opened=false;
+                    pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
+                    continue;
+                }
                 for(unsigned i=0;i<sizeof(data);i+=2) {
                     int16_t sample=(int16_t)((uint16_t)data[i]|((uint16_t)data[i+1]<<8));
                     sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
                 }
-                pending=588;
+                if(c->bt_mode) {
+                    /* One CD sector is 588 frames at 44.1 kHz, exactly 640
+                     * frames at 48 kHz. BlueALSA may advertise 44.1 kHz to
+                     * ALSA plug but reject it when installing hw params. */
+                    const int16_t *source=(const int16_t *)data;
+                    for(unsigned frame=0;frame<640;++frame) {
+                        unsigned position=frame*147, index=position/160;
+                        unsigned fraction=position%160, next=index<587?index+1:587;
+                        for(unsigned channel=0;channel<2;++channel) {
+                            int32_t a=source[index*2+channel], b=source[next*2+channel];
+                            bt_data[frame*2+channel]=(int16_t)((a*(int32_t)(160-fraction)+
+                                b*(int32_t)fraction)/160);
+                        }
+                    }
+                }
+                pending=c->bt_mode?640:588;
             }
-            int n=pcm_writei(c->sink,data+(588-pending)*4,pending);
+            int n=c->bt_mode?bt_output_write(&c->bt,bt_data+(640-pending)*2,pending,
+                    volume,muted):pcm_writei(c->sink,data+(588-pending)*4,pending);
+            if(c->bt_mode && n<0) {
+                (void)bt_output_close(&c->bt); pending=0;
+                bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
+                fprintf(stderr,"CD_OUTPUT bluetooth write_failed=1 sector=%u\n",c->sector);
+                sleep_ms(500); continue;
+            }
             if(n<0 || (unsigned)n>pending) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
             pending-=(unsigned)n;
             if(!pending) {
@@ -358,6 +454,7 @@ static unsigned frequency(void *ctx)
 audio_port_t cd_audio_port(cd_audio_t *c,audio_port_t upstream)
 {
     memset(c,0,sizeof(*c)); c->upstream=upstream; c->fd=-1;
+    c->bt.fd=-1;
     pthread_mutex_init(&c->lock,NULL); atomic_init(&c->cancel,false); atomic_init(&c->done,false);
     atomic_init(&c->volume,33); atomic_init(&c->muted,false);
     c->snapshot.state=CD_IDLE; c->snapshot.safe=true;

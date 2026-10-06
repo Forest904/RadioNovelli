@@ -787,6 +787,13 @@ void radio_view_refresh(radio_view_t *v)
             else if(p->status==PLAYER_STARTING) status="Lettura CD...";
             else if(p->status==PLAYER_ERROR) status="Errore CD";
         }
+        if((p->source==RADIO_CD || p->source==RADIO_WEB) &&
+           p->status!=PLAYER_ERROR && p->status!=PLAYER_STOPPING) {
+            if(v->output_state==2) status="Bluetooth: attesa cuffie, audio in pausa";
+            else if(v->output_state==3) status="In ascolto Bluetooth (da verificare)";
+            else if(v->output_state==4) status="Bluetooth: uscita audio non disponibile";
+            else if(v->output_state==1 && p->status==PLAYER_PLAYING) status="In ascolto speaker";
+        }
         if(v->sd.command && p->source==RADIO_SD) {
             if(v->sd_play.paused) status="Pausa microSD";
             else if(p->status==PLAYER_PLAYING) status="In ascolto microSD";

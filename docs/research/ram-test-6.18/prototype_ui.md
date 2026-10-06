@@ -363,25 +363,24 @@ conservano procedure, artefatti e riferimenti alle catture live.
 
 ### U01: matrice sorgente/uscita
 
-**P** = percorso della sorgente gia ascoltato tramite strumenti di collaudo,
-da integrare e riprovare dalla UI. **E** = endpoint provato con un'altra
-sorgente/tono, combinazione ancora da qualificare. **N** = manca anche un
-passaggio specifico del percorso. Nessuna cella certifica ancora la UI.
+La matrice distingue ascolto live dalla UI, endpoint provati separatamente,
+candidata offline e coppia bloccata. Web->Bluetooth e CD->Bluetooth U22 sono
+stati ascoltati live con Beats Fit Pro nei percorsi specificati sotto.
 
 | Sorgente | Speaker interni | Speaker esterni | Cuffie cablate | Bluetooth A2DP Source |
 | --- | --- | --- | --- | --- |
-| FM analogica T4B | P: FM e volume live; U10/U22 | E: endpoint L/R a toni, FM specifica da provare; U22 | P: T4B analogico udibile, mapping L/R da preservare; U22 | N: acquisizione digitale T4B -> PCM -> A2DP mai qualificata; gate separato U22 |
-| CD-DA | P: musica 44,1 kHz e volume live; U16-U17/U22 | E: CD -> DAC -> rele -> speaker da provare; U22 | E: CD -> DAC -> jack da provare; U22 | E: tono A2DP 48 kHz non prova CD 44,1 kHz; negoziazione/eventuale conversione e ascolto in U22 |
-| microSD WAV/MP3 | E: lettura SD e endpoint provati separatamente; U19-U20/U22 | E: decoder/player e route da provare; U22 | E: decoder/player e route da provare; U22 | E: decoder -> PCM -> A2DP da provare; U22 |
-| Web radio | E: rete ed endpoint provati separatamente; U15/U22 | E: stream/decoder e route da provare; U22 | E: stream/decoder e route da provare; U22 | E: stream -> PCM -> A2DP con Wi-Fi da provare; U22 |
+| FM analogica T4B | verificata dalla UI U10 | endpoint provato separatamente; FM specifica da provare | T4B analogico udibile, integrazione UI da provare | bloccata: PCM T4B riconoscibile con speaker spenti ancora da acquisire |
+| CD-DA | verificata dalla UI U16-U17, 44,1 kHz | endpoint provato separatamente; coppia non abilitata | endpoint provato separatamente; coppia non abilitata | verificata live U22 r9 con Beats Fit Pro: 44,1 kHz S16 stereo convertiti nell'app a 48 kHz A2DP; link prima di Play, volume/mute/Stop, perdita senza fallback e ripresa; switch speaker->BT ancora da osservare |
+| microSD WAV/MP3 | candidata U18-U20, gate live aperti | non abilitata | non abilitata | non abilitata; prima chiudere U18-U20 |
+| Web radio | verificata dalla UI U15 | endpoint provato separatamente; coppia non abilitata | endpoint provato separatamente; coppia non abilitata | verificata live U22 con Beats Fit Pro e Wi-Fi: link prima di Play e durante gli speaker, volume/mute/Stop, perdita senza fallback e ripresa; `aplay` S16 stereo 48 kHz |
 
 Ogni cella richiede attivazione della sorgente, ascolto identificabile, volume/mute,
 stop, passaggio verso/da una coppia gia qualificata e cleanup. Annotare
 formato e dispositivo utilizzati: un esito con Beats Fit Pro non certifica
 ogni cuffia Bluetooth. L'app reale espone solo coppie abilitate da evidenze
 applicative; il simulatore puo mostrarle tutte con dati dichiaratamente fittizi.
-La selezione non supportata conserva l'uscita richiesta e spiega il limite,
-senza avviare audio su un'altra uscita.
+Le coppie analogiche esterne e cablate restano fuori dalla candidata U22;
+nessuna selezione le attiva automaticamente.
 
 Requisito U22 precisato dopo il collaudo U21: quando un'uscita Bluetooth e
 connessa, Web e CD devono riprodurre nelle cuffie, senza suono dagli speaker
@@ -945,7 +944,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U19 | Player WAV da microSD | U18 | Selezione e controlli player reali, file non supportato/corrotto e rimozione durante ascolto gestiti |
 | U20 | Decoder MP3 | U19 | MP3 riprodotti dalla SD con campioni rappresentativi; limiti dei formati documentati |
 | U21 | Pairing Bluetooth dal display | U05,U08 | Discovery, bond, connessione, disconnessione e rimozione da UI; nessun profilo ricevente |
-| U22 | Selettore uscite e matrice audio | U10,U15,U17,U20,U21 | Quattro uscite selezionabili solo per percorsi qualificati, cambi sicuri; PCM->BT provato, FM->BT qualificato separatamente o dichiarato bloccato |
+| U22 | Matrice audio e priorita Bluetooth Web/CD | U10,U15,U17,U21 | Web/CD->BT ascoltati live e milestone accettata; CD speaker->BT durante Play resta da osservare dopo connessione BlueZ riuscita; quattro uscite descritte, FM->BT bloccata fino a cattura PCM T4B |
 | U23 | Display, timeout e standby | U06,U10 | Luminosita, timeout senza stop, standby con stop, risveglio senza autoplay; limite backlight esplicito |
 | U24 | Arresto ordinato | U23 | Pressione lunga chiude player/servizi e storage in sicurezza; comportamento elettrico osservato e documentato |
 | U25 | Data/ora e diagnostica | U05,U07 | Modifica manuale e lettura ora, indicazione attendibilita, stati/errori reali; nessuna prova invasiva automatica |
@@ -962,10 +961,11 @@ rinumerare i gate storici. U27 resta dedicata ai dati applicativi: installare
 il sistema non dimostra la persistenza di preferenze, reti o bond.
 Non modificare le baseline RAM congelate per aggiungervi mount.
 
-Per U22 costruire una tabella FM/CD/SD/Web per le quattro uscite: un percorso
-analogico FM verso speaker/cuffie non dimostra acquisizione digitale e invio
-A2DP. Non attivare combinazioni non provate e non sostituire automaticamente
-l'uscita scelta. Un blocco va dichiarato prima di considerare completa la v1.
+La matrice U22 descrive FM/CD/SD/Web per quattro uscite. L'app abilita
+Web/CD->BT oltre ai percorsi speaker gia presenti; entrambe le coppie sono
+state ascoltate live con Beats Fit Pro. Le altre nuove coppie restano
+disabilitate. FM analogica verso speaker/cuffie non dimostra acquisizione
+digitale e invio A2DP: la coppia FM->BT rimane bloccata.
 
 ## Verifica, evidenze e prossima decisione
 
@@ -1773,10 +1773,138 @@ audio Bluetooth. Nessuna garanzia di coprire ogni comportamento RF/BlueZ o
 endpoint: i residui e gli errori osservati live vanno registrati prima di
 dichiarare U21 conclusa.
 
+### U22: Web e CD verso Bluetooth, ascolto live verificato
+
+La candidata U22 parte dalla release U21 pulita
+`6f6ea885f17bf4ec031eef4e7ccad8009f4e9f6d7d28e97cc8a2d3a0e214695e`.
+Il primo bundle installato `bundle-u22-r6.tar.gz` sotto
+`firmware/ui-prototype/evidence-u22/` ha SHA-256
+`6d2bc9774d83c3acf7a644dba201ebbc4b8aaa4a55adf1322bfb608a6c237cc1`;
+l'app ARM ha SHA-256
+`6971f8ad55a01302fc6045cd60c6e5861d1d14d2c651531cd9e67abfa69eaab3`.
+Le candidate `bundle-u22` e `bundle-u22-r2`..`r8` sono superate: la release
+corrente e r9, descritta sotto. r6 ha superato i test offline ed e stata
+trasferita come sola app; Web->BT e stato ascoltato live con r6.
+Il rollback precedente a U21 (`070711b2...b3b0312`) e distinto dalla release
+U21 inizialmente registrata come `previous` dopo l'installazione r6.
+
+La UI pubblica come target soltanto un dispositivo BlueZ `Connected`, con
+servizi risolti, Audio Sink e PCM BlueALSA A2DP Source/sink. Il sink condiviso
+apre `/usr/bin/aplay` senza shell, con MAC esplicito e PCM `bluealsa` che
+incorpora `plug` nella configurazione U28a. Invia campioni S16_LE stereo:
+CD fornisce 44,1 kHz e Web conserva il rate decodificato
+44,1/48 kHz. Il primo tentativo CD a 44,1 kHz e stato rifiutato da BlueALSA
+nonostante `plug`; da r8 l'app converte esplicitamente ciascun settore CD
+di 588 frame a 640 frame/48 kHz prima di `aplay`. Volume e mute sono
+applicati ai campioni Bluetooth; l'attenuazione CD preesistente di 12 dB
+precede questo controllo. L'amplificatore rimane spento nel percorso BT.
+Il banner mostra speaker, Bluetooth candidato, attesa o errore d'uscita.
+
+Quando le cuffie si connettono durante Web/CD sugli speaker, il worker spegne
+prima amplificatore e route speaker, poi apre il sink BT. Lo ricontrolla anche
+prima dell'unmute dopo le attese hardware. Dopo il primo uso BT la sessione
+rimane vincolata al medesimo MAC: perdita link e disconnessione chiudono
+`aplay` senza fallback. Web scarta campioni durante l'attesa; CD sospende la
+lettura sul settore corrente. Il ritorno del medesimo PCM riapre BT
+automaticamente. Stop chiude decoder/lettore, sink e GPIO; un nuovo Play
+senza link costituisce una nuova sessione speaker. Un errore di apertura o
+scrittura BT e mostrato e ritentato in silenzio, mai trasferito agli speaker.
+La posizione CD e il settore gia consegnato alla pipe, non la posizione
+acustica dentro la cuffia; l'eventuale buffer A2DP resta da misurare live.
+
+La build PC ha superato 36/36 CTest, inclusi i nuovi test con sink
+simulato per link iniziale, switch Web/CD, perdita/ritorno Web/CD, apertura
+fallita, GPIO spenti, Stop, 44,1/48 kHz, MAC esplicito e attenuazione/mute.
+La build ARM statica e `--version` sotto QEMU sono riuscite. `aplay` ARM con
+configurazione ALSA U28a ha accettato la stringa `bluealsa:DEV=...,PROFILE=a2dp`
+a 44,1 e 48 kHz e ha raggiunto la richiesta D-Bus; senza daemon BT in QEMU
+l'apertura del PCM termina come previsto. Queste verifiche non provano codec,
+conversione o ascolto reali. Il packager U22 confronta l'initramfs
+U28a archiviata e inserisce nel manifesto gli hash di `aplay`, libasound,
+plugin/config ALSA/BlueALSA e stack U21. Il bundle comprende app, copia gzip
+e helper volatile U21, ma l'update persistente sostituisce la sola app.
+
+**Gate live residui:** CD speaker->Bluetooth durante Play richiede un link
+BlueZ riuscito (il tentativo live ha restituito `le-connection-abort-by-local`);
+misurare latenza e indurre un errore A2DP persistente. `radio4g-app rollback`
+ora ritorna a r8; U21 resta archiviata come release separata e va ripristinata
+con update esplicito dopo verifica SHA. FM->BT attende la cattura PCM T4B.
+
+**Installazione live, 6 ottobre 2026:** cattura seriale avviata su COM8 con
+`tools/serial/plink-session.mjs` in `firmware/evidence/serial/u22-live/`.
+Preflight: Linux 6.18.52, current U21
+`6f6ea885f17bf4ec031eef4e7ccad8009f4e9f6d7d28e97cc8a2d3a0e214695e`,
+previous `070711b2...b3b0312`, p10 `ro`, `tainted=0`, player=0 e GPIO
+amplificatore sicuri. `RUNTIME-SHA256SUMS` trasferito in `/tmp`: tutti i
+15 file richiesti, inclusi ALSA/BlueALSA, hanno restituito `OK` e il comando
+`sha256sum -c` e terminato con zero. L'app U22 trasferita in `/tmp` via XMODEM
+ha superato SHA-256 e `--version`. `radio4g-app update` ha restituito zero:
+current `6971f8ad55a01302fc6045cd60c6e5861d1d14d2c651531cd9e67abfa69eaab3`,
+previous U21 `6f6ea885...14695e`, hash current riletto uguale, p10 tornata
+`ro`, `tainted=0`. Helper U21 `status` ha confermato BlueZ 5.85 e BlueALSA
+4.3.1 con solo A2DP Source; `radio4g-app start` riuscito, Home senza autoplay,
+`player=0`, Beats associate ma disconnesse, speaker power/unmute bassi e fault
+alto. L'utente ha poi connesso Beats e Wi-Fi. L'orologio era al 1970:
+`date -u` da solo non ha sbloccato HTTPS; il comando documentato
+`--web-trust-time` con epoch UTC da console seriale ha creato il marker
+volatile del boot (`RC=0`). Web ha quindi aperto decoder HTTPS e
+`aplay -q -D bluealsa:DEV=F0:D3:1F:3D:29:F7,PROFILE=a2dp -t raw -f S16_LE
+-c 2 -r 48000 -`. L'utente ha ascoltato Web nelle Beats con speaker muti;
+ha confermato volume, mute e Stop, silenzio speaker durante la perdita del
+link, ripresa nelle stesse Beats e passaggio speaker->Beats a Web gia avviato.
+La seriale ha mostrato GPIO amplificatore spenti durante BT e perdita.
+Dopo Stop nessun decoder o `aplay` era attivo; current hash U22 integro,
+previous U21, p10 `ro`, GPIO sicuri e `tainted=0`. CD non e stato provato:
+l'utente non aveva un disco. La cattura e in
+`firmware/evidence/serial/u22-live/`, con SHA-256 dei cinque file in
+`firmware/evidence/serial/SHA256SUMS.txt`; FM->BT e U18-U20 restano ai loro gate.
+
+**CD live e release finale, 6 ottobre 2026:** dopo POR con lettore Initio
+`13fd:1140` e disco inserito, la radio ha avviato U22 r6 integra; p10 `ro`,
+GPIO sicuri, `tainted=0`. Il helper volatile U21 e stato trasferito in `/tmp`
+e riavviato; 15 hash runtime hanno restituito `OK`. I bond erano persi perche
+in RAM: l'utente ha riassociato le Beats. Il primo Play CD ha letto la TOC
+di 10 tracce e prodotto PCM S16 stereo a 44,1 kHz, ma BlueALSA ha rifiutato
+gli hw params a 44,1 kHz. La r8 ha introdotto conversione esplicita
+588 frame/settore a 640 frame/48 kHz; l'utente ha ascoltato il CD nelle Beats
+con speaker muti e verificato volume, mute e Stop. Letture CD successive hanno
+mostrato arresti intermittenti; una lettura diretta di cinque secondi della
+traccia 5 e riuscita. La r9 ritenta fino a cinque volte lo stesso settore
+e registra settore/`errno`: `CD_READ_RETRY ... last_errno=5` e stato osservato
+live e recuperato, seguito da oltre un minuto di ascolto CD continuo nelle
+Beats senza suono speaker.
+
+La r9 corrente e `bundle-u22-r9.tar.gz` in
+`firmware/ui-prototype/evidence-u22/`, SHA-256
+`07588e21ac74fb597408ce08dbb1fd5cfec8c893d5d9dded31b1aac031585374`;
+app ARM SHA-256
+`7aaad88978c14df26e3bc4c98a0f581f89c1a3df6daa19adaf9026aeabfd54d0`.
+Il test PC completo r8 ha dato 36/36 CTest; dopo il retry r9 il test CD
+mirato, incluso un `EIO` transitorio simulato, e passato. Build ARM e
+`--version` QEMU riusciti. r8 e r9 sono state trasferite via XMODEM con SHA
+verificato sul target e installate come sola app. Con r9 in Play CD,
+`aplay` usava `bluealsa:DEV=F0:D3:1F:3D:29:F7,PROFILE=a2dp`, S16 stereo
+48 kHz; GPIO amplificatore spenti. La disconnessione seriale delle Beats ha
+chiuso il sink e lasciato speaker muti; la riconnessione nella stessa sessione
+ha riaperto `aplay` e l'utente ha sentito riprendere il CD nelle Beats.
+Un nuovo Play senza link ha suonato sugli speaker, come previsto. Il tentativo
+di connettere le Beats durante quella sessione non ha stabilito il link
+(`le-connection-abort-by-local`): il passaggio CD speaker->BT non e prova
+acustica live, pur coperto offline. La navigazione in Impostazioni non ferma
+di per se la riproduzione nella r9 osservata; gli arresti CD iniziali
+coincidevano con errori di lettura non recuperati.
+
+Su richiesta dell'utente U22 e accettata con questi limiti registrati.
+Stop/start finale dell'app ha lasciato Home senza autoplay, nessun `aplay`,
+DVD e amplificatore spenti, p10 `ro`, `tainted=0`; current r9 con SHA riletto,
+previous r8 `55482126fc546d3e0c4f3366c7aef9a6a8e00f4d1005426e398b8fe27e916216`.
+Cattura CD in `firmware/evidence/serial/u22-cd-live2/`; hash nel manifesto
+seriale. FM->BT e U18-U20 restano fuori da questa promozione.
+
 ### U18, U19 e U20: bundle microSD, candidata offline
 
 **Bundle separato preparato e verificato offline; U18-U20 mantengono tre gate
-live aperti.** Il binario U21 installato ne incorpora il codice senza
+live aperti.** Il binario U22 installato ne incorpora il codice senza
 costituire collaudo microSD. Il 6 ottobre 2026 l'utente aveva rinviato
 installazione e prove del bundle separato sulla radio.
 U16/U17 restano concluse per v1; questa candidata non le riapre. Il working
