@@ -9,4 +9,6 @@ enum { WEB_ERROR_NONE, WEB_ERROR_UNREACHABLE, WEB_ERROR_TLS, WEB_ERROR_CLOCK,
 typedef struct { uint32_t magic, kind, rate, frames; } web_packet_t;
 int web_decode(const char *url);
 int web_trust_time(const char *epoch);
+int web_attest_time_current(void);
+int web_attest_network_time_current(void);
 #endif

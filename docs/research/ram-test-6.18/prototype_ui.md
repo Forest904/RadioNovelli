@@ -2143,6 +2143,128 @@ per qualificare lo spegnimento elettrico. Il fallimento PMIC al primo POR
 non e stato riprodotto: discriminante piu semplice e registrare il prossimo
 POR normale con cattura seriale, senza cambiare configurazione.
 
+### U25: data/ora e diagnostica — candidata U24 r4
+
+La modifica applicativa parte dalla release U24 r4 senza modificare kernel,
+initramfs, bootloader, launcher o altre partizioni. In Impostazioni > Data e ora
+la UI mostra separatamente l'ora Linux UTC, la lettura RTC, l'origine e la
+validita. L'inserimento manuale richiede `AAAA-MM-GG HH:MM` UTC con calendario
+valido (2020–2099): scrive l'RTC, lo rilegge, aggiorna `CLOCK_REALTIME` e
+mostra eventuali fallimenti distinti. Un'azione separata conferma che l'utente
+ha confrontato l'ora con una fonte esterna affidabile; solo dopo una nuova
+rilettura concorde RTC/Linux crea il marker HTTPS volatile di U15, valido al
+massimo 24 ore e legato a boot ID e tempo monotono. L'impostazione non prova
+la retention RTC. Il marker seriale U15 resta disponibile.
+
+Diagnostica legge passivamente stati reali di player, Wi-Fi, Bluetooth e ora;
+non avvia sonde periferiche. Il pulsante **Aggiorna ora da Internet** avvia su
+richiesta tre query SNTP indipendenti (`time.cloudflare.com`,
+`time.google.com`, `pool.ntp.org`), pretende almeno due risposte valide
+concordi entro 2 s, poi scrive e rilegge RTC, aggiorna Linux e crea il marker
+HTTPS soltanto dopo confronto RTC/Linux. Le risposte NTP non sono autenticate
+crittograficamente: la convergenza di due sorgenti e un controllo operativo,
+non una prova contro un avversario di rete. Assenza rete, disaccordo e guasti
+RTC/Linux lasciano HTTPS bloccato. Nessuna sonda invasiva e automatica.
+
+Preflight U25 su COM8, prima dell'update: Linux
+`6.18.52-radionovelli-ram6-time32`, app U24 r4
+`0767e48e23e8e1682a0c73ec0a059d8b77cfc415f12af32a56f9ae03fc8d5ac3`,
+`hctosys=0`, RTC con `Power loss detected, invalid time`, Linux al 1970,
+p10 `ro`, `tainted=0`. Questo boot e il ramo in cui una data RTC plausibile
+non puo sbloccare HTTPS da sola. Build e catture locali in
+`firmware/ui-prototype/evidence-u25/` e `firmware/evidence/serial/u25-live/`.
+La release applicativa U25 r2 `74bc79dba83e3f890b44d514230cfe953264565960de07fb8520d7ccd86fd820`
+e stata trasferita via COM8, decompressa e verificata, installata con
+`radio4g-app update` e riletta identica su p10. `previous` punta alla prima
+candidata U25 `2c5efe42...65076`; la release U24 r4 resta conservata sotto
+`/persist/app/releases/0767e48e...d5ac3`. Launcher/initramfs U24 invariati.
+La UI r2 e ripartita in Home senza autoplay, con
+`time_source=Origine non verificata`, `time_validity=Ora non attendibile per HTTPS`.
+Sul display sono stati confermati ora Linux 1970, origine e validita attese,
+e i pulsanti di aggiornamento richiesti. Il controllo seriale dopo update
+trova `hctosys=0`, p10 `ro`, `tainted=0`, nessun `aplay`, amplificatore
+power/unmute bassi e fault alto; tuner acceso dalla scansione silenziosa FM.
+La r1 leggeva RTC ogni secondo con la pagina aperta: con OS=1 il driver
+stampava ripetutamente `Power loss detected`. La r2 rilegge all'apertura,
+su comando e dopo transizione della sincronizzazione; il problema e stato
+corretto prima del collaudo funzionale.
+
+PC: build ARM statica riuscita; QEMU `--version` e `--time-status` eseguiti;
+test del parser (date bisestili, intervalli e input malformati) passato; 36/37
+CTest passati, inclusi Web/FM/CD/BT/Wi-Fi/standby, con unica failure
+`simulator-navigation` alla vecchia asserzione che un tocco riporta
+`CONTROL_SHUTDOWN_PREVIEW` ad `AWAKE` dopo U24. L'arresto U24 live non e
+annullabile in quel modo. Il test isolato Web stream e il form passano anche
+dopo le modifiche U25. L'input non valido `2026-02-30 10:00` provato live via
+CLI ha restituito errore e lasciato Linux al 1970. Una regolazione valida
+via CLI con riferimento all'ora UTC del PC ha prodotto `UI_TIME_SET
+source=manual rtc_write_read=ok os_set=ok https_trusted=0`,
+Linux e RTC `2026-10-06 22:39:00 UTC`, `hwclock` exit 0. Il flag
+`hctosys` resta 0: descrive il boot prima della regolazione, non la validita
+corrente dell'RTC. Un secondo controllo 16 s dopo ha trovato RTC/Linux in
+avanzamento concorde; il marker HTTPS era ancora assente. Il comando rete
+senza Wi-Fi (`wlan0` assente) ha riportato meno di due risposte NTP valide,
+exit 1, senza cambiare i due orologi o creare il marker.
+
+La modifica touch su r3 ha funzionato con il pulsante Salva: il display ha
+mostrato `2026-10-07 00:50`, confermato dall'utente. Quel valore era stato
+trattato come UTC, mentre era l'ora italiana; la discrepanza di due ore e
+stata rilevata con l'orologio del PC. Il CLI ha ripristinato Linux/RTC a
+`2026-10-06 22:51 UTC`, scrittura e rilettura riuscite. La release finale
+converte l'input **Ora italiana** (CET/CEST) in UTC, mostra insieme Italia,
+Linux e RTC e rifiuta l'ora inesistente o ambigua dei cambi stagionali;
+test PC della conversione superati.
+
+La sincronizzazione Internet su r2 e riuscita live dalla Diagnostica dopo
+connessione Wi-Fi: log `UI_TIME_NETWORK result=success rtc_os_match=1
+https_trusted=1`, marker volatile `ui-network-ntp`, Linux/RTC concordi alle
+22:48 UTC, Wi-Fi con IP `10.99.2.70/24` e default route. L'utente conferma
+HTTPS operativo e audio Web udibile; log Web mostra decoder MP3 e AAC attivi.
+Durante l'ascolto l'amplificatore era acceso, p10 `ro`, `tainted=0`. Il gate
+rete→ora→HTTPS/Web e verificato per la sessione, senza dimostrare retention
+RTC dopo arresto elettrico. L'update successivo ha fermato Web/Wi-Fi con
+cleanup, senza autoplay alla ripartenza.
+
+Release corrente r4 `2eb57d429bbe7aae46b41967deb17f3f60c3e2587655e13e702c92ca350b4e4b`:
+transfer COM8 e hash riletti, current r4, previous r3
+`1422f9ffe5276702cee11595a845d13cd222ecf81e6269421655d2d9aa288eb6`,
+p10 `ro`, `tainted=0`, Home senza autoplay. Il launcher U24 e il boot
+persistente non sono cambiati. R4 aggiunge conversione Italia→UTC, mostra
+il pulsante Internet anche in Data e ora e rimuove un marker HTTPS preesistente
+prima di cambiare l'orologio; la sola regolazione resta non attestata.
+Il controllo passivo r4 trova Linux/RTC concordi alle 22:58 UTC,
+`hctosys=0` storico del boot, nessun `aplay`, tuner e amplificatore sicuri.
+Il vecchio file marker di r3 esiste, ma `--time-status` lo respinge dopo il
+salto d'ora: `https_trusted=0`. Il prossimo collaudo mirato e il confronto
+visivo Italia/UTC e una breve regressione FM/Stop su r4. CD non ripetuto:
+nessun disco disponibile; Bluetooth disponibile ma non necessario a chiudere
+il percorso temporale, mantenendo i gate U22 gia verificati.
+
+Il controllo mirato r4 e riuscito su conferma dell'utente: ora italiana
+mostrata coerente con Linux/RTC UTC a due ore di distanza, FM udibile e Stop.
+La cattura seriale finale mostra `FM_SCAN_CLEANUP safe=1`, nessun `aplay`,
+tuner e speaker disabilitati, amplificatore power/unmute bassi e fault alto,
+p10 `ro`, `tainted=0`, Linux e RTC concordi. La UI resta in Home e la radio
+alimentata; non e stato eseguito un nuovo POR ne un arresto U24. Confidenza
+alta per la sincronizzazione rete e Web/HTTPS osservati su r2 e per la
+conversione Italia/UTC con FM/Stop su r4. Il limite piu semplice da
+discriminare in futuro e la retention RTC dopo arresto elettrico reale;
+serve prima una modalita di spegnimento elettrico qualificata. Il sync NTP
+multi-server non e autenticato; una fonte temporale autenticata richiede
+un gate separato se diventa requisito di sicurezza.
+
+Rifinitura finale richiesta dall'utente: nella pagina Data e ora due chiamate
+adiacenti disegnavano lo stesso titolo nel corpo. Rimossa la seconda, senza
+cambiare logica temporale o layout dei controlli. Build ARM riuscita;
+nessun nuovo test visivo richiesto. Release corrente
+`4a6ecd783401115c0d973d6f49948216fcbf3ac8e56f1d353c1628c5c02ee5aa`
+trasferita su COM8, hash letto dopo installazione, `previous` r4
+`2eb57d42...0b4e4b`, Home senza autoplay, p10 `ro`, `tainted=0`, nessun
+`aplay`, amplificatore sicuro. Cattura e manifesto in
+`firmware/evidence/serial/u25-title-fix/`. La validazione funzionale U25
+rimane quella della sessione precedente; la riga di titolo rimossa e
+verificata nel diff e dalla compilazione, senza nuova osservazione visiva.
+
 ### U22: Web e CD verso Bluetooth, ascolto live verificato
 
 La candidata U22 parte dalla release U21 pulita

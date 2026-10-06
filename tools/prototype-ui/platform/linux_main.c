@@ -17,6 +17,7 @@
 #include "platform/bounded_command.h"
 #include "ui/view.h"
 #include "ui/touch_probe.h"
+#include "platform/time_status.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -158,9 +159,57 @@ static cd_snapshot_t cd_view_snapshot(void *context)
 { return cd_audio_snapshot(context); }
 static bool sd_view_command(void *context,cd_command_t command) { return sd_audio_command(context,command); }
 static sd_play_snapshot_t sd_view_snapshot(void *context) { return sd_audio_snapshot(context); }
+static time_status_t ui_time_read(void *context)
+{ (void)context; time_status_t status; time_status_read(&status); return status; }
+static bool ui_time_set(void *context,const char *value,time_status_t *status)
+{ (void)context; return time_set_local(value,status); }
+static bool ui_time_attest(void *context,time_status_t *status)
+{
+    (void)context;
+    bool okay=time_manual_ready() && web_attest_time_current()==0;
+    time_manual_attested(okay);
+    time_status_read(status);
+    printf("UI_TIME_ATTEST rtc_os_match=%u https_trusted=%u\n",okay,okay);
+    return okay;
+}
+static bool ui_time_network(void *context,time_status_t *status)
+{
+    (void)context;
+    bool started=time_network_start(); time_status_read(status);
+    printf("UI_TIME_NETWORK started=%u\n",started);
+    return started;
+}
 
 int main(int argc, char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"--time-status")) {
+        time_status_t status; time_status_read(&status);
+        printf("UI_TIME_STATUS os=%s rtc=%s source=%s validity=%s error=%s https_trusted=%u\n",
+            status.os,status.rtc,status.source,status.validity,status.error,status.trusted);
+        return 0;
+    }
+    if(argc==3 && !strcmp(argv[1],"--time-set")) {
+        time_status_t status; bool okay=time_set_manual(argv[2],&status);
+        printf("UI_TIME_SET_CLI success=%u os=%s rtc=%s error=%s\n",okay,status.os,status.rtc,status.error);
+        return okay?0:1;
+    }
+    if(argc==2 && !strcmp(argv[1],"--time-sync")) {
+        if(!time_network_start()) return 1;
+        for(unsigned i=0;i<75 && time_network_state()==1;i++) {
+            const struct timespec pause={0,200000000}; nanosleep(&pause,NULL);
+        }
+        if(time_network_state()!=2) {
+            time_status_t status; time_status_read(&status);
+            printf("UI_TIME_NETWORK_CLI success=0 error=%s\n",status.error);
+            return 1;
+        }
+        bool attested=time_manual_ready() && web_attest_network_time_current()==0;
+        time_network_finished(attested);
+        time_status_t status; time_status_read(&status);
+        printf("UI_TIME_NETWORK_CLI success=%u os=%s rtc=%s source=%s error=%s\n",
+            attested,status.os,status.rtc,status.source,status.error);
+        return attested?0:1;
+    }
     if(argc>=4 && !strcmp(argv[1],"--bt-run")) {
         char *end; unsigned long seconds=strtoul(argv[2],&end,10);
         if(!argv[2][0] || *end || seconds<1 || seconds>10) return 2;
@@ -170,7 +219,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U24 ordered shutdown candidate (U23 r4 audio base)");
+        puts("Radio4G U25 time and passive diagnostics candidate (U24 r4 audio base)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -255,6 +304,9 @@ int main(int argc, char **argv)
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
         view.bluetooth=&bluetooth.state; view.bluetooth_port=bluetooth_port(&bluetooth);
+        view.time_read=ui_time_read; view.time_set=ui_time_set; view.time_attest=ui_time_attest;
+        view.time_network=ui_time_network;
+        view.time_status=ui_time_read(NULL);
         view.web=&web; view.web_real=fm_real;
         if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot};
         if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_audio,sd_view_command,sd_view_snapshot}; }
@@ -276,15 +328,31 @@ int main(int argc, char **argv)
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U24 shutdown=ordered sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
+    printf("UI_READY U25 shutdown=ordered time_source=%s time_validity=%s sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",probing?"probe":view.time_status.source,probing?"probe":view.time_status.validity,seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
         (void)backlight_set(&display_policy,view.brightness); }
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick(),metrics_at=start,loop_max=0;
     uint32_t cd_refresh_at=0;
+    uint32_t time_refresh_at=0;
+    int last_network_state=0;
     unsigned loop_count=0;
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         uint32_t loop_start=tick();
+        if(!probing && tick()-time_refresh_at>=1000) {
+            time_refresh_at=tick();
+            int network_state=time_network_state();
+            if(network_state==2) {
+                bool attested=time_manual_ready() && web_attest_network_time_current()==0;
+                time_network_finished(attested);
+                printf("UI_TIME_NETWORK result=success rtc_os_match=%u https_trusted=%u\n",attested,attested);
+                network_state=0;
+            }
+            if(network_state!=last_network_state && view.page==PAGE_DETAIL && (view.detail==1 || view.detail==5)) {
+                view.time_status=ui_time_read(NULL); view.dirty=true;
+            }
+            last_network_state=network_state;
+        }
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         player_poll(&player,tick());

@@ -1,10 +1,11 @@
 #include "core/form.h"
 #include <stdint.h>
 #include <string.h>
+#include "platform/time_status.h"
 
 size_t form_limit(form_kind_t kind)
 {
-    return kind==FORM_NAME?96:kind==FORM_URL?1024:kind==FORM_PASSWORD?128:0;
+    return kind==FORM_NAME?96:kind==FORM_URL?1024:kind==FORM_PASSWORD?128:kind==FORM_DATETIME?16:0;
 }
 static bool valid_text(const unsigned char *s)
 {
@@ -81,6 +82,7 @@ form_error_t form_validate(form_kind_t kind,const char *text)
     if(!limit || strlen(text)>limit) return FORM_TOO_LONG;
     if(!valid_text((const unsigned char *)text)) return FORM_BAD_TEXT;
     if(kind==FORM_URL && !valid_url(text)) return FORM_BAD_URL;
+    if(kind==FORM_DATETIME && !time_parse_italy(text,NULL)) return FORM_BAD_DATETIME;
     if(kind==FORM_NAME && strspn(text," ")==strlen(text)) return FORM_REQUIRED;
     return FORM_VALID;
 }
@@ -91,6 +93,7 @@ const char *form_error_text(form_error_t error)
         case FORM_TOO_LONG: return "Testo troppo lungo.";
         case FORM_BAD_TEXT: return "Il testo contiene caratteri non validi.";
         case FORM_BAD_URL: return "Inserisci un URL http:// o https:// valido, senza credenziali.";
+        case FORM_BAD_DATETIME: return "Usa AAAA-MM-GG HH:MM, ora italiana; controlla il cambio d'ora.";
         default: return "";
     }
 }

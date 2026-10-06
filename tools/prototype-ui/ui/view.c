@@ -18,12 +18,19 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        SD_ROW_BASE,
        BT_SEARCH=SD_ROW_BASE+SD_MAX_FILES, BT_ASSOCIATE, BT_LINK, BT_UNLINK,
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
-       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES };
+       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
+static const char *diagnostic_player_error(player_error_t error)
+{
+    static const char *const names[]={"nessuno","avvio fallito","timeout avvio","riproduzione fallita",
+        "rilascio fallito","Web irraggiungibile","errore TLS","ora Web incerta",
+        "formato Web","rete Web interrotta"};
+    return (unsigned)error<sizeof(names)/sizeof(*names)?names[error]:"errore sconosciuto";
+}
 static radio_source_t explored(const radio_view_t *v)
 {
     return v->page == PAGE_MUSIC ? v->music_tab : v->radio_tab;
@@ -56,6 +63,12 @@ static void password_result(void *context, const char *value)
     }
     (void)value; /* U08 validates input only; no connection or credential storage. */
     v->password_tested=true;
+    v->dirty=true;
+}
+static void time_result(void *context,const char *value)
+{
+    radio_view_t *v=context;
+    if(v->time_set) (void)v->time_set(v->time_context,value,&v->time_status);
     v->dirty=true;
 }
 static void on_action(lv_event_t *event)
@@ -94,6 +107,8 @@ static void on_action(lv_event_t *event)
         }
     } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
+        if((v->detail==1 || v->detail==5) && v->time_read)
+            v->time_status=v->time_read(v->time_context);
         v->page = PAGE_DETAIL;
     } else if(action >= PLAY_BASE && action < PLAY_BASE+3) {
         radio_source_t source = explored(v);
@@ -169,6 +184,18 @@ static void on_action(lv_event_t *event)
             v->timeout_seconds=v->timeout_seconds==30?60:v->timeout_seconds==60?120:
                 v->timeout_seconds==120?300:30;
             if(v->display_change) v->display_change(v->display_context,v->brightness,v->timeout_seconds);
+            break;
+        case TIME_EDIT:
+            ui_form_open(&v->form,FORM_DATETIME,"Ora italiana: AAAA-MM-GG HH:MM",time_result,v);
+            break;
+        case TIME_REFRESH:
+            if(v->time_read) v->time_status=v->time_read(v->time_context);
+            break;
+        case TIME_ATTEST:
+            if(v->time_attest) (void)v->time_attest(v->time_context,&v->time_status);
+            break;
+        case TIME_NETWORK:
+            if(v->time_network) (void)v->time_network(v->time_context,&v->time_status);
             break;
         case WIFI_SEARCH:
             if(v->wifi) (void)v->wifi_port.request(v->wifi_port.context,WIFI_SCAN,NULL,NULL);
@@ -632,6 +659,42 @@ static void settings(radio_view_t *v, lv_obj_t *body)
                 0,254,976,&radio_font_18,UI_MUTED);
             ui_text(body,"Valori per questa sessione; preferenze permanenti in U27.",
                 0,294,976,&radio_font_18,UI_MUTED);
+            return;
+        }
+        if(v->detail==1 && v->time_read) {
+            char line[200];
+            snprintf(line,sizeof(line),"Italia: %s\nLinux: %s",v->time_status.local,v->time_status.os);
+            ui_text(body,line,0,50,976,&radio_font_18,UI_INK);
+            snprintf(line,sizeof(line),"RTC (UTC): %s",v->time_status.rtc);
+            ui_text(body,line,0,116,976,&radio_font_18,UI_INK);
+            snprintf(line,sizeof(line),"Origine: %s",v->time_status.source);
+            ui_text(body,line,0,154,976,&radio_font_18,UI_INK);
+            ui_text(body,v->time_status.validity,0,190,976,&radio_font_18,UI_INK);
+            btn(body,"Imposta ora italiana",0,224,470,52,false,TIME_EDIT);
+            btn(body,"Rileggi",490,224,230,52,false,TIME_REFRESH);
+            btn(body,"Confermo ora verificata",0,282,470,52,false,TIME_ATTEST);
+            btn(body,"Aggiorna ora da Internet",490,282,470,52,false,TIME_NETWORK);
+            ui_text(body,v->time_status.error[0]?v->time_status.error:
+                "Conferma solo dopo confronto con una fonte esterna affidabile.",0,342,976,&radio_font_18,UI_MUTED);
+            return;
+        }
+        if(v->detail==5 && v->time_read) {
+            char line[240];
+            ui_text(body,"Diagnostica passiva",0,0,976,&radio_font_28,UI_INK);
+            snprintf(line,sizeof(line),"Ora: %s | %s",v->time_status.source,v->time_status.validity);
+            ui_text(body,line,0,50,976,&radio_font_18,UI_INK);
+            snprintf(line,sizeof(line),"Player: %s / %s / %s",player_status_text(v->player),
+                radio_source_name(v->player->source),diagnostic_player_error(v->player->error));
+            ui_text(body,line,0,88,976,&radio_font_18,UI_INK);
+            snprintf(line,sizeof(line),"Wi-Fi: %s",v->wifi?v->wifi->message:"non disponibile");
+            ui_text(body,line,0,126,976,&radio_font_18,UI_INK);
+            snprintf(line,sizeof(line),"Bluetooth: %s",v->bluetooth?v->bluetooth->message:"non disponibile");
+            ui_text(body,line,0,164,976,&radio_font_18,UI_INK);
+            btn(body,"Rileggi stati",0,220,300,52,false,TIME_REFRESH);
+            btn(body,"Aggiorna ora da Internet",320,220,390,52,false,TIME_NETWORK);
+            ui_text(body,v->time_status.error[0]?v->time_status.error:
+                "NTP: richiede rete, due server concordi, poi scrive Linux e RTC.",
+                0,288,976,&radio_font_18,UI_MUTED);
             return;
         }
         ui_text(body,values[v->detail],0,66,976,&radio_font_21,UI_INK);

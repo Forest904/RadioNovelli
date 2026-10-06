@@ -1,0 +1,24 @@
+#include "platform/time_status.h"
+#include <assert.h>
+#include <string.h>
+int main(void)
+{
+    long long epoch=0;
+    assert(time_parse_utc("2026-10-07 12:34",&epoch));
+    assert(epoch==1791376440LL);
+    assert(time_parse_utc("2028-02-29 00:00",NULL));
+    assert(time_parse_italy("2026-10-07 00:50",&epoch) && epoch==1791327000LL);
+    assert(time_parse_italy("2026-03-29 01:59",&epoch) && epoch==1774745940LL);
+    assert(time_parse_italy("2026-03-29 03:00",&epoch) && epoch==1774746000LL);
+    assert(!time_parse_italy("2026-03-29 02:30",NULL));
+    assert(!time_parse_italy("2026-10-25 02:30",NULL));
+    const char *bad[]={"", "1970-01-01 00:00", "2027-02-29 00:00", "2026-04-31 12:00",
+        "2026-13-01 00:00", "2026-10-07 24:00", "2026-10-07 12:60",
+        "2026-10-07 12:34x", "2026-10-07T12:34", "2026-10-07 12:3a"};
+    for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);i++) assert(!time_parse_utc(bad[i],NULL));
+    time_status_t status;
+    assert(!time_set_manual("2026-02-30 00:00",&status));
+    assert(strstr(status.error,"non valida"));
+    assert(!status.trusted);
+    return 0;
+}

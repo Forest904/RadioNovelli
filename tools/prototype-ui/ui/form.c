@@ -17,7 +17,7 @@ static void action(lv_event_t *event)
     ui_form_t *f=lv_event_get_user_data(event);
     lv_event_code_t code=lv_event_get_code(event);
     if(code==LV_EVENT_CANCEL) { ui_form_close(f); return; }
-    if(code!=LV_EVENT_READY) return;
+    if(code!=LV_EVENT_READY && code!=LV_EVENT_CLICKED) return;
     form_error_t error=FORM_TOO_LONG;
     if(form_set(&f->model,lv_textarea_get_text(f->field)))
         error=form_validate(f->model.kind,f->model.draft);
@@ -49,6 +49,8 @@ void ui_form_open(ui_form_t *f, form_kind_t kind, const char *title,
     ui_text(f->root,title,24,16,700,&radio_font_28,UI_INK);
     lv_obj_t *back=ui_button(f->root,"Annulla",820,10,180,48,false,NULL,0);
     lv_obj_add_event_cb(back,cancel,LV_EVENT_CLICKED,f);
+    lv_obj_t *save=ui_button(f->root,"Salva",640,10,160,48,false,NULL,0);
+    lv_obj_add_event_cb(save,action,LV_EVENT_CLICKED,f);
     f->field=lv_textarea_create(f->root);
     lv_obj_set_pos(f->field,24,76); lv_obj_set_size(f->field,760,64);
     lv_obj_set_style_text_font(f->field,&radio_font_21,0);
@@ -57,6 +59,7 @@ void ui_form_open(ui_form_t *f, form_kind_t kind, const char *title,
     lv_obj_set_style_border_width(f->field,1,0);
     lv_obj_set_style_pad_all(f->field,12,0);
     lv_textarea_set_one_line(f->field,true);
+    if(kind==FORM_DATETIME) lv_textarea_set_placeholder_text(f->field,"Es.: 2026-10-07 00:39 (Italia)");
     lv_textarea_set_max_length(f->field,(uint32_t)form_limit(kind));
     lv_textarea_set_password_show_time(f->field,0);
     lv_textarea_set_password_mode(f->field,kind==FORM_PASSWORD);

@@ -2,8 +2,8 @@
 #define RADIO_FORM_H
 #include <stdbool.h>
 #include <stddef.h>
-typedef enum { FORM_NAME, FORM_URL, FORM_PASSWORD } form_kind_t;
-typedef enum { FORM_VALID, FORM_REQUIRED, FORM_TOO_LONG, FORM_BAD_TEXT, FORM_BAD_URL } form_error_t;
+typedef enum { FORM_NAME, FORM_URL, FORM_PASSWORD, FORM_DATETIME } form_kind_t;
+typedef enum { FORM_VALID, FORM_REQUIRED, FORM_TOO_LONG, FORM_BAD_TEXT, FORM_BAD_URL, FORM_BAD_DATETIME } form_error_t;
 enum { FORM_CAPACITY=1025 };
 typedef struct {
     form_kind_t kind;

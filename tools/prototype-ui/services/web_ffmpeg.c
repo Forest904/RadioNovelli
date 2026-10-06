@@ -51,21 +51,35 @@ int radio_web_tls_time_ok(void)
     return n==3 && b==1 && !strcmp(boot,current) && elapsed>=0 && elapsed<86400 &&
         llabs((long long)time(NULL)-wall-elapsed)<=5;
 }
-int web_trust_time(const char *value)
+static int write_time_marker(const char *source)
 {
-    char *end; long long epoch=strtoll(value,&end,10);
-    if(!*value || *end || epoch<1767225600LL || epoch>2145916800LL) return 2;
-    struct timespec t={(time_t)epoch,0};
-    if(clock_settime(CLOCK_REALTIME,&t)) return 1;
+    long long epoch=(long long)time(NULL);
+    if(epoch<1767225600LL || epoch>2145916800LL) return 2;
     char boot[80]; FILE *f=fopen("/proc/sys/kernel/random/boot_id","r");
     if(!f) return 1;
     int n=fscanf(f,"%79s",boot); fclose(f); if(n!=1) return 1;
     int fd=open("/run/radio4g-time-trust.tmp",O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW,0600);
     if(fd<0) return 1;
     f=fdopen(fd,"w"); if(!f) { close(fd); return 1; }
-    fprintf(f,"%lld %lld %s\n",epoch,(long long)monotonic(),boot);
+    fprintf(f,"%lld %lld %s %s\n",epoch,(long long)monotonic(),boot,source);
     if(fclose(f) || rename("/run/radio4g-time-trust.tmp","/run/radio4g-time-trust")) return 1;
-    fprintf(stderr,"WEB_TIME_TRUST source=serial lifetime=86400 rtc_qualified=0\n"); return 0;
+    fprintf(stderr,"WEB_TIME_TRUST source=%s lifetime=86400 rtc_qualified=0\n",source); return 0;
+}
+int web_attest_time_current(void)
+{
+    return write_time_marker("ui-manual-confirmed");
+}
+int web_attest_network_time_current(void)
+{
+    return write_time_marker("ui-network-ntp");
+}
+int web_trust_time(const char *value)
+{
+    char *end; long long epoch=strtoll(value,&end,10);
+    if(!*value || *end || epoch<1767225600LL || epoch>2145916800LL) return 2;
+    struct timespec t={(time_t)epoch,0};
+    if(clock_settime(CLOCK_REALTIME,&t)) return 1;
+    return write_time_marker("serial");
 }
 static int interrupt(void *unused) { (void)unused; return transport_failure || monotonic()>deadline; }
 static void logger(void *ctx,int level,const char *fmt,va_list args)

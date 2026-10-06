@@ -11,6 +11,7 @@
 #include "services/web_catalog.h"
 #include "platform/cd_audio.h"
 #include "platform/sd_audio.h"
+#include "platform/time_status.h"
 typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
@@ -30,6 +31,12 @@ typedef struct {
     unsigned brightness, timeout_seconds;
     void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
     void *display_context;
+    time_status_t (*time_read)(void *context);
+    bool (*time_set)(void *context,const char *value,time_status_t *status);
+    bool (*time_attest)(void *context,time_status_t *status);
+    bool (*time_network)(void *context,time_status_t *status);
+    void *time_context;
+    time_status_t time_status;
     wifi_port_t wifi_port;
     const wifi_state_t *wifi;
     wifi_network_t wifi_selected;
