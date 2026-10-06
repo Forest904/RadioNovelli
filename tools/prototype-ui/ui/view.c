@@ -12,7 +12,12 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_PLAY, WEB_ROW_BASE=300,
        CD_PAUSE=WEB_ROW_BASE+WEB_PAGE_SIZE, CD_RESUME, CD_PREVIOUS,
        CD_NEXT, CD_SEEK_BACK, CD_SEEK_FORWARD, CD_REPEAT, CD_SHUFFLE,
-       CD_EJECT, CD_ROW_BASE };
+       CD_EJECT, CD_ROW_BASE,
+       SD_SCAN=CD_ROW_BASE+CD_MAX_TRACKS, SD_CANCEL, SD_PAUSE, SD_RESUME,
+       SD_PREVIOUS, SD_NEXT, SD_SEEK_BACK, SD_SEEK_FORWARD, SD_REPEAT, SD_SHUFFLE,
+       SD_ROW_BASE };
+_Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
+_Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -22,6 +27,13 @@ static radio_source_t explored(const radio_view_t *v)
 }
 static const char *item_name(const radio_view_t *v, radio_source_t source, unsigned index)
 {
+    if(source==RADIO_SD && v->sd_catalog) {
+        static char path[SD_PATH_SIZE];
+        if(sd_catalog_item(v->sd_catalog,v->sd_play.item,path,sizeof(path))) {
+            const char *name=strrchr(path,'/'); return name?name+1:path;
+        }
+        return "microSD";
+    }
     if(source==RADIO_CD && v->cd.command && index<v->cd_status.count) {
         static char cd_name[32];
         snprintf(cd_name,sizeof(cd_name),"Traccia %u",v->cd_status.tracks[index]);
@@ -56,6 +68,10 @@ static void on_action(lv_event_t *event)
     if(action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web) {
         unsigned index=v->web_page[v->web_roma]*WEB_PAGE_SIZE+(unsigned)(action-WEB_ROW_BASE);
         (void)web_catalog_select(v->web,v->web_roma,index);
+    } else if(action>=SD_ROW_BASE && action<SD_ROW_BASE+SD_MAX_FILES && v->sd.command) {
+        unsigned item=(unsigned)(action-SD_ROW_BASE);
+        if(item<v->sd_status.count && (v->sd_status.state==SD_READY || v->sd_status.state==SD_CANCELLED))
+            player_request(v->player,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
     } else if(action>=CD_ROW_BASE && action<CD_ROW_BASE+CD_MAX_TRACKS && v->cd.command) {
         unsigned item=(unsigned)(action-CD_ROW_BASE);
         if(item<v->cd_status.count) player_request(v->player,RADIO_CD,item,lv_tick_get());
@@ -79,10 +95,17 @@ static void on_action(lv_event_t *event)
         radio_source_t source = (radio_source_t)(action-TAB_BASE);
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
         else { v->music_tab=source; v->page=PAGE_MUSIC;
+            if(source==RADIO_SD && v->sd_catalog && v->sd_status.state==SD_IDLE) sd_catalog_scan(v->sd_catalog);
             if(source==RADIO_CD && v->cd.command && v->cd_status.state==CD_IDLE)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
         }
     } else switch(action) {
+        case SD_SCAN: if(v->sd_catalog) sd_catalog_scan(v->sd_catalog); break;
+        case SD_CANCEL: if(v->sd_catalog) sd_catalog_cancel(v->sd_catalog); break;
+        case SD_PAUSE: case SD_RESUME: case SD_PREVIOUS: case SD_NEXT:
+        case SD_SEEK_BACK: case SD_SEEK_FORWARD: case SD_REPEAT: case SD_SHUFFLE:
+            if(v->sd.command) (void)v->sd.command(v->sd.context,(cd_command_t)(action-SD_PAUSE));
+            break;
         case WEB_PLAY:
             if(v->web_real && v->web && v->web->has_selection)
                 player_request(v->player,RADIO_WEB,v->web->selected,lv_tick_get());
@@ -118,6 +141,7 @@ static void on_action(lv_event_t *event)
         case GO_HOME: v->page=PAGE_HOME; break;
         case GO_RADIO: v->page=PAGE_RADIO; break;
         case GO_MUSIC: v->page=PAGE_MUSIC;
+            if(v->music_tab==RADIO_SD && v->sd_catalog && v->sd_status.state==SD_IDLE) sd_catalog_scan(v->sd_catalog);
             if(v->cd.command && v->cd_status.state==CD_IDLE)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
             break;
@@ -174,6 +198,33 @@ static lv_obj_t *cd_button(lv_obj_t *parent,const char *text,int x,int y,int w,i
     lv_obj_add_event_cb(button,on_action,LV_EVENT_PRESSED,(void *)action);
     return button;
 }
+static void sd_row(lv_event_t *event)
+{
+    lv_obj_t *target=lv_event_get_target_obj(event);
+    radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(target));
+    unsigned item=(unsigned)(uintptr_t)lv_obj_get_user_data(target);
+    if(item<v->sd_status.count && (v->sd_status.state==SD_READY || v->sd_status.state==SD_CANCELLED))
+        player_request(v->player,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
+    v->dirty=true;
+}
+static void sd_fill(radio_view_t *v)
+{
+    if(!v->sd_list) return;
+    int32_t y=lv_obj_get_scroll_y(v->sd_list); unsigned first=y>0?(unsigned)y/64:0;
+    for(unsigned i=0;i<7;++i) {
+        lv_obj_t *row=lv_obj_get_child(v->sd_list,(int32_t)i+1);
+        unsigned item=first+i; char path[SD_PATH_SIZE];
+        if(item>=v->sd_status.count || !sd_catalog_item(v->sd_catalog,item,path,sizeof(path))) { lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(row,0,(int32_t)item*64);
+        lv_obj_set_user_data(row,(void *)(uintptr_t)item);
+        bool playing=v->player->source==RADIO_SD && v->player->owned && v->sd_play.item==item;
+        lv_obj_set_style_bg_color(row,lv_color_hex(playing?UI_ACCENT:UI_SURFACE),0);
+        const char *name=strrchr(path,'/'); name=name?name+1:path;
+        lv_label_set_text(lv_obj_get_child(row,0),name); lv_label_set_text(lv_obj_get_child(row,1),path);
+        if(v->sd_status.state==SD_SCANNING) lv_obj_add_state(row,LV_STATE_DISABLED); else lv_obj_remove_state(row,LV_STATE_DISABLED);
+    }
+}
+static void sd_scroll_event(lv_event_t *event) { sd_fill(lv_event_get_user_data(event)); }
 static void home(lv_obj_t *body)
 {
     ui_text(body,"Scegli una sorgente",0,0,900,&radio_font_28,UI_INK);
@@ -295,6 +346,48 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             if(!supported) lv_obj_add_state(play,LV_STATE_DISABLED);
             btn(body,"Stop",788,310,172,48,false,STOP);
         } else ui_text(body,"Ascolto Web non ancora disponibile.\nStream non verificati sulla radio.",596,254,368,&radio_font_18,UI_INK);
+        return;
+    }
+    if(source==RADIO_SD && v->sd_catalog) {
+        sd_snapshot_t *s=&v->sd_status; sd_play_snapshot_t *play=&v->sd_play;
+        const char *state=s->state==SD_IDLE?"Apri microSD":s->state==SD_SCANNING?"Ricerca brani...":
+            s->state==SD_ABSENT?"microSD assente":s->state==SD_ERROR?"Errore di lettura":
+            s->state==SD_CANCELLED?"Scansione annullata":"microSD pronta";
+        char summary[128]; snprintf(summary,sizeof(summary),"%s · %u file%s",state,s->count,s->truncated?" (limite 2048)":"");
+        ui_text(body,summary,0,56,570,&radio_font_21,UI_INK);
+        v->sd_list=ui_panel(body,0,94,540,266,UI_PAPER);
+        lv_obj_add_flag(v->sd_list,LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(v->sd_list,LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(v->sd_list,LV_SCROLLBAR_MODE_AUTO);
+        lv_obj_t *extent=lv_obj_create(v->sd_list); lv_obj_remove_style_all(extent);
+        lv_obj_set_size(extent,1,1); lv_obj_set_pos(extent,0,s->count?(int32_t)s->count*64-1:0);
+        for(unsigned i=0;i<7;++i) {
+            lv_obj_t *row=lv_obj_create(v->sd_list); lv_obj_set_size(row,516,60);
+            lv_obj_remove_flag(row,LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(row,LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_pad_all(row,4,0); lv_obj_set_style_border_width(row,0,0);
+            lv_obj_t *title=ui_text(row,"",4,0,492,&radio_font_21,UI_INK);
+            lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
+            lv_obj_t *path=ui_text(row,"",4,27,492,&radio_font_18,UI_MUTED);
+            lv_label_set_long_mode(path,LV_LABEL_LONG_DOT);
+            lv_obj_add_event_cb(row,sd_row,LV_EVENT_CLICKED,NULL);
+        }
+        lv_obj_scroll_to_y(v->sd_list,v->sd_scroll,LV_ANIM_OFF);
+        sd_fill(v); lv_obj_add_event_cb(v->sd_list,sd_scroll_event,LV_EVENT_SCROLL,v);
+        ui_text(body,play->failed?"Errore file / supporto":"Speaker interni",580,56,380,&radio_font_18,play->failed?UI_INK:UI_MUTED);
+        char position[96]; snprintf(position,sizeof(position),"%u:%02u / %u:%02u",play->elapsed/60,play->elapsed%60,play->duration/60,play->duration%60);
+        ui_text(body,position,580,88,380,&radio_font_21,UI_INK);
+        bool playing=p->source==RADIO_SD && (p->status==PLAYER_PLAYING || p->status==PLAYER_STARTING);
+        lv_obj_t *pause=cd_button(body,play->paused?"Riprendi":"Pausa",580,130,118,48,false,play->paused?SD_RESUME:SD_PAUSE);
+        if(!playing) lv_obj_add_state(pause,LV_STATE_DISABLED);
+        btn(body,"Stop",706,130,118,48,false,STOP);
+        lv_obj_t *scan=cd_button(body,s->state==SD_SCANNING?"Annulla":"Rileggi",832,130,128,48,false,s->state==SD_SCANNING?SD_CANCEL:SD_SCAN);
+        if(playing) lv_obj_add_state(scan,LV_STATE_DISABLED);
+        const char *labels[]={"|‹","‹‹ 10s","10s ››","›|"};
+        const intptr_t actions[]={SD_PREVIOUS,SD_SEEK_BACK,SD_SEEK_FORWARD,SD_NEXT};
+        for(unsigned i=0;i<4;++i) { lv_obj_t *b=cd_button(body,labels[i],580+(int)i*96,190,88,48,false,actions[i]); if(!playing) lv_obj_add_state(b,LV_STATE_DISABLED); }
+        lv_obj_t *repeat=cd_button(body,play->repeat?"Ripeti 1 ON":"Ripeti 1",580,250,180,48,play->repeat,SD_REPEAT);
+        lv_obj_t *shuffle=cd_button(body,play->shuffle?"Casuale ON":"Casuale",772,250,188,48,play->shuffle,SD_SHUFFLE);
+        if(!playing) { lv_obj_add_state(repeat,LV_STATE_DISABLED); lv_obj_add_state(shuffle,LV_STATE_DISABLED); }
+        ui_text(body,s->skipped?"Alcuni percorsi troppo lunghi":"Ripeti 1 = brano corrente",580,316,380,&radio_font_18,UI_MUTED);
         return;
     }
     if(source==RADIO_CD && v->cd.command) {
@@ -478,6 +571,9 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         if(v->web_list) lv_obj_scroll_by(v->web_list,0,-value*60,LV_ANIM_ON);
         return;
     }
+    if(v->page==PAGE_MUSIC && v->music_tab==RADIO_SD && v->sd_list) {
+        lv_obj_scroll_by(v->sd_list,0,-value*64,LV_ANIM_ON); return;
+    }
     unsigned *focus=NULL,count=0;
     if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) {
         radio_source_t source=explored(v);
@@ -518,13 +614,19 @@ static void overlays(radio_view_t *v)
 }
 void radio_view_refresh(radio_view_t *v)
 {
+    if(v->sd_catalog && lv_tick_get()-v->sd_render_at>=250) {
+        sd_snapshot_t next=sd_catalog_snapshot(v->sd_catalog);
+        sd_play_snapshot_t play=v->sd.snapshot?v->sd.snapshot(v->sd.context):(sd_play_snapshot_t){0};
+        if(next.revision!=v->sd_status.revision || play.revision!=v->sd_play.revision) { v->sd_status=next; v->sd_play=play; v->dirty=true; }
+        v->sd_render_at=lv_tick_get();
+    }
     if(v->cd.snapshot) {
         cd_snapshot_t next=v->cd.snapshot(v->cd.context);
         if(next.revision!=v->cd_status.revision) { v->cd_status=next; v->dirty=true; }
     }
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list || v->web_list || v->cd_list)) {
+    if(v->controls->power==CONTROL_AWAKE && (v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list)) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
@@ -533,6 +635,7 @@ void radio_view_refresh(radio_view_t *v)
         if(v->wifi_list && lv_obj_is_scrolling(v->wifi_list)) return;
         if(v->web_list && lv_obj_is_scrolling(v->web_list)) return;
         if(v->cd_list && lv_obj_is_scrolling(v->cd_list)) return;
+        if(v->sd_list && lv_obj_is_scrolling(v->sd_list)) return;
         if(!v->dirty && v->carousel.track && lv_obj_is_scrolling(v->carousel.track)) return;
     }
 
@@ -546,6 +649,8 @@ void radio_view_refresh(radio_view_t *v)
     v->web_list=NULL;
     if(v->cd_list) v->cd_scroll=lv_obj_get_scroll_y(v->cd_list);
     v->cd_list=NULL;
+    if(v->sd_list) v->sd_scroll=lv_obj_get_scroll_y(v->sd_list);
+    v->sd_list=NULL;
     int32_t wifi_scroll=v->wifi_list?lv_obj_get_scroll_y(v->wifi_list):0;
     v->wifi_list=NULL;
     v->fm_slider_label=NULL;
@@ -612,6 +717,12 @@ void radio_view_refresh(radio_view_t *v)
             else if(p->status==PLAYER_PLAYING) status="In ascolto CD";
             else if(p->status==PLAYER_STARTING) status="Lettura CD...";
             else if(p->status==PLAYER_ERROR) status="Errore CD";
+        }
+        if(v->sd.command && p->source==RADIO_SD) {
+            if(v->sd_play.paused) status="Pausa microSD";
+            else if(p->status==PLAYER_PLAYING) status="In ascolto microSD";
+            else if(p->status==PLAYER_STARTING) status="Lettura microSD...";
+            else if(p->status==PLAYER_ERROR) status="Errore file / microSD";
         }
         if(p->source==RADIO_FM && p->status==PLAYER_STARTING) status="Sintonia / ricerca...";
         snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),name,

@@ -8,6 +8,7 @@
 #include "platform/web_audio.h"
 #include "platform/cd_audio.h"
 #include "services/web_decode.h"
+#include "services/sd_decode.h"
 #include "platform/fm_scan.h"
 #include "platform/linux_wifi.h"
 #include "ui/view.h"
@@ -43,13 +44,16 @@ static bool cd_view_command(void *context,cd_command_t command)
 { return cd_audio_command(context,command); }
 static cd_snapshot_t cd_view_snapshot(void *context)
 { return cd_audio_snapshot(context); }
+static bool sd_view_command(void *context,cd_command_t command) { return sd_audio_command(context,command); }
+static sd_play_snapshot_t sd_view_snapshot(void *context) { return sd_audio_snapshot(context); }
 
 int main(int argc, char **argv)
 {
+    if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U16+U17 CD-DA 1 (persistent development)");
+        puts("Radio4G U18+U19+U20 microSD 1 (persistent development)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -83,6 +87,8 @@ int main(int argc, char **argv)
     linux_audio_t real_audio;
     web_audio_t web_audio;
     cd_audio_t cd_audio;
+    static sd_catalog_t sd_catalog;
+    sd_audio_t sd_audio;
     player_t player;
     controls_t controls;
     input_t input;
@@ -106,6 +112,10 @@ int main(int argc, char **argv)
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
     if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
     if(fm_real) port=cd_audio_port(&cd_audio,port);
+    if(fm_real) {
+        if(!sd_catalog_init(&sd_catalog)) { fprintf(stderr,"SD_INIT_FAILED\n"); return 1; }
+        port=sd_audio_port(&sd_audio,port,&sd_catalog,scanning?&scan:NULL);
+    }
     player_init(&player,port);
     if(scanning) linux_audio_set_scan(&real_audio,&scan);
     controls_init(&controls);
@@ -116,6 +126,7 @@ int main(int argc, char **argv)
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
         view.web=&web; view.web_real=fm_real;
         if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot};
+        if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_audio,sd_view_command,sd_view_snapshot}; }
         /* Volatile bench shortcut: navigation/selection only, never autoplay. */
         const char *focus_id=getenv("RADIO_WEB_FOCUS_ID");
         for(unsigned i=0;focus_id && i<web.count;++i) if(!strcmp(focus_id,web.stations[i].id)) {
@@ -131,7 +142,7 @@ int main(int argc, char **argv)
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U16+U17 cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-real":"mock");
+    printf("UI_READY U18+U19+U20 sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick(),metrics_at=start,loop_max=0;
     uint32_t cd_refresh_at=0;
@@ -182,6 +193,7 @@ int main(int argc, char **argv)
             player_stop(&player,tick());
         if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
         if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
+        if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
         controls_tick(&controls,tick());
         if(!probing) radio_view_refresh(&view);
         uint32_t elapsed=tick()-loop_start;
@@ -215,6 +227,8 @@ int main(int argc, char **argv)
         }
     }
     bool audio_failed=player.owned || (scanning && scan.running);
+    if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
+    if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;
     if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
     if(probing) touch_probe_destroy(&probe);
     else radio_view_destroy(&view);

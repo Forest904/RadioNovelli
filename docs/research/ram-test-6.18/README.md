@@ -12,11 +12,12 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 Piano applicativo: [prototipo UI LVGL](prototype_ui.md), requisiti v1/v2,
-navigazione e milestone. La prossima implementazione e U26 -> U28a:
-Linux 6.18 su eMMC con avvio automatico Linux/UI, periferiche validate e
-app aggiornabile separatamente via seriale. La partizione app e sovrascrivibile senza backup
-su richiesta; bootloader conservato e configurazione di avvio modificabile.
-La fase autorizzata ha criteri propri di installazione e recupero; non
+navigazione e milestone. U26/U28a sono concluse: Linux 6.18 su eMMC con
+avvio automatico Linux/UI e app aggiornabile separatamente via seriale.
+U16/U17 CD sono concluse per v1; il bundle app U18-U20 (indice microSD,
+WAV e MP3) e preparato e verificato offline, ma non ancora installato ne
+collaudato sulla radio. [Artefatto e gate live](prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+La fase persistente ha criteri propri di installazione e recupero e non
 modifica il contratto delle baseline RAM sotto.
 
 ## Contratto comune

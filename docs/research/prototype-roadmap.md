@@ -59,6 +59,14 @@ con recupero e regressioni, preservando le baseline RAM originali.
 
 ## Moduli successivi alla base eMMC
 
+Per la UI, U16/U17 CD sono concluse per v1. **U18-U20 sono implementate
+offline e il bundle di aggiornamento app e preparato; installazione e
+collaudo sulla radio restano da eseguire.** I test PC/ARM-QEMU non chiudono
+i gate di indice microSD, ascolto WAV e ascolto MP3. Alla ripresa verificare
+prima l'enumerazione del reader USB2244 nel sistema persistente, poi
+aggiornare la sola app con hash e rollback, eseguire i tre gate live e le
+regressioni FM/Web/CD. [Dettagli e criteri](ram-test-6.18/prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+
 Le estensioni DVD dati, masterizzazione e DVD-Video non fanno parte del
 collaudo fondamentale del Modulo 4 e restano non qualificate. Anche la
 fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.

@@ -1530,6 +1530,125 @@ uno Stop FM senza ACK con la nuova release, verificando potenza tuner off,
 UART chiusa, avvio Web e arresto app pulito. Non si promuovono altre
 coppie sorgente/uscita, Ogg/Vorbis/Opus o U25.
 
+### U18, U19 e U20: bundle microSD, candidata offline
+
+**Bundle di aggiornamento app preparato e verificato offline; non ancora
+installato ne collaudato sulla radio. U18-U20 mantengono tre gate live aperti.** Il 6 ottobre
+2026 l'utente ha rinviato esplicitamente installazione e prove sulla radio.
+U16/U17 restano concluse per v1; questa candidata non le riapre. Il working
+tree iniziale era pulito su `main`, HEAD `966ef4dd209c38c4860eae61cf493e54c9572f04`.
+Prima del rinvio il solo preflight seriale ha riletto la app installata
+`070711b23d6560849309976191a96cdf1438b8a967c6d11d55f00a974b3b0312`,
+previous `d2da3575...de15398`, Linux 6.18.52, p10 `ro`, un solo boardctl,
+amplificatore sicuro, player fermo e `tainted=0`. Non sono stati eseguiti
+update o playback microSD. COM8, inizialmente occupata dalla precedente
+cattura U17, e stata riaperta solo dopo averla chiusa; anche la nuova cattura
+e ora chiusa. Il reader `0424:2240` **non compariva** nel preflight, mentre
+hub e lettore CD erano presenti: non attribuire questo alla sola assenza
+della scheda e non dichiarare verificata la sua enumerazione persistente.
+
+La candidata ARM statica e `firmware/ui-prototype/evidence-u18-u20/radio4g-ui-u18-u20`;
+SHA-256 `8fd505ea185254b87a7984147fe9e108956ac6027548baea0ef02c9b1be5ea2c`.
+La cartella contiene log build/test, campioni, schermate, manifesti e
+configurazione media. La cattura preliminare e in
+`firmware/evidence/serial/u18-u20-live/`; entrambi i percorsi sono fuori Git.
+Kernel, initramfs, DTB, bootloader, launcher persistente e procedure RAM
+congelate non sono modificati. Il bundle aggiorna soltanto il binario app.
+
+**U18, indice:** worker indipendente dall'audio; reader identificato da
+`0424:2240`, hub `0424:2514`, porta `*-1.4`, controller `2184200.usb` e
+disco rimovibile. Nessun `/dev/sda` fissato o fallback MMC. Impone
+`BLKROSET`/`BLKROGET` su disco e partizione prima dei metadati; ammette un
+solo filesystem sul disco intero o una sola partizione. Mount exFAT/FAT o
+ext4 in `ro,nosuid,nodev,noexec,noatime`, con `noload` per ext; rilettura
+`/proc/mounts`. Rifiuta mount gia presenti e partizioni ambigue; nessun
+fsck, formato, scrittura o reset globale USB. SCSI TEST UNIT READY
+read-only rileva anche rimozione con capacita kernel ancora memorizzata.
+L'estrazione invalida la generazione dell'indice e le selezioni in coda;
+lo smontaggio attende il rilascio del file da parte del player.
+
+Scansione ricorsiva progressiva e annullabile, estensioni MP3/WAV senza
+distinzione maiuscole, symlink esclusi. Lista verticale unica con nome e
+percorso secondario, ordinamento finale nome/percorso, sette righe grafiche
+riutilizzate durante lo scorrimento. Limiti espliciti: 2048 file, 1023 byte
+per percorso relativo e profondita 64; limite raggiunto e percorsi saltati
+sono segnalati. Durante la scansione la lista e esplorabile; la selezione
+audio si abilita a completamento o annullamento, sull'indice parziale.
+Aprire Musica/cambiare scheda avvia solo l'esplorazione, senza autoplay
+o interruzione di FM/Web/CD. Rileggi e disabilitato durante playback SD.
+
+**U19, WAV:** RIFF/WAVE PCM unsigned 8 bit, signed little-endian 16/24/32 bit
+e float little-endian 32 bit; mono/stereo, 8..96 kHz. Campioni PC e ARM/QEMU
+a 8, 44,1, 48 e 96 kHz per ciascun tipo. A-law, multicanale, file invalidi
+e WAV troncato della fixture sono rifiutati; altri codec WAV, RIFX, RF64 e
+varianti non campionate non sono qualificati. FFmpeg converte in S16 stereo
+48 kHz con attenuazione fissa di circa 12 dB; sink PCM condiviso col Web,
+volume iniziale 33%, massimo raw 12/31, soli speaker interni. Worker audio
+e decoder figlio isolato, buffer PCM limitato, sequenza sicura
+power/fault/unmute e cleanup inverso; nulla nel callback touch.
+
+**U20, MP3:** stesso indice/player/sink, FFmpeg 8.0.3 gia usato dal Web,
+decoder `mp3float`; nessuno stack alternativo. CBR/VBR mono/stereo,
+frequenze campionate 8/11,025/12/16/22,05/24/32/44,1/48 kHz. I campioni
+con Xing/LAME verificano durata entro 120 ms e seek confrontato byte per
+byte con la decodifica completa. Durata visualizzata a secondi interi;
+MP3 senza indice affidabile puo avere durata stimata. Non si garantisce
+il rilevamento di ogni MP3 parzialmente corrotto accettato da FFmpeg.
+
+Pausa/ripresa, Stop, precedente/successiva, seek +/-10 s, Repeat traccia,
+Casuale senza duplicati nello stesso ordine e fine elenco condividono la
+semantica CD. Il decoder finito scarica i frame residui a EOF. Seek e
+ripresa riaprono il file e decodificano/scartano dall'inizio fino al frame
+PCM richiesto: esatti nei campioni provati, ma costo proporzionale alla
+posizione; dopo 15 s senza progresso si ferma con errore. Latenza su brani
+lunghi e throughput del SoC restano da misurare live; file oltre 2 GiB
+non qualificati. Una syscall storage
+gia nel kernel puo ritardare il worker; join limitato e cleanup non
+confermato bloccano la promozione/nuove partenze. Nessun riavvio automatico
+del playback alla reinserzione.
+
+Verifiche offline: **30/30 CTest passati**, con contratti storage/scanner,
+player con decoder reale e GPIO/PCM simulati, selezione obsoleta dopo
+reinserzione, controlli e transizioni verso FM/Web/CD; test LVGL con tutti
+i cataloghi collegati, 2048 righe virtuali e ID senza sovrapposizioni.
+Regressioni FM, Wi-Fi, Web MP3/HTTPS/AAC/HLS e CD incluse. Un ulteriore
+test mirato passa anche due ripetizioni reali della stessa traccia e un
+ciclo shuffle completo senza duplicati, fino a fine elenco, con decoder
+reale e sink simulato. Build ARM,
+`--version` e decodifica/seek dei campioni con **lo stesso binario ARM**
+sotto QEMU. Questi test non provano audio acustico, touch, mount o tempi
+hardware. Script riproducibili: `prepare-sd-fixtures.py`,
+`build-web-media.sh host|arm`, `build.sh`, `build-linux.sh` e
+`tests/sd_media_test.py` (opzione
+`--arm` per QEMU); directory di build e media come in U15.
+
+Su successiva richiesta esplicita dell'utente la microSD e stata preparata
+**sul PC**, volume D: exFAT `UBUNTU 24_0`, reader USB SD da 64.021.856.256 byte.
+Solo la cartella `Radio4G-U18-U20` e stata aggiunta, con 50 campioni audio
+(48 supportati, due negativi), tre file invalidi/troncati e manifesti.
+Il WAV originale e preservato con hash prima/dopo; copie verificate con
+SHA-256. Questa autorizzazione alla preparazione PC non cambia il vincolo
+read-only sulla radio.
+
+Gate da eseguire **sulla medesima release finale**, dopo preflight e update
+app-only con hash riletto e rollback `070711b2...b3b0312` disponibile:
+
+- **U18:** prima enumerazione certa del reader sotto Linux persistente;
+  supporto assente/presente, sottocartelle/omonimi, annullamento, rimozione
+  durante scansione e reinserzione; mount/flag RO e touch reattivo.
+- **U19:** WAV udibile sugli speaker, tutti i controlli, volume/mute,
+  fine elenco, file negativo, rimozione durante playback/pausa e cambio
+  sorgente con rilascio sicuro; conferma acustica esplicita dell'utente.
+- **U20:** CBR/VBR mono/stereo e frequenze rappresentative, durata/seek,
+  EOF ed errori, ascolto e controlli dalla medesima lista; misurare il seek
+  su un brano lungo, senza estendere il supporto per deduzione.
+
+Regressioni mirate FM, Wi-Fi/catalogo/playback Web e CD; cleanup con nessun
+decoder/file SD residuo, scheda smontata, GPIO sicuri, p10 `ro`, `tainted=0`.
+Confidenza alta nei test offline descritti; nessuna nuova qualifica live.
+Il prossimo discriminante e identificare il reader USB persistente senza
+toccare kernel o risorse condivise col CD.
+
 ### U16 e U17: bundle CD applicativo
 
 **Stato finale: U16 e U17 concluse per v1 (6 ottobre 2026).** L'utente

@@ -45,6 +45,13 @@ chiusa per v1 dopo connessione WPA2/IP/DNS e cold boot da POR. RDS UI resta
 limitato, e la persistenza delle reti appartiene a U27.
 Le evidenze RAM restano invariate.
 
+U16/U17 CD sono concluse per v1. Il **bundle di aggiornamento della sola app
+U18-U20 e preparato e verificato offline, ma non ancora installato ne
+collaudato sulla radio**: indice microSD, player WAV e decoder MP3 mantengono
+tre gate live aperti. Il primo controllo alla ripresa e l'enumerazione del
+reader USB2244 nel sistema persistente; seguono update con hash e rollback,
+prove funzionali e regressioni. [Artefatto, limiti e collaudo](ram-test-6.18/prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
+
 ## Percorso di lettura
 
 1. [Baseline hardware](hardware-baseline.md): schemi, BOM, connessioni e contraddizioni.

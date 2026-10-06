@@ -33,9 +33,9 @@ PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" "$WORK/ffmpeg-8.0.3/configure" \
   --enable-network --enable-static --disable-shared \
   --enable-small --enable-mbedtls --enable-version3 --enable-pthreads \
   --enable-avformat --enable-avcodec --enable-swresample \
-  --enable-decoder=mp3float,aac,aac_latm \
+  --enable-decoder=mp3float,aac,aac_latm,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
   --enable-parser=mpegaudio,aac,aac_latm \
-  --enable-demuxer=mp3,aac,mov,mpegts,hls \
+  --enable-demuxer=mp3,aac,mov,mpegts,hls,wav \
   --enable-protocol=http,https,tcp,tls \
   --extra-cflags="-I$PREFIX/include -ffile-prefix-map=$WORK=/radio4g/media" \
   --extra-ldflags="-L$PREFIX/lib" --extra-libs='-lpthread -lm' \

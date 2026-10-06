@@ -9,6 +9,8 @@
 #include "core/wifi.h"
 #include "services/web_catalog.h"
 #include "platform/cd_audio.h"
+#include "platform/sd_audio.h"
+typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
 typedef struct {
@@ -34,6 +36,13 @@ typedef struct {
     cd_snapshot_t cd_status;
     lv_obj_t *cd_list;
     int32_t cd_scroll;
+    sd_catalog_t *sd_catalog;
+    sd_view_port_t sd;
+    sd_snapshot_t sd_status;
+    sd_play_snapshot_t sd_play;
+    lv_obj_t *sd_list;
+    int32_t sd_scroll;
+    uint32_t sd_render_at;
     bool web_real;
     bool web_roma;
     unsigned web_page[2];

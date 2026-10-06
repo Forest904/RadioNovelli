@@ -2,6 +2,11 @@
 
 Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il percorso indicato; progetto elettrico, firmware storico o solo probe non bastano.
 
+**U18-U20: bundle di aggiornamento app preparato, non ancora installato ne
+collaudato sulla radio.** Le relative righe riportano soltanto implementazione
+e verifiche offline; i tre gate live restano aperti. La lettura microSD RAM
+gia qualificata non costituisce collaudo del nuovo indice/player applicativo.
+
 | Periferica | Stato | Percorso verificato | Residuo |
 | --- | --- | --- | --- |
 | console J62/UART4 | verificato | U-Boot e Linux su `ttymxc3`, 115200 8N1 | nessuno |
@@ -30,6 +35,9 @@ Matrice sintetica dei percorsi osservati live. `Verificato` vale soltanto per il
 | LED manopole | verificati | I2C3 `0x60` -> PCA9685 canale 0 -> entrambi gli anelli -> OE/registri ripristinati | altri canali/colori quando richiesti dalla UI |
 | Bluetooth/BLE | verificato | ram13q: WL1837MOD su UART3 PIO/RTS-CTS 3 Mbit/s -> HCI BR/EDR+LE -> BlueZ/BlueALSA A2DP Source -> Beats Fit Pro; `bondable`, bond/trust, SDP Audio Sink, stereo 60 s, reconnect, Wi-Fi+A2DP 120 s, regressione FM e cleanup completo `tainted=0` | profili diversi da A2DP Source e qualifica RF/throughput restano fuori gate; [procedura](ram-test-6.18/bluetooth-status.md) |
 | microSD J7 | verificata | USB2244 `0424:2240` -> U13 port 4 -> `2184200.usb` -> blocco rimovibile `/dev/sdN` (osservato `/dev/sda`, partizione `/dev/sda1`); exFAT letto `ro`, doppio SHA-256, copia audio seriale e cleanup `tainted=0`. Distinta dall'eMMC `/dev/mmcblk2`, mai montata | nessuno nel collaudo fondamentale; [procedura](ram-test-6.18/storage-media-status.md) |
+| Indice microSD U18 | candidata offline, gate live aperto | scanner ricorsivo annullabile, identita USB, BLKROSET/mount RO, lista unica virtuale e test PC di errori/rimozione simulata; fino a 2048 file | preflight persistente senza reader `0424:2240` enumerato: prima identificarlo; mount reale, inserzione/rimozione, omonimi e touch da collaudare; [bundle](ram-test-6.18/prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline) |
+| WAV microSD U19 | candidata offline, gate live aperto | PCM U8/S16/S24/S32/F32 LE mono/stereo, 8..96 kHz, decoder reale PC/ARM-QEMU, controlli e sink simulato, EOF/errori/seek | nessun ascolto SD sulla radio; speaker, controlli fisici, cambio sorgente e cleanup reale da provare |
+| MP3 microSD U20 | candidata offline, gate live aperto | FFmpeg condiviso col Web, CBR/VBR mono/stereo 8..48 kHz campionati, durata/seek/EOF PC e ARM-QEMU | nessuna nuova app installata per scelta utente; ascolto/tempi SoC da provare, seek lineare dall'inizio e durata MP3 eventualmente stimata |
 | lettore CD-RW/DVD-RW J8 | verificato per CD audio | BOM: `CyberNova rwDVD-drive`; unita osservata: bridge Initio `13fd:1140`, `MATSHITA DVD-RAM UJ-85JS FWR7`, `/dev/sr0`. Da cold boot RAM sono verificati identita, media/TOC, lettura CD-DA, eject/reinserimento, WAV ascoltato sul PC, preflight con amplificatore spento e musica corretta su entrambi gli speaker a volume 6/31; cleanup completo e `tainted=0` | lettura DVD dati, masterizzazione CD/DVD e DVD-Video non ancora verificati; [stato e procedura congelata](ram-test-6.18/storage-media-status.md) |
 | camera | OV5640 identificato; graph e DMA attivi, pixel DVP non ancora validati | ram19 da POR: CRC/boot/preflight, SCCB/ID, scena e pattern interno nello stesso bind, doppio export con hash corretto e PNG aperti. Scena 125..129 e pattern uniforme 128 localizzano il difetto nel percorso/configurazione DVP/CSI; cleanup con modulo rimosso, rail a zero consumer, eMMC non montata e `tainted=0` | ram20: pattern `503d=84`, ma raw uniforme e scena con quartetti UYVY identici. Ram21 passthrough: graph/DMA validi, pattern uniforme U=0/Y=V=128. Ram22: sei varianti PCLK/ordine DVP in un bind, tutte uniformi `80`/`20`/`00`; ripristino e cleanup sicuri, `tainted=0`. Ram23 pronta offline con testgen CSI interno a due colori; fan-out flat/die non dimostrato; [ricerca e procedura](ram-test-6.18/camera-status.md) |
 | RTC PCF85063 | driver-bound | bus e driver comunicano; power-loss segnalato | batteria e retention |

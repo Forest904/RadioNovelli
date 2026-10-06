@@ -569,12 +569,59 @@ static int cd_test(simulator_t *s,const char *directory)
     puts("CD_UI_TEST_PASS: TOC, selection, pause/resume, track, seek, repeat, shuffle, eject, no autoplay");
     return 0;
 }
+typedef struct { sd_play_snapshot_t snapshot; cd_command_t last; unsigned commands; } sd_fixture_t;
+static bool sd_fixture_command(void *context,cd_command_t command)
+{
+    sd_fixture_t *s=context; s->last=command; ++s->commands;
+    if(command==CD_CMD_PAUSE) s->snapshot.paused=true;
+    if(command==CD_CMD_RESUME) s->snapshot.paused=false;
+    ++s->snapshot.revision; return true;
+}
+static sd_play_snapshot_t sd_fixture_snapshot(void *context) { return ((sd_fixture_t *)context)->snapshot; }
+static int sd_test(simulator_t *s,const char *directory)
+{
+    static sd_catalog_t catalog; static sd_fixture_t fixture; static cd_fixture_t cd;
+    pthread_mutex_init(&catalog.lock,NULL);
+    catalog.snapshot=(sd_snapshot_t){.state=SD_READY,.count=SD_MAX_FILES,.revision=1};
+    for(unsigned i=0;i<SD_MAX_FILES;++i) snprintf(catalog.items[i].path,SD_PATH_SIZE,"Cartella %04u/uguale.wav",i);
+    fixture.snapshot=(sd_play_snapshot_t){.safe=true,.revision=1,.duration=30};
+    s->view.sd_catalog=&catalog; s->view.sd=(sd_view_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot};
+    cd.snapshot=(cd_snapshot_t){.state=CD_READY,.count=2,.revision=1};
+    s->view.cd=(cd_view_port_t){&cd,cd_fixture_command,cd_fixture_snapshot};
+    s->view.web=&s->web; bool selected=s->web.has_selection; unsigned web_index=s->web.selected;
+    player_request(&s->player,RADIO_FM,0,lv_tick_get()); pump(s,300);
+    unsigned starts=s->mock.starts;
+    click(s,870,348); pump(s,300);
+    if(s->view.music_tab!=RADIO_SD || s->mock.starts!=starts || s->player.source!=RADIO_FM) return 2;
+    if(!s->view.sd_list || lv_obj_get_child_count(s->view.sd_list)!=8) return 2;
+    lv_obj_scroll_to_y(s->view.sd_list,64*1500,LV_ANIM_OFF); pump(s,100);
+    if((unsigned)(uintptr_t)lv_obj_get_user_data(lv_obj_get_child(s->view.sd_list,1))<1499) return 2;
+    lv_obj_scroll_to_y(s->view.sd_list,0,LV_ANIM_OFF); pump(s,100);
+    if(!capture(s,directory,"u18-sd-list")) return 2;
+    click(s,90,200); pump(s,500);
+    if(s->player.source!=RADIO_SD || s->player.item!=0 || s->player.status!=PLAYER_PLAYING) return 2;
+    click(s,620,235); pump(s,300); if(fixture.last!=CD_CMD_PAUSE) return 2;
+    click(s,620,235); pump(s,300); if(fixture.last!=CD_CMD_RESUME) return 2;
+    click(s,620,295); if(fixture.last!=CD_CMD_PREVIOUS) return 2;
+    click(s,720,295); if(fixture.last!=CD_CMD_SEEK_BACK) return 2;
+    click(s,820,295); if(fixture.last!=CD_CMD_SEEK_FORWARD) return 2;
+    click(s,920,295); if(fixture.last!=CD_CMD_NEXT) return 2;
+    click(s,620,355); if(fixture.last!=CD_CMD_REPEAT) return 2;
+    click(s,820,355); if(fixture.last!=CD_CMD_SHUFFLE) return 2;
+    if(s->web.has_selection!=selected || s->web.selected!=web_index || cd.commands) return 2;
+    if(!capture(s,directory,"u19-sd-controls")) return 2;
+    s->view.music_tab=RADIO_CD; s->view.dirty=true; pump(s,200);
+    if(s->player.source!=RADIO_SD || s->player.status!=PLAYER_PLAYING) return 2;
+    puts("SD_UI_PASS full Web/CD/FM configuration, 2048 virtual rows, browse preserves audio, dispatch, controls");
+    return 0;
+}
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
     bool fault_testing=argc==3 && strcmp(argv[1],"--fault-test")==0;
     bool cd_testing=argc==3 && strcmp(argv[1],"--cd-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing) {
+    bool sd_testing=argc==3 && strcmp(argv[1],"--sd-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -605,6 +652,7 @@ int main(int argc, char **argv)
     if(testing) result=self_test(&sim,argv[2]);
     else if(fault_testing) result=fault_test(&sim,argv[2]);
     else if(cd_testing) result=cd_test(&sim,argv[2]);
+    else if(sd_testing) result=sd_test(&sim,argv[2]);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
     SDL_SetEventFilter(NULL,NULL);
