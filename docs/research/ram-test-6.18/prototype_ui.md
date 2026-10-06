@@ -357,7 +357,7 @@ conservano procedure, artefatti e riferimenti alle catture live.
 | Encoder e push | [Input](display-touch-controls-validated.md): REL_DIAL, KEY_POWER, KEY_MUTE; volume FM/CD live | Eventi semantici comuni PC/Linux, timer pressione, focus e overlay volume | U06: versi distinti, mute, breve/lunga senza doppia azione; audio reale in U10 |
 | Luminosita, timeout e standby | [Backlight](display-touch-controls-validated.md) regolabile; zero resta acceso al minimo | Servizio display, inattivita e consumo del primo touch; standby coordinato con audio | U23: timeout mantiene ascolto, standby lo ferma, risveglio senza autoplay |
 | Arresto ordinato | Cleanup dei moduli provati separatamente; nessun arresto applicativo completo | Chiusura coordinata di player, servizi e storage, messaggio prima di halt | U24: pressione lunga, stato sicuro e comportamento elettrico osservato |
-| Data/ora e diagnostica | [Matrice](../peripheral-status.md): RTC driver-bound con power-loss; retention ignota | Lettura/regolazione ora, attendibilita distinta dal valore, stati/errori passivi | U25: modifica/rilettura, indicazione ora incerta, nessuna sonda invasiva |
+| Data/ora e diagnostica | [Matrice](../peripheral-status.md): driver RTC e `hctosys` verificati; power-loss senza batteria; funzionamento continuo a batteria provato | Lettura/regolazione ora, attendibilita distinta dal valore, stati/errori passivi | U25: modifica/rilettura e scrittura RTC, indicazione ora incerta; recupero via rete da coordinare con U15 |
 | Preferenze, reti, bond e catalogo persistenti | eMMC identificata; mai montata nelle prove RAM | Schema versionato, salvataggio atomico, default su dati assenti/corrotti, credenziali protette | U26-U27: target identificato e recupero, partizione app sovrascrivibile senza backup su richiesta; rilettura dopo riavvio senza autoplay |
 | Installazione e uso integrato | Boot RAM dei singoli moduli; nessuna immagine UI persistente | Immagine riproducibile, avvio servizi e recupero, integrazione delle sole funzioni qualificate | U28a: base persistente anticipata; U28b-U30: Home integrata, matrice audio, uso rete/audio, resa/touch e arresto; recupero praticabile |
 
@@ -1311,6 +1311,152 @@ Il marker in `/run` contiene boot ID e tempo monotono, scade dopo 24 ore
 e viene rifiutato per salto dell'orologio >5 s. Dopo POR HTTPS mostra
 "Ora da verificare per HTTPS" finche non viene fornita questa attestazione.
 Questo e un limite esplicito del prototipo, non una chiusura di U25/RTC.
+
+### RTC: prova live e integrazione OS
+
+Prova seriale del 6 ottobre 2026, radio gia accesa, senza reboot:
+Linux `6.18.52-radionovelli-ram6-time32` espone `CONFIG_RTC_LIB=y` ma
+`# CONFIG_RTC_CLASS is not set`; `/dev/rtc*` e la classe RTC sono assenti.
+Questo corregge l'interpretazione precedente di semplice mancato caricamento:
+nel kernel persistente osservato il sottosistema non e abilitato. Il binding
+storico PCF85063 e confermato dal log vendor del 2 settembre (`0-0051`),
+non dal kernel corrente.
+
+Sonda riproducibile: [rtc-probe.sh](../../../tools/ram-test-6.18/common/rtc-probe.sh).
+Usa soltanto I2C0 `0x51`, rifiuta un device gia posseduto dal driver, non
+esegue scansioni/reset e non modifica allarmi/calibrazione. La sequenza
+STOP/scrittura calendario/ripartenza segue il
+[driver Linux 6.18](https://github.com/torvalds/linux/blob/v6.18/drivers/rtc/rtc-pcf85063.c).
+La sonda e diagnostica, non un servizio di avvio; `set` scrive solo l'RTC,
+`sync` legge l'RTC e imposta Linux solo senza OS/STOP e con data plausibile.
+
+Risultati live:
+
+- letture iniziali: CTRL1=0, OS=128, 2000-01-01; secondi avanzati di tre
+  secondi in tre secondi; Linux fermo alla data 1970 con uptime in avanzamento;
+- sonda trasferita in `/tmp`, SHA-256 PC/radio identico
+  `4f3338d16c3a2c52de042f98709e952dbf849af4adbe1b9268cb87546338f022`;
+- `sh /tmp/rtc-probe.sh set 1791306403`: scritto 2026-10-06 17:06:43 UTC,
+  riferimento tool orario UTC concorde col PC al secondo, senza attestazione
+  NTP del PC (servizio Windows Time non attivo); OS=0, CTRL1=0, exit 0;
+- dopo tre secondi `sh /tmp/rtc-probe.sh sync`: RTC e Linux entrambi
+  epoch `1791306406`, exit 0; successivo confronto entrambi 17:06:54 UTC;
+- controllo dopo 76 secondi dalla scrittura: RTC 17:07:59, Linux 17:07:58,
+  OS=0; scarto di un secondo compatibile con la risoluzione della copia
+  software, non una misura di deriva;
+- p10 sempre `ro`, `tainted=0`. Nessuna modifica a kernel/DTB/app o eMMC.
+
+Cattura: `firmware/evidence/serial/rtc-live-test/`, manifesto SHA-256 locale.
+Confidenza alta su accesso, avanzamento, scrittura e copia RTC -> OS nella
+sessione; nessuna misura di deriva o prova elettrica della batteria.
+Al successivo avvio da POR, dopo spegnimento sicuro e riaccensione dell'utente,
+la prima lettura senza riscrittura e stata
+`00 00 00 00 98 00 00 01 06 01 00`: 2000-01-01 00:00:18, OS=1.
+La data impostata non e stata conservata nel ciclo osservato; Linux e al 1970.
+Cattura: `firmware/evidence/serial/rtc-kernel-live/`. Questo non identifica
+la causa elettrica e non dimostra l'assenza o il guasto della batteria.
+
+Il passo kernel e stato completato sotto. Resta aggiornare l'app per usare
+l'ora OS con origine/validita verificata e prevedere una fonte di rete quando
+l'RTC perde alimentazione. Il marker manuale HTTPS attuale non e promosso o
+aggirato da questa prova.
+
+Build RTC isolata: `tools/prototype-ui/persistent/prepare-rtc-source.sh`,
+`check-rtc-baseline.sh`, `build-rtc.sh` e `verify-rtc.py`. Il controllo ricompila
+la configurazione originale e pretende lo SHA-256 del kernel installato:
+il primo tentativo ha individuato `ipu-csi.o` diverso per il generatore
+diagnostico ram23 nei sorgenti condivisi. La candidata iniziale e respinta,
+trasferimento RAM interrotto, nessuna installazione. La copia isolata rimuove
+quel diagnostico; i sorgenti camera condivisi restano invariati.
+La candidata abilita classe RTC, PCF85063 built-in, hctosys su `rtc0` e
+interfacce device/sysfs/proc; SYSTOHC automatico resta disabilitato. DT derivato
+dal binario ram13q: solo nodo I2C0 `rtc@51` con compatible vendor
+`nxp,pcf85063` e alias `rtc0`; nessun IRQ/wakeup inventato. Initramfs U28a r4
+byte-identico. Lo schema DT e stato validato e due build hanno prodotto lo
+stesso zImage SHA-256 `e5476c7b...643e58d92`; i moduli della baseline sono
+identici. Il bundle locale e `firmware/ram-test-6.18/artifacts-u28a-rtc-r3/`.
+
+La prima prova persistente da POR ha letto i tre file da p10 via U-Boot con
+percorso solo temporaneo. RTC registrato `rtc0` su `0-0051`, ma OS=1:
+`hctosys: unable to read the hardware clock`, `/sys/class/rtc/rtc0/hctosys=0`,
+`hwclock` exit 1, Linux al 1970. La scrittura con driver (`hwclock -u -w`)
+ha restituito 0; lettura e tre secondi di avanzamento confermati. Al POR
+seguente U-Boot ha mostrato data recente con OS=1: un calendario plausibile
+non basta a qualificare l'ora. U-Boot ha impostato 2026-10-06 18:22:54 UTC
+con STOP/scrittura/ripartenza su bus 0 `0x51` e riletto OS=0. Il secondo boot
+temporaneo ha registrato `setting system clock to 2026-10-06T18:23:00 UTC
+(1791310980)`; `hctosys=1` e RTC/Linux entrambi 18:23:09 UTC, `tainted=0`.
+
+Dopo due boot temporanei, p10 conteneva la directory separata
+`/boot/rtc-e5476c7bb34261ea/`: zImage
+`e5476c7bb34261ea1286e6dc144d155e40de0ac3e4d5a9dd97b50dc643e58d92`,
+DTB `196dcfd22012946839b132e701fdde6f23b36d3c5ee52ad56b73bcef81fa6547`,
+initramfs U28a invariato
+`7817a7486963187497a97ce3be08aaf1b200069c7073247922fd553001a3ec31`.
+CID/start/size/UUID p10 verificati prima della scrittura, hash riletti,
+remount `ro`; vecchia directory boot, app e rescue p6 conservate. U-Boot aveva
+`bootcmd=run bootcmd_radio4g` e `radio4g_path` precedente registrato in
+`firmware/evidence/serial/rtc-kernel-corrected/`; il solo `radio4g_path` e
+stato cambiato e salvato (`Writing to MMC(1)... done`). Il ripristino e
+`setenv radio4g_path /boot/u28a-7817a7486963187497a97ce3be08aaf1b200069c7073247922fd553001a3ec31; saveenv`.
+Il reset U-Boot (causa `WDOG`) ha lasciato scadere l'autoboot: tre file letti
+con dimensioni nuove, Linux/UI avviati, hash e p10 `ro` confermati,
+`tainted=0`. Anche in questo reset RTC e tornato OS=1 e il driver ha rifiutato
+l'ora (`hctosys=0`). Non e stato eseguito un ulteriore POR non interrotto
+dopo `saveenv`; il reset WDOG dimostra il percorso automatico dalla nuova
+configurazione persistente. Sono state osservate ALSA, backlight, Bluetooth,
+SDIO/eMMC e UI; nessun nuovo ascolto FM/Web/CD o sessione Wi-Fi in questa
+milestone RTC.
+
+La cattura e sotto `firmware/evidence/serial/rtc-kernel-corrected/` con
+manifesto SHA-256 locale. Confidenza alta su entrambi i rami hctosys e
+sull'autoboot WDOG. Contraddizione apparente risolta dal bit OS: il calendario
+puo restare recente, ma il chip dichiara perdita di attendibilita. Il test
+discriminante successivo piu semplice e misurare l'alimentazione di backup
+dell'RTC mentre la radio e spenta, senza assumere che la batteria sia assente
+o guasta. Sul piano software, configurare una fonte ora di rete e fare usare
+all'app l'ora OS soltanto con provenienza/validita verificate.
+
+Prova con batteria principale ricollegata, 6 ottobre 2026: la radio era nella
+stessa sessione Linux, p10 smontata, RTC ancora OS=1 e `hwclock` exit 1.
+Impostata l'ora 18:27:57 UTC con `hwclock -u -w`: scrittura/rilettura exit 0,
+RTC avanzato di tre secondi in tre secondi. L'utente ha scollegato il solo
+cavo di alimentazione diretta lasciando collegata la batteria. Alle 18:28:55
+RTC e Linux erano concordi, `hwclock` exit 0; uptime Linux continuato fino
+al controllo 18:31:08, ancora senza cavo diretto, con RTC/Linux concordi e
+`tainted=0`. Questo dimostra funzionamento continuo a batteria, come previsto
+per la radio standalone. Non e un test di retention con radio spenta: la
+scheda e Linux sono rimasti alimentati. La causa del bit OS nei cicli precedenti
+e coerente con la rimozione di ogni alimentazione quando la batteria era
+scollegata, ma il percorso elettrico di backup non e stato misurato.
+Cattura: `firmware/evidence/serial/rtc-battery-retention/` con manifesto locale.
+
+L'utente chiarisce che la batteria principale e destinata ad alimentare la
+radio standalone per lungo tempo: la prova senza cavo diretto e un normale
+funzionamento a batteria, non una prova di backup RTC per pochi secondi.
+Un ulteriore controllo alle 18:33:23 UTC ha trovato lo stesso uptime Linux
+in crescita, RTC e ora OS concordi, `hwclock` exit 0 e `tainted=0`.
+Il progetto meccanico indica Z5 `NM(ML-621S/ZTN)` come batteria RTC separata
+non montata nella configurazione prevista; non si presume la popolazione
+dell'unita osservata. Nei cicli senza batteria principale e senza cavo il
+flag OS=1 era coerente con perdita totale di alimentazione. Con batteria
+principale collegata non e emerso alcun problema d'ora nel percorso provato.
+
+La radio non sa ancora spegnersi elettricamente via UI: la pressione lunga
+del pulsante sinistro produce `CONTROL_SHUTDOWN_PREVIEW` e mostra "Arresto
+simulato"; ferma il player ma non esegue halt/poweroff. `radio4g-app shutdown`
+ferma l'app e smonta p10, lasciando Linux alimentato. U24 qualifichera
+arresto ordinato, comando fisico e comportamento elettrico; solo dopo si
+potra provare retention RTC con batteria collegata e radio davvero spenta.
+Il percorso HTTPS U15 resta chiuso per v1 ma richiede ancora attestazione
+manuale dell'ora a ogni boot: una futura integrazione U15/U25 dovra usare
+stato di validita dell'ora OS, salvare nel RTC un'ora regolata e recuperarla
+da rete quando la batteria e esaurita. Nessuna di queste integrazioni e stata
+promossa con la prova a batteria. Il prossimo test discriminante semplice e
+U24: spegnere realmente, lasciare la batteria collegata e leggere OS/ora al
+riavvio prima di ogni riscrittura.
+
+### Build Web offline
 
 Build offline ripetibile (Ubuntu 24.04, GCC/ARM GCC 13.3, CMake/Ninja):
 

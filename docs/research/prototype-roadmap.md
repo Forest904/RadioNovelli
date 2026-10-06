@@ -96,7 +96,13 @@ fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.
   ripetere il bind nello stesso boot: ram17 ha causato un
   Oops V4L2 in questa condizione;
   [procedura](ram-test-6.18/camera-status.md);
-- verificare RTC e retention;
+- RTC: kernel/DTB persistenti con PCF85063 e `hctosys` installati; ora valida
+  copiata a Linux al boot, flag power-loss correttamente rifiutato. La retention
+  fallisce nei cicli POR/WDOG senza batteria principale. Con batteria collegata
+  la radio resta accesa senza cavo diretto e RTC/Linux avanzano concordi;
+  nessun problema d'ora osservato nel funzionamento standalone a batteria.
+  Lo spegnimento reale e la retention a radio spenta attendono U24; l'uso
+  dell'ora OS per HTTPS e il recupero dopo batteria esaurita attendono U15/U25;
 - validare LTC2944 e INA226 con parametri da schema e confronto strumentale.
 
 Criterio: dati coerenti e ripetibili, distinguendo driver-bound da funzione verificata.
