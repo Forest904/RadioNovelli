@@ -71,7 +71,12 @@ int main(void)
     CHECK(c.power==CONTROL_AWAKE && mock.starts==1);
     controls_apply(&c,&player,INPUT_POWER_LONG,0,5200);
     CHECK(c.power==CONTROL_SHUTDOWN_PREVIEW && player.status==PLAYER_STOPPED);
-    controls_wake(&c); CHECK(c.power==CONTROL_AWAKE && mock.starts==1);
+    controls_wake(&c); CHECK(c.power==CONTROL_SHUTDOWN_PREVIEW && mock.starts==1);
+    controls_init(&c);
+    controls_apply(&c,&player,INPUT_POWER_SHORT,0,5300);
+    CHECK(c.power==CONTROL_STANDBY);
+    controls_apply(&c,&player,INPUT_POWER_LONG,0,5400);
+    CHECK(c.power==CONTROL_SHUTDOWN_PREVIEW && mock.starts==1);
     puts("PASS: short/long boundary, repeat, cancellation, tick wrap, distinct encoders, mute, clamped volume, overlay, silent wake");
     return 0;
 }

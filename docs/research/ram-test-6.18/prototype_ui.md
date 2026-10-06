@@ -2003,6 +2003,146 @@ preferenze salvate. Per Web/CD/BT su U23, se richiesta una regressione
 acustica specifica, ripetere selezione, ascolto e Stop dalla UI r4 con
 conferma dell'utente e stesso snapshot finale.
 
+### U24: arresto ordinato — percorso FM e boot persistente verificati live
+
+U24 parte dalla release U23 r4 `50b89fd78a4165b9b11bb60d0c53673e29a32d45583f4a21e39154110d33b633`.
+Il preflight live in shell ha riletto Linux `6.18.52-radionovelli-ram6-time32`,
+hash current r4, p10 `ro`, nessun player o `aplay`, backlight software 0,
+GPIO T4B/amplificatore sicuri e `tainted=0`. La cattura e in
+`firmware/evidence/serial/u24-live/`.
+
+La candidata r2 `e39422d1c804012f00c4af20c4802b869884bd0e58fe51cbd27fd591568dfca5`
+e stata trasferita via COM8 con hash riletto e installata come sola app con
+`radio4g-app update`, exit 0. `radio4g-app start` ha mostrato `UI_READY U24`,
+Home senza autoplay, p10 `ro`, `tainted=0`. L'utente ha confermato FM udibile
+dagli speaker su r2; lo stop successivo e riuscito con scansione `safe=1`,
+ricevuta audio, GPIO sicuri, p10 `ro` e `tainted=0`. Un'ulteriore correzione
+impedisce a un wake tardivo di riaprire la schermata di arresto: r3
+`63a13d102e6e037c7b35d02ac05db07205ee2541c5b0179131a04e8c1f782dd7`
+e stata installata, con r2 come `previous`. La r3 ha avviato Home senza autoplay,
+p10 `ro`, `tainted=0`; la sua prova di arresto e descritta sotto.
+Il launcher U24, hash `7ad594c41d53ec73e45987b59d784533c190356905ecebe3d1ad0aee1546470d`,
+e stato copiato per la prima prova nel rootfs RAM. L'initramfs candidato offline
+`firmware/ui-prototype/evidence-u24/system/initramfs.cpio.gz`, SHA-256
+`b2ad320644eeac7972dff21c9c74dfd3d527384c85cdcfd7787fa81bf1dfae78`,
+differisce dalla baseline RTC solo per `/usr/bin/radio4g-app`. E stato
+trasferito via seriale con hash riletto, poi lo script di staging ha creato
+`/persist/boot/u24-b2ad320644ee` e verificato ancora gli hash di
+zImage/DTB/initramfs. Staging exit 0, p10 tornata `ro`, `tainted=0`;
+in questa fase la configurazione U-Boot puntava ancora alla directory RTC.
+
+Pressione breve sinistra conserva standby U23. Il livello input emette la
+pressione lunga una volta sola dopo 2 s, senza una seconda azione al rilascio;
+vale anche dallo standby. La UI mostra "Arresto in corso", ferma la sorgente,
+cancella la scansione FM, chiude i servizi posseduti e attende al massimo 15 s
+per player e scansione. Emette `UI_SHUTDOWN_REQUEST` solo dopo cleanup senza
+fault. Il launcher richiede exit 0, ricevuta audio, GPIO sicuri, nessun
+`aplay`, p10 `ro`, `tainted=0`; poi `sync`, `umount /persist`, verifica
+l'assenza del mount e chiama `poweroff -f`. Ogni fallimento prima dell'halt
+lascia Linux attivo per diagnosi. L'indicazione a display precede il cleanup;
+il backlight a zero software non garantisce spegnimento elettrico.
+
+**Prova live r3.** L'utente ha confermato FM udibile dagli speaker; durante
+il playback il log mostrava player `2` (`PLAYING`), tuner e amplificatore
+attivi, backlight 8, p10 `ro` e `tainted=0`. Pressione lunga sinistra:
+`UI_SHUTDOWN_PREPARE player=4 owned=1`, indicazione "Arresto in corso",
+audio fermato secondo l'utente. La sua prima impressione di radio spenta
+era dovuta a silenzio/display attenuato: la shell seriale ha continuato a
+rispondere. Il log ha mostrato `FM_STEP_FAILED phase=shutdown step=0
+operation=0 elapsed_ms=2248`, poi `UI_AUDIO_CLEANUP release_confirmed=0`
+ed exit 1. Il launcher ha correttamente lasciato il lock di errore e non
+ha eseguito sync/umount/halt. Lo snapshot immediato mostrava tuner spento,
+unmute basso ma amplificatore ancora alimentato e fault rilasciato:
+cleanup U24 **non qualificato**.
+
+La causa riproducibile nel codice e l'attesa bloccante di 2 s per il
+messaggio a display, inserita dopo il primo `player_poll`: il primo passo
+FM aveva gia avviato il proprio deadline di 1 s. Il ritardo osservato di
+2248 ms e coerente con questa sequenza. Non e una prova che UART/T4B o
+hardware abbiano fallito. La sorgente PC e stata corretta per mostrare
+il messaggio prima del primo poll di cleanup e aggiunge un tentativo
+di GPIO sicuri se il cleanup audio fallisce. La correzione e stata poi
+installata come r4 e collaudata nella ripresa descritta sotto.
+
+Recupero live: dopo aver constatato UI e `aplay` assenti, i GPIO sono stati
+riportati manualmente via FIFO `boardctl` a tuner/amp/speaker sicuri; la
+lettura debugfs ha confermato i livelli, p10 `ro`, `tainted=0`. Il PID nel
+lock era inesistente; il lock e stato rimosso senza creare una falsa
+ricevuta di cleanup. Snapshot finale: r3 current, r2 previous, initramfs
+U24 staged con hash riletto, nessun player, GPIO sicuri, PWM 0, p10 `ro`,
+`tainted=0`. `radio4g-app shutdown` ha completato `sync` e `umount /persist`
+con exit 0; il mount p10 risultava assente, GPIO ancora sicuri e
+`tainted=0`. `poweroff -f` ha chiuso i bus USB e il kernel ha scritto
+`Power off not available: System halted instead`. Lo spegnimento elettrico
+non e stato dimostrato. COM8 e stata chiusa; la radio e lasciata in halt,
+pronta per togliere alimentazione fisicamente. Cattura e manifesto SHA-256
+in `firmware/evidence/serial/u24-live/`.
+
+**Ripresa con r4.** Un nuovo POR con cattura COM8 ha riavviato automaticamente
+la directory RTC e l'app r3 in Home, senza autoplay, p10 `ro`, GPIO amplificatore
+sicuri e `tainted=0`. La correzione evita l'attesa bloccante: mantiene
+"Arresto in corso" per 2 s continuando a chiamare `player_poll` e
+`fm_scan_poll`; mantiene il tentativo di GPIO sicuri se il cleanup audio
+fallisce. Build ARM statica riuscita; test input e nove test host del
+gestore persistente passati. La release r4
+`0767e48e23e8e1682a0c73ec0a059d8b77cfc415f12af32a56f9ae03fc8d5ac3`
+e stata trasferita con hash verificato sul target, installata con exit 0
+e avviata in Home senza autoplay. r3 e `previous`, p10 `ro`, `tainted=0`.
+La nuova cattura e in `firmware/evidence/serial/u24-live2/`. Il gate
+successivo ha confermato FM udibile su r4 durante player `PLAYING`, tuner e
+amplificatore attivi, p10 `ro`, `tainted=0`. La pressione lunga ha mostrato
+il messaggio per poco piu di un secondo secondo l'utente e fermato l'audio.
+Il log registra `FM_UART_REPLY request=1/2`, player fermo,
+`UI_AUDIO_CLEANUP release_confirmed=1`, `UI_SHUTDOWN_REQUEST
+cleanup=confirmed`; GPIO tuner/amp sicuri, p10 ancora `ro`, `tainted=0`.
+Questa prima esecuzione usava il launcher RTC e quindi lasciava Linux in
+shell. Il launcher U24 verificato `7ad594c4...6470d` e stato poi copiato nel
+solo rootfs RAM e la UI r4 riavviata. L'utente ha confermato di nuovo FM
+udibile. Alla seconda pressione lunga il display ha mostrato il messaggio,
+l'audio si e fermato e la console ha registrato cleanup UI/audio/BT,
+GPIO sicuri, `U24_TAINTED 0`, p10 `ro`, `U24_SYNC_COMPLETE`, unmount ext4
+e `U24_STORAGE_UNMOUNTED`, poi `poweroff -f`. Il kernel ha terminato con
+`Power off not available: System halted instead`. Il percorso ordinato e
+verificato; non e dimostrato lo spegnimento elettrico.
+
+Dopo POR il valore U-Boot precedente `radio4g_path=/boot/rtc-e5476c7bb34261ea`
+e stato registrato. Un primo POR ha fallito prima del prompt con
+`Set switch31 mode error!` / `setup pmic mode error!`; il POR successivo
+ha raggiunto U-Boot, senza indicare la causa del primo errore. Con
+`radio4g_path` soltanto volatile la directory staged U24 ha superato
+caricamento, boot Linux e Home silenziosa: launcher/app/immagine letti con
+hash corretti, GPIO audio sicuri, p10 `ro`, `tainted=0`. Dopo stop e
+smontaggio ordinati, `saveenv` ha salvato la sola modifica
+`radio4g_path=/boot/u24-b2ad320644ee`, lasciando `bootcmd` e rescue
+invariati. Un `run bootcmd` manuale e poi un POR con autoboot non interrotto
+hanno entrambi avviato Linux/UI dalla directory U24. Snapshot finale dopo
+POR: launcher `7ad594c4...6470d`, app r4 `0767e48e...d5ac3`,
+initramfs `b2ad3206...ae78`, Home senza autoplay, nessun player/`aplay`,
+amplificatore sicuro, p10 `ro`, `tainted=0`. Il tuner era acceso per la
+scansione FM silenziosa automatica, come su U23. La radio resta accesa in
+Home. Per ripristinare il boot RTC precedente:
+`setenv radio4g_path /boot/rtc-e5476c7bb34261ea; saveenv` in U-Boot.
+L'app `previous` e r3; rollback richiede `radio4g-app stop` e stato sicuro.
+
+Verifiche PC: build ARM statica e `--version` live; test input per soglia,
+repeat, release, standby e wake; nove test del gestore persistente per
+update/rollback, rifiuto GPIO/player residui, storage non montato ed errore
+di umount. La suite PC completa non e passata per warning GCC preesistenti
+in `sd_catalog.c` con `-Werror`, esterni alla modifica U24. Il percorso
+FM end to end e il boot persistente sono verificati. Restano da qualificare
+la pressione lunga durante Web/CD/Bluetooth, timeout ed errori di cleanup
+indotti live, e un secondo arresto partendo **dal** boot automatico U24
+(la prova end to end usava lo stesso launcher e app, ma launcher copiato
+nel rootfs RAM). Il test discriminante piu semplice per quest'ultimo
+limite e FM udibile dopo POR, pressione lunga e cattura di ricevuta audio,
+GPIO, sync, unmount e halt. Per le altre sorgenti: una riproduzione udibile
+ciascuna, pressione lunga e medesimo snapshot finale. Il messaggio kernel
+`System halted instead` dimostra che il poweroff Linux non e disponibile;
+una misura delle rail o osservazione alimentazione separata resta necessaria
+per qualificare lo spegnimento elettrico. Il fallimento PMIC al primo POR
+non e stato riprodotto: discriminante piu semplice e registrare il prossimo
+POR normale con cattura seriale, senza cambiare configurazione.
+
 ### U22: Web e CD verso Bluetooth, ascolto live verificato
 
 La candidata U22 parte dalla release U21 pulita

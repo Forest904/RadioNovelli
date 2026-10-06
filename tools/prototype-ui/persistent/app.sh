@@ -10,6 +10,7 @@ safe() {
     grep -Eq 'ram-amp_fault.*out hi' /sys/kernel/debug/gpio || return 1
     grep -Eq 'ram-amp_power.*out lo' /sys/kernel/debug/gpio || return 1
     grep -Eq 'ram-dab_power.*out lo' /sys/kernel/debug/gpio || return 1
+    ! pidof aplay >/dev/null 2>&1 || return 1
 }
 verify() { (cd "$1" && sha256sum -c SHA256SUMS); }
 finish_readonly() { sync; mount -o remount,ro /persist; }
@@ -39,9 +40,23 @@ start)
         wait "$child"
         result=$?
         if [ "$result" -eq 0 ] && grep -q 'UI_AUDIO_CLEANUP release_confirmed=1' /run/radio4g-ui.log && safe; then
+            shutdown_requested=0
+            if grep -q '^UI_SHUTDOWN_REQUEST cleanup=confirmed$' /run/radio4g-ui.log; then shutdown_requested=1; fi
             touch /run/radio4g-app.clean
             rm -f "$lock/pid"
             rmdir "$lock"
+            if [ "$shutdown_requested" -eq 1 ]; then
+                echo 'U24_SHUTDOWN UI cleanup and GPIO confirmed' >/dev/console 2>/dev/null || :
+                grep -E 'UI_SHUTDOWN_REQUEST|UI_AUDIO_CLEANUP|UI_BLUETOOTH_CLEANUP|UI_CONTROLS_CLEANUP' /run/radio4g-ui.log | tail -4 >/dev/console 2>/dev/null || :
+                grep -E 'ram-(dab_power|amp_power|amp_fault|amp_unmute)' /sys/kernel/debug/gpio >/dev/console 2>/dev/null || :
+                echo "U24_TAINTED $(cat /proc/sys/kernel/tainted)" >/dev/console 2>/dev/null || :
+                if "$0" shutdown; then
+                    echo 'U24_SHUTDOWN storage unmounted; Linux halt requested. Remove power only after halt.' >/dev/console 2>/dev/null || :
+                    sleep 2
+                    exec poweroff -f
+                fi
+                echo 'U24_SHUTDOWN_ABORT storage check failed; Linux remains running' >/dev/console 2>/dev/null || :
+            fi
         else
             echo "UI cleanup failed: $result" > /run/radio4g-app.error
         fi
@@ -102,9 +117,14 @@ rollback)
 shutdown)
     "$0" stop
     safe
+    mount | grep -q ' /persist type ext4 (ro,'
+    mount | grep ' /persist ' >/dev/console 2>/dev/null || :
     sync
+    echo 'U24_SYNC_COMPLETE' >/dev/console 2>/dev/null || :
     umount /persist
-    echo 'U28A_STORAGE_UNMOUNTED: safe to remove power'
+    ! mount | grep -q ' /persist '
+    echo 'U24_STORAGE_UNMOUNTED: safe to halt Linux'
+    echo 'U24_STORAGE_UNMOUNTED: safe to halt Linux' >/dev/console 2>/dev/null || :
     ;;
 *) echo 'Usage: radio4g-app start|stop|update /tmp/FILE SHA256|rollback|shutdown'; exit 2;;
 esac

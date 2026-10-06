@@ -47,13 +47,17 @@ Le evidenze RAM restano invariate. U21 pairing e U22 Web/CD verso Beats Fit Pro
 sono state collaudate dalla UI, con i limiti di errore e delle coppie audio
 registrati nel piano operativo. **U23 e conclusa live**: slider luminosita a
 quattro livelli effettivi, timeout che conserva l'ascolto FM, standby sicuro
-e wake in Home senza autoplay. La release app corrente r4 e
-`50b89fd78a4165b9b11bb60d0c53673e29a32d45583f4a21e39154110d33b633`;
-la UI e stata fermata con cleanup completo e p10 `ro`. U24 arresto Linux e
-U27 persistenza preferenze restano separati.
+e wake in Home senza autoplay. **U24** ha verificato su FM la pressione
+lunga, cleanup, sync, smontaggio p10 e halt Linux; il kernel riferisce
+`Power off not available: System halted instead`, senza prova di spegnimento
+elettrico. Il boot U24 e persistente da POR, con app r4
+`0767e48e23e8e1682a0c73ec0a059d8b77cfc415f12af32a56f9ae03fc8d5ac3`,
+Home senza autoplay, p10 `ro` e `tainted=0`. Web/CD/BT durante pressione
+lunga, fault live e retention RTC a radio spenta restano aperti; U27
+persistenza preferenze resta separata.
 
 U16/U17 CD sono concluse per v1. Il **bundle separato U18-U20 resta non
-collaudato sulla radio**. Il binario U23 installato ne incorpora le funzioni,
+collaudato sulla radio**. Il binario U24 installato ne incorpora le funzioni,
 senza promuoverne i gate: indice microSD, player WAV e decoder MP3 mantengono
 tre gate live aperti. Il primo controllo alla ripresa e l'enumerazione del
 reader USB2244 nel sistema persistente; seguono prove funzionali e

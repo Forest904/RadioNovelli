@@ -6,7 +6,7 @@ void controls_init(controls_t *c)
 }
 void controls_wake(controls_t *c)
 {
-    if(c->power!=CONTROL_AWAKE) { c->power=CONTROL_AWAKE; ++c->revision; }
+    if(c->power==CONTROL_STANDBY) { c->power=CONTROL_AWAKE; ++c->revision; }
 }
 void controls_apply(controls_t *c, player_t *p, input_action_t action, int value, uint32_t now)
 {

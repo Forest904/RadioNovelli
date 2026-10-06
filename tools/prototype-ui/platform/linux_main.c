@@ -13,6 +13,7 @@
 #include "platform/linux_wifi.h"
 #include "platform/linux_bluetooth.h"
 #include "platform/bt_output.h"
+#include "platform/board_port.h"
 #include "platform/bounded_command.h"
 #include "ui/view.h"
 #include "ui/touch_probe.h"
@@ -27,6 +28,7 @@
 
 static volatile sig_atomic_t stopping;
 static bool backlight_failed;
+static uint32_t shutdown_notice_at;
 static void stop_signal(int sig) { (void)sig; stopping=1; }
 typedef struct {
     radio_view_t *view;
@@ -38,6 +40,22 @@ typedef struct {
 } display_policy_t;
 static display_policy_t display_policy;
 static uint32_t tick(void);
+static bool emergency_audio_safe(void)
+{
+    const board_control_t controls[]={BOARD_AMP_UNMUTE,BOARD_AMP_FAULT,BOARD_AMP_POWER,
+        BOARD_SPEAKER_L,BOARD_SPEAKER_R,BOARD_TUNER_POWER,BOARD_TUNER_ENABLE,BOARD_TUNER_RESET};
+    const unsigned values[]={0,1,0,0,0,0,0,1};
+    bool good=true;
+    for(unsigned i=0;i<sizeof(controls)/sizeof(*controls);++i) {
+        if(!board_request(controls[i],values[i])) good=false;
+        const struct timespec pause={0,100000000};
+        nanosleep(&pause,NULL);
+        unsigned observed;
+        if(!board_read(controls[i],&observed) || observed!=values[i]) good=false;
+    }
+    printf("UI_EMERGENCY_AUDIO_SAFE confirmed=%u\n",good);
+    return good;
+}
 static bool backlight_set(display_policy_t *d,unsigned percent)
 {
     unsigned level=percent*d->maximum/100;
@@ -96,15 +114,26 @@ static void control_action(void *context, input_action_t action, int value, uint
     radio_view_t *v=d->view;
     d->last_activity=now;
     if(v->controls->power==CONTROL_STANDBY) {
-        if(action==INPUT_POWER_SHORT) { d->wake_pending=true; printf("UI_WAKE_REQUEST power=short\n"); }
-        return;
+        if(action==INPUT_POWER_SHORT) { d->wake_pending=true; printf("UI_WAKE_REQUEST power=short\n"); return; }
+        if(action!=INPUT_POWER_LONG) return;
     }
+    if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) return;
     if(d->dimmed && action!=INPUT_POWER_SHORT && action!=INPUT_POWER_LONG) {
         d->dimmed=false; (void)backlight_set(d,v->brightness);
         printf("UI_DISPLAY_WAKE control=consumed audio=unchanged\n");
         return;
     }
     radio_view_input(v,action,value,now);
+    if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) {
+        d->wake_pending=false;
+        d->dimmed=false;
+        (void)backlight_set(d,v->brightness);
+        printf("UI_SHUTDOWN_PREPARE player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
+        radio_view_refresh(v);
+        lv_timer_handler();
+        /* Continue polling player and scanner while the notice is visible. */
+        shutdown_notice_at=tick();
+    }
     if(v->controls->power==CONTROL_STANDBY) {
         d->wake_pending=false;
         d->dimmed=false;
@@ -141,7 +170,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U23 display timeout standby candidate (U22 r9 audio base)");
+        puts("Radio4G U24 ordered shutdown candidate (U23 r4 audio base)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -247,7 +276,7 @@ int main(int argc, char **argv)
         web_catalog_close(&web);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
-    printf("UI_READY U23 display=timeout_standby sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
+    printf("UI_READY U24 shutdown=ordered sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
         (void)backlight_set(&display_policy,view.brightness); }
     if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
@@ -293,7 +322,7 @@ int main(int argc, char **argv)
         unsigned output_state=(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(scanning) {
-            if(controls.power==CONTROL_STANDBY) fm_scan_cancel(&scan);
+            if(controls.power!=CONTROL_AWAKE) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
             if(view.scan_requested) {
                 fm_scan_cancel(&scan);
@@ -332,6 +361,11 @@ int main(int argc, char **argv)
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
         controls_tick(&controls,tick());
         if(!probing) radio_view_refresh(&view);
+        if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
+           tick()-shutdown_notice_at>=2000) {
+            printf("UI_SHUTDOWN_DISPLAY message=Arresto_in_corso\n");
+            stopping=1;
+        }
         uint32_t elapsed=tick()-loop_start;
         if(elapsed>loop_max) loop_max=elapsed;
         ++loop_count;
@@ -353,7 +387,8 @@ int main(int argc, char **argv)
     bool controls_failed=!probing && keys.failed;
     if(!probing) linux_controls_close(&keys);
     lv_indev_enable(touch.input,false);
-    while(player.status==PLAYER_STOPPING) {
+    uint32_t cleanup_started=tick();
+    while(player.status==PLAYER_STOPPING && tick()-cleanup_started<15000) {
         player_poll(&player,tick());
         if(!probing) radio_view_refresh(&view);
         lv_timer_handler();
@@ -361,15 +396,18 @@ int main(int argc, char **argv)
         nanosleep(&delay,NULL);
     }
     if(scanning) {
-        while(scan.running) {
+        cleanup_started=tick();
+        while(scan.running && tick()-cleanup_started<15000) {
             fm_scan_poll(&scan);
             const struct timespec pause={0,10000000}; nanosleep(&pause,NULL);
         }
     }
-    bool audio_failed=player.owned || (scanning && scan.running);
+    bool audio_failed=player.owned || player.status==PLAYER_STOPPING ||
+                      player.status==PLAYER_FAULT || (scanning && scan.running);
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
     if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;
     if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
+    if(audio_failed && fm_real) (void)emergency_audio_safe();
     if(probing) touch_probe_destroy(&probe);
     else radio_view_destroy(&view);
     linux_touch_close(&touch);
@@ -380,5 +418,8 @@ int main(int argc, char **argv)
            touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
     printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
     printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
+    if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
+       !(touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || backlight_failed))
+        printf("UI_SHUTDOWN_REQUEST cleanup=confirmed\n");
     return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || backlight_failed?1:0;
 }

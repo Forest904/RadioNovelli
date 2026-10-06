@@ -704,10 +704,11 @@ static void overlays(radio_view_t *v)
     if(c->power!=CONTROL_AWAKE) {
         lv_obj_t *cover=ui_panel(v->screen,0,0,1024,600,UI_PAPER);
         lv_obj_add_flag(cover,LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(cover,on_action,LV_EVENT_CLICKED,(void *)(intptr_t)WAKE);
-        ui_text(cover,c->power==CONTROL_STANDBY?"Standby":"Arresto simulato",
+        if(c->power==CONTROL_STANDBY) lv_obj_add_event_cb(cover,on_action,LV_EVENT_CLICKED,(void *)(intptr_t)WAKE);
+        ui_text(cover,c->power==CONTROL_STANDBY?"Standby":"Arresto in corso",
                 240,220,640,&radio_font_28,UI_INK);
-        ui_text(cover,"Audio fermo. Tocca per tornare senza avviare l'ascolto.",
+        ui_text(cover,c->power==CONTROL_STANDBY?"Audio fermo. Tocca per tornare senza avviare l'ascolto.":
+                "Attendi. Al termine, togli alimentazione se la radio resta accesa.",
                 160,290,740,&radio_font_21,UI_MUTED);
     } else if(c->volume_visible) {
         lv_obj_t *box=ui_panel(v->screen,320,364,384,84,UI_SURFACE);

@@ -101,7 +101,8 @@ fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.
   fallisce nei cicli POR/WDOG senza batteria principale. Con batteria collegata
   la radio resta accesa senza cavo diretto e RTC/Linux avanzano concordi;
   nessun problema d'ora osservato nel funzionamento standalone a batteria.
-  Lo spegnimento reale e la retention a radio spenta attendono U24; l'uso
+  U24 ha verificato l'halt Linux con p10 smontata; poweroff elettrico non
+  disponibile secondo il kernel. La retention a radio spenta resta aperta; l'uso
   dell'ora OS per HTTPS e il recupero dopo batteria esaurita attendono U15/U25;
 - validare LTC2944 e INA226 con parametri da schema e confronto strumentale.
 

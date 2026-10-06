@@ -23,11 +23,12 @@ class PersistenceTest(unittest.TestCase):
         self.gpio = self.root / 'sys/kernel/debug/gpio'
         self.gpio.write_text('ram-amp_unmute out lo\nram-amp_fault out hi\nram-amp_power out lo\nram-dab_power out lo\n')
         self.app = self.root / 'persist/app'
+        (self.root / 'mounted').write_text('1')
         (self.app / 'releases/old/radio4g-ui').write_bytes(b'old executable')
         oldhash = hashlib.sha256(b'old executable').hexdigest()
         (self.app / 'releases/old/SHA256SUMS').write_text(f'{oldhash}  radio4g-ui\n')
         (self.app / 'current').symlink_to('releases/old')
-        for name, body in [('pidof', 'echo 123'), ('mount', 'echo "$*" >> "$TEST_MOUNTS"'), ('umount', 'echo "umount $*" >> "$TEST_MOUNTS"'), ('sync', ':')]:
+        for name, body in [('pidof', '[ "$1" = boardctl ] && echo 123'), ('mount', 'echo "$*" >> "$TEST_MOUNTS"; if [ "$#" -eq 0 ] && [ -e "' + str(self.root) + '/mounted" ]; then echo "/dev/mmcblk2p10 on ' + str(self.root) + '/persist type ext4 (ro,nosuid,nodev)"; fi'), ('umount', 'echo "umount $*" >> "$TEST_MOUNTS"; rm -f "' + str(self.root) + '/mounted"'), ('sync', ':')]:
             p = self.root / 'bin' / name
             p.write_text('#!/bin/sh\n' + body + '\n')
             p.chmod(0o755)
@@ -79,6 +80,29 @@ class PersistenceTest(unittest.TestCase):
         (self.app / 'releases/old/radio4g-ui').write_bytes(b'corrupted')
         self.assertNotEqual(self.run_service('rollback').returncode, 0)
         self.assertFalse((self.root / 'mounts').exists())
+
+    def test_shutdown_sync_and_unmount(self):
+        result = self.run_service('shutdown')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('U24_STORAGE_UNMOUNTED', result.stdout)
+        self.assertIn('umount', (self.root / 'mounts').read_text())
+        self.assertFalse((self.root / 'mounted').exists())
+
+    def test_shutdown_refuses_unmounted_storage(self):
+        (self.root / 'mounted').unlink()
+        self.assertNotEqual(self.run_service('shutdown').returncode, 0)
+
+    def test_shutdown_refuses_unmount_error(self):
+        unmount = self.root / 'bin/umount'
+        unmount.write_text('#!/bin/sh\nexit 1\n')
+        self.assertNotEqual(self.run_service('shutdown').returncode, 0)
+        self.assertTrue((self.root / 'mounted').exists())
+
+    def test_shutdown_refuses_residual_player(self):
+        pidof = self.root / 'bin/pidof'
+        pidof.write_text('#!/bin/sh\necho 123\n')
+        self.assertNotEqual(self.run_service('shutdown').returncode, 0)
+        self.assertTrue((self.root / 'mounted').exists())
 
 
 if __name__ == '__main__':
