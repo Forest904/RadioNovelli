@@ -10,6 +10,8 @@ int main(void)
     player_init(&p, mock_audio_port(&m));
     CHECK(p.status == PLAYER_STOPPED && m.starts == 0 && m.stops == 0);
     CHECK(!player_request(&p, RADIO_DAB, 0, 0) && m.starts == 0);
+    CHECK(p.status == PLAYER_ERROR);
+    player_stop(&p,0);
     CHECK(player_request(&p, RADIO_FM, 1, 10));
     CHECK(p.status == PLAYER_STARTING);
     player_poll(&p, 259);

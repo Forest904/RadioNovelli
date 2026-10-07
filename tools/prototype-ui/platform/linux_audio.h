@@ -15,8 +15,11 @@ typedef struct {
     fm_scan_t *scan;
     uint32_t request;
     audio_result_t result;
+    unsigned dab_count;
+    radio_source_t active_source;
 } linux_audio_t;
 audio_port_t linux_audio_port(linux_audio_t *audio);
 bool linux_audio_controls(linux_audio_t *audio,unsigned volume,bool muted);
 void linux_audio_set_scan(linux_audio_t *audio,fm_scan_t *scan);
+void linux_audio_set_dab_count(linux_audio_t *audio,unsigned count);
 #endif

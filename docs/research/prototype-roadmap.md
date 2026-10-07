@@ -121,7 +121,14 @@ instradati su `ppp0` e riportato in stato sicuro; [ricerca e procedura](ram-test
 
 ### 8. DAB
 
-Riprendere solo con ricevitore, antenna o sorgente Band III nota. Non ripetere scansioni identiche e non eseguire automaticamente ClearDB. Vedere [stato DAB](ram-test-6.18/dab-status.md).
+Il controllo e la ricezione DAB sono verificati in RAM: due scansioni 0..40
+hanno trovato tre servizi freschi e il primo e stato udito sugli speaker
+interni dall'utente. Stop e cleanup sicuri, senza scritture eMMC. Il bundle
+r8 integrato e pronto offline; la r9 aggiunge catalogo e UI DAB, con build e
+test host superati ma senza prova live. Restano boot completo r8 dopo POR,
+identificazione servizi/multiplex, collaudo UI e margine RF. Non
+ripetere scansioni senza scopo e non eseguire automaticamente ClearDB:
+AutoSearch ricostruisce il DB tuner. Vedere [stato DAB](ram-test-6.18/dab-status.md).
 
 ## Gate della persistenza
 

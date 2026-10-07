@@ -150,11 +150,16 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
             request.message=1; request.length=1; break;
         case FM_READY: request.message=0; break;
         case FM_VERSION: request.message=2; message=2; minimum=maximum=4; break;
+        case FM_DAB_STEREO:
+            if(!f->dab_mode) return FM_OP_DONE;
+            request.type=1; request.message=0x20; request.length=1; request.payload[0]=1;
+            break;
         case FM_TUNER_VOLUME: request.type=1; request.message=0x22;
             request.length=1; request.payload[0]=2; break;
         case FM_TUNE:
-            request.type=1; request.length=5; request.payload[0]=1;
-            for(unsigned i=0;i<4;++i) request.payload[i+1]=(uint8_t)(f->frequency>>(24-i*8));
+            request.type=1; request.length=5; request.payload[0]=f->dab_mode?0:1;
+            for(unsigned i=0;i<4;++i) request.payload[i+1]=
+                (uint8_t)((f->dab_mode?f->dab_index:f->frequency)>>(24-i*8));
             break;
         case FM_SEARCH:
             if(!f->search_direction) return FM_OP_DONE;
@@ -194,9 +199,14 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         f->query_wait=true; f->query_since=now;
         return FM_OP_PENDING;
     }
-    if(f->query==1 && data[0]!=1) return FM_OP_FAILED;
+    if(f->query==1 && data[0]!=(f->dab_mode?0:1)) return FM_OP_FAILED;
     if(f->query==2) {
         unsigned actual=((unsigned)data[0]<<24)|((unsigned)data[1]<<16)|((unsigned)data[2]<<8)|data[3];
+        if(f->dab_mode) {
+            if(actual!=f->dab_index) return FM_OP_FAILED;
+            fprintf(stderr,"DAB_INDEX_CONFIRMED index=%u\n",actual);
+            return FM_OP_DONE;
+        }
         if(!fm_frequency_valid(actual) ||
            (op==FM_CHECK_TUNE && actual!=f->frequency) ||
            (op==FM_CHECK_SEARCH && actual==f->frequency) ||
@@ -222,12 +232,22 @@ bool fm_linux_search(fm_linux_t *f,unsigned frequency,int direction)
 {
     if(!fm_frequency_valid(frequency) || direction<-1 || direction>2) return false;
     if(!fm_sequence_start(&f->sequence)) return false;
+    f->dab_mode=false;
     memset(&f->rds,0,sizeof(f->rds));
     f->rds_started=f->rds_pending=false; f->rds_stage=0;
     f->target=frequency;
     f->frequency=direction==2 && frequency>FM_MIN_KHZ+FM_NEAR_RADIUS_KHZ?
         frequency-FM_NEAR_RADIUS_KHZ:direction==2?FM_MIN_KHZ:frequency;
     f->search_direction=direction; return true;
+}
+bool fm_linux_start_dab(fm_linux_t *f,unsigned index)
+{
+    if(index>=64 || !fm_sequence_start(&f->sequence)) return false;
+    f->dab_mode=true; f->dab_index=index; f->frequency=0;
+    f->search_direction=0;
+    f->rds_started=f->rds_pending=false; f->rds_stage=10;
+    memset(&f->rds,0,sizeof(f->rds));
+    return true;
 }
 void fm_linux_stop(fm_linux_t *f)
 {
@@ -238,7 +258,7 @@ void fm_linux_stop(fm_linux_t *f)
 void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
     fm_sequence_poll(&f->sequence,now);
-    if(f->sequence.status==FM_SEQUENCE_PLAYING) rds_poll(f,now);
+    if(f->sequence.status==FM_SEQUENCE_PLAYING && !f->dab_mode) rds_poll(f,now);
     if(f->sequence.status==FM_SEQUENCE_STOPPED || f->sequence.status==FM_SEQUENCE_ERROR ||
        f->sequence.status==FM_SEQUENCE_FAULT) fm_mixer_close(&f->mixer);
 }

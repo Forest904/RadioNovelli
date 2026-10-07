@@ -6,9 +6,15 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
 {
     linux_audio_t *a=context;
     const radio_item_t *entry=radio_catalog_item(mock_catalog(),source,item);
-    if((source!=RADIO_FM && !entry) || a->real_fm || a->stopping) return false;
+    if((source!=RADIO_FM && source!=RADIO_DAB && !entry) ||
+       (source==RADIO_DAB && item>=a->dab_count) || a->real_fm || a->stopping) return false;
     a->pending=false; a->request=request;
-    if(source!=RADIO_FM) return a->mock_port.start(a->mock_port.context,source,item,request,now);
+    if(source!=RADIO_FM && source!=RADIO_DAB)
+        return a->mock_port.start(a->mock_port.context,source,item,request,now);
+    if(source==RADIO_DAB) {
+        if(!fm_linux_start_dab(&a->fm,item)) return false;
+        a->active_source=source; a->real_fm=true; return true;
+    }
     unsigned frequency; int direction;
     if(!fm_request_decode(item,&frequency,&direction)) return false;
     if(a->scan && a->scan->running) {
@@ -17,7 +23,7 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
         a->deferred_frequency=frequency;
         a->deferred_direction=direction;
     } else if(!fm_linux_search(&a->fm,frequency,direction)) return false;
-    a->real_fm=true; return true;
+    a->active_source=source; a->real_fm=true; return true;
 }
 static bool stop(void *context,uint32_t request)
 {
@@ -85,3 +91,5 @@ bool linux_audio_controls(linux_audio_t *a,unsigned volume,bool muted)
 }
 void linux_audio_set_scan(linux_audio_t *a,fm_scan_t *scan)
 { a->scan=scan; }
+void linux_audio_set_dab_count(linux_audio_t *a,unsigned count)
+{ a->dab_count=count<=64?count:0; }

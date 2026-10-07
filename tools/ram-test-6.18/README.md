@@ -14,7 +14,7 @@ I sorgenti sono separati per modulo. Build, output, firmware e catture non appar
 | `bluetooth/` | WL1837 HCI UART, BlueZ/BlueALSA, pairing, A2DP, coesistenza Wi-Fi, regressione FM/audio e cleanup fail-closed |
 | `camera/` | OV564x DVP: gate d'identita senza scritture, flag bus DT verso i.MX CSI, foto VGA/seriale con watchdog interno e cleanup unbind-aware |
 | `cellular/` | Telit LE910-EU V2: power sicuro, AT/SIM/rete, PPP, prova IP/DNS/HTTP e cleanup fail-closed |
-| `dab/` | sonda DAB manuale |
+| `dab/` | sonda storica ClearDB congelata; diagnostica r9 manuale, catalogo DAB/UI, gate audio, harness GPIO, builder bundle RAM e test PTY |
 
 ## Entry point
 
@@ -33,6 +33,7 @@ camera/build-ram21.sh
 camera/build-ram22.sh
 camera/build-ram23.sh
 cellular/build-cellular-tools.sh
+python3 dab/build-bundle.py --ui-bin <radio4g-ui-ARM-validato> --output <nuova-directory-firmware>
 ```
 
 `common/build.sh` applica le patch dei moduli e produce zImage, moduli e DTB integrato. I builder userspace compongono gli extras in ordine:

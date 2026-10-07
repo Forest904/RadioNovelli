@@ -36,7 +36,7 @@ void player_init(player_t *p, audio_port_t audio)
 }
 bool player_request(player_t *p, radio_source_t source, unsigned item, uint32_t now)
 {
-    if(source<RADIO_FM || source>=RADIO_SOURCE_COUNT || source==RADIO_DAB || p->status==PLAYER_FAULT)
+    if(source<RADIO_FM || source>=RADIO_SOURCE_COUNT || p->status==PLAYER_FAULT)
         return false;
     p->next_source=source; p->next_item=item; p->queued=true; p->error=PLAYER_OK;
     if(p->owned) release(p,now); else begin(p,now);

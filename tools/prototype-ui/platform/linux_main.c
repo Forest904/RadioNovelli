@@ -5,6 +5,7 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "platform/linux_audio.h"
+#include "platform/dab_catalog.h"
 #include "platform/web_audio.h"
 #include "platform/cd_audio.h"
 #include "services/web_decode.h"
@@ -275,6 +276,7 @@ int main(int argc, char **argv)
     web_audio_t web_audio;
     cd_audio_t cd_audio;
     static sd_catalog_t sd_catalog;
+    static dab_catalog_t dab_catalog;
     sd_audio_t sd_audio;
     player_t player;
     controls_t controls;
@@ -290,6 +292,12 @@ int main(int argc, char **argv)
     linux_bluetooth_t bluetooth_linux;
     bool bluetooth_started=bluetooth_init(&bluetooth,linux_bluetooth_io(&bluetooth_linux));
     radio_catalog_t catalog=*mock_catalog();
+    const char *dab_path=getenv("RADIO_DAB_CATALOG");
+    if(!dab_path) dab_path="/run/dab-catalog.tsv";
+    bool dab_loaded=fm_real && !probing && dab_catalog_load(&dab_catalog,dab_path);
+    if(dab_loaded) catalog.sources[RADIO_DAB]=(radio_collection_t){dab_catalog.items,dab_catalog.count};
+    else catalog.sources[RADIO_DAB]=(radio_collection_t){NULL,0};
+    printf("DAB_CATALOG loaded=%u count=%u\n",dab_loaded,dab_loaded?dab_catalog.count:0);
     web_catalog_t web;
     web_catalog_open(&web,getenv("RADIO_WEB_CATALOG"));
     printf("WEB_CATALOG status=%u count=%u roma=%u skipped=%u device_verified=0\n",
@@ -301,6 +309,7 @@ int main(int argc, char **argv)
     fm_scan_init(&scan);
     if(scanning) catalog.sources[RADIO_FM]=(radio_collection_t){fm_items,0};
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
+    if(fm_real) linux_audio_set_dab_count(&real_audio,dab_loaded?dab_catalog.count:0);
     if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
     if(fm_real) port=cd_audio_port(&cd_audio,port);
     if(fm_real) {

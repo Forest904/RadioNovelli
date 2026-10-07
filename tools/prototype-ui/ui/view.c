@@ -307,7 +307,7 @@ static void home(lv_obj_t *body,radio_view_t *v)
             btn(card,"microSD",240,152,216,48,false,TAB_BASE+RADIO_SD);
         } else {
             btn(card,"FM",20,152,132,48,false,TAB_BASE+RADIO_FM);
-            btn(card,"DAB · WIP",164,152,144,48,false,TAB_BASE+RADIO_DAB);
+            btn(card,"DAB",164,152,144,48,false,TAB_BASE+RADIO_DAB);
             btn(card,"Web",320,152,136,48,false,TAB_BASE+RADIO_WEB);
         }
     }
@@ -381,13 +381,8 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     radio_source_t source=explored(v);
     unsigned begin=radio?RADIO_FM:RADIO_CD,end=radio?RADIO_WEB:RADIO_SD;
     for(unsigned i=begin;i<=end;++i)
-        btn(body,i==RADIO_DAB?"DAB · WIP":radio_source_name((radio_source_t)i),
+        btn(body,radio_source_name((radio_source_t)i),
             (int)(i-begin)*152,0,140,48,source==(radio_source_t)i,TAB_BASE+i);
-    if(source==RADIO_DAB) {
-        ui_text(body,"DAB · in preparazione",140,140,740,&radio_font_28,UI_INK);
-        ui_text(body,"Ricezione e audio non ancora qualificati.",140,194,740,&radio_font_21,UI_MUTED);
-        return;
-    }
     player_t *p=v->player;
     if(source==RADIO_WEB && v->web) {
         web_catalog_t *c=v->web;
@@ -534,6 +529,10 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         return;
     }
     if(radio) {
+        if(source==RADIO_DAB && !v->catalog->sources[RADIO_DAB].count) {
+            ui_text(body,"Nessun servizio DAB disponibile",100,145,780,&radio_font_28,UI_INK);
+            return;
+        }
         int playing=p->status==PLAYER_PLAYING && p->source==source?(int)p->item:-1;
         if(v->fm_real && source==RADIO_FM && p->source==RADIO_FM && p->status==PLAYER_PLAYING) {
             playing=-1;
@@ -860,7 +859,7 @@ void radio_view_refresh(radio_view_t *v)
     ui_text(v->screen,title,v->page==PAGE_DETAIL?88:24,17,420,&radio_font_28,UI_INK);
     if(v->page==PAGE_DETAIL) btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
 #ifdef RADIO_UI_LINUX
-    ui_text(v->screen,v->fm_real?"FM / WEB · ALTRO SIM.":"AUDIO SIMULATO",764,23,240,&radio_font_18,UI_MUTED);
+    ui_text(v->screen,v->fm_real?"FM / DAB / WEB":"AUDIO SIMULATO",764,23,240,&radio_font_18,UI_MUTED);
 #else
     ui_text(v->screen,"SIMULAZIONE PC",764,23,240,&radio_font_18,UI_MUTED);
 #endif
@@ -911,6 +910,11 @@ void radio_view_refresh(radio_view_t *v)
         if(v->fm_real && p->source==RADIO_FM) {
             if(p->status==PLAYER_PLAYING) status="In ascolto FM";
             else if(p->status==PLAYER_ERROR) status="Errore FM";
+        }
+        if(v->fm_real && p->source==RADIO_DAB) {
+            if(p->status==PLAYER_PLAYING) status="In ascolto DAB";
+            else if(p->status==PLAYER_ERROR) status="Errore DAB";
+            else if(p->status==PLAYER_STARTING) status="Sintonia DAB...";
         }
         if(v->cd.command && p->source==RADIO_CD) {
             if(v->cd_status.state==CD_PAUSED) status="Pausa CD";

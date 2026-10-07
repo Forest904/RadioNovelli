@@ -15,7 +15,8 @@ typedef struct {
     int search_direction;
     uint32_t query_since;
     bool query_wait;
-    bool muted,mixer_failed;
+    bool muted,mixer_failed,dab_mode;
+    unsigned dab_index;
     fm_rds_t rds;
     uint32_t rds_due;
     unsigned rds_stage,rds_before;
@@ -27,6 +28,7 @@ typedef struct {
 /* Initializes state only. No hardware access until sequence polling. */
 void fm_linux_init(fm_linux_t *fm);
 bool fm_linux_start(fm_linux_t *fm,unsigned frequency_khz);
+bool fm_linux_start_dab(fm_linux_t *fm,unsigned index);
 bool fm_linux_search(fm_linux_t *fm,unsigned frequency_khz,int direction);
 void fm_linux_stop(fm_linux_t *fm);
 void fm_linux_poll(fm_linux_t *fm,uint32_t now);
