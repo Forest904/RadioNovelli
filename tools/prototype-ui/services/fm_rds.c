@@ -30,7 +30,7 @@ bool fm_rds_observe(fm_rds_t *out,unsigned expected,unsigned before,
     if(!expected || before!=expected || after!=expected || !pi_before ||
        pi_before==0xffff || pi_before!=pi_after) return false;
     fm_rds_t result={0};
-    if(!decode(result.name,sizeof(result.name),name,name_size) ||
+    if(!decode(result.name,sizeof(result.name),name,name_size) || !result.name[0] ||
        !decode(result.text,sizeof(result.text),text,text_size)) return false;
     result.frequency=expected; result.pi=pi_before; result.valid=true;
     *out=result; return true;

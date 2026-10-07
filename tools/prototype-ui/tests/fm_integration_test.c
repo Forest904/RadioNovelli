@@ -14,6 +14,8 @@ static unsigned codec_count;
 static unsigned tuned=87900,search_count,search_result=98800;
 static int expected_direction;
 static bool searched,search_nak,search_hang,bad_mode;
+static bool rds_available,rds_nak,rds_change_ps;
+static unsigned rds_ps_reads;
 static uint32_t search_at;
 bool fm_codec_initialize(void)
 {
@@ -63,6 +65,7 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
         unsigned f=((unsigned)request->payload[1]<<24)|((unsigned)request->payload[2]<<16)|
                    ((unsigned)request->payload[3]<<8)|request->payload[4];
         CHECK(fm_frequency_valid(f)); tuned=f; searched=false; ++tune_count;
+        rds_ps_reads=0;
     }
     if(request->type==1 && request->message==3) {
         CHECK(request->length==1 && request->payload[0]==(expected_direction>0?1:0));
@@ -72,6 +75,8 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
     }
     if(request->type==1 && request->message==2) ++stop_count;
     if(request->type==1 && request->message==0x22) CHECK(request->payload[0]==2);
+    if(request->type==1 && request->message==0x2d && rds_nak)
+        u->transaction.status=T4B_NAK;
     return true;
 }
 void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
@@ -92,6 +97,21 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
     if(message==0x12) {
         unsigned khz=searched?search_result:tuned;
         for(unsigned i=0;i<4;++i) u->transaction.reply.payload[i]=(uint8_t)(khz>>(24-i*8));
+    }
+    if(rds_available && message==0x68) {
+        u->transaction.reply.length=2;
+        u->transaction.reply.payload[0]=0x52;
+        u->transaction.reply.payload[1]=0x01;
+    }
+    if(rds_available && message==0x2d) {
+        const uint8_t ps[]={0,'R',0,(uint8_t)(rds_change_ps && ++rds_ps_reads==2?'2':'1'),0,0};
+        u->transaction.reply.length=sizeof(ps);
+        memcpy(u->transaction.reply.payload,ps,sizeof(ps));
+    }
+    if(rds_available && message==0x2e) {
+        const uint8_t text[]={0,'R',0,'A',0,'I',0,0};
+        u->transaction.reply.length=sizeof(text);
+        memcpy(u->transaction.reply.payload,text,sizeof(text));
     }
 }
 int main(void)
@@ -185,6 +205,35 @@ int main(void)
         CHECK(!levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE] &&
               levels[BOARD_AMP_FAULT] && !levels[BOARD_TUNER_POWER]);
     }
-    puts("PASS FM integration: tune/verify, volume cap, release before Web, early stop, GPIO fault");
+    /* A complete repeated same-tune RDS observation may name the current
+     * playback; a PS NAK must keep FM playing and fall back to frequency. */
+    port=linux_audio_port(&adapter); player_init(&player,port);
+    rds_available=true; rds_nak=false;
+    CHECK(player_request(&player,RADIO_FM,fm_request(87600,0),0));
+    for(uint32_t now=0;now<50000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_PLAYING && adapter.fm.rds.valid &&
+          adapter.fm.rds.frequency==87600 && !strcmp(adapter.fm.rds.name,"R1") &&
+          !strcmp(adapter.fm.rds.text,"RAI"));
+    player_stop(&player,50000);
+    CHECK(!adapter.fm.rds.valid);
+    for(uint32_t now=50000;now<54000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER]);
+    port=linux_audio_port(&adapter); player_init(&player,port);
+    rds_change_ps=true;
+    CHECK(player_request(&player,RADIO_FM,fm_request(87600,0),0));
+    for(uint32_t now=0;now<50000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_PLAYING && !adapter.fm.rds.valid);
+    player_stop(&player,50000);
+    for(uint32_t now=50000;now<54000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER]);
+    port=linux_audio_port(&adapter); player_init(&player,port);
+    rds_change_ps=false; rds_nak=true;
+    CHECK(player_request(&player,RADIO_FM,fm_request(98700,0),0));
+    for(uint32_t now=0;now<50000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_PLAYING && !adapter.fm.rds.valid);
+    player_stop(&player,50000);
+    for(uint32_t now=50000;now<54000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER]);
+    puts("PASS FM integration: tune/verify, RDS valid/unstable/NAK, release before Web, early stop, GPIO fault");
     return 0;
 }

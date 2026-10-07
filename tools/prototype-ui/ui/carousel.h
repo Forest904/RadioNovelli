@@ -15,6 +15,7 @@ typedef struct {
 /* The caller owns state; collection metadata remains borrowed. */
 void carousel_create(carousel_t *carousel, lv_obj_t *parent,
                      const radio_collection_t *collection, unsigned focus,
-                     int playing, carousel_action_t action, void *context);
+                     int playing, const char *playing_name,
+                     carousel_action_t action, void *context);
 void carousel_focus(carousel_t *carousel, unsigned index);
 #endif

@@ -934,7 +934,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U09 | Pagina Radio con dati simulati | U03,U07 | Carosello, focus/ascolto distinti, metadati opzionali, selettore e DAB inerte |
 | U10 | FM reale: ascolto e volume | U05,U06,U07,U09 | Selezione avvia FM, RDS dove disponibile, volume/mute reali e stop con cleanup sicuro |
 | U11 | FM: sintonia manuale, ricerca e catalogo v1 | U10 | Chiuso live: slider e card, ricerca nei due versi, ascolto, scansione ordinata all'avvio, aggiornamento dalle Impostazioni e ripresa dopo Stop; timeout/errori provati sul PC senza alterare golden baseline |
-| U12 | FM: affinamenti del catalogo | U11 | Restano filtro del fruscio basato su misura affidabile e nomi stazione/RDS separati; il catalogo minimo e gia operativo in U11 v1 |
+| U12 | FM: affinamenti del catalogo | U11 | Chiusa per v1 nel perimetro provato: app e fallback RDS same-tune, update app-only e POR. Strength/stereo non separano qualita e fruscio: catalogo U11 preservato. Filtro e nome RDS valido UI restano gate live non dimostrati |
 | U13 | Impostazioni Wi-Fi reali | U05,U08 | Chiuso live per v1: ricerca e lista touch, connessione WPA2, IP/DNS, cleanup e POR; password errata/rete assente verificate solo nei test PC, salvataggio rinviato a U27 |
 | U14 | Catalogo Web preinstallato | U09 | Chiuso live per v1: Italia/Roma, scorrimento e pagine Italia, selezione senza audio, stati assente/vuoto/invalido sul pannello; duplicati e dati invalidi provati sul PC; nessun URL inserito dall'utente |
 | U15 | Riproduzione Web HTTP/HTTPS, MP3, AAC e HLS sugli speaker interni | U07,U13,U14 | Chiusa per il perimetro v1: varianti e controlli acustici confermati live, errori URL/TLS e perdita rete provati; limiti di ora, formati e sorgenti documentati sotto |
@@ -3161,6 +3161,131 @@ live; questo limite resta distinto dal risultato positivo sul dispositivo.
 Reti nascoste, enterprise, WPA3-only e captive portal non sono qualificati.
 Golden FM/audio e U11 restano invariati; filtro del fruscio e nomi/RDS UI
 restano raffinamenti futuri.
+
+### U12: qualita del catalogo e RDS same-tune
+
+**U12 chiusa per v1 nel perimetro dimostrato.** La decisione prevista in
+assenza di una misura discriminante e conservare il catalogo U11; il ramo
+RDS assente usa la frequenza. Filtro di qualita e nome RDS valido sulla UI
+non sono qualificati live, come specificato sotto.
+
+Ripresa sulla U27 r16, senza avviare U18-U30. Preflight COM8: CID
+`150100384753443452137c5b58e83400`, p10 settori `3272704`/`716800`,
+UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90`, layout `radio4g-u28a-v1`,
+app `9116a929b7951ea4fed2a0f26f09eca4022c895a01d6fe3f935c349460a74154`,
+initramfs `2f85d138ea5269db5e7a7a74f275902783c774b149cf8d3d14d9da322d3b1e7f`,
+p10 `ro`, GPIO sicuri e `tainted=0`. Recupero U-Boot via `bootcmd_rescue`,
+p6 rescue, baseline RAM/U24 e release versionate rimangono disponibili.
+La cattura e in `firmware/evidence/serial/u12-live/` (controllo finale
+in `post-por/`, entrambi con `MANIFEST.sha256` verificato); i diagnostici statici
+sono stati trasferiti con SHA-256 e lanciati da `/tmp`, con amplificatore
+spento e proprieta esclusiva della UART5. Stop della UI e cleanup T4B sono
+stati confermati prima di ogni sonda.
+
+Nello stesso boot, due passate hanno letto indice con `GetPlayIndex`, stato
+fermo/Playing, strength ogni secondo e stereo raw dopo sintonia esplicita.
+Nella tabella, gli intervalli sono i campioni assestati dei secondi 2-4;
+il primo secondo era spesso strength 0/stereo raw 3 anche per stazioni buone.
+Il giudizio e dell'utente sulla UI e resta distinto dalla sonda, che non
+accende lo speaker. `0` e `3` sono valori stereo raw T4B: non si attribuisce
+loro una qualita audio senza calibrazione.
+
+| MHz | Ascolto utente | Strength passata 1 / 2 | Stereo raw passata 1 / 2 |
+| ---: | --- | --- | --- |
+| 89,50 | buona, poco fruscio (U11) | 96 / 86-91 | 0 / 3 |
+| 90,50 | buona, poco fruscio (U11) | 92 / 46-56 | 3 / 3 |
+| 99,60 | 9/10 | 98 / 79-91 | 0 / 3 |
+| 101,90 | 10/10 | 99 / 99 | 0 / 0 |
+| 104,50 | 8-9/10 | 98 / 98 | 0 / 0 |
+| 106,10 | buona, poco fruscio (U11) | 98 / 97-98 | 0 / 0 |
+| 97,10 | 1/10, stazione riconoscibile | 0 / 0-1 | 3 / 3 |
+| 94,80 | 3/10, stazione riconoscibile | 63-66 / 61 | 3 / 3 |
+| 89,85 | 4/10, stazione riconoscibile | 0 / 0 | 3 / 3 |
+| 98,85 | 3/10, stazione riconoscibile | 8-11 / 4-8 | 3 / 3 |
+| 101,80 | 2/10, stazione riconoscibile | 20 / 21 | 3 / 3 |
+| 97,90 | 5/10, stazione riconoscibile | 62-63 / 77-78 | 3 / 3 |
+| 104,95 | 6/10, stazione riconoscibile | 10-11 / 2-5 | 3 / 3 |
+
+Il voto corrente 99,6 (9/10) differisce dal fruscio annotato in una
+sessione precedente: le condizioni RF e temporali non sono state isolate,
+quindi nessuno dei due giudizi diventa una regola per la frequenza. Dopo
+l'installazione U12 l'utente ha confermato 101,9 e 104,5 a 9/10 entrambe.
+
+La UI cercando da 98,8 arriva a **98,85 MHz**: la sonda diretta a 98,8
+misura un altro indice e non viene accoppiata al voto 3/10. La prima sonda
+aveva misurato 89,5, 90,5, 101,9, 104,5 e 106,1 in due passate; le
+frequenze sopra hanno altre due passate nella sonda mirata. La variabilita
+tra le sonde e reale nel log, senza prova della sua causa RF/temporale.
+90,5 buona e 94,8 scarsa si sovrappongono nello strength (46-92 contro
+61-66) con stereo raw 3; 99,6 buona cambia da 98/0 a 79-91/3. Non esiste
+quindi un discriminante ripetibile da questi due campi. Nessuna frequenza
+ascoltata e stata giudicata *solo fruscio*: manca anche il gruppo negativo
+richiesto per qualificare un filtro binario. **Il catalogo U11 resta
+completo, ordinato e senza soglia di qualita.** Il test discriminante piu
+semplice e acquisire audio T4B dalla stessa sintonia, con ascolto etichettato
+nello stesso boot, e confrontare caratteristiche audio su stazioni buone e
+frequenze di solo fruscio prima di fissare un criterio. La cattura PCM T4B
+riconoscibile non e ancora qualificata.
+
+RDS nella sonda: in tutte le 46 osservazioni delle due prove U12
+`rds_same_tune=0`; quando PI era disponibile, PS ha dato NAK `fa` (10
+richieste nella prima sonda, 8 nella seconda). A 87,6 MHz il PI era NAK
+nelle due passate attuali; non annulla la prova storica PI `0x5201`, PS
+`R1` e radiotext coerente. Il caso 98,7 con PI `0x5241`/PS NAK `fa`
+resta senza nome. Il manuale locale PRO2 espone `GetSignalStrength` con
+parametro `biterror` nella DLL, ma il frame UART `0x15` osservato qui ha
+un solo byte; nessuna misura BER FM addizionale e documentata per questo
+percorso live e non e stata inventata.
+
+La candidata applicativa U12 legge RDS **solo durante l'ascolto FM**:
+attende la sintonia confermata, confronta indice/PI prima e dopo, legge
+due volte PS e radiotext identici separati da 1 s, e pubblica il nome
+soltanto se le stringhe UTF-16 sono valide e PS non e vuoto. Cambio
+sintonia e Stop azzerano subito i metadati; la card attiva, la riga player
+e il radiotext usano soltanto la sintonia corrente e ripiegano sulla
+frequenza. Il tuner potrebbe comunque non esporre un indicatore esplicito
+di freschezza dei propri buffer RDS: nessun nome e promosso live finche
+non compare un'osservazione positiva coerente. Il catalogo non conserva
+nomi RDS tra gli ascolti.
+
+PC: 5/5 contratti FM passati (PI/indice, PS valido, instabile e NAK,
+cleanup) e navigazione simulata superata; build ARM statica riuscita.
+Artefatto, patch sorgente e ricetta di build sotto
+`firmware/ui-prototype/evidence-u12/` con `SHA256SUMS`; la candidata app
+stripped e `30e5f7bfd85684255856043632619fcb7f5838d08a76e7aad28c201fac9adb88`.
+La sonda non viene installata in p10. Update della **sola app** completato
+via COM8: `current` U12 con SHA-256 sopra, `previous` r16
+`9116a929b7951ea4fed2a0f26f09eca4022c895a01d6fe3f935c349460a74154`.
+Kernel `e5476c7bb34261ea1286e6dc144d155e40de0ac3e4d5a9dd97b50dc643e58d92`,
+DTB `196dcfd22012946839b132e701fdde6f23b36d3c5ee52ad56b73bcef81fa6547`
+e initramfs invariati. All'avvio U12, Home silenziosa e scansione ordinata
+di 66 candidati, senza inversioni, con
+`FM_SCAN_CLEANUP safe=1 complete=1 cancelled=0 failed=0 count=66`.
+Il conteggio diverso da U11 (76/79 in altri boot) non dimostra da solo un
+peggioramento, e il catalogo minimo non e stato filtrato. L'utente ha
+confermato catalogo, aggiornamento dalle Impostazioni, slider/card, ascolto
+101,9 e 104,5 (9/10), Stop, Home senza autoplay e frequenza al posto di un
+nome RDS assente. Il log ha confermato sintonia 101900/104500 e
+`FM_RDS_UNAVAILABLE` per PS NAK; nessun nome inventato o cache vista.
+La UI richiesta non espone pulsanti separati Cerca indietro/avanti, come
+confermato dall'utente. In questa release il log mostra sintonie dirette
+della selezione manuale ma nessun `FM_SEARCH`: il ramo di ricerca T4B
+avanti/indietro, pur collaudato in U11, non e stato riesercitato su U12.
+Stop ha lasciato amp/T4B/speaker sicuri, nessun `aplay`, p10 `ro` e
+`tainted=0`. `radio4g-app shutdown` ha prodotto `U24_SYNC_COMPLETE`, smontato
+p10 ed e uscito 0; l'utente ha quindi eseguito il POR. La cattura riporta
+`Reset cause: POR`, boot Linux automatico, p10 `ro`, app `current` U12 con
+SHA-256 riletto identico e `previous` r16. La UI ha emesso `autoplay=off`
+e una nuova scansione ordinata di 67 candidati, conclusa con
+`FM_SCAN_CLEANUP safe=1 complete=1 cancelled=0 failed=0 count=67`.
+Alla fine: amp, speaker e T4B spenti, nessun `aplay`, p10 `ro`, `tainted=0`.
+La differenza 66/67 tra i due boot e un'osservazione, non una misura di
+qualita. L'utente conferma visivamente Home silenziosa e catalogo popolato
+dopo il POR. Ha poi selezionato 92,0 MHz e premuto Stop: la cattura finale
+conferma T4B, amp e speaker spenti, nessun `aplay`, p10 `ro`, `tainted=0` e
+hash U12 ancora corretto. I gate live su RDS valido e su un criterio che separi stazioni
+ascoltabili dal solo fruscio restano aperti; la ricerca T4B nei due versi
+non e stata riesercitata sulla release U12.
 
 ### U11: sintonia, ricerca e catalogo FM chiusi per v1
 

@@ -12,6 +12,7 @@
 #include "platform/cd_audio.h"
 #include "platform/sd_audio.h"
 #include "platform/time_status.h"
+#include "services/fm_rds.h"
 typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
@@ -30,6 +31,8 @@ typedef struct {
     uint32_t rendered_revision, rendered_controls;
     bool dirty, password_tested;
     bool fm_real;
+    const fm_rds_t *fm_rds;
+    unsigned fm_rds_rendered;
     unsigned brightness, timeout_seconds;
     unsigned timezone;
     void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);

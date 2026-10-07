@@ -541,8 +541,10 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
                 if(v->catalog->sources[RADIO_FM].items[i].frequency_khz==p->fm_frequency)
                     { playing=(int)i; break; }
         }
+        const char *rds_name=source==RADIO_FM && playing>=0 && v->fm_rds &&
+            v->fm_rds->valid && v->fm_rds->frequency==p->fm_frequency?v->fm_rds->name:NULL;
         carousel_create(&v->carousel,body,&v->catalog->sources[source],v->focus[source],
-                        playing,carousel_action,v);
+                        playing,rds_name,carousel_action,v);
         if(source==RADIO_FM) {
             v->fm_slider_label=ui_text(body,"",8,278,960,&radio_font_21,UI_INK);
             lv_label_set_text_fmt(v->fm_slider_label,"%u,%02u MHz",v->fm_draft/1000,(v->fm_draft%1000)/10);
@@ -552,7 +554,13 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             lv_obj_add_event_cb(slider,fm_slider_event,LV_EVENT_RELEASED,v);
             bool busy=p->status==PLAYER_STARTING || p->status==PLAYER_STOPPING || p->status==PLAYER_FAULT;
             if(busy) lv_obj_add_state(slider,LV_STATE_DISABLED);
-            if(v->fm_real && v->scan_running)
+            if(v->fm_rds && v->fm_rds->valid && p->status==PLAYER_PLAYING &&
+               p->source==RADIO_FM && v->fm_rds->frequency==p->fm_frequency && v->fm_rds->text[0]) {
+                lv_obj_t *text=ui_text(body,v->fm_rds->text,400,278,576,&radio_font_18,UI_MUTED);
+                lv_label_set_long_mode(text,LV_LABEL_LONG_SCROLL_CIRCULAR);
+                lv_obj_set_height(text,26);
+            }
+            else if(v->fm_real && v->scan_running)
                 ui_text(body,"Catalogo FM in aggiornamento",400,278,576,&radio_font_18,UI_MUTED);
         } else ui_text(body,"Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
         return;
@@ -881,6 +889,8 @@ void radio_view_refresh(radio_view_t *v)
             if(!khz) (void)fm_request_decode(p->item,&khz,&direction);
             snprintf(frequency,sizeof(frequency),"%u,%02u MHz",khz/1000,(khz%1000)/10);
             name=frequency;
+            if(p->status==PLAYER_PLAYING && v->fm_rds && v->fm_rds->valid &&
+               v->fm_rds->frequency==khz) name=v->fm_rds->name;
         }
         const char *status=player_status_text(p);
         if(v->web_real && p->source==RADIO_WEB) {

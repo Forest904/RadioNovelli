@@ -92,12 +92,22 @@ static bool sample_rds(unsigned frequency)
 }
 int main(int argc,char **argv)
 {
-    char *end; unsigned long frequency,count;
-    if(argc!=3) return 2;
-    frequency=strtoul(argv[1],&end,10);
-    if(!argv[1][0] || *end || frequency<87600 || frequency>107900) return 2;
-    count=strtoul(argv[2],&end,10);
-    if(!argv[2][0] || *end || count<1 || count>12) return 2;
+    char *end; unsigned long frequency=0,count=0;
+    bool u12=argc==2 && (!strcmp(argv[1],"--u12") || !strcmp(argv[1],"--u12-focus"));
+    static const unsigned u12_frequencies[]={89500,98800,90500,99600,101900,104950,104500,106100,87600,98700};
+    static const unsigned focus_frequencies[]={97100,97900,94800,89850,98850,101800,
+        89500,90500,99600,101900,104950,104500,106100};
+    bool focus=u12 && !strcmp(argv[1],"--u12-focus");
+    const unsigned *frequencies=focus?focus_frequencies:u12_frequencies;
+    size_t frequency_count=focus?sizeof(focus_frequencies)/sizeof(*focus_frequencies):
+                                 sizeof(u12_frequencies)/sizeof(*u12_frequencies);
+    if(!u12) {
+        if(argc!=3) return 2;
+        frequency=strtoul(argv[1],&end,10);
+        if(!argv[1][0] || *end || frequency<87600 || frequency>107900) return 2;
+        count=strtoul(argv[2],&end,10);
+        if(!argv[2][0] || *end || count<1 || count>12) return 2;
+    }
     setvbuf(stdout,NULL,_IOLBF,0);
     signal(SIGINT,signal_stop); signal(SIGTERM,signal_stop); signal(SIGHUP,signal_stop);
     unsigned observed;
@@ -116,15 +126,21 @@ int main(int argc,char **argv)
     delay(1000);
     if(!ack(0,0,NULL,0) || !command(0,2,NULL,0,0,2,4,4) || value()!=0x0000080a) goto cleanup;
     if(!ack(1,0x22,&volume,1)) goto cleanup;
-    uint8_t tune[]={1,(uint8_t)(frequency>>24),(uint8_t)(frequency>>16),(uint8_t)(frequency>>8),(uint8_t)frequency};
-    if(!ack(1,0,tune,sizeof(tune))) goto cleanup;
-    for(unsigned n=0;n<count && !interrupted;++n) {
-        if(n && !ack(1,3,&forward,1)) goto cleanup;
+    unsigned total=u12?(unsigned)(2*frequency_count):(unsigned)count;
+    for(unsigned n=0;n<total && !interrupted;++n) {
+        if(u12 || !n) {
+            unsigned selected=u12?frequencies[n%frequency_count]:(unsigned)frequency;
+            uint8_t tune[]={1,(uint8_t)(selected>>24),(uint8_t)(selected>>16),(uint8_t)(selected>>8),(uint8_t)selected};
+            if(!ack(1,0,tune,sizeof(tune))) goto cleanup;
+        } else if(!ack(1,3,&forward,1)) goto cleanup;
         if(!settled() || !query(0x11,1,1) || value()!=1 || !query(0x12,4,4)) goto cleanup;
         unsigned actual=value();
-        printf("SURVEY_CANDIDATE number=%u frequency=%u audio=unverified\n",n,actual);
+        printf("SURVEY_CANDIDATE number=%u pass=%u requested=%u frequency=%u audio=unverified\n",
+               n,u12?1+n/frequency_count:1,
+               u12?frequencies[n%frequency_count]:(unsigned)frequency,actual);
+        if(u12 && actual!=frequencies[n%frequency_count]) goto cleanup;
         /* Historical settle capture changed materially several seconds after Play. */
-        for(unsigned second=0;second<8 && !interrupted;++second) {
+        for(unsigned second=0;second<(u12?4u:8u) && !interrupted;++second) {
             delay(1000);
             if(!query(0x10,1,3) || uart.transaction.reply.payload[0]!=0 ||
                !query(0x15,1,1)) goto cleanup;

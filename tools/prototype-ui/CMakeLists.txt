@@ -92,7 +92,7 @@ if(RADIO_UI_LINUX)
   add_library(radio_fm_linux
     platform/linux_audio.c platform/fm_linux.c platform/fm_scan.c platform/fm_board.c
     platform/board_port.c platform/fm_mixer.c platform/fm_codec.c platform/t4b_uart.c
-    services/fm_sequence.c services/t4b_transaction.c services/t4b_frame.c)
+    services/fm_sequence.c services/t4b_transaction.c services/t4b_frame.c services/fm_rds.c)
   target_include_directories(radio_fm_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE "${RADIO_TINYALSA_ROOT}/include")
   target_link_libraries(radio_fm_linux PUBLIC radio_mock "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a" pthread)
@@ -208,7 +208,7 @@ target_compile_options(fm-rds-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_test(NAME fm-rds-contract COMMAND fm-rds-test)
 add_executable(fm-integration-test tests/fm_integration_test.c
   platform/linux_audio.c platform/fm_linux.c platform/fm_scan.c platform/fm_board.c
-  services/fm_sequence.c services/mock_audio.c services/mock_catalog.c core/player.c)
+  services/fm_sequence.c services/fm_rds.c services/mock_audio.c services/mock_catalog.c core/player.c)
 target_include_directories(fm-integration-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(fm-integration-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(fm-integration-test PRIVATE pthread)

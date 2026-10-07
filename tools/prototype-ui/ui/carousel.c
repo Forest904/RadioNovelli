@@ -37,7 +37,8 @@ void carousel_focus(carousel_t *c,unsigned index)
     c->positioning=false;
 }
 void carousel_create(carousel_t *c,lv_obj_t *parent,const radio_collection_t *collection,
-                     unsigned focus,int playing,carousel_action_t action,void *context)
+                     unsigned focus,int playing,const char *playing_name,
+                     carousel_action_t action,void *context)
 {
     *c=(carousel_t){.collection=collection,.rendered_count=collection->count,
                     .action=action,.context=context};
@@ -52,7 +53,8 @@ void carousel_create(carousel_t *c,lv_obj_t *parent,const radio_collection_t *co
         lv_obj_t *card=ui_button(c->track,"",SIDE+(int)i*CARD_STEP,8,CARD_WIDTH,180,
                                  i==focus,NULL,0);
         lv_obj_clean(card);
-        lv_obj_t *title=ui_text(card,item->title?item->title:"Stazione",16,22,280,
+        const char *name=(int)i==playing && playing_name?playing_name:item->title;
+        lv_obj_t *title=ui_text(card,name?name:"Stazione",16,22,280,
                                 &radio_font_21,UI_INK);
         lv_label_set_long_mode(title,LV_LABEL_LONG_SCROLL_CIRCULAR);
         lv_obj_set_height(title,30);

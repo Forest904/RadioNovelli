@@ -18,6 +18,8 @@ int main(void)
     CHECK(!fm_rds_observe(&r,87600,87600,87600,1,1,name,sizeof(name)-1,text,sizeof(text)));
     const uint8_t bad[]={0xd8,0,0,0};
     CHECK(!fm_rds_observe(&r,87600,87600,87600,1,1,bad,sizeof(bad),text,sizeof(text)));
+    const uint8_t empty[]={0,0};
+    CHECK(!fm_rds_observe(&r,87600,87600,87600,1,1,empty,sizeof(empty),text,sizeof(text)));
     const uint8_t utf[]={0,0xe8,0x20,0xac,0,0};
     CHECK(fm_rds_observe(&r,87600,87600,87600,1,1,utf,sizeof(utf),text,sizeof(text)));
     CHECK(!strcmp(r.name,"\xc3\xa8\xe2\x82\xac"));

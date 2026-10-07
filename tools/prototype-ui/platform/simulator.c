@@ -165,14 +165,14 @@ static int self_test(simulator_t *s, const char *directory)
     lv_obj_set_style_pad_all(catalog_host,0,0);
     carousel_t catalog_probe;
     const radio_collection_t empty={NULL,0};
-    carousel_create(&catalog_probe,catalog_host,&empty,0,-1,NULL,NULL);
+    carousel_create(&catalog_probe,catalog_host,&empty,0,-1,NULL,NULL,NULL);
     carousel_focus(&catalog_probe,99);
     CHECK(catalog_probe.focus==0);
     lv_obj_clean(catalog_host);
     radio_item_t many[80];
     for(unsigned i=0;i<80;++i) many[i]=(radio_item_t){.title="Una stazione con un nome particolarmente lungo da leggere per intero"};
     radio_collection_t long_catalog={many,80};
-    carousel_create(&catalog_probe,catalog_host,&long_catalog,79,-1,NULL,NULL);
+    carousel_create(&catalog_probe,catalog_host,&long_catalog,79,-1,NULL,NULL,NULL);
     lv_obj_update_layout(catalog_host);
     CHECK(catalog_probe.focus==79);
     CHECK(labels_fit(catalog_probe.track));
@@ -185,7 +185,7 @@ static int self_test(simulator_t *s, const char *directory)
      * Scroll callbacks must use the number of cards actually rendered. */
     lv_obj_clean(catalog_host);
     long_catalog.count=30;
-    carousel_create(&catalog_probe,catalog_host,&long_catalog,0,-1,NULL,NULL);
+    carousel_create(&catalog_probe,catalog_host,&long_catalog,0,-1,NULL,NULL,NULL);
     long_catalog.count=31;
     lv_obj_scroll_to_x(catalog_probe.track,29*332,LV_ANIM_OFF);
     lv_obj_send_event(catalog_probe.track,LV_EVENT_SCROLL_END,NULL);

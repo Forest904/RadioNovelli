@@ -3,6 +3,7 @@
 #include "platform/fm_board.h"
 #include "platform/fm_mixer.h"
 #include "platform/t4b_uart.h"
+#include "services/fm_rds.h"
 typedef struct {
     fm_sequence_t sequence;
     fm_board_t board;
@@ -15,6 +16,13 @@ typedef struct {
     uint32_t query_since;
     bool query_wait;
     bool muted,mixer_failed;
+    fm_rds_t rds;
+    uint32_t rds_due;
+    unsigned rds_stage,rds_before;
+    uint16_t rds_pi,rds_pi_after;
+    uint8_t rds_name[96],rds_text[384];
+    size_t rds_name_size,rds_text_size;
+    bool rds_started,rds_pending;
 } fm_linux_t;
 /* Initializes state only. No hardware access until sequence polling. */
 void fm_linux_init(fm_linux_t *fm);

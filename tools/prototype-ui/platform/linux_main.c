@@ -229,7 +229,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U27 persistent preferences and reconnect candidate (U25 audio base)");
+        puts("Radio4G U12 FM RDS same-tune candidate (U27 r16 base)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -318,6 +318,7 @@ int main(int argc, char **argv)
     if(probing) touch_probe_init(&probe,probe_report);
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
+        if(fm_real) view.fm_rds=&real_audio.fm.rds;
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
             view.timezone=preferences.timezone;
@@ -478,6 +479,10 @@ int main(int argc, char **argv)
             } else preferences_changed_at=0;
         }
         controls_tick(&controls,tick());
+        if(!probing && view.fm_rds) {
+            unsigned shown=view.fm_rds->valid?view.fm_rds->frequency:0;
+            if(shown!=view.fm_rds_rendered) { view.fm_rds_rendered=shown; view.dirty=true; }
+        }
         if(!probing) radio_view_refresh(&view);
         if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
            tick()-shutdown_notice_at>=2000) {
