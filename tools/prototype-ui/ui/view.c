@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
+enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUME,
        STOP, WAKE, EDIT_PASSWORD, FM_DOWN, FM_UP, FM_PLAY, FM_SEEK_DOWN, FM_SEEK_UP,
        FM_RESCAN,
        TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
@@ -18,7 +18,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING,
        SD_ROW_BASE,
        BT_SEARCH=SD_ROW_BASE+SD_MAX_FILES, BT_ASSOCIATE, BT_LINK, BT_UNLINK,
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
-       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK };
+       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -103,7 +103,8 @@ static void on_action(lv_event_t *event)
            v->wifi->networks[index].supported) {
             v->wifi_selected=v->wifi->networks[index];
             char title[96]; snprintf(title,sizeof(title),"Password Wi-Fi: %s",v->wifi_selected.ssid);
-            ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
+            if(!v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,NULL))
+                ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
         }
     } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
@@ -172,7 +173,11 @@ static void on_action(lv_event_t *event)
                 v->web_scroll[v->web_roma]=0; v->web_list=NULL;
             }
             break;
-        case GO_HOME: v->page=PAGE_HOME; break;
+        case GO_HOME: v->page=PAGE_HOME; v->resume_available=false; break;
+        case GO_RESUME:
+            if(v->resume_available && v->resume_page>PAGE_HOME && v->resume_page<=PAGE_DETAIL)
+                { v->page=v->resume_page; v->resume_available=false; }
+            break;
         case GO_RADIO: v->page=PAGE_RADIO; break;
         case GO_MUSIC: v->page=PAGE_MUSIC;
             if(v->music_tab==RADIO_SD && v->sd_catalog && v->sd_status.state==SD_IDLE) sd_catalog_scan(v->sd_catalog);
@@ -185,8 +190,13 @@ static void on_action(lv_event_t *event)
                 v->timeout_seconds==120?300:30;
             if(v->display_change) v->display_change(v->display_context,v->brightness,v->timeout_seconds);
             break;
+        case TIME_ZONE_NEXT:
+            v->timezone=v->timezone?0:1;
+            time_set_timezone(v->timezone);
+            if(v->time_read) v->time_status=v->time_read(v->time_context);
+            break;
         case TIME_EDIT:
-            ui_form_open(&v->form,FORM_DATETIME,"Ora italiana: AAAA-MM-GG HH:MM",time_result,v);
+            ui_form_open(&v->form,FORM_DATETIME,v->timezone?"Ora UTC: AAAA-MM-GG HH:MM":"Ora italiana: AAAA-MM-GG HH:MM",time_result,v);
             break;
         case TIME_REFRESH:
             if(v->time_read) v->time_status=v->time_read(v->time_context);
@@ -280,7 +290,7 @@ static void sd_fill(radio_view_t *v)
     }
 }
 static void sd_scroll_event(lv_event_t *event) { sd_fill(lv_event_get_user_data(event)); }
-static void home(lv_obj_t *body)
+static void home(lv_obj_t *body,radio_view_t *v)
 {
     ui_text(body,"Scegli una sorgente",0,0,900,&radio_font_28,UI_INK);
     ui_text(body,"Tocca per esplorare",0,42,900,&radio_font_21,UI_MUTED);
@@ -302,6 +312,7 @@ static void home(lv_obj_t *body)
         }
     }
     ui_text(body,"Aprire una sorgente non avvia la riproduzione.",0,334,976,&radio_font_18,UI_MUTED);
+    if(v->resume_available) btn(body,"Riprendi ultima pagina (senza audio)",0,378,530,52,false,GO_RESUME);
 }
 static void carousel_action(void *context,unsigned index,bool activate)
 {
@@ -657,30 +668,30 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             btn(body,timeout,0,184,976,52,false,DISPLAY_TIMEOUT_NEXT);
             ui_text(body,"Quattro livelli visibili. Al minimo la luce resta accesa; timeout senza stop audio.",
                 0,254,976,&radio_font_18,UI_MUTED);
-            ui_text(body,"Valori per questa sessione; preferenze permanenti in U27.",
+            ui_text(body,"Valori salvati su eMMC dopo la modifica.",
                 0,294,976,&radio_font_18,UI_MUTED);
             return;
         }
         if(v->detail==1 && v->time_read) {
             char line[200];
-            snprintf(line,sizeof(line),"Italia: %s\nLinux: %s",v->time_status.local,v->time_status.os);
+            snprintf(line,sizeof(line),"%s: %s\nLinux: %s",v->timezone?"UTC":"Italia",v->time_status.local,v->time_status.os);
             ui_text(body,line,0,50,976,&radio_font_18,UI_INK);
             snprintf(line,sizeof(line),"RTC (UTC): %s",v->time_status.rtc);
             ui_text(body,line,0,116,976,&radio_font_18,UI_INK);
             snprintf(line,sizeof(line),"Origine: %s",v->time_status.source);
             ui_text(body,line,0,154,976,&radio_font_18,UI_INK);
             ui_text(body,v->time_status.validity,0,190,976,&radio_font_18,UI_INK);
-            btn(body,"Imposta ora italiana",0,224,470,52,false,TIME_EDIT);
+            btn(body,v->timezone?"Imposta ora UTC":"Imposta ora italiana",0,224,470,52,false,TIME_EDIT);
             btn(body,"Rileggi",490,224,230,52,false,TIME_REFRESH);
             btn(body,"Confermo ora verificata",0,282,470,52,false,TIME_ATTEST);
             btn(body,"Aggiorna ora da Internet",490,282,470,52,false,TIME_NETWORK);
             ui_text(body,v->time_status.error[0]?v->time_status.error:
                 "Conferma solo dopo confronto con una fonte esterna affidabile.",0,342,976,&radio_font_18,UI_MUTED);
+            btn(body,v->timezone?"Fuso orario: UTC":"Fuso orario: Italia",0,394,470,52,false,TIME_ZONE_NEXT);
             return;
         }
         if(v->detail==5 && v->time_read) {
             char line[240];
-            ui_text(body,"Diagnostica passiva",0,0,976,&radio_font_28,UI_INK);
             snprintf(line,sizeof(line),"Ora: %s | %s",v->time_status.source,v->time_status.validity);
             ui_text(body,line,0,50,976,&radio_font_18,UI_INK);
             snprintf(line,sizeof(line),"Player: %s / %s / %s",player_status_text(v->player),
@@ -846,7 +857,7 @@ void radio_view_refresh(radio_view_t *v)
     ui_text(v->screen,"SIMULAZIONE PC",764,23,240,&radio_font_18,UI_MUTED);
 #endif
     lv_obj_t *body=ui_panel(v->screen,24,80,976,368,UI_PAPER);
-    if(v->page==PAGE_HOME) home(body);
+    if(v->page==PAGE_HOME) home(body,v);
     else if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) source_page(v,body);
     else settings(v,body);
     if(v->wifi_list) lv_obj_scroll_to_y(v->wifi_list,wifi_scroll,LV_ANIM_OFF);

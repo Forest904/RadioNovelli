@@ -11,5 +11,6 @@ int main(void)
     char *missing[]={"/nonexistent/radio4g",0};
     assert(bounded_command(1,ok)==0); assert(bounded_command(1,bad)==7);
     assert(bounded_command(1,missing)==127); assert(bounded_command(0,ok)==2);
+    assert(bounded_command(15,ok)==0); assert(bounded_command(21,ok)==2);
     double start=now(); assert(bounded_command(1,hung)==124); assert(now()-start<2.5);
 }

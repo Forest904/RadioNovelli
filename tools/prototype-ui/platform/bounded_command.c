@@ -13,7 +13,7 @@ static unsigned long long milliseconds(void)
 { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (unsigned long long)t.tv_sec*1000+t.tv_nsec/1000000; }
 int bounded_command(unsigned seconds,char *const argv[])
 {
-    if(!seconds || seconds>10 || !argv || !argv[0]) return 2;
+    if(!seconds || seconds>20 || !argv || !argv[0]) return 2;
     cancelled=0;
     struct sigaction action={0},old_term,old_int;
     action.sa_handler=interrupt; sigemptyset(&action.sa_mask);

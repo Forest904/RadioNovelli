@@ -69,6 +69,12 @@ class Adapter(dbus.service.Object):
         m.removed = True
 
 class Device(dbus.service.Object):
+    @dbus.service.method('org.freedesktop.DBus.Properties', in_signature='ssv')
+    def Set(self, interface, prop, value):
+        assert interface == 'org.bluez.Device1' and prop == 'Trusted' and bool(value)
+        assert m.paired
+        m.trusted = True
+
     @dbus.service.method('org.bluez.Device1')
     def DelayNextPair(self): m.delay_pair = True
 
@@ -151,7 +157,7 @@ with tempfile.TemporaryDirectory(prefix='radio4g-bt-test-') as tmp:
         GLib.timeout_add_seconds(12, lambda: (probe.kill(), loop.quit(), False)[-1])
         loop.run()
         assert probe.wait(timeout=2) == 0 and not errors, errors
-        assert m.agent_checks == 3 and m.removed and not m.discovering and not m.delay_pair
+        assert m.agent_checks == 3 and m.trusted and m.removed and not m.discovering and not m.delay_pair
         bus.close()
     finally:
         daemon.terminate(); daemon.wait(timeout=3)

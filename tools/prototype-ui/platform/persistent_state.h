@@ -1,0 +1,30 @@
+#ifndef RADIO_PERSISTENT_STATE_H
+#define RADIO_PERSISTENT_STATE_H
+#include <stdbool.h>
+#include <stdint.h>
+
+/* U27 v1 stores fixed width values. No pointers or native struct layout on disk. */
+typedef struct {
+    unsigned volume, brightness, timeout_seconds, timezone;
+    unsigned last_fm_khz, page, radio_tab, music_tab, focus_fm;
+} radio_preferences_t;
+typedef struct {
+    char ssid_hex[65];
+    char password[64];
+} radio_wifi_network_t;
+typedef struct {
+    uint32_t count, preferred;
+    radio_wifi_network_t networks[8];
+} radio_wifi_secret_t;
+void radio_preferences_default(radio_preferences_t *value);
+bool radio_preferences_load(const char *directory, radio_preferences_t *value);
+bool radio_preferences_save(const char *directory, const radio_preferences_t *value);
+bool radio_wifi_secret_load(const char *directory, radio_wifi_secret_t *value);
+bool radio_wifi_secret_save(const char *directory, const radio_wifi_secret_t *value);
+bool radio_wifi_secret_forget(const char *directory);
+bool radio_wifi_secret_put(radio_wifi_secret_t *value,const char *hex,const char *password);
+bool radio_wifi_secret_remove(radio_wifi_secret_t *value,const char *hex);
+/* Production commits are limited to the identified p10 and return it to ro. */
+bool radio_persist_begin(void);
+bool radio_persist_end(void);
+#endif

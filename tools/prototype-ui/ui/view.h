@@ -21,6 +21,8 @@ typedef struct {
     const radio_catalog_t *catalog;
     lv_obj_t *screen;
     ui_page_t page;
+    ui_page_t resume_page;
+    bool resume_available;
     radio_source_t radio_tab, music_tab;
     unsigned detail, settings_focus, focus[RADIO_SOURCE_COUNT];
     unsigned fm_draft;
@@ -29,6 +31,7 @@ typedef struct {
     bool dirty, password_tested;
     bool fm_real;
     unsigned brightness, timeout_seconds;
+    unsigned timezone;
     void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
     void *display_context;
     time_status_t (*time_read)(void *context);

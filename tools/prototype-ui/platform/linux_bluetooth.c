@@ -1,8 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include "platform/linux_bluetooth.h"
+#include "platform/persistent_state.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #define ADAPTER "/org/bluez/hci0"
 #define AGENT "/org/radio4g/PairingAgent"
 static uint64_t clock_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000; }
@@ -37,6 +40,23 @@ static bool successful(DBusMessage *r,const char *method)
         (!strcmp(method,"Disconnect") && (!strcmp(error,"org.bluez.Error.NotConnected") || !strcmp(error,"org.freedesktop.DBus.Error.UnknownObject"))))) ok=true;
     if(!ok) fprintf(stderr,"BT_DBUS method=%s error=%s\n",method,error?error:"invalid reply");
     dbus_message_unref(r); return ok;
+}
+static bool trust_paired(linux_bluetooth_t *l,const char *path,atomic_bool *cancel)
+{
+    DBusMessage *m=message(l->owner,path,"org.freedesktop.DBus.Properties","Set");
+    if(!m) return false;
+    const char *interface="org.bluez.Device1",*property="Trusted";
+    dbus_bool_t trusted=TRUE;
+    DBusMessageIter args,value;
+    dbus_message_iter_init_append(m,&args);
+    if(!dbus_message_iter_append_basic(&args,DBUS_TYPE_STRING,&interface) ||
+       !dbus_message_iter_append_basic(&args,DBUS_TYPE_STRING,&property) ||
+       !dbus_message_iter_open_container(&args,DBUS_TYPE_VARIANT,DBUS_TYPE_BOOLEAN_AS_STRING,&value) ||
+       !dbus_message_iter_append_basic(&value,DBUS_TYPE_BOOLEAN,&trusted) ||
+       !dbus_message_iter_close_container(&args,&value)) {
+        dbus_message_unref(m); return false;
+    }
+    return successful(exchange(l,m,3000,cancel),"SetTrusted");
 }
 static DBusHandlerResult agent(DBusConnection *bus,DBusMessage *m,void *context)
 {
@@ -221,6 +241,27 @@ static bool command(void *context,const char *path,const char *method,unsigned t
         l->pairing_pending=!reply || (error && (!strcmp(error,DBUS_ERROR_NO_REPLY) || !strcmp(error,DBUS_ERROR_DISCONNECTED)));
     }
     bool ok=successful(reply,method);
+    if(ok && !strcmp(method,"Pair")) ok=trust_paired(l,path,cancel);
+    if(ok && (!strcmp(method,"Pair") || !strcmp(method,"RemoveDevice") || !strcmp(method,"ConnectProfile")) &&
+       access("/persist/radio4g-layout",R_OK)==0) {
+        const char *id=strstr(path,"/dev_");
+        char address[18]={0};
+        if(id && strlen(id+5)==17) {
+            for(unsigned i=0;i<17;++i) address[i]=id[5+i]=='_'?':':id[5+i];
+            if(radio_persist_begin()) {
+                pid_t child=fork(); int status=0;
+                if(child==0) {
+                    execl("/usr/bin/radio4g-data","radio4g-data","save",address,
+                          !strcmp(method,"RemoveDevice")?"remove":"select",(char *)NULL);
+                    _exit(127);
+                }
+                bool stored=child>0 && waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0;
+                if(!radio_persist_end()) stored=false;
+                printf("U27_BOND_SAVE committed=%u\n",stored);
+                if(!stored) ok=false;
+            } else ok=false;
+        } else ok=false;
+    }
     if(!strcmp(method,"CancelPairing") && ok) l->pairing_pending=false;
     l->pairing=false; l->selected[0]=0; return ok;
 }

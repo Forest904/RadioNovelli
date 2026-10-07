@@ -949,7 +949,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U24 | Arresto ordinato | U23 | Pressione lunga chiude player/servizi e storage in sicurezza; comportamento elettrico osservato e documentato |
 | U25 | Data/ora e diagnostica | U05,U07 | Modifica manuale e lettura ora, indicazione attendibilita, stati/errori reali; nessuna prova invasiva automatica |
 | U26 | Identificazione storage e recupero | U01 | Partizione app e limiti identificati, bootloader preservato, configurazione di avvio registrata e rescue disponibile; nessun backup richiesto del contenuto app da sovrascrivere |
-| U27 | Persistenza delle preferenze | U26,U13,U14,U21,U23 | Salvataggi robusti e rilettura dopo riavvio, credenziali protette, configurazione assente/corrotta gestita; boot ancora possibile in RAM |
+| U27 | Persistenza delle preferenze | U26,U13,U14,U21,U23 | Installata su p10 con POR e rilettura live di preferenze, Wi-Fi e bond; Home silenziosa, dati privati e scritture atomiche. Gate ancora aperto per autoconnect Wi-Fi intermittente, fuso non default e casi di errore; boot RAM ancora possibile |
 | U28a | Sistema di sviluppo su eMMC e app aggiornabile separatamente | U26,U05,U06,U07,U09 | Kernel/initramfs/DTB e userspace coerenti, periferiche validate preservate, boot automatico Linux/UI da eMMC ripetuto, aggiornamento seriale e ripristino app persistenti, recupero e arresto da shell verificati |
 | U28b | Avvio e arresto del prodotto integrato | U28a,U24,U27 | Home silenziosa con preferenze persistenti, servizi integrati e arresto UI sicuro; recupero praticabile |
 | U29 | Integrazione completa v1 | U12,U15,U17,U20,U22,U25,U28b | Matrice funzioni/uscite provata, cambi sorgente e uso contemporaneo rete/audio senza regressioni; indisponibili nascosti salvo DAB |
@@ -960,6 +960,211 @@ separata in U28a (ambiente di sviluppo) e U28b (prodotto integrato), senza
 rinumerare i gate storici. U27 resta dedicata ai dati applicativi: installare
 il sistema non dimostra la persistenza di preferenze, reti o bond.
 Non modificare le baseline RAM congelate per aggiungervi mount.
+
+### U27: persistenza preferenze, reti e bond — installata, gate Wi-Fi aperto
+
+Scelte dell'utente: riconnettere automaticamente Wi-Fi e Bluetooth all'accensione;
+salvare volume, luminosita, timeout, fuso orario, ultima stazione e posizione
+UI; proteggere le password Wi-Fi con accesso locale limitato. La Home resta
+silenziosa, senza autoplay, anche se entrambe le connessioni riescono. Per
+"posizione UI" si salva la pagina/focus selezionati, ma al POR si mostra Home;
+il ripristino della posizione avviene solo su richiesta dell'utente, per non
+riaprire un player o avviare audio implicitamente.
+
+Preflight iniziale: Git pulito a `5a7d50c`; la cattura COM8 U27
+`firmware/evidence/serial/u27-preflight/` ha riconfermato app `current`,
+`previous`, CID `150100384753443452137c5b58e83400`, p10 start `3272704`,
+size `716800`, UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90`, layout
+`radio4g-u28a-v1`, mount `ro`, GPIO sicuri e `tainted=0`. L'ultima cattura U25
+`firmware/evidence/serial/u25-title-fix/` registra app `current`
+`4a6ecd783401115c0d973d6f49948216fcbf3ac8e56f1d353c1628c5c02ee5aa`,
+`previous` `2eb57d429bbe7aae46b41967deb17f3f60c3e2587655e13e702c92ca350b4e4b`,
+p10 `/dev/mmcblk2p10` ext4 `ro`, `tainted=0`, GPIO amplificatore sicuri,
+`UI_READY ... autoplay=off`. p10 e l'unico target scrivibile; conservare bootloader, p6 rescue e
+altre partizioni. Il vecchio ambiente U-Boot e in
+`firmware/evidence/serial/u26-u28a-emmc-connected/uboot-environment-before.txt`;
+`bootcmd_rescue` avvia p6 e il recupero manuale e
+`setenv bootcmd 'run bootcmd_rescue'; saveenv`. Conservare anche la via YMODEM
+RAM e gli artefatti U28a archiviati. Il nuovo percorso di boot richiedera
+solo `radio4g_path`; la prova corrente lo imposta in RAM, senza `saveenv`.
+
+**Formato e proprieta implementati.** La candidata crea in p10
+`/radio4g-data/v1/`, fuori da `/app/releases/`, directory `0700` e file
+`0600` root. `preferences.v1` e un record binario a campi a 32 bit little
+endian con magic/versione, lunghezza e checksum, che contiene volume,
+luminosita, timeout, fuso (Italia o UTC), ultima frequenza FM e posizione UI.
+`wifi.v1` e separato e contiene fino a otto reti WPA2 (SSID esadecimale,
+password, indice preferito) con gli stessi controlli; nessuna password e
+stampata nei log. La protezione scelta e l'accesso locale limitato, non la
+cifratura contro chi possiede accesso root o eMMC fisica. BlueZ continua a
+scrivere in `/var/lib/bluetooth` nella RAM: `radio4g-data` ne salva un tar
+privato nella p10 in due slot con hash SHA-256 e puntatore commutato con
+rename, e lo ripristina prima di `bluetoothd`. La p10 non rimane `rw` per
+la vita del servizio. Formati futuri devono mantenere un lettore v1 o
+operare in sola lettura sulle versioni ignote; U25 rollback ignora questi dati.
+
+**Scrittura e lettura implementate.** Un mutex e un lock file serializzano
+le modifiche. I record usano file temporaneo nella stessa directory,
+`fsync` del file, `rename` e `fsync` della directory. Le preferenze conservano
+la generazione precedente valida; il Wi-Fi non la conserva, per evitare che
+una rete dimenticata riemerga da una copia vecchia. I dati assenti/corrotti
+portano a default sicuri e il record corrotto non viene sovrascritto. La UI
+salva le preferenze dopo 2 s senza variazioni e alla chiusura; una rete dopo
+WPA2, IP e DNS validi; Dimentica salva la lista aggiornata. Pair, Connect e
+RemoveDevice BlueZ producono una nuova copia dei bond. Non si duplicano le
+chiavi BlueZ nei record UI. La Home e immediata e silenziosa, la pagina
+precedente si riapre solo con il pulsante esplicito senza avviare audio.
+
+**Mount e lifecycle.** Il writer controlla mount p10 `ro`, CID, settori e
+marker layout prima del remount `rw`; poi esegue `sync`, remount `ro` e rilascia
+il lock. Errori di scrittura sono segnalati e non dichiarano persistenza.
+Il launcher U24 continua a richiedere cleanup UI/audio, p10 `ro`, sync e
+smontaggio prima dell'halt. Il riavvio automatico Wi-Fi/BT e annullabile e
+non avvia player. Restano da verificare live il remount via syscall, spazio,
+I/O, ciclo di arresto con servizi attivi e comportamento a perdita di potenza.
+
+**Bundle e recupero.** `tools/prototype-ui/package-u27.py` ha prodotto
+`firmware/ui-prototype/evidence-u27/bundle-r12/`, con app ARM
+`e2359c73e285db5de7b173d343993c30098f4f2685e0a7506eef14546a9c2c3e`
+e initramfs `2f85d138ea5269db5e7a7a74f275902783c774b149cf8d3d14d9da322d3b1e7f`.
+Il packager verifica come base U24 `b2ad3206...ae78`; zImage e DTB mantengono
+gli hash U24. Overlay initramfs limitato a `radio4g-app`, `radio4g-bluetooth`
+e `radio4g-data`. `stage-u27.sh` verifica identita p10, vecchio trio e hash
+del nuovo initramfs, ferma la UI, copia kernel/DTB U24 dalla p10 e installa
+il nuovo initramfs nella directory versionata; lo stage
+lascia il bootloader invariato. Prima di cambiare `radio4g_path` registrare
+il valore live U24, provare il comando temporaneamente e conservare il
+ritorno a `/boot/u24-b2ad320644ee`; `bootcmd_rescue` su p6 resta disponibile.
+Installare la nuova app solo dopo il boot del nuovo initramfs. Update e
+rollback della sola app condividono `/radio4g-data`, senza cancellarlo; il
+rollback U25 ignora i record U27 e va collaudato live. Boot RAM senza UUID
+p10 usa ancora default volatili.
+
+**Primo stage e boot temporaneo COM8.** Il bundle r6 ha superato la verifica
+SHA-256 sulla radio ed e stato copiato in `/boot/u27-489a75c9d7a5`; il
+readback di kernel, DTB e initramfs e passato, p10 e tornata `ro` e
+`tainted=0`. Dopo POR fisico U-Boot ha mostrato `Reset cause: POR`,
+`radio4g_path=/boot/u24-b2ad320644ee` e `bootcmd_rescue` su p6. Un
+`setenv radio4g_path /boot/u27-489a75c9d7a5; run bootcmd` senza
+`saveenv` ha avviato Linux U27 con p10 `ro` e app U25. Il primo bootstrap
+Bluetooth ha fallito prima della disponibilita del generatore casuale;
+un secondo avvio del servizio ha dato `U27_SERVICES_READY`. Per questo r6
+non e la candidata finale: r7 ritenta in modo limitato la creazione del
+machine ID D-Bus. R7 e stata successivamente staged. Nessun
+`saveenv` U27 eseguito in quel boot.
+
+**App U27 e prime funzioni live.** Il boot temporaneo r7 successivo al
+secondo POR ha dato `U27_SERVICES_READY` al primo avvio, p10 `ro`, nessun
+`aplay`, `tainted=0`. L'app r6 `63eada10...3c0b8` e stata installata via
+`radio4g-app update` e ha creato `preferences.v1` (`0600` sotto directory
+`0700`). Dalla UI l'utente ha connesso Wi-Fi WPA2 con IP `10.99.2.70` e
+DNS `10.99.2.23`, aggiornato l'ora da Internet e associato/connesso le
+Beats Fit Pro. Sono stati osservati `WIFI_PERSIST committed=1`, snapshot
+BlueZ nei due slot, p10 `ro` dopo i commit e Home `autoplay=off`. Il bond
+risultava inizialmente `Trusted: no`: l'app r8 imposta esplicitamente il
+trust dopo `Pair`, prima dello snapshot. R8 era installata come `current` in quella fase;
+per il bond gia creato `bluetoothctl trust` ha dato `Trusted: yes` e un
+nuovo snapshot privato `bt-a` e stato registrato. Un riavvio dell'app ha
+letto `U27_PREFERENCES loaded=1` e riconnesso il Wi-Fi da credenziali
+salvate con IP/DNS. Le preferenze osservate durante la prova includono
+volume, luminosita, timeout, ultima FM e pagina UI; la prova del fuso
+diverso dal default non e stata effettuata. In quella fase `previous` era r6.
+
+**Rilettura dopo POR della r8/r7.** Dopo stop UI con audio FM attivo,
+`UI_AUDIO_CLEANUP release_confirmed=1`, GPIO amplificatore e tuner sicuri,
+nessun `aplay`, p10 `ro`, `tainted=0`; `radio4g-app shutdown` ha dato
+`U24_SYNC_COMPLETE` e `U24_STORAGE_UNMOUNTED`. Il POR fisico ha mostrato
+`Reset cause: POR`. In U-Boot, dopo aver rilevato ancora
+`radio4g_path=/boot/u24-b2ad320644ee` e `bootcmd_rescue` su p6, e stato
+salvato il solo `radio4g_path=/boot/u27-41710ad8312f` e avviato r7.
+Dal nuovo boot COM8: `U27_PREFERENCES loaded=1`; volume 5, luminosita 90,
+timeout 120 s, fuso Italia, ultima FM 87,9 MHz; Wi-Fi riconnesso da solo
+con IP `10.99.2.70` e DNS `10.99.2.23`, `wifi.v1` con hash invariato;
+`U27_BONDS restored=bt-a`, Beats `Paired: yes`, `Trusted: yes`, A2DP-source
+disponibile, p10 `ro`, `tainted=0`, Home `autoplay=off`. Il primo tentativo
+BT ha preceduto l'attivazione delle cuffie da parte dell'utente; la
+connessione manuale successiva e riuscita. La lettura ha anche individuato
+un difetto: Home riscriveva subito la pagina non Home salvata. R10 conserva
+la pagina fino al comando esplicito Home/Riprendi; il nuovo initramfs
+`2f85d138...3b1e7f` ripete in background il reconnect BT per coprire
+la disponibilita ritardata delle cuffie. L'utente ha inoltre segnalato
+due intestazioni Diagnostica: R10 rimuove quella interna duplicata.
+R10 e stata installata come app separata e avviata; il nuovo initramfs
+e stato staged in `/boot/u27-2f85d138ea52`, con readback hash,
+p10 `ro`, GPIO sicuri e `tainted=0`. La prova successiva e riportata sotto.
+
+**Stato al termine della sessione COM8.** Dopo un nuovo shutdown ordinato e
+POR, U-Boot ha salvato il solo `radio4g_path=/boot/u27-2f85d138ea52`;
+`bootcmd_rescue` continua a puntare a p6. L'app r10 ha riletto preferenze,
+Wi-Fi e bond: SHA-256 di `preferences.v1` identico prima/dopo POR
+`ab27094c8a57e4acf846c8b8024896fa9d3a78104872808be6d5e72810d97d7d`,
+pagina `PAGE_DETAIL` conservata pur mostrando Home silenziosa, Wi-Fi
+con IP/DNS e `U27_BONDS restored`. L'utente ha verificato sul display una
+sola intestazione Diagnostica. Un successivo POR ha dato
+`U27_RECONNECT attempt=1 result=connected` per le Beats, con
+`Paired/Trusted/Connected: yes` e BlueALSA A2DP-source. La prima serie di
+retry non aveva connesso le cuffie per un difetto separato: il runner
+interno rifiutava 15 s pur accettati dalla CLI (`RC=2`); l'app r11 ha
+allineato il limite a 20 s. Una disconnessione controllata e riavvio del
+servizio hanno confermato `attempt=1 result=connected`, p10 `ro`, nessun
+player e `tainted=0`. Il rollback app r11->r10 e il ritorno r10->r11
+hanno superato hash, avvio Home e lettura preferenze, conservando i dati;
+il rollback U25 resta da provare.
+
+**Bug Wi-Fi aperto.** Dopo piu stop/start e anche in un POR successivo,
+l'autoconnect U27 ha dato `WIFI_RESULT action=1 connected=0`, con
+`wlcore: firmware booted` seguito da `wlcore: down` e `wlan0` assente.
+Una ricerca manuale successiva dalla UI ha trovato due reti e l'utente
+ha confermato il risultato; cio non dimostra che l'autoconnect sia affidabile.
+La r12, installata come `current`
+`e2359c73e285db5de7b173d343993c30098f4f2685e0a7506eef14546a9c2c3e`,
+ha sostituito l'attesa fissa di 2 s con un polling del netdev fino a 10 s,
+ma il fallimento si e ripetuto. La causa precisa e ancora ignota: puo
+essere in `prepare`, avvio supplicant o una fase successiva. La r13
+`f00e2d0f21590de714a1aeac6d158137a71f37f24623f3b058a74c1c238fbb3c`
+aggiunge `WIFI_STAGE failed=...` senza password; e stata compilata,
+impacchettata e trasferita solo in `/tmp`, **non installata**. Il test
+discriminante alla ripresa e installare r13 come sola app, catturare
+`WIFI_STAGE` da avvio pulito e correggere la fase osservata. Nella release
+U25 precedente l'utente avviava Wi-Fi solo dalla UI con una selezione
+esplicita e credenziali volatili; non c'era autoconnect all'avvio ne
+richiesta di `wlan0` durante la partenza di Home. Il percorso Wi-Fi manuale
+U13 gia validato rimane un riferimento, non una prova del nuovo timing U27.
+
+La sessione e in `firmware/evidence/serial/u27-preflight/` con
+`MANIFEST.sha256` per comandi e cattura COM8. Al termine r12 e installata,
+`previous` e r11, initramfs `2f85d138...3b1e7f` e boot path r10 sono
+persistenti; bootloader e p6 rescue non sono stati sostituiti. La UI e
+stata fermata, GPIO tuner/amp sicuri, nessun `aplay`, p10 smontata dopo
+`U24_SYNC_COMPLETE`, `tainted=0`; Linux e halted. Nessun POR di r13.
+
+**Test offline svolti.** Build ARM statica, esecuzione `--version` con
+QEMU, manifesto bundle `sha256sum -c`, sintassi shell dello stage, test
+record/corruzione/cancellazione e slot BlueZ passati. La suite PC ha passato
+39/39 CTest (il mock D-Bus verifica `Trusted: yes`); i test mirati
+`simulator-navigation`, `bluetooth-bounded-command` e
+`wifi-linux-contract` sono passati dopo le ultime modifiche pertinenti.
+Il test simulatore segue il comportamento U24 gia in produzione (il touch
+non annulla l'arresto). Mancano fault injection ENOSPC/I/O, durata e usura
+eMMC e regressioni RF complete con r12/r13.
+
+**Gate live COM8.** Cattura dall'inizio, manifesto SHA-256 per transcript,
+binario, file dati non segreti e artefatti installati; non esportare password
+o chiavi dei bond nei log. Registrare CID/UUID p10, hash `current`/`previous`,
+mount prima/dopo ogni salvataggio (`ro` a riposo), GPIO T4B/amp, PID player e
+`aplay`, `tainted`. Impostare le sei preferenze, connettere Wi-Fi WPA2 e
+associare Bluetooth; verificare prima del POR salvataggio e cleanup. Dopo
+shutdown con p10 smontata e POR fisico, rileggere tutti i valori, rete con
+IP/DNS e bond/trust/reconnect A2DP, mantenendo Home e speaker silenziosi.
+Provare poi dati assenti/corrotti, rete assente/password errata, dispositivo
+BT spento, Dimentica, update e rollback app, FM e Web/CD con cleanup; nessuna
+promozione delle coppie audio ancora aperte. Concludere con mount `ro`, player
+assenti, GPIO sicuri e `tainted=0`. Una rilettura dopo POR di preferenze,
+Wi-Fi e bond e riuscita, ma U27 resta aperta per l'autoconnect Wi-Fi
+intermittente e per i test funzionali mancanti. Confidenza alta su target,
+recupero, formato, hash e cleanup; bassa sull'affidabilita Wi-Fi all'avvio
+e sui casi di errore eMMC. Il prossimo test piu semplice e il log di fase
+`WIFI_STAGE` della r13 da un nuovo POR.
 
 La matrice U22 descrive FM/CD/SD/Web per quattro uscite. L'app abilita
 Web/CD->BT oltre ai percorsi speaker gia presenti; entrambe le coppie sono

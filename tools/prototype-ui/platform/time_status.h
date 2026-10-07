@@ -11,6 +11,8 @@ bool time_parse_italy(const char *input, long long *epoch);
 void time_status_read(time_status_t *status);
 bool time_set_manual(const char *input, time_status_t *status);
 bool time_set_local(const char *input, time_status_t *status);
+void time_set_timezone(unsigned zone); /* 0 Europe/Rome, 1 UTC */
+unsigned time_get_timezone(void);
 bool time_manual_ready(void);
 void time_manual_attested(bool success);
 bool time_network_start(void);

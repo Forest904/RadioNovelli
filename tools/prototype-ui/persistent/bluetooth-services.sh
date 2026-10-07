@@ -1,5 +1,5 @@
 #!/bin/sh
-# U21 development service owner. Separate from app lifetime; RAM bond store.
+# U27 service owner. BlueZ runs in RAM; versioned bond snapshots live on p10.
 # No unbind/rebind, rfkill, module removal, audio playback or Wi-Fi commands.
 set -eu
 root=/run/radio4g-bluetooth
@@ -41,9 +41,20 @@ start)
         fi
     done
     mkdir -p /run/dbus /var/lib/dbus /var/lib/bluetooth /var/lib/bluealsa
+    if [ -z "$(pidof bluetoothd 2>/dev/null || true)" ]; then
+        /usr/bin/radio4g-data restore
+    fi
     if [ ! -S /run/dbus/system_bus_socket ]; then
         [ -z "$(pidof dbus-daemon 2>/dev/null || true)" ] || { echo 'Bus process without ready socket'; exit 1; }
-        timeout 3 dbus-uuidgen --ensure=/var/lib/dbus/machine-id
+        # Fresh boots can reach this point before the kernel CRNG is ready.
+        # Keep each attempt bounded, then require a completed machine ID.
+        attempt=0
+        while [ ! -s /var/lib/dbus/machine-id ] && [ "$attempt" -lt 4 ]; do
+            timeout 8 dbus-uuidgen --ensure=/var/lib/dbus/machine-id || :
+            attempt=$((attempt+1))
+            [ -s /var/lib/dbus/machine-id ] || sleep 2
+        done
+        [ -s /var/lib/dbus/machine-id ] || { echo 'D-Bus machine ID unavailable'; exit 1; }
         timeout 5 dbus-daemon --config-file=/etc/dbus-1/dbus-radio4g.conf --fork --print-pid > "$root/dbus-daemon.pid"
         record dbus-daemon "$(cat "$root/dbus-daemon.pid")"
     fi
@@ -63,7 +74,24 @@ start)
         record bluealsa "$!"
     fi
     wait_service bluealsa bluealsa-cli status
-    echo 'U21_SERVICES_READY source_only=1 bonds=RAM lifetime=boot no_audio=1'
+    preferred=$(/usr/bin/radio4g-data preferred || true)
+    if [ -n "$preferred" ]; then
+        # Headphones may still be booting when BlueZ becomes ready. Retry in
+        # the background without delaying Home or starting an audio player.
+        (
+            : > "$root/reconnect.status"
+            for attempt in 1 2 3 4; do
+                if timeout 15 bluetoothctl --timeout 12 connect "$preferred" >> "$root/reconnect.status" 2>&1; then
+                    echo "U27_RECONNECT attempt=$attempt result=connected" >> "$root/reconnect.status"
+                    exit 0
+                fi
+                echo "U27_RECONNECT attempt=$attempt result=retry" >> "$root/reconnect.status"
+                sleep 8
+            done
+            echo 'U27_RECONNECT result=unavailable' >> "$root/reconnect.status"
+        ) </dev/null &
+    fi
+    echo 'U27_SERVICES_READY source_only=1 bonds=p10-snapshot lifetime=boot no_audio=1'
     ;;
 status)
     owned bluetoothd

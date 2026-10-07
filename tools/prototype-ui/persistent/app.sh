@@ -30,6 +30,9 @@ start)
         [ ! -w "$entry" ] || echo 8 > "$entry"
     done
     mkdir "$lock"
+    if ! /usr/bin/radio4g-bluetooth start > /run/radio4g-bluetooth-start.log 2>&1; then
+        echo 'U27_BLUETOOTH_START failed=1; UI continues without reconnect' >/dev/console 2>/dev/null || :
+    fi
     rm -f /run/radio4g-app.clean
     # A separate shell owns wait(), exit status, and the cleanup receipt.
     (

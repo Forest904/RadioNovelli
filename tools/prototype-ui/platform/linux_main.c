@@ -18,6 +18,7 @@
 #include "ui/view.h"
 #include "ui/touch_probe.h"
 #include "platform/time_status.h"
+#include "platform/persistent_state.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,14 +213,14 @@ int main(int argc, char **argv)
     }
     if(argc>=4 && !strcmp(argv[1],"--bt-run")) {
         char *end; unsigned long seconds=strtoul(argv[2],&end,10);
-        if(!argv[2][0] || *end || seconds<1 || seconds>10) return 2;
+        if(!argv[2][0] || *end || seconds<1 || seconds>20) return 2;
         return bounded_command((unsigned)seconds,&argv[3]);
     }
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U25 time and passive diagnostics candidate (U24 r4 audio base)");
+        puts("Radio4G U27 persistent preferences and reconnect candidate (U25 audio base)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -232,6 +233,11 @@ int main(int argc, char **argv)
     char *end;
     unsigned long seconds=strtoul(argv[3],&end,10);
     bool persistent=strcmp(argv[3],"persistent")==0;
+    radio_preferences_t preferences,committed_preferences;
+    radio_preferences_default(&preferences);
+    bool preferences_loaded=persistent && radio_preferences_load("/persist/radio4g-data/v1",&preferences);
+    committed_preferences=preferences;
+    time_set_timezone(preferences.timezone);
     if(!persistent && (!argv[3][0] || *end || seconds<1 || seconds>600)) return 2;
     if(persistent && probing) return 2;
     struct sigaction action={0};
@@ -270,6 +276,7 @@ int main(int argc, char **argv)
     fm_scan_t scan;
     linux_wifi_t wifi;
     linux_wifi_init(&wifi);
+    if(persistent && !probing) printf("U27_PREFERENCES loaded=%u\n",preferences_loaded);
     bluetooth_t bluetooth;
     linux_bluetooth_t bluetooth_linux;
     bool bluetooth_started=bluetooth_init(&bluetooth,linux_bluetooth_io(&bluetooth_linux));
@@ -298,10 +305,22 @@ int main(int argc, char **argv)
     player_init(&player,port);
     if(scanning) linux_audio_set_scan(&real_audio,&scan);
     controls_init(&controls);
-    if(fm_real) { controls.volume=33; linux_audio_controls(&real_audio,33,false); }
+    if(fm_real) { controls.volume=preferences.volume; linux_audio_controls(&real_audio,controls.volume,false); }
     if(probing) touch_probe_init(&probe,probe_report);
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
+        if(persistent) {
+            view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
+            view.timezone=preferences.timezone;
+            if(preferences.last_fm_khz) view.fm_draft=preferences.last_fm_khz;
+            if(preferences.radio_tab<RADIO_SOURCE_COUNT) view.radio_tab=preferences.radio_tab;
+            if(preferences.music_tab<RADIO_SOURCE_COUNT) view.music_tab=preferences.music_tab;
+            view.focus[RADIO_FM]=preferences.focus_fm;
+            view.page=PAGE_HOME; /* Restored focus never starts playback. */
+            view.resume_page=(ui_page_t)preferences.page;
+            view.resume_available=preferences_loaded && preferences.page>PAGE_HOME && preferences.page<=PAGE_DETAIL;
+            (void)linux_wifi_autoconnect(&wifi);
+        }
         view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
         view.bluetooth=&bluetooth.state; view.bluetooth_port=bluetooth_port(&bluetooth);
         view.time_read=ui_time_read; view.time_set=ui_time_set; view.time_attest=ui_time_attest;
@@ -337,6 +356,8 @@ int main(int argc, char **argv)
     uint32_t time_refresh_at=0;
     int last_network_state=0;
     unsigned loop_count=0;
+    uint32_t preferences_changed_at=0;
+    radio_preferences_t pending_preferences=committed_preferences;
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         uint32_t loop_start=tick();
         if(!probing && tick()-time_refresh_at>=1000) {
@@ -427,6 +448,26 @@ int main(int argc, char **argv)
         if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
         if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
+        if(persistent && !probing) {
+            radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
+                .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
+                .last_fm_khz=view.fm_draft,
+                .page=view.page==PAGE_HOME && view.resume_available?view.resume_page:view.page,
+                .radio_tab=view.radio_tab,
+                .music_tab=view.music_tab,.focus_fm=view.focus[RADIO_FM]};
+            if(memcmp(&current,&committed_preferences,sizeof(current))) {
+                if(memcmp(&current,&pending_preferences,sizeof(current))) {
+                    pending_preferences=current; preferences_changed_at=tick();
+                }
+                if(tick()-preferences_changed_at>=2000 && radio_persist_begin()) {
+                    bool saved=radio_preferences_save("/persist/radio4g-data/v1",&current);
+                    if(!radio_persist_end()) saved=false;
+                    printf("U27_PREFERENCES_SAVE committed=%u\n",saved);
+                    if(saved) committed_preferences=current;
+                    preferences_changed_at=tick();
+                }
+            } else preferences_changed_at=0;
+        }
         controls_tick(&controls,tick());
         if(!probing) radio_view_refresh(&view);
         if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
@@ -446,6 +487,19 @@ int main(int argc, char **argv)
         nanosleep(&delay,NULL);
     }
     player_stop(&player,tick());
+    if(persistent && !probing) {
+        radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
+            .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
+            .last_fm_khz=view.fm_draft,
+            .page=view.page==PAGE_HOME && view.resume_available?view.resume_page:view.page,
+            .radio_tab=view.radio_tab,
+            .music_tab=view.music_tab,.focus_fm=view.focus[RADIO_FM]};
+        if(memcmp(&current,&committed_preferences,sizeof(current)) && radio_persist_begin()) {
+            bool saved=radio_preferences_save("/persist/radio4g-data/v1",&current);
+            if(!radio_persist_end()) saved=false;
+            printf("U27_PREFERENCES_FINAL committed=%u\n",saved);
+        }
+    }
     if(!probing) (void)backlight_set(&display_policy,0);
     bt_output_publish(NULL);
     if(scanning) fm_scan_cancel(&scan);

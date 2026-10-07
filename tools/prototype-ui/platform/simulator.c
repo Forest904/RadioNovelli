@@ -132,6 +132,7 @@ static bool bt_request_fixture(void *context,bt_action_t action,const char *path
 { bt_fixture_t *f=context; f->calls++; f->action=action; snprintf(f->path,sizeof(f->path),"%s",path?path:""); return true; }
 static bool wifi_request_fixture(void *context,wifi_action_t action,const wifi_network_t *network,const char *password)
 {
+    if(action==WIFI_CONNECT && !password) return false; /* No saved credentials in the simulator. */
     wifi_fixture_t *f=context; ++f->calls; f->action=action;
     if(network) f->network=*network;
     if(password) snprintf(f->password,sizeof(f->password),"%s",password);
@@ -363,7 +364,9 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->controls.power==CONTROL_SHUTDOWN_PREVIEW && s->mock.starts==initial_starts);
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u06-shutdown"));
     click(s,400,300);
-    CHECK(s->controls.power==CONTROL_AWAKE);
+    CHECK(s->controls.power==CONTROL_SHUTDOWN_PREVIEW); /* U24 cannot cancel shutdown by touch. */
+    s->controls.power=CONTROL_AWAKE; ++s->controls.revision; s->view.dirty=true;
+    radio_view_refresh(&s->view); /* Reset only the simulator fixture for later gates. */
     key(s,SDLK_SPACE,true);
     SDL_Event focus={0}; focus.type=SDL_WINDOWEVENT; focus.window.event=SDL_WINDOWEVENT_FOCUS_LOST;
     SDL_PushEvent(&focus); pump(s,30);

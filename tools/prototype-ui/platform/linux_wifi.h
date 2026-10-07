@@ -19,6 +19,7 @@ typedef struct {
     unsigned long long next_status;
 } linux_wifi_t;
 void linux_wifi_init(linux_wifi_t *wifi);
+bool linux_wifi_autoconnect(linux_wifi_t *wifi);
 wifi_port_t linux_wifi_port(linux_wifi_t *wifi);
 bool linux_wifi_poll(linux_wifi_t *wifi);
 bool linux_wifi_close(linux_wifi_t *wifi);

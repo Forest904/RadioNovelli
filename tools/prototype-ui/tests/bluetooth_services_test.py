@@ -66,7 +66,7 @@ class ServiceTest(unittest.TestCase):
     def test_owned_reused(self):
         self.owned()
         r = self.run_service('start')
-        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('U21_SERVICES_READY', r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('U27_SERVICES_READY', r.stdout)
         self.assertNotIn('KILL', self.log.read_text())
 
     def test_pid_reuse_refused(self):

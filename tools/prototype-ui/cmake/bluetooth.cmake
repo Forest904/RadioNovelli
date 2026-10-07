@@ -7,7 +7,7 @@ endif()
 if(NOT EXISTS "${RADIO_DBUS_ROOT}/dbus-${BT_ARCH}/lib/libdbus-1.a")
   message(FATAL_ERROR "Run build-bluetooth-client.sh ${BT_ARCH}")
 endif()
-add_library(radio_bluetooth core/bluetooth.c platform/linux_bluetooth.c)
+add_library(radio_bluetooth core/bluetooth.c platform/linux_bluetooth.c platform/persistent_state.c)
 target_include_directories(radio_bluetooth PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(radio_bluetooth SYSTEM PUBLIC
   "${RADIO_DBUS_ROOT}/dbus-1.14.10" "${RADIO_DBUS_ROOT}/dbus-${BT_ARCH}")

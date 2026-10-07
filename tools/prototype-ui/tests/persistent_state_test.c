@@ -1,0 +1,44 @@
+#define _GNU_SOURCE
+#include "platform/persistent_state.h"
+#include <assert.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int main(void)
+{
+    char directory[]="/tmp/radio4g-u27-XXXXXX";
+    assert(mkdtemp(directory));
+    radio_preferences_t defaults,loaded;
+    radio_preferences_default(&defaults);
+    assert(!radio_preferences_load(directory,&loaded));
+    assert(radio_preferences_save(directory,&defaults));
+    assert(radio_preferences_load(directory,&loaded));
+    assert(!memcmp(&defaults,&loaded,sizeof(defaults)));
+    radio_preferences_t changed=defaults; changed.volume=57; changed.timezone=1;
+    assert(radio_preferences_save(directory,&changed));
+    char path[256]; snprintf(path,sizeof(path),"%s/preferences.v1",directory);
+    int fd=open(path,O_WRONLY|O_NOFOLLOW); assert(fd>=0);
+    assert(write(fd,"X",1)==1); assert(!close(fd));
+    assert(radio_preferences_load(directory,&loaded));
+    assert(!memcmp(&defaults,&loaded,sizeof(defaults))); /* prior generation */
+    assert(!radio_preferences_save(directory,&changed)); /* corrupt current preserved */
+    radio_wifi_secret_t wifi={0},restored={0};
+    assert(radio_wifi_secret_put(&wifi,"546573744e6574","correcthorse"));
+    assert(radio_wifi_secret_save(directory,&wifi));
+    assert(radio_wifi_secret_load(directory,&restored));
+    assert(restored.count==1 && restored.preferred==0);
+    assert(radio_wifi_secret_remove(&restored,"546573744e6574"));
+    assert(radio_wifi_secret_save(directory,&restored));
+    assert(radio_wifi_secret_load(directory,&wifi) && wifi.count==0);
+    snprintf(path,sizeof(path),"%s/wifi.v1",directory);
+    fd=open(path,O_WRONLY|O_NOFOLLOW); assert(fd>=0);
+    assert(write(fd,"X",1)==1); assert(!close(fd));
+    assert(!radio_wifi_secret_load(directory,&wifi)); /* no secret resurrection */
+    struct stat st; assert(!stat(path,&st) && !(st.st_mode&077));
+    printf("U27 state: atomic backup, corruption, forget and private permissions passed\n");
+    return 0;
+}

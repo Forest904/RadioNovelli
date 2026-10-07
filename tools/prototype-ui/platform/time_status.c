@@ -22,6 +22,9 @@ static atomic_bool network_valid;
 static atomic_int network_state;
 static char last_error[128];
 static bool boot_rtc_checked, boot_rtc_valid;
+static unsigned selected_timezone;
+void time_set_timezone(unsigned zone) { if(zone<=1) selected_timezone=zone; }
+unsigned time_get_timezone(void) { return selected_timezone; }
 static const char *marker_origin(void)
 {
     long long wall,mono; char boot[80],source[40],current[80];
@@ -113,7 +116,8 @@ void time_status_read(time_status_t *s)
 {
     boot_status(); memset(s,0,sizeof(*s));
     time_t now=time(NULL); format_utc(now,s->os,sizeof(s->os));
-    format_italy(now,s->local,sizeof(s->local));
+    if(selected_timezone) format_utc(now,s->local,sizeof(s->local));
+    else format_italy(now,s->local,sizeof(s->local));
     const char *marked=marker_origin();
     int nstate=atomic_load(&network_state);
     snprintf(s->source,sizeof(s->source),"%s",marked?marked:atomic_load(&network_valid)?"Rete NTP (3 server)":manual_valid?"Regolazione manuale":boot_rtc_valid?"RTC accettato al boot":"Origine non verificata");
@@ -180,8 +184,8 @@ bool time_set_manual(const char *input,time_status_t *s)
 bool time_set_local(const char *input,time_status_t *s)
 {
     long long epoch;
-    if(!time_parse_italy(input,&epoch)) {
-        snprintf(last_error,sizeof(last_error),"Ora italiana non valida o ambigua nel cambio d'ora.");
+    if(!(selected_timezone?time_parse_utc(input,&epoch):time_parse_italy(input,&epoch))) {
+        snprintf(last_error,sizeof(last_error),"Ora locale non valida o ambigua nel cambio d'ora.");
         time_status_read(s); return false;
     }
     return time_set_epoch(epoch,s);
