@@ -214,6 +214,15 @@ int main(int argc, char **argv)
     if(argc>=4 && !strcmp(argv[1],"--bt-run")) {
         char *end; unsigned long seconds=strtoul(argv[2],&end,10);
         if(!argv[2][0] || *end || seconds<1 || seconds>20) return 2;
+        /* bluetoothctl can exit 0 after a failure, or report InProgress while
+         * BlueZ finishes the link. Check the actual device state either way. */
+        if(argc==8 && !strcmp(argv[3],"bluetoothctl") && !strcmp(argv[4],"--timeout") &&
+           !strcmp(argv[6],"connect")) {
+            int connect_result=bounded_command((unsigned)seconds,&argv[3]);
+            char *info[]={"bluetoothctl","--timeout","3","info",argv[7],NULL};
+            if(!bounded_command_expect(5,info,"Connected: yes")) return 0;
+            return connect_result?connect_result:1;
+        }
         return bounded_command((unsigned)seconds,&argv[3]);
     }
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));

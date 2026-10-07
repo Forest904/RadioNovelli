@@ -164,17 +164,26 @@ static bool prepare(linux_wifi_t *w)
 }
 static bool start_supplicant(linux_wifi_t *w,const char *config)
 {
-    if(!stop_child(&w->supplicant)) return false;
-    if(!write_private("/run/radio4g-wifi/wpa.conf",config,strlen(config))) return false;
-    if(RUN(w,1500,true,"ifconfig","wlan0","up")) return false;
+    if(!stop_child(&w->supplicant)) { printf("WIFI_SUPPLICANT failed=stop\n"); return false; }
+    if(!write_private("/run/radio4g-wifi/wpa.conf",config,strlen(config))) {
+        printf("WIFI_SUPPLICANT failed=config_write\n"); return false;
+    }
+    /* Bringing the WL18xx interface up also boots its firmware. The command
+     * can exceed the old 1.5 s bound. Keep a bounded startup and record the
+     * actual duration to distinguish an ifup timeout from later failures. */
+    unsigned long long ifup_started=now_ms();
+    int ifup=RUN(w,6000,true,"ifconfig","wlan0","up");
+    printf("WIFI_IFUP rc=%d elapsed_ms=%llu\n",ifup,now_ms()-ifup_started);
+    if(ifup) return false;
     w->supplicant=spawn((char *const[]){"wpa_supplicant","-Dnl80211","-iwlan0",
                             "-c/run/radio4g-wifi/wpa.conf",NULL},-1);
-    if(!w->supplicant) return false;
+    if(!w->supplicant) { printf("WIFI_SUPPLICANT failed=spawn\n"); return false; }
     char out[256];
     for(unsigned i=0;i<20;++i) {
         if(cli(w,"ping",out,sizeof(out)) && strstr(out,"PONG")) return true;
         if(!delay(w,100)) return false;
     }
+    printf("WIFI_SUPPLICANT failed=control\n");
     return false;
 }
 static bool save_resolver(linux_wifi_t *w)

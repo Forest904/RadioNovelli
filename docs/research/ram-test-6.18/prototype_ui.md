@@ -949,7 +949,7 @@ impongono di attendere tutte le pagine prima della prima prova sulla radio.
 | U24 | Arresto ordinato | U23 | Pressione lunga chiude player/servizi e storage in sicurezza; comportamento elettrico osservato e documentato |
 | U25 | Data/ora e diagnostica | U05,U07 | Modifica manuale e lettura ora, indicazione attendibilita, stati/errori reali; nessuna prova invasiva automatica |
 | U26 | Identificazione storage e recupero | U01 | Partizione app e limiti identificati, bootloader preservato, configurazione di avvio registrata e rescue disponibile; nessun backup richiesto del contenuto app da sovrascrivere |
-| U27 | Persistenza delle preferenze | U26,U13,U14,U21,U23 | Installata su p10 con POR e rilettura live di preferenze, Wi-Fi e bond; Home silenziosa, dati privati e scritture atomiche. Gate ancora aperto per autoconnect Wi-Fi intermittente, fuso non default e casi di errore; boot RAM ancora possibile |
+| U27 | Persistenza delle preferenze | U26,U13,U14,U21,U23 | Collaudata per v1 su p10: r16 riletta dopo POR con hash invariati di app, preferenze e rete, Wi-Fi con IP/DNS, bond e reconnect Beats al primo tentativo, Home silenziosa. Provati dati assenti/corrotti, rete/BT indisponibili e rollback U25; Italia fissa per v1 su decisione dell'utente. Limiti live espliciti sotto; boot RAM ancora possibile |
 | U28a | Sistema di sviluppo su eMMC e app aggiornabile separatamente | U26,U05,U06,U07,U09 | Kernel/initramfs/DTB e userspace coerenti, periferiche validate preservate, boot automatico Linux/UI da eMMC ripetuto, aggiornamento seriale e ripristino app persistenti, recupero e arresto da shell verificati |
 | U28b | Avvio e arresto del prodotto integrato | U28a,U24,U27 | Home silenziosa con preferenze persistenti, servizi integrati e arresto UI sicuro; recupero praticabile |
 | U29 | Integrazione completa v1 | U12,U15,U17,U20,U22,U25,U28b | Matrice funzioni/uscite provata, cambi sorgente e uso contemporaneo rete/audio senza regressioni; indisponibili nascosti salvo DAB |
@@ -961,7 +961,7 @@ rinumerare i gate storici. U27 resta dedicata ai dati applicativi: installare
 il sistema non dimostra la persistenza di preferenze, reti o bond.
 Non modificare le baseline RAM congelate per aggiungervi mount.
 
-### U27: persistenza preferenze, reti e bond — installata, gate Wi-Fi aperto
+### U27: persistenza preferenze, reti e bond — collaudata per v1
 
 Scelte dell'utente: riconnettere automaticamente Wi-Fi e Bluetooth all'accensione;
 salvare volume, luminosita, timeout, fuso orario, ultima stazione e posizione
@@ -1111,60 +1111,108 @@ player e `tainted=0`. Il rollback app r11->r10 e il ritorno r10->r11
 hanno superato hash, avvio Home e lettura preferenze, conservando i dati;
 il rollback U25 resta da provare.
 
-**Bug Wi-Fi aperto.** Dopo piu stop/start e anche in un POR successivo,
-l'autoconnect U27 ha dato `WIFI_RESULT action=1 connected=0`, con
-`wlcore: firmware booted` seguito da `wlcore: down` e `wlan0` assente.
-Una ricerca manuale successiva dalla UI ha trovato due reti e l'utente
-ha confermato il risultato; cio non dimostra che l'autoconnect sia affidabile.
-La r12, installata come `current`
-`e2359c73e285db5de7b173d343993c30098f4f2685e0a7506eef14546a9c2c3e`,
-ha sostituito l'attesa fissa di 2 s con un polling del netdev fino a 10 s,
-ma il fallimento si e ripetuto. La causa precisa e ancora ignota: puo
-essere in `prepare`, avvio supplicant o una fase successiva. La r13
+**Diagnosi Wi-Fi e correzione.** R12 falliva a tratti anche dopo POR:
+`wlcore: firmware booted`, poi `wlcore: down`, `WIFI_RESULT action=1
+connected=0` e `wlan0` assente. Il polling del netdev fino a 10 s non aveva
+risolto. Nella ripresa COM8 `firmware/evidence/serial/u27-resume/`, con Git
+inizialmente pulito a `245a63e` e identita p10 riconfermata, r13
 `f00e2d0f21590de714a1aeac6d158137a71f37f24623f3b058a74c1c238fbb3c`
-aggiunge `WIFI_STAGE failed=...` senza password; e stata compilata,
-impacchettata e trasferita solo in `/tmp`, **non installata**. Il test
-discriminante alla ripresa e installare r13 come sola app, catturare
-`WIFI_STAGE` da avvio pulito e correggere la fase osservata. Nella release
-U25 precedente l'utente avviava Wi-Fi solo dalla UI con una selezione
-esplicita e credenziali volatili; non c'era autoconnect all'avvio ne
-richiesta di `wlan0` durante la partenza di Home. Il percorso Wi-Fi manuale
-U13 gia validato rimane un riferimento, non una prova del nuovo timing U27.
+e stata installata come sola app. Un riavvio ha riprodotto
+`WIFI_STAGE failed=supplicant` subito dopo il boot del firmware WL18xx:
+il fallimento precede l'associazione. In `start_supplicant`, `ifconfig
+wlan0 up` era limitato a 1500 ms, pur avviando anche il firmware radio.
+R14 porta il limite a 6000 ms, sempre annullabile, e registra durata ed
+esito senza credenziali. Un avvio live ha misurato `WIFI_IFUP rc=0
+elapsed_ms=1590`, oltre il vecchio limite, seguito da IP `10.99.2.70` e
+DNS `10.99.2.23`; altri avvii sono riusciti a 1260, 1470 e 1250 ms.
+Questa misura sostiene la causa del timeout; il solo ordine dei messaggi
+`wlcore` non la dimostrava. U25 usava Wi-Fi soltanto dopo una scelta UI,
+quindi non esercitava l'avvio automatico insieme alla Home.
 
-La sessione e in `firmware/evidence/serial/u27-preflight/` con
-`MANIFEST.sha256` per comandi e cattura COM8. Al termine r12 e installata,
-`previous` e r11, initramfs `2f85d138...3b1e7f` e boot path r10 sono
-persistenti; bootloader e p6 rescue non sono stati sostituiti. La UI e
-stata fermata, GPIO tuner/amp sicuri, nessun `aplay`, p10 smontata dopo
-`U24_SYNC_COMPLETE`, `tainted=0`; Linux e halted. Nessun POR di r13.
+**Release e regressioni della ripresa.** R14
+`8964e3f44d0db0f5ab1511f05e97cebcbfdfd70f44e536ee310778e1438fb7d4`
+e stata installata come sola app; l'initramfs U27 rimane
+`2f85d138ea5269db5e7a7a74f275902783c774b149cf8d3d14d9da322d3b1e7f`
+e `radio4g_path=/boot/u27-2f85d138ea52`. La release U25
+`4a6ecd783401115c0d973d6f49948216fcbf3ac8e56f1d353c1628c5c02ee5aa`
+e stata avviata temporaneamente tramite update app: l'utente ha visto
+Home silenziosa; le preferenze U27 sono rimaste intatte e r14 e stata
+ripristinata. L'utente ha ascoltato FM e Web con Stop riuscito; Web usciva
+dalle Beats (`WEB_OUTPUT bluetooth`, `WEB_CLEANUP safe=1`). Nessun CD era
+disponibile per un nuovo ascolto U27; restano le qualifiche live U16/U17/U22.
+La suite PC sulla versione sorgente finale passa 39/39 CTest.
 
-**Test offline svolti.** Build ARM statica, esecuzione `--version` con
-QEMU, manifesto bundle `sha256sum -c`, sintassi shell dello stage, test
-record/corruzione/cancellazione e slot BlueZ passati. La suite PC ha passato
-39/39 CTest (il mock D-Bus verifica `Trusted: yes`); i test mirati
-`simulator-navigation`, `bluetooth-bounded-command` e
-`wifi-linux-contract` sono passati dopo le ultime modifiche pertinenti.
-Il test simulatore segue il comportamento U24 gia in produzione (il touch
-non annulla l'arresto). Mancano fault injection ENOSPC/I/O, durata e usura
-eMMC e regressioni RF complete con r12/r13.
+Con app fermata, record preferenze e Wi-Fi originali sono stati tenuti
+temporaneamente nella stessa p10. Dati assenti e record corrotti di 3 byte
+hanno caricato default sicuri senza autoplay e senza sovrascrivere il file
+corrotto; gli originali sono stati ripristinati con SHA-256 identici:
+`preferences.v1` `ab27094c8a57e4acf846c8b8024896fa9d3a78104872808be6d5e72810d97d7d`,
+`wifi.v1` `c4a8d92447649cd06971c989fcdef8065b4f21d1df0b06bfff48e6d0cacd2630`.
+Directory root `0700`, file `0600`; nessuna password o chiave di bond
+esportata. Con access point disattivato, `ifup` e riuscito ma
+`WIFI_STAGE failed=association`, con Home silenziosa, p10 `ro` e
+`tainted=0`. Con Beats nella custodia, BlueZ ha mostrato `Connected: no`.
 
-**Gate live COM8.** Cattura dall'inizio, manifesto SHA-256 per transcript,
-binario, file dati non segreti e artefatti installati; non esportare password
-o chiavi dei bond nei log. Registrare CID/UUID p10, hash `current`/`previous`,
-mount prima/dopo ogni salvataggio (`ro` a riposo), GPIO T4B/amp, PID player e
-`aplay`, `tainted`. Impostare le sei preferenze, connettere Wi-Fi WPA2 e
-associare Bluetooth; verificare prima del POR salvataggio e cleanup. Dopo
-shutdown con p10 smontata e POR fisico, rileggere tutti i valori, rete con
-IP/DNS e bond/trust/reconnect A2DP, mantenendo Home e speaker silenziosi.
-Provare poi dati assenti/corrotti, rete assente/password errata, dispositivo
-BT spento, Dimentica, update e rollback app, FM e Web/CD con cleanup; nessuna
-promozione delle coppie audio ancora aperte. Concludere con mount `ro`, player
-assenti, GPIO sicuri e `tainted=0`. Una rilettura dopo POR di preferenze,
-Wi-Fi e bond e riuscita, ma U27 resta aperta per l'autoconnect Wi-Fi
-intermittente e per i test funzionali mancanti. Confidenza alta su target,
-recupero, formato, hash e cleanup; bassa sull'affidabilita Wi-Fi all'avvio
-e sui casi di errore eMMC. Il prossimo test piu semplice e il log di fase
-`WIFI_STAGE` della r13 da un nuovo POR.
+**Reconnect Bluetooth.** Durante la prova con cuffie indisponibili,
+`bluetoothctl connect` restituiva talvolta exit 0 stampando
+`Failed to connect: org.bluez.Error.InProgress br-connection-busy`:
+il vecchio helper lo segnava erroneamente come successo. R15 ha richiesto
+un messaggio positivo; con cuffie nella custodia ha registrato quattro
+`result=retry` e `result=unavailable`, coerenti con `Connected: no`.
+Quando BlueZ completa il link dopo una risposta `InProgress`, il solo
+messaggio di `connect` puo invece essere negativo mentre `Connected: yes`.
+R16 verifica con un comando limitato `bluetoothctl info` lo stato reale
+del dispositivo dopo ogni tentativo. Il test ARM/QEMU con CLI simulata
+passa nei tre casi errore, successo immediato e connessione completata
+dopo `InProgress`. R16 e installata come sola app da
+`firmware/ui-prototype/evidence-u27/bundle-r16/`, SHA-256
+`9116a929b7951ea4fed2a0f26f09eca4022c895a01d6fe3f935c349460a74154`;
+`previous` e r15, p10 `ro`, `tainted=0`. Il primo riavvio r16 ha ottenuto
+Wi-Fi IP/DNS ma ha trovato le Beats ancora non raggiungibili: erano nella
+custodia e l'utente era assente. Un ulteriore tentativo ha registrato
+`result=unavailable`, senza falso successo. R16 e stata fermata con
+`preferences.v1` SHA-256
+`1ef00f4a6ef172620a3ae8c3d9f202604392fbea54fdd7dbb360c4942bae79ac`,
+`wifi.v1` invariato, GPIO tuner/amp sicuri, nessun `aplay`, p10 `ro` e
+`tainted=0`; `radio4g-app shutdown` ha dato `U24_SYNC_COMPLETE` e
+`U24_STORAGE_UNMOUNTED`, poi Linux halted.
+
+**POR conclusivo della r16, 7 ottobre 2026.** Con le Beats disponibili,
+la cattura COM8 mostra `Reset cause: POR`, autoboot non interrotto da p10
+e `UI_READY ... autoplay=off`; l'utente conferma il buon funzionamento
+dopo l'avvio. Identita p10 confermata:
+CID `150100384753443452137c5b58e83400`, settori `3272704`/`716800`,
+layout `radio4g-u28a-v1`. `current` resta r16 con SHA-256
+`9116a929b7951ea4fed2a0f26f09eca4022c895a01d6fe3f935c349460a74154`,
+`previous` r15. `U27_PREFERENCES loaded=1` e rilettura binaria danno volume
+5, luminosita 90, timeout 120 s, fuso Italia, ultima FM 88,1 MHz e
+posizione UI salvata; SHA-256 preferenze
+`1ef00f4a6ef172620a3ae8c3d9f202604392fbea54fdd7dbb360c4942bae79ac`
+e Wi-Fi `c4a8d92447649cd06971c989fcdef8065b4f21d1df0b06bfff48e6d0cacd2630`
+identici a prima del POR. `WIFI_IFUP rc=0 elapsed_ms=1590` e
+`WIFI_CONNECTED ip=10.99.2.70 dns=1`, resolver `10.99.2.23`.
+`U27_RECONNECT attempt=1 result=connected`; BlueZ conferma Beats
+`Paired: yes`, `Trusted: yes`, `Connected: yes` e BlueALSA espone
+`A2DP-source`. Nessun `aplay`, amplificatore disattivo, p10 `ro`,
+`tainted=0`. Questo chiude il gate di persistenza e reconnect U27 per v1;
+la radio e rimasta accesa in Home per l'uso normale. Un controllo successivo
+ha visto `Connected: no`; l'utente ha confermato di aver riposto le Beats
+o averle usate con un altro dispositivo dopo il gate. Lo snapshot bond
+attivo `bt-a` supera `sha256sum -c bond.sha256`.
+
+**Limiti del collaudo v1.** L'utente ha scelto Italia fissa come fuso
+v1: la selezione UTC non e visibile nella pagina Data e ora e non viene
+dichiarata verificata. CD non e stato riascoltato per assenza disco.
+Password Wi-Fi errata, Dimentica e fault ENOSPC/I/O eMMC sono coperti
+solo da test PC o restano da indurre live; non inferire la loro riuscita
+dalla connessione normale. Le catture precedenti sono in
+`firmware/evidence/serial/u27-preflight/` con `MANIFEST.sha256`; la nuova
+cattura COM8 e in `firmware/evidence/serial/u27-resume/` con manifesto
+SHA-256. Conservati bootloader, p6 rescue, baseline RAM/U24 e altre
+release p10. I limiti citati non sono prove positive; l'utente ha chiesto
+di chiudere U27 con questo gate di reconnect riuscito. Se il difetto Wi-Fi
+ricompare, il test discriminante piu semplice e confrontare `WIFI_IFUP rc`
+e durata con lo stato di `wpa_supplicant`, senza attribuirlo al solo driver.
 
 La matrice U22 descrive FM/CD/SD/Web per quattro uscite. L'app abilita
 Web/CD->BT oltre ai percorsi speaker gia presenti; entrambe le coppie sono
