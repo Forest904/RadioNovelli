@@ -5,10 +5,12 @@
 Ricezione, decodifica e ascolto DAB sugli speaker interni sono **verificati live**
 nella posizione di prova a Roma: due AutoSearch 0..40 hanno trovato tre
 servizi freschi; il primo e entrato in Playing (modo DAB, indice 0) ed e
-stato udito dall'utente per dieci secondi. Restano da identificare i nomi
-e il multiplex, ripetere dopo un nuovo POR e collaudare la UI DAB. Il bundle
-r8 e riproducibile offline ma non e stato avviato interamente live; la r9
-integra catalogo e UI ed e pronta offline, senza prova hardware.
+stato udito dall'utente per dieci secondi. La r8 esatta e stata poi avviata
+dopo POR; la r9 ha trovato 57 servizi freschi e letto i nomi in quattro
+multiplex nel nuovo luogo. Con alimentatore Radio1 e stata udita dalla UI r9;
+volume, mute/unmute e Stop hanno funzionato, cosi come FM 98,7 MHz dalla
+stessa UI. 4 RADIO in EMMEDAB non ha dato audio riconoscibile. Restano
+frequenze per servizio, verifica audio degli altri multiplex e margine RF.
 
 La sequenza r3/r5/r6/r7 e stata collaudata in RAM e corretta in diretta
 senza installazione eMMC. Kernel e DTB U27 r16 restano invariati. Non
@@ -63,9 +65,11 @@ Oceanus puo associare un frame asincrono alla richiesta sincrona sbagliata quand
 
 ## Incognite residue
 
-1. Multiplex/frequenza e nomi dei tre servizi, non enumerati dalla sonda.
+1. Frequenza per servizio e ascoltabilita dei 57 record r9 nel nuovo luogo;
+   nomi e quattro multiplex nominali sono stati letti live dal database.
 2. Qualita, margine e robustezza RF dell'asta-cavo-`CON2` in Band III.
-3. Causa delle prove storiche negative e ripetibilita dopo un nuovo POR.
+3. Causa delle prove storiche negative e ripetibilita RF in altri luoghi;
+   i boot r8/r9 dopo POR sono stati completati.
 4. Separazione stereo e qualita audio oggettiva: il confronto PCM attuale
    ha un riferimento a tuner spento anomalo e non e una misura di SNR.
 
@@ -74,11 +78,11 @@ Non sono giustificate modifiche hardware.
 
 ## Prossimi gate
 
-Avviare il bundle r8 **esatto** da RAM dopo un nuovo POR e verificare il boot;
-poi passare alla r9 e collaudare la nuova sorgente DAB nella UI. Leggere il
-database esistente senza chiamarlo fresco e ripetere la scansione soltanto per
-misurare la ripetibilita. Enumerare nome, frequenza/multiplex e altri indici;
-verificare avvio, volume e Stop sicuri dalla UI.
+Boot r8 esatto e r9 dopo POR, scansione fresca e catalogo sono stati eseguiti
+live come riportato sotto. Radio1, volume, mute e Stop sono stati provati
+dalla UI RAM; Radio1 e FM sono stati ascoltati anche dalla UI persistente.
+Restano frequenze per servizio, ascolto di altri multiplex e POR dopo
+installazione: la lettura r9 delle frequenze e incoerente tra multiplex.
 Una prova con ricevitore Band III indipendente rimane utile per quantificare
 il margine RF, non e piu un prerequisito per dimostrare ricezione e ascolto.
 
@@ -301,9 +305,9 @@ La r9 mantiene kernel Linux 6.18, configurazione e DTB della baseline U27,
 con UART5 PIO e `CONFIG_COMPAT_32BIT_TIME=y`. Rispetto all'initramfs di
 partenza cambia `/init` per entrare nella console di diagnosi RAM e sostituisce
 il solo binario UI; aggiunge diagnostica e script DAB. Non monta eMMC e non
-scrive la partizione applicativa. L'avvio completo r8 dopo POR resta non
-verificato: la r9 ne incorpora i componenti e ne collaudera l'avvio integrato,
-ma non costituisce retroattivamente un cold boot r8 identico byte per byte.
+scrive la partizione applicativa. Al momento del confezionamento l'avvio
+completo r8 dopo POR restava non verificato; il collaudo successivo e riportato
+sotto. La r9 incorpora quei componenti ma non sostituisce il boot r8 esatto.
 
 `dab-test.sh --catalog` legge il totale **memorizzato**, interroga nome del
 servizio (0x2d) e informazioni (0x49), riproduce ogni indice per interrogare
@@ -333,17 +337,123 @@ due confezionamenti hanno dato lo stesso initramfs byte per byte. La build
 ARM e i test host (otto casi PTY, sei di harness, FM sequence/integration,
 player e parser catalogo) sono passati. Il primo tentativo di build su
 filesystem Windows montato in WSL falliva nell'estrazione LVGL; la build
-completa nel filesystem Linux e passata. Nessuna prova hardware r9.
+completa nel filesystem Linux e passata. Al confezionamento non vi era ancora
+una prova hardware r9; il collaudo successivo e riportato sotto.
 
-Alla ripresa, armare COM8/cattura **prima** del POR. Per soddisfare il gate
-specifico r8, trasferire e avviare prima l'immagine r8 esatta usando il suo
-`BOOT-RAM.txt`, verificare CRC, `--inspect`, mount assenti, `tainted=0` e
-cleanup. Poi riavviare nella console U-Boot e trasferire la r9 usando il
-proprio `BOOT-RAM.txt`: inventario memorizzato, lettura di tutti i nomi e
-multiplex, eventuale nuova AutoSearch 0..40 con consenso DB esplicito,
-`dab-ui-test.sh 180`, ascolto/volume/mute/Stop su ogni servizio e regressione
-FM. Chiudere con GPIO e mixer sicuri, storage non montato e arresto. Il POR
-r8 non puo essere attribuito alla r9, che ha initramfs diverso.
+### Collaudo live r8/r9 nel nuovo luogo
+
+Cattura `firmware/evidence/serial/2026-10-09T-dab-r8-r9-live/`, armata su
+COM8 prima del POR. I manifesti SHA-256 r8/r9 sono stati verificati per intero
+prima dei trasferimenti. La r8 **esatta** ha completato boot da POR con CRC
+U-Boot kernel `513bfb27`, initramfs `5462c397`, DTB `e348d47e`.
+`dab-test.sh --inspect` ha letto MCU `0.0.8.10` e tre record **memorizzati**
+(`fresh=0`), con Stop ACK, GPIO sicuri, eMMC non montata, `tainted=0`, exit 0.
+`reboot -f` non ha riavviato l'hardware (`Reboot failed -- System halted`);
+un secondo POR dell'utente ha consentito il boot r9.
+
+La r9 ha completato boot RAM con CRC kernel `513bfb27`, initramfs
+`f5d95b2d`, DTB `e348d47e`. Prima della scansione, `--catalog` ha letto
+RVatEur, RVWorld e Vaticana nel multiplex DABVatic: tre record ancora
+**memorizzati**, non una nuova ricezione. La AutoSearch esplicita 0..40,
+nel luogo nuovo con l'antenna della Radio4G e senza ricevitore indipendente,
+ha completato Searching/Sorting/Stop in circa 42 s e riportato
+`fresh_dab_total=57`, `search_counter=54`, exit 0. Il Play diagnostico
+dell'indice 0 ha attraversato Sorting/Reconfiguring prima di Stop;
+`signal_strength=0`. Il successivo `--catalog` ha enumerato 57 nomi
+in quattro multiplex nominali: DABVatic (3), DAB+ RAI (12), SPACEDAB (16)
+ed EMMEDAB (26). Sono metadati del DB appena ricostruito, non 57 ascolti
+confermati.
+
+Il campo `frequency_khz=229072` e stato restituito per **tutti** i 57
+indici, anche cambiando multiplex: `GetFrequency` risponde sempre `0x22`
+dopo il Play tornato a Stop. Il catalogo r9 non verifica quindi le frequenze
+dei singoli servizi; non usare quel valore per attribuire un canale.
+`dab-ui-test.sh 180` ha caricato 57 voci e concluso exit 0. Una seconda
+finestra UI di 600 s ha concluso exit 0. Entrambe hanno `touch_reports=0`:
+selezione, volume, mute, Stop e regressione FM **dalla UI** non sono
+collaudati. Il gate `dab-audio-test.sh` ha aperto lo speaker sull'indice 0
+per 10 s con T4B 2/raw 16/16, exit 0; la conferma uditiva r9 manca.
+Il PCM di riferimento a tuner spento e ancora anomalo (mean absolute
+32650,8 contro 2657,2 in Play), quindi non fornisce SNR o prova di audio
+riconoscibile. `t4b-fm-smoke 87900 10` ha verificato controllo FM, tenuta
+10 s e Stop ACK, exit 0, senza aprire gli speaker; strength raw 0 nel
+nuovo luogo.
+
+Stato finale: speaker 0/0 e Off, amplificatore spento/muto, GPIO DAB
+sicuri, nessun processo tuner/audio residuo, eMMC non montata, `tainted=0`,
+Linux in `System halted`. Nessun flash, `saveenv` o ClearDB. Confidenza alta
+su boot/CRC, conteggio fresco e metadati letti; bassa sulle frequenze e
+sull'ascoltabilita nel nuovo luogo. Il test discriminante piu semplice e
+selezionare dalla UI r9 un servizio per ciascun multiplex con un operatore
+presente, confermare audio, volume/mute/Stop e annotare gli stati; per la
+frequenza servira una lettura durante Playing stabile o un ricevitore
+Band III indipendente.
+
+### Riprova UI r9 con alimentatore
+
+Nella prima finestra DAB l'utente ha selezionato Radio1; subito dopo
+`SET amp_power 1` la radio si e spenta senza panic o cleanup seriale. Era
+alimentata solo a batteria. La causa resta indeterminata; non attribuire lo
+spegnimento alla UI ne dichiarare la batteria sicuramente scarica. Collegato
+l'alimentatore, un nuovo POR ha avviato la UI persistente preesistente. Dopo
+spegnimento e altro POR, la cattura COM8 ha intercettato U-Boot: kernel e
+DTB caricati in sola lettura dalla baseline eMMC avevano CRC `513bfb27` e
+`e348d47e`; initramfs r9 trasferito in RAM aveva CRC `f5d95b2d`.
+
+In questo boot `dab-ui-test.sh 600` non e riuscito a enumerare il catalogo:
+il tuner oscillava tra Sorting e Reconfiguring e la lettura si e fermata
+all'indice 0. Stop e cleanup sono riusciti. Per provare la UI senza ripetere
+AutoSearch e stato ricaricato **in RAM** il catalogo di 57 nomi letto dal DB
+dopo la scansione fresca precedente. Hash SHA-256 del TSV
+`c97dd039e8504c7adb2e40c71c6ad71edd4feffbf654085b1eaa630c45138ce9`;
+frequenze impostate a zero perche non verificate. Il conteggio di questa
+finestra e **riutilizzato**, non una nuova misura di ricezione fresca.
+
+La UI ha caricato 57 voci. Con alimentatore l'utente ha ascoltato Radio1
+(`DAB+ RAI`, indice 3), confermato variazione reale del volume, mute/unmute
+e Stop; la seriale mostra Stop ACK e GPIO amplificatore spenti. Ha poi
+ascoltato FM 98,7 MHz dalla UI e confermato Stop. Sono stati selezionati
+anche Radio2 e Rai Clas; l'utente riferisce che vari servizi funzionano, senza
+una conferma audio separata per ognuno. Per 4 RADIO (`EMMEDAB`, indice 31)
+l'audio era assente o disturbato: **nessuna promozione audio di EMMEDAB**.
+Il primo tocco Stop ha soltanto riattivato il display spento; il secondo ha
+fermato il player, con ACK. La finestra UI e terminata con exit 0, cleanup
+audio confermato, `tainted=0`; nessun processo audio, eMMC non montata,
+speaker 0/0 e Off, amplificatore e tuner in stato sicuro. `halt -f` ha
+raggiunto `System halted`. Cattura locale:
+`firmware/evidence/serial/2026-10-09T-dab-r9-ui-repeat/`.
+
+Confidenza alta per ascolto Radio1 e regressione FM nello stesso boot;
+moderata per altri servizi Rai; bassa per EMMEDAB e frequenze. Il test
+discriminante piu semplice per EMMEDAB e ripetere ascolto con ricezione
+stabile, annotando stato T4B e audio; per le frequenze serve una lettura
+durante Playing stabile o un riferimento RF indipendente.
+
+### App persistente dopo r9
+
+Su richiesta dell'utente, la prova RAM riuscita e stata portata nella sola
+app eMMC p10. Il binario ARM `2a00a4b497af04ae8384269af538f8175251077832dfe6386a54f20ccae7f6a7`
+carica il catalogo da `/persist/app/dab-catalog.tsv` in modalita persistente;
+in RAM usa ancora `/run/dab-catalog.tsv`. Il TSV salvato ha 57 voci derivate
+dalla scansione precedente e frequenze 0 (*da verificare*), SHA-256
+`c97dd039e8504c7adb2e40c71c6ad71edd4feffbf654085b1eaa630c45138ce9`.
+Non e una nuova misura RF. `radio4g-app update` ha conservato U12
+`30e5f7bd...ac9adb88` come `previous`, verificato la nuova release e
+rimontato p10 `ro`. Al primo `start`: `DAB_CATALOG loaded=1 count=57`,
+`UI_READY`, autoplay spento, `tainted=0`. Nella prova interattiva della
+release persistente la seriale conferma `DAB_INDEX_CONFIRMED index=3`
+(Radio1) e `FM_FREQUENCY_CONFIRMED khz=94200`; l'utente ha confermato audio
+corretto da entrambe le sorgenti. Non attribuire 98,7 MHz a questa prova FM:
+quella frequenza appartiene alla precedente finestra RAM. `radio4g-app stop`
+ha restituito 0, `UI_AUDIO_CLEANUP release_confirmed=1`, GPIO tuner e
+amplificatore sicuri, p10 `ro`, `tainted=0`. Un nuovo `start` ha ricaricato
+57 voci con autoplay spento; la UI e rimasta in esecuzione. Il POR dopo
+l'installazione non e stato ancora eseguito, quindi la persistenza del
+catalogo e stata verificata tramite stop/start, hash su p10 e mount `ro`,
+non tramite cold boot. [Procedura e hash](prototype_ui.md#aggiornamento-applicativo-dab-dopo-il-collaudo-ram-r9).
+La cattura `firmware/evidence/serial/2026-10-09T-dab-r9-ui-repeat/` e stata
+chiusa con `SHA256SUMS` verificato integralmente; `NOTES.txt` distingue la
+fase RAM dalla successiva scrittura mirata su p10.
 
 La cattura seriale `firmware/evidence/serial/2026-10-07T-dab-r8-r9-live/`
 e stata armata e chiusa senza boot o trasferimento: l'utente ha rimandato

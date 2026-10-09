@@ -28,7 +28,7 @@ La baseline da proteggere e:
 antenna -> Keystone T4B -> MAX98089 -> TPA3116D2 -> speaker L/R
 ```
 
-La ricerca FM ha prodotto 78 risultati unici fra 87,6 e 107,4 MHz; RDS e stato verificato sulla stessa sintonia a 87,6 MHz. Il DAB e stato comandato e scansionato correttamente ma non ha ricevuto servizi freschi: ricezione e audio DAB restano non collaudati, senza ridurre la validita della catena FM/audio.
+La ricerca FM ha prodotto 78 risultati unici fra 87,6 e 107,4 MHz; RDS e stato verificato sulla stessa sintonia a 87,6 MHz. Il DAB ha ricevuto tre servizi freschi nella prova precedente, con ascolto speaker dell'indice 0 confermato dall'utente. Nel nuovo luogo la r9 ha trovato 57 servizi freschi e letto nomi/multiplex; ascolto Radio1, volume, mute/unmute e Stop dalla UI, oltre a FM 98,7 MHz, confermati con alimentatore. La app persistente e stata aggiornata: Radio1 DAB e FM 94,2 MHz sono state ascoltate dopo installazione, con cleanup e stop/start verificati. 4 RADIO non ha audio riconoscibile; le frequenze per servizio non sono affidabili e il POR dopo installazione resta da provare. [Dettagli](ram-test-6.18/dab-status.md).
 
 Il 29 settembre 2026 sono stati registrati 180 s di CD audio e 180 s di FM
 a 87,9 MHz dagli speaker interni. La manopola destra ha regolato il volume

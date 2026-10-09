@@ -123,10 +123,16 @@ instradati su `ppp0` e riportato in stato sicuro; [ricerca e procedura](ram-test
 
 Il controllo e la ricezione DAB sono verificati in RAM: due scansioni 0..40
 hanno trovato tre servizi freschi e il primo e stato udito sugli speaker
-interni dall'utente. Stop e cleanup sicuri, senza scritture eMMC. Il bundle
-r8 integrato e pronto offline; la r9 aggiunge catalogo e UI DAB, con build e
-test host superati ma senza prova live. Restano boot completo r8 dopo POR,
-identificazione servizi/multiplex, collaudo UI e margine RF. Non
+interni dall'utente nella prova precedente. La r8 esatta ha completato boot
+dopo POR e inspect; la r9 ha completato boot, scansione fresca con 57 servizi
+nel nuovo luogo e catalogo di 57 nomi in quattro multiplex. Stop e cleanup
+sicuri, senza scritture eMMC in quella fase. La riprova r9 con alimentatore
+ha confermato Radio1 udibile, volume, mute/unmute, Stop e FM 98,7 MHz dalla
+UI; 4 RADIO in EMMEDAB non ha dato audio riconoscibile. Restano frequenze
+per servizio, EMMEDAB e margine RF. La sola app DAB e stata installata su
+p10 con catalogo da 57 voci e rollback U12; Radio1 DAB e FM 94,2 MHz sono
+state udite dalla UI persistente, con stop/start e cleanup verificati. Resta
+il POR dopo l'installazione. Non
 ripetere scansioni senza scopo e non eseguire automaticamente ClearDB:
 AutoSearch ricostruisce il DB tuner. Vedere [stato DAB](ram-test-6.18/dab-status.md).
 

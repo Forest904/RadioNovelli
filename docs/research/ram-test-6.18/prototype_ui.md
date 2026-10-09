@@ -3607,3 +3607,43 @@ riuscita. Modo FM riletto, Stop ACK e cleanup codice 0. La differenza di
 ricerca e osservata; non ne e dimostrata la causa RF o software.
 Ascolto diretto del nuovo indice 93,25 MHz, 10 s a raw 5/16: solo statico
 confermato dall'utente. Il risultato di Search non certifica una stazione.
+
+## Aggiornamento applicativo DAB dopo il collaudo RAM r9
+
+Il collaudo RAM r9 e dettagliato in [DAB](dab-status.md). Per mantenere il
+catalogo attraverso i POR, `linux_main.c` carica in modo persistente
+`/persist/app/dab-catalog.tsv`, conservando `/run/dab-catalog.tsv` per le prove
+RAM e `RADIO_DAB_CATALOG` come override. Il catalogo installato deriva dai
+57 nomi e multiplex enumerati dopo l'AutoSearch fresca nel nuovo luogo;
+frequenza `0` significa *da verificare*. Non rappresenta 57 servizi
+riascoltati ne una nuova scansione al boot.
+
+Build ARM statica da sorgente del working tree in filesystem WSL nativo,
+parser catalogo host passato, `--version` ARM eseguito sul target. Evidenza
+locale `firmware/ui-prototype/evidence-dab-r9-persistent/`: binario 4.082.052
+byte, SHA-256 `2a00a4b497af04ae8384269af538f8175251077832dfe6386a54f20ccae7f6a7`.
+Il testo `--version` conserva l'etichetta U12 della base sorgente: usare
+l'hash per identificare questa release DAB. Catalogo TSV di 57 righe,
+SHA-256 `c97dd039e8504c7adb2e40c71c6ad71edd4feffbf654085b1eaa630c45138ce9`.
+
+Da POR, prima della scrittura, p10 `/dev/mmcblk2p10` era `ro`, current U12
+`30e5f7bfd85684255856043632619fcb7f5838d08a76e7aad28c201fac9adb88`,
+`tainted=0`; `radio4g-app stop` ha completato cleanup, con boardctl unico,
+nessun player/audio, amplificatore e tuner sicuri. App e TSV sono stati
+trasferiti su `/tmp` via COM8 con SHA-256 riletto sul target. Il TSV e stato
+copiato e rinominato su `/persist/app/` con remount mirato `rw`, hash della
+copia verificato, `sync` e ritorno a `ro`. `radio4g-app update` ha verificato
+il binario, installato current `2a00a4b4...ae7f6a7`, mantenuto U12 in
+`previous`, restituito 0 e rimontato p10 `ro`. Nessuna scrittura a kernel,
+initramfs, DTB, bootloader o altre partizioni; nessun `saveenv` o ClearDB.
+
+`radio4g-app start` ha restituito 0: log `DAB_CATALOG loaded=1 count=57`,
+`UI_READY`, `autoplay=off`, `tainted=0`. Sulla release installata la seriale
+ha registrato Radio1 DAB, indice 3, e FM 94,2 MHz; l'utente conferma audio
+corretto per entrambe. `radio4g-app stop` durante FM ha restituito 0 e
+`UI_AUDIO_CLEANUP release_confirmed=1`: nessun player residuo, tuner e
+amplificatore in stato sicuro, p10 `ro`, `tainted=0`. Il successivo `start`
+ha ricaricato 57 voci e lasciato la Home senza autoplay. Il catalogo e la
+release corrente e precedente hanno superato SHA-256 sul target. Manca un
+POR dopo questo aggiornamento: stop/start e file persistenti verificati non
+equivalgono a un cold boot. La radio resta accesa nella UI con alimentatore.

@@ -293,7 +293,7 @@ int main(int argc, char **argv)
     bool bluetooth_started=bluetooth_init(&bluetooth,linux_bluetooth_io(&bluetooth_linux));
     radio_catalog_t catalog=*mock_catalog();
     const char *dab_path=getenv("RADIO_DAB_CATALOG");
-    if(!dab_path) dab_path="/run/dab-catalog.tsv";
+    if(!dab_path) dab_path=persistent?"/persist/app/dab-catalog.tsv":"/run/dab-catalog.tsv";
     bool dab_loaded=fm_real && !probing && dab_catalog_load(&dab_catalog,dab_path);
     if(dab_loaded) catalog.sources[RADIO_DAB]=(radio_collection_t){dab_catalog.items,dab_catalog.count};
     else catalog.sources[RADIO_DAB]=(radio_collection_t){NULL,0};
