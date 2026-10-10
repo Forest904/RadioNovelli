@@ -2,6 +2,10 @@
 # Development service; no real audio enabled by default. Fail closed on cleanup.
 set -eu
 root=/persist/app
+if [ -r /run/radio4g-app-root ]; then
+    root=$(cat /run/radio4g-app-root)
+    case "$root" in /persist/bundles/camera-*/app) ;; *) exit 1;; esac
+fi
 lock=/run/radio4g-ui.lock
 safe() {
     [ "$(cat /proc/sys/kernel/tainted)" = 0 ] || return 1
@@ -18,6 +22,11 @@ case "${1:-}" in
 start)
     safe
     verify "$root/current"
+    if [ -x /usr/bin/radio4g-camera-service ]; then
+        [ "$("$root/current/radio4g-ui" --camera-api)" = radio4g-camera-v1 ]
+        radio4g-camera-service start --persistent
+        export RADIO_CAMERA_C2=1
+    fi
     [ ! -e "$lock" ] || { echo 'UI lock exists; inspect cleanup'; exit 1; }
     touchdev=
     for entry in /sys/class/input/event*; do
@@ -73,11 +82,12 @@ stop)
         [ "$(readlink /proc/"$pid"/exe)" = "$(readlink -f "$root/current/radio4g-ui")" ]
         kill -TERM "$pid"
         i=0
-        while [ -e "$lock" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done
+        while [ -e "$lock" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i+1)); done
         [ ! -e "$lock" ] || { echo 'Cleanup incomplete; update refused'; exit 1; }
         [ -f /run/radio4g-app.clean ]
     fi
     safe
+    if [ -x /usr/bin/radio4g-camera-service ]; then radio4g-camera-service idle; fi
     ;;
 update)
     # Input is a separately hash-verified ELF in RAM; no untrusted tar extraction.
@@ -86,6 +96,9 @@ update)
     case "$hash" in *[!a-f0-9]*|'') exit 1;; esac
     [ "${#hash}" -eq 64 ]
     echo "$hash  $file" | sha256sum -c -
+    if [ -x /usr/bin/radio4g-camera-service ]; then
+        [ "$("$file" --camera-api)" = radio4g-camera-v1 ]
+    fi
     "$0" stop
     mount -o remount,rw /persist
     trap finish_readonly EXIT
@@ -112,6 +125,11 @@ update)
 rollback)
     "$0" stop
     verify "$root/previous"
+    if [ -x /usr/bin/radio4g-camera-service ]; then
+        [ "$("$root/previous/radio4g-ui" --camera-api)" = radio4g-camera-v1 ] || {
+            echo 'Previous app requires coordinated system rollback'; exit 1;
+        }
+    fi
     mount -o remount,rw /persist
     trap finish_readonly EXIT
     ln -s "$(readlink "$root/previous")" "$root/current.new"
@@ -120,6 +138,7 @@ rollback)
 shutdown)
     "$0" stop
     safe
+    if [ -x /usr/bin/radio4g-camera-service ]; then radio4g-camera-service finish; fi
     mount | grep -q ' /persist type ext4 (ro,'
     mount | grep ' /persist ' >/dev/console 2>/dev/null || :
     sync

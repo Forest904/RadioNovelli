@@ -13,9 +13,11 @@
 #include "platform/sd_audio.h"
 #include "platform/time_status.h"
 #include "services/fm_rds.h"
+#include "camera/client.h"
 typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
-typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL } ui_page_t;
+typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
+    PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS } ui_page_t;
 typedef struct {
     player_t *player;
     controls_t *controls;
@@ -76,6 +78,15 @@ typedef struct {
     carousel_t carousel;
     lv_obj_t *fm_slider_label,*fm_slider;
     lv_obj_t *display_slider_label;
+    camera_client_t *camera;
+    unsigned camera_request;
+    unsigned camera_power_request;
+    uint32_t camera_wait_at;
+    uint32_t camera_last_completed, camera_flash_until, camera_photo_until;
+    bool camera_zoom, camera_delete_confirm;
+    lv_image_dsc_t camera_images[CAM_MAX+2];
+    lv_obj_t *settings_list;
+    lv_obj_t *camera_scroll;
 } radio_view_t;
 void radio_view_init(radio_view_t *view, player_t *player, controls_t *controls, const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);

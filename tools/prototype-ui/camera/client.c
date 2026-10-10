@@ -1,0 +1,135 @@
+#define _GNU_SOURCE
+#include "camera/client.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+static bool transfer(int fd,void *p,size_t n,bool send_data)
+{
+    char *b=p;
+    while(n) { ssize_t k=send_data?send(fd,b,n,MSG_NOSIGNAL):recv(fd,b,n,0); if(k<=0) return false; b+=k; n-=(size_t)k; }
+    return true;
+}
+static bool rpc(cam_request_t r,cam_snapshot_t *s,uint16_t *rgb,uint32_t *frame_number)
+{
+    int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0); if(fd<0) return false;
+    struct timeval t={.tv_sec=2}; setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof(t)); setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof(t));
+    struct sockaddr_un addr={.sun_family=AF_UNIX}; snprintf(addr.sun_path,sizeof(addr.sun_path),"%s",cam_socket_path());
+    bool ok=!connect(fd,(void *)&addr,sizeof(addr)) && transfer(fd,&r,sizeof(r),true) && transfer(fd,s,sizeof(*s),false) &&
+        s->protocol==CAM_PROTOCOL && s->count<=CAM_MAX;
+    if(ok && r.op==CAM_LOAD) { uint32_t n=0; ok=rgb && transfer(fd,&n,sizeof(n),false) && n==CAM_BYTES && transfer(fd,rgb,n,false); }
+    if(ok && r.op==CAM_PREVIEW_FRAME) {
+        uint32_t n=0,sequence=0;
+        ok=transfer(fd,&n,sizeof(n),false) && (n==0 || (n==CAM_PREVIEW_BYTES+sizeof(sequence) && rgb &&
+            transfer(fd,&sequence,sizeof(sequence),false) && transfer(fd,rgb,CAM_PREVIEW_BYTES,false)));
+        if(ok && frame_number) *frame_number=n?sequence:0;
+    }
+    close(fd); return ok;
+}
+static void *worker(void *arg)
+{
+    camera_client_t *c=arg; cam_snapshot_t s={0},previous={0};
+    cam_pixels_t *pixels=calloc(1,sizeof(*pixels)); uint16_t *scratch=malloc(CAM_BYTES);
+    if(!pixels || !scratch) { free(pixels); free(scratch); return NULL; }
+    uint32_t selected=0,preview_number=0;
+    uint32_t thumbnail_ids[CAM_MAX]={0};
+    for(;;) {
+        pthread_mutex_lock(&c->mutex);
+        bool end=c->stop; cam_request_t r={CAM_PROTOCOL,previous.state==CAM_PREVIEW?CAM_PREVIEW_FRAME:CAM_STATUS,0,0};
+        if(c->queued) { r=c->command; c->queued=false; }
+        pthread_mutex_unlock(&c->mutex);
+        if(end) break;
+        uint32_t frame_number=0;
+        bool ok=rpc(r,&s,r.op==CAM_LOAD?pixels->full:r.op==CAM_PREVIEW_FRAME?pixels->preview:NULL,&frame_number);
+        pthread_mutex_lock(&c->mutex);
+        if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME && ok) c->acknowledged=r.request;
+        pthread_mutex_unlock(&c->mutex);
+        bool changed=(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME) ||
+            s.revision!=previous.revision || s.state!=previous.state || s.safe!=previous.safe;
+        if(r.op==CAM_PREVIEW_FRAME && frame_number && frame_number!=preview_number) changed=true;
+        if(frame_number) preview_number=frame_number;
+        if(!ok) {
+            s=previous; s.state=CAM_ERROR; s.safe=0; s.error=1;
+            snprintf(s.message,sizeof(s.message),"Servizio camera non disponibile; verifica richiesta"); changed=true;
+        } else {
+            if(r.op==CAM_LOAD) selected=r.id;
+            if(s.completed!=previous.completed && s.selected) {
+                cam_snapshot_t ignored; cam_request_t load={CAM_PROTOCOL,CAM_LOAD,s.selected,0};
+                if(rpc(load,&ignored,pixels->full,NULL)) selected=s.selected;
+                else { s.error=1; snprintf(s.message,sizeof(s.message),"Foto salvata ma anteprima non leggibile"); }
+            }
+            {
+                for(unsigned i=0;i<s.count;i++) {
+                    if(thumbnail_ids[i]==s.records[i].id) continue;
+                    cam_snapshot_t ignored; cam_request_t load={CAM_PROTOCOL,CAM_LOAD,s.records[i].id,0};
+                    if(rpc(load,&ignored,scratch,NULL)) { cam_thumbnail(scratch,pixels->thumbs[i]); thumbnail_ids[i]=s.records[i].id; }
+                    else memset(pixels->thumbs[i],0,CAM_THUMB_BYTES);
+                    changed=true;
+                    pthread_mutex_lock(&c->mutex); bool interrupted=c->stop || c->queued; pthread_mutex_unlock(&c->mutex);
+                    if(interrupted) break;
+                }
+            }
+        }
+        s.selected=selected;
+        if(changed) {
+            pthread_mutex_lock(&c->mutex); c->pending=s; c->pending_preview_number=preview_number;
+            memcpy(&c->pending_pixels,pixels,sizeof(*pixels)); c->changed=true; pthread_mutex_unlock(&c->mutex);
+        }
+        previous=s;
+        struct timespec pause={0,150000000}; nanosleep(&pause,NULL);
+    }
+    free(pixels); free(scratch); return NULL;
+}
+camera_client_t *camera_client_start(void)
+{
+    camera_client_t *c=calloc(1,sizeof(*c)); if(!c) return NULL;
+    pthread_mutex_init(&c->mutex,NULL);
+    snprintf(c->status.message,sizeof(c->status.message),"Connessione al servizio camera");
+    if(pthread_create(&c->thread,NULL,worker,c)) { pthread_mutex_destroy(&c->mutex); free(c); return NULL; }
+    c->running=true; return c;
+}
+bool camera_client_command(camera_client_t *c,unsigned op,unsigned id)
+{
+    if(!c) return false;
+    pthread_mutex_lock(&c->mutex); bool ok=!c->queued || op==CAM_FINISH || op==CAM_CANCEL || op==CAM_PREVIEW_STOP;
+    if(ok) { c->command=(cam_request_t){CAM_PROTOCOL,op,id,++c->serial}; c->queued=true; }
+    pthread_mutex_unlock(&c->mutex); return ok;
+}
+bool camera_client_poll(camera_client_t *c)
+{
+    if(!c) return false;
+    pthread_mutex_lock(&c->mutex); bool changed=c->changed;
+    if(changed) { c->status=c->pending; c->preview_number=c->pending_preview_number;
+        memcpy(&c->pixels,&c->pending_pixels,sizeof(c->pixels)); c->changed=false; }
+    pthread_mutex_unlock(&c->mutex); return changed;
+}
+bool camera_client_busy(const camera_client_t *c)
+{ return c && (c->status.state==CAM_CAPTURE || c->status.state==CAM_SAVE); }
+bool camera_client_quiesce(camera_client_t *c,bool final)
+{
+    if(!c) return true;
+    bool must_finish=final || camera_client_busy(c);
+    if(must_finish || c->status.state==CAM_PREVIEW) {
+        if(!camera_client_command(c,final?CAM_FINISH:must_finish?CAM_CANCEL:CAM_PREVIEW_STOP,0)) return false;
+    }
+    uint64_t end=cam_now()+45000;
+    pthread_mutex_lock(&c->mutex); uint32_t expected=c->serial; pthread_mutex_unlock(&c->mutex);
+    do {
+        camera_client_poll(c);
+        pthread_mutex_lock(&c->mutex); bool queued=c->queued || c->acknowledged<expected; pthread_mutex_unlock(&c->mutex);
+        if(!queued && !camera_client_busy(c) && c->status.safe && (!must_finish || c->status.state==CAM_FINISHED || c->status.state==CAM_BLOCKED)) return true;
+        struct timespec pause={0,100000000}; nanosleep(&pause,NULL);
+    } while(cam_now()<end);
+    return false;
+}
+void camera_client_close(camera_client_t *c)
+{
+    if(!c) return;
+    pthread_mutex_lock(&c->mutex); c->stop=true; pthread_mutex_unlock(&c->mutex);
+    if(c->running) pthread_join(c->thread,NULL);
+    pthread_mutex_destroy(&c->mutex); free(c);
+}

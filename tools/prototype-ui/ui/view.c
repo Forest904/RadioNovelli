@@ -1,5 +1,6 @@
 #include "ui/view.h"
 #include "ui/theme.h"
+#include "ui/camera_view.h"
 #include "core/fm_request.h"
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +31,11 @@ static const char *diagnostic_player_error(player_error_t error)
         "rilascio fallito","Web irraggiungibile","errore TLS","ora Web incerta",
         "formato Web","rete Web interrotta"};
     return (unsigned)error<sizeof(names)/sizeof(*names)?names[error]:"errore sconosciuto";
+}
+static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
+{
+    if(v->camera_request || camera_client_busy(v->camera)) return false;
+    return player_request(v->player,source,item,now);
 }
 static radio_source_t explored(const radio_view_t *v)
 {
@@ -93,10 +99,10 @@ static void on_action(lv_event_t *event)
     } else if(action>=SD_ROW_BASE && action<SD_ROW_BASE+SD_MAX_FILES && v->sd.command) {
         unsigned item=(unsigned)(action-SD_ROW_BASE);
         if(item<v->sd_status.count && (v->sd_status.state==SD_READY || v->sd_status.state==SD_CANCELLED))
-            player_request(v->player,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
+            view_play(v,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
     } else if(action>=CD_ROW_BASE && action<CD_ROW_BASE+CD_MAX_TRACKS && v->cd.command) {
         unsigned item=(unsigned)(action-CD_ROW_BASE);
-        if(item<v->cd_status.count) player_request(v->player,RADIO_CD,item,lv_tick_get());
+        if(item<v->cd_status.count) view_play(v,RADIO_CD,item,lv_tick_get());
     } else if(action>=WIFI_NET_BASE && action<WIFI_NET_BASE+WIFI_MAX_NETWORKS && v->wifi) {
         unsigned index=(unsigned)(action-WIFI_NET_BASE);
         if(index<v->wifi->count && !v->wifi->busy && !v->wifi->connected && !v->wifi->fault &&
@@ -106,6 +112,8 @@ static void on_action(lv_event_t *event)
             if(!v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,NULL))
                 ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
         }
+    } else if(action == DETAIL_BASE+6) {
+        v->page=PAGE_CAMERA;
     } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
         if((v->detail==1 || v->detail==5) && v->time_read)
@@ -115,7 +123,7 @@ static void on_action(lv_event_t *event)
         radio_source_t source = explored(v);
         unsigned item = (unsigned)(action-PLAY_BASE);
         v->focus[source] = item;
-        player_request(v->player, source, item, lv_tick_get());
+        view_play(v, source, item, lv_tick_get());
     } else if(action >= TAB_BASE && action < TAB_BASE+RADIO_SOURCE_COUNT) {
         radio_source_t source = (radio_source_t)(action-TAB_BASE);
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
@@ -143,7 +151,7 @@ static void on_action(lv_event_t *event)
             break;
         case WEB_PLAY:
             if(v->web_real && v->web && v->web->has_selection)
-                player_request(v->player,RADIO_WEB,v->web->selected,lv_tick_get());
+                view_play(v,RADIO_WEB,v->web->selected,lv_tick_get());
             break;
         case CD_PAUSE: case CD_RESUME: case CD_PREVIOUS: case CD_NEXT:
         case CD_SEEK_BACK: case CD_SEEK_FORWARD: case CD_REPEAT: case CD_SHUFFLE:
@@ -229,7 +237,7 @@ static void on_action(lv_event_t *event)
         case FM_PLAY: case FM_SEEK_DOWN: case FM_SEEK_UP:
             if(v->player->status==PLAYER_STARTING || v->player->status==PLAYER_STOPPING ||
                v->player->status==PLAYER_FAULT) break;
-            player_request(v->player,RADIO_FM,
+            view_play(v,RADIO_FM,
                 fm_request(v->fm_draft,action==FM_SEEK_DOWN?-1:action==FM_SEEK_UP?1:0),lv_tick_get());
             break;
         case FM_RESCAN:
@@ -269,7 +277,7 @@ static void sd_row(lv_event_t *event)
     radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(target));
     unsigned item=(unsigned)(uintptr_t)lv_obj_get_user_data(target);
     if(item<v->sd_status.count && (v->sd_status.state==SD_READY || v->sd_status.state==SD_CANCELLED))
-        player_request(v->player,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
+        view_play(v,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
     v->dirty=true;
 }
 static void sd_fill(radio_view_t *v)
@@ -322,7 +330,7 @@ static void carousel_action(void *context,unsigned index,bool activate)
         unsigned item=index;
         if(v->fm_real && v->radio_tab==RADIO_FM && index<v->catalog->sources[RADIO_FM].count)
             item=fm_request(v->catalog->sources[RADIO_FM].items[index].frequency_khz,0);
-        player_request(v->player,v->radio_tab,item,lv_tick_get());
+        view_play(v,v->radio_tab,item,lv_tick_get());
         v->dirty=true;
     }
 }
@@ -345,7 +353,7 @@ static void fm_slider_event(lv_event_t *event)
         if(distance<best) { nearest=candidate; best=distance; }
     }
     unsigned item=best<=FM_NEAR_RADIUS_KHZ?fm_request(nearest,0):fm_request(khz,2);
-    (void)player_request(v->player,RADIO_FM,item,lv_tick_get());
+    (void)view_play(v,RADIO_FM,item,lv_tick_get());
     v->dirty=true;
 }
 static void display_slider_event(lv_event_t *event)
@@ -656,12 +664,17 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         return;
     }
     if(v->page==PAGE_SETTINGS) {
+        v->settings_list=ui_panel(body,0,0,976,368,UI_PAPER);
+        lv_obj_add_flag(v->settings_list,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(v->settings_list,LV_DIR_VER);
         for(unsigned i=0;i<6;++i) {
             char row[140];
             snprintf(row,sizeof(row),"%s  ·  %s   ›",sections[i],i==3 && v->wifi?
                      (v->wifi->connected?"Connesso":v->wifi->busy?"Operazione in corso":"Non connesso"):values[i]);
-            btn(body,row,0,(int)i*60,976,52,v->settings_focus==i,DETAIL_BASE+i);
+            btn(v->settings_list,row,0,(int)i*60,960,52,v->settings_focus==i,DETAIL_BASE+i);
         }
+        btn(v->settings_list,"Camera - Scatta e galleria",0,360,960,52,v->settings_focus==6,DETAIL_BASE+6);
+        if(v->settings_focus==6) lv_obj_scroll_to_y(v->settings_list,60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
         if(v->detail==0) {
@@ -771,10 +784,12 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=6; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=7; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);
+    if(v->page==PAGE_SETTINGS && v->settings_list)
+        lv_obj_scroll_to_y(v->settings_list,v->settings_focus==6?60:0,LV_ANIM_OFF);
     if(v->page==PAGE_RADIO && v->carousel.track)
         carousel_focus(&v->carousel,*focus);
     else v->dirty=true;
@@ -806,6 +821,7 @@ static void overlays(radio_view_t *v)
 }
 void radio_view_refresh(radio_view_t *v)
 {
+    if(v->camera && camera_client_poll(v->camera)) v->dirty=true;
     if(v->sd_catalog && lv_tick_get()-v->sd_render_at>=250) {
         sd_snapshot_t next=sd_catalog_snapshot(v->sd_catalog);
         sd_play_snapshot_t play=v->sd.snapshot?v->sd.snapshot(v->sd.context):(sd_play_snapshot_t){0};
@@ -818,7 +834,7 @@ void radio_view_refresh(radio_view_t *v)
     }
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && (v->bluetooth || v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list)) {
+    if(v->controls->power==CONTROL_AWAKE && (v->bluetooth || v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list || v->settings_list || v->camera_scroll)) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
@@ -829,6 +845,8 @@ void radio_view_refresh(radio_view_t *v)
         if(v->web_list && lv_obj_is_scrolling(v->web_list)) return;
         if(v->cd_list && lv_obj_is_scrolling(v->cd_list)) return;
         if(v->sd_list && lv_obj_is_scrolling(v->sd_list)) return;
+        if(v->settings_list && lv_obj_is_scrolling(v->settings_list)) return;
+        if(v->camera_scroll && lv_obj_is_scrolling(v->camera_scroll)) return;
         if(!v->dirty && v->carousel.track && lv_obj_is_scrolling(v->carousel.track)) return;
     }
 
@@ -851,25 +869,33 @@ void radio_view_refresh(radio_view_t *v)
     v->fm_slider_label=NULL;
     v->fm_slider=NULL;
     v->display_slider_label=NULL;
+    int32_t settings_scroll=v->settings_list?lv_obj_get_scroll_y(v->settings_list):-1;
+    int32_t camera_scroll=v->camera_scroll?lv_obj_get_scroll_y(v->camera_scroll):0;
+    v->settings_list=NULL;
+    v->camera_scroll=NULL;
     lv_obj_clean(v->screen);
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
     const char *title=v->page==PAGE_HOME?"Radio4G":v->page==PAGE_RADIO?"Radio":
                       v->page==PAGE_MUSIC?"Musica":"Impostazioni";
-    ui_text(v->screen,title,v->page==PAGE_DETAIL?88:24,17,420,&radio_font_28,UI_INK);
-    if(v->page==PAGE_DETAIL) btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
+    ui_text(v->screen,title,(v->page==PAGE_DETAIL || v->page>=PAGE_CAMERA)?88:24,17,420,&radio_font_28,UI_INK);
+    if(v->page==PAGE_DETAIL || v->page>=PAGE_CAMERA) btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
 #ifdef RADIO_UI_LINUX
     ui_text(v->screen,v->fm_real?"FM / DAB / WEB":"AUDIO SIMULATO",764,23,240,&radio_font_18,UI_MUTED);
 #else
     ui_text(v->screen,"SIMULAZIONE PC",764,23,240,&radio_font_18,UI_MUTED);
 #endif
-    lv_obj_t *body=ui_panel(v->screen,24,80,976,368,UI_PAPER);
+    lv_obj_t *body=ui_panel(v->screen,24,v->page==PAGE_PHOTO?52:80,976,v->page==PAGE_PHOTO?480:368,UI_PAPER);
     if(v->page==PAGE_HOME) home(body,v);
     else if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) source_page(v,body);
+    else if(v->page>=PAGE_CAMERA) camera_view_render(v,body);
     else settings(v,body);
     if(v->wifi_list) lv_obj_scroll_to_y(v->wifi_list,wifi_scroll,LV_ANIM_OFF);
     if(v->bluetooth_list) lv_obj_scroll_to_y(v->bluetooth_list,bluetooth_scroll,LV_ANIM_OFF);
+    if(v->settings_list && settings_scroll>=0) lv_obj_scroll_to_y(v->settings_list,settings_scroll,LV_ANIM_OFF);
+    if(v->camera_scroll) lv_obj_scroll_to_y(v->camera_scroll,camera_scroll,LV_ANIM_OFF);
     lv_obj_t *mini=ui_panel(v->screen,0,464,1024,68,UI_SURFACE);
+    if(v->page==PAGE_PHOTO) lv_obj_add_flag(mini,LV_OBJ_FLAG_HIDDEN);
     player_t *p=v->player;
     if(p->status==PLAYER_STOPPED) {
         ui_text(mini,"Nessuna riproduzione",24,22,330,&radio_font_21,UI_INK);

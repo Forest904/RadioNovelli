@@ -683,6 +683,37 @@ static int bluetooth_test(simulator_t *s,const char *directory)
     return 0;
 #undef BT_CHECK
 }
+static int camera_test(simulator_t *s,const char *directory)
+{
+    camera_client_t *camera=calloc(1,sizeof(*camera));
+    if(!camera) return 2;
+    pthread_mutex_init(&camera->mutex,NULL);
+    s->view.camera=camera;
+    camera->status=(cam_snapshot_t){.state=CAM_READY,.safe=1,.count=6,.selected=1};
+    snprintf(camera->status.message,sizeof(camera->status.message),"Foto salvata e verificata");
+    for(unsigned i=0;i<6;i++) {
+        camera->status.records[i].id=i+1;
+        camera->status.records[i].pattern=i%2;
+        for(unsigned y=0;y<CAM_THUMB_H;y++) for(unsigned x=0;x<CAM_THUMB_W;x++)
+            camera->pixels.thumbs[i][y*CAM_THUMB_W+x]=(uint16_t)(((x/23+i)%7)*0x2492);
+    }
+    const char *raw=getenv("RADIO_CAMERA_FIXTURE");
+    if(raw) {
+        uint8_t *data=malloc(CAM_BYTES); FILE *f=fopen(raw,"rb");
+        bool good=data && f && fread(data,1,CAM_BYTES,f)==CAM_BYTES && cam_convert(data,CAM_BYTES,camera->pixels.full,CAM_WIDTH,CAM_HEIGHT);
+        if(f) fclose(f);
+        free(data);
+        if(!good) return 2;
+        cam_thumbnail(camera->pixels.full,camera->pixels.thumbs[0]);
+    }
+    const ui_page_t pages[]={PAGE_CAMERA,PAGE_GALLERY,PAGE_PHOTO,PAGE_CAMERA_DETAILS};
+    const char *names[]={"camera","gallery","photo-1to1","details"};
+    for(unsigned i=0;i<4;i++) {
+        s->view.page=pages[i]; s->view.camera_zoom=true; s->view.dirty=true;
+        pump(s,80); if(!capture(s,directory,names[i])) return 2;
+    }
+    s->view.camera=NULL; pthread_mutex_destroy(&camera->mutex); free(camera); return 0;
+}
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
@@ -690,7 +721,8 @@ int main(int argc, char **argv)
     bool cd_testing=argc==3 && strcmp(argv[1],"--cd-test")==0;
     bool sd_testing=argc==3 && strcmp(argv[1],"--sd-test")==0;
     bool bt_testing=argc==3 && strcmp(argv[1],"--bt-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing) {
+    bool camera_testing=argc==3 && strcmp(argv[1],"--camera-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -728,6 +760,7 @@ int main(int argc, char **argv)
     else if(cd_testing) result=cd_test(&sim,argv[2]);
     else if(sd_testing) result=sd_test(&sim,argv[2]);
     else if(bt_testing) result=bluetooth_test(&sim,argv[2]);
+    else if(camera_testing) result=camera_test(&sim,argv[2]);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
     SDL_SetEventFilter(NULL,NULL);

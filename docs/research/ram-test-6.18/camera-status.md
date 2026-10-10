@@ -2,13 +2,255 @@
 
 ## Prossima integrazione: Camera Lab e galleria sulla radio
 
+**C1 r8 live, 10 ottobre 2026:** nuovo POR, terna interamente in RAM con CRC
+U-Boot `ee10e708`, `e5f7ea8d`, `aa56399d`. Preflight e safe-check iniziali
+riusciti, boardctl unico, nessun mount eMMC. Il primo e unico bind OV5640 ha
+letto `CSI_HREF_FIXED expected=00008a02 actual=00008a02` e, dopo set_dest,
+`CSI_SENS_CONF=04008a02`. L'utente ha visto sulla radio una scena ben
+illuminata riconoscibile, di qualita accettabile per il sensore, e barre
+colorate corrette. Il servizio registra 12 scatti completati, 12 richieste,
+zero record corrotti e 15.259.104 byte di galleria RAM. I RAW dei 12 scatti
+hanno hash distinti. Dopo «Concludi test» il servizio riporta `state=5`,
+`safe=1` e blocco dei nuovi scatti fino al POR. Alla scadenza dei 600 s:
+`UI_CAMERA_CLEANUP confirmed=1 final=1`, `camera-safe-check.sh=0`, modulo
+rimosso, eMMC non montata, `tainted=0`. La galleria dopo conclusione e la
+vista 1:1 non sono state confermate dall'utente: il display e diventato nero
+alla fine della sessione. L'archivio delle 12 foto e in
+`firmware/evidence/serial/2026-10-10T-module6-c1-r8-live-resume/`, SHA-256
+`2cfaf9f199bb2f1e94a810c2ff160e2fb10f31259879be7b2ae89e9c30bab05e`.
+Non sono stati raggiunti 20 scatti, alternanza completa scena/barre o
+regressioni audio/Wi-Fi/BT. Su richiesta dell'utente questi gate sono
+rinviati a C2, senza attribuire a C1 una qualifica completa del lifecycle.
+
+**Avvio C2, 11 ottobre 2026:** secondo POR con cattura e stop autoboot;
+`printenv` precedente registrato, `radio4g_path=/boot/u27-2f85d138ea52`,
+poi `run bootcmd` del sistema corrente. Identita p10/CID/UUID e mount `ro`
+coincidono con `stage.sh`; `tainted=0`. Spazio disponibile 66.512 KiB,
+inferiore alla soglia di staging di 100.000 KiB. UI fermata con esito 0;
+Bundle C2 di 25.262.943 byte trasferito in `/tmp` con XMODEM e SHA-256
+`97910c58534cf6e32e42528af531c451213c56ee03011a02eb9166a2cbf24dc0`
+identico su host e target; i quattro payload estratti coincidono con i
+manifesti. Con autorizzazione esplicita dell'utente sono state eliminate dieci
+release app storiche non referenziate da `current` o `previous`, preservando
+anche U27 r16: 39.790 KiB recuperati, p10 tornata `ro`. `stage.sh /tmp/c2`
+ha restituito 0; nuova directory
+`/persist/bundles/camera-7ce072c1c19b2b60/`, quattro hash riletti corretti,
+p10 `ro`, 79.724 KiB disponibili, `tainted=0`. Il vecchio boot U27, le app
+current/previous, bootloader e p6 sono conservati. Primo boot temporaneo C2
+eseguito come descritto sotto; `radio4g_path` persistente non modificato.
+
+**C2 primo boot temporaneo live, 11 ottobre 2026:** POR con `printenv`
+precedente U27 e `setenv radio4g_path /bundles/camera-7ce072c1c19b2b60/boot`
+senza `saveenv`, poi `run bootcmd`. Letti da p10 zImage 5.089.864 byte,
+initramfs 17.980.063 e DTB 40.185; app root versionato e hash UI
+`7ce072c1...aa9b4` verificati. P10 `ro`, camera inizialmente spenta.
+Per quota e riserva l'utente ha autorizzato anche quattro altre release app
+storiche non referenziate: recuperati 15.868 KiB, preservati app current,
+previous, U27 r16 e tutti i boot; 95.592 KiB liberi prima degli scatti.
+
+Nello stesso bind OV5640, 24 foto persistenti completate, zero record
+corrotti; piu di 20 scatti con scena e barre, HREF `00008a02` e CSI
+`04008a02` ripetuti. L'utente conferma foto riconoscibili e fresche, barre
+corrette, galleria, vista 1:1 e touch funzionanti. Fra scatti:
+`CAMERA_IDLE_SAFE`, runtime `suspended`, rail senza use count attivo,
+CKO disabilitato, p10 `ro`, taint 0. La UI e stata fermata e riavviata da
+sola con esito 0: servizio e bind conservati, 22 foto ancora visibili e
+nuova foto 23 riuscita, confermata dall'utente. FM ascoltata; la sola
+consultazione della galleria ha conservato l'audio, mentre Scatta lo ha
+fermato prima della foto 24, senza autoplay successivo. Dopo conclusione,
+`state=4 safe=1`, modulo rimosso, nuovi scatti e Test barre bloccati come
+previsto; `radio4g-app stop` finale 0, p10 `ro`, 24 directory foto e taint 0.
+Il contatore richieste e salito a 25 con 24 completamenti dopo la prova
+di blocco: non attribuire una foto alla richiesta finale. I RAW 11 e 17
+hanno lo stesso hash finale; i primi frame sono diversi e l'utente ha
+confermato le immagini. Le barre statiche sono una spiegazione plausibile,
+non una causa dimostrata. Regressioni Wi-Fi/BT/CD ancora da eseguire;
+nessuna selezione U-Boot persistente di C2.
+
+Al POR successivo le 24 foto sono state rilevate integre dal servizio
+(`count=24`, `corrupt=0`, 30.518.208 byte) e l'utente ne ha confermato
+galleria e vista 1:1. L'apertura della pagina non ha avviato il sensore
+al momento del controllo visivo. L'avvio automatico ha pero stampato
+`U28A_BOOT_FAILED` dopo `radio4g-ui: OK`; l'avvio manuale successivo
+di `radio4g-app start` e riuscito. Un possibile timeout di
+`radio4g-camera-service start` durante la scansione dei 24 RAW e
+un'ipotesi, non una causa dimostrata. Il servizio e stato modificato
+offline per attendere lo status fino a 20 tentativi; il fix richiede
+ancora un POR live. Una lettura seriale successiva nello stesso boot
+ha mostrato `state=4 safe=1`, `request=1 completed=0`, modulo rimosso,
+p10 `ro` e taint 0: l'origine di questa richiesta non e stata stabilita.
+
+Un ulteriore POR ha riprodotto lo stesso fallimento automatico con 24 foto
+integre: `radio4g-ui: OK`, poi `U28A_BOOT_FAILED`, mentre il demone riportava
+`state=0 safe=1 count=24 corrupt=0`, senza bind; p10 `ro`, taint 0. La
+correzione di attesa del servizio, caricata **solo nella rootfs RAM** insieme
+alla candidata anteprima, ha completato lo start in 2,49 s (`uptime`
+344,25 -> 346,74) con le 24 foto presenti. Questo sostiene l'ipotesi
+del timeout precedente, ma non prova ancora l'autoboot corretto da POR
+con la correzione nell'initramfs. La nuova UI ARM e stata avviata
+manualmente in RAM e ha riportato `UI_READY`; l'utente ha chiesto di
+fermare il collaudo prima di aprire Camera. **Nessun frame di anteprima,
+animazione o nuovo scatto della candidata e stato osservato live.**
+L'uscita UI ha riportato `UI_CAMERA_CLEANUP confirmed=1 final=0` e
+`UI_AUDIO_CLEANUP release_confirmed=1`; il servizio e stato poi concluso
+con `state=5 safe=1`, `CAMERA_IDLE_SAFE`, nessun modulo OV5640, 24 foto
+integre, p10 `ro`, taint 0. COM8 e stata chiusa dopo la cattura. Evidenza:
+`firmware/evidence/serial/2026-10-10T-module6-c1-r8-live-resume/` con
+`SHA256SUMS`. Il boot U27 persistente e rimasto selezionato.
+
+**Stato persistente al congelamento della milestone:** p10 identificata
+come `/dev/mmcblk2p10`, UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90`,
+montata `ro`, 65.734 KiB liberi all'ultima lettura. Restano la directory
+C2 r8 `/persist/bundles/camera-7ce072c1c19b2b60/` e 24 foto in
+`/persist/radio4g-data/camera/v1/`; quattordici release app storiche
+non referenziate sono state rimosse con autorizzazione dell'utente per
+fare spazio. Le app `current`/`previous` preesistenti, U27 r16, p6 e
+bootloader sono stati conservati. `radio4g_path` persistente resta
+`/boot/u27-2f85d138ea52`; nessun `saveenv`. Il codice anteprima e stato
+copiato solo nella rootfs RAM dell'ultimo boot C2, senza staging eMMC.
+La radio, al termine della cattura, era accesa nella console Linux con
+camera finalizzata e UI ferma; COM8 non e piu occupata da Plink.
+
 Progetto richiesto dall'utente dopo il risultato ram24: continuare il collaudo
 con scatto e consultazione sul display, fino a qualificare immagini e ciclo di
-vita della periferica. Questa sezione e **progetto**, non implementazione o
-nuova prova live. Il fix HREF ha evidenza A/B/A; nitidezza, esposizione,
-ripetibilita e riapertura della camera non sono ancora qualificate.
+vita della periferica. C1 ha la prova live limitata sopra; C2 r8 ha i gate
+live descritti sopra. Il fix HREF ha evidenza A/B/A; nitidezza, esposizione,
+riapertura dopo cleanup e regressioni delle altre periferiche restano aperte.
 
-Si preparano due bundle coordinati. Il primo include gia UI camera e galleria
+**C1 r8 e C2 r8 sono state provate live con i limiti indicati sopra.**
+Bundle r8 `firmware/ui-prototype/camera-bundle-r8/{c1,c2}/`, con C2
+staged su p10 e selezionato temporaneamente in U-Boot;
+r1-r7 sono intermedi superati. L'aggiornamento successivo richiesto dall'utente
+aggiunge un'anteprima in movimento e un breve lampo/foto allo scatto. I sorgenti
+e i binari ARM sono preparati offline in
+`firmware/ui-prototype/camera-preview-r10/`; l'overlay e stato trasferito
+e avviato in RAM senza aprire la pagina Camera. Il tar RAM misura 2.795.962
+byte, SHA-256 `78f5dcee7b2b43eed36d8465aa3f2a5bf708ed7591d4687156ee02a717dc23ae`,
+verificato sul target con XMODEM e sui cinque payload estratti. Il flusso non e ancora
+stato provato sulla radio e non fa parte del bundle C2 r8 installato.
+
+### Implementazione offline corrente
+
+Sorgenti in `tools/prototype-ui/camera/`, componente `ui/camera_view.c` e
+integrazione nel main Linux. `build-c1-kernel.sh` usa una copia isolata della
+baseline RTC, applica identita OV5640 prima delle tabelle, audit e HREF fisso
+limitato alla board `fsl,imx6dl-lnk001`, CSI0 parallelo UYVY. Nessun parametro
+HREF scrivibile. Il readback iniziale e `00008a02`; dopo set_dest
+il dump CSI deve riportare `04008a02`: il helper verifica entrambi. `merge-c1-config.py` e `verify-c1-config.py` conservano tutte
+le opzioni attive RTC/U27 e ram24, incluso time32, con RTC_SYSTOHC disattivato.
+
+`package.py` parte dall'initramfs U27 r16 `2f85d138...3b1e7f`. Il manifesto
+`preservation.json` elenca ogni modifica: app/launcher, boot C2 e moduli
+ricompilati. Il modulo Wi-Fi `wlcore_sdio.ko` cambia con la nuova configurazione;
+tutti i moduli provengono dalla stessa build. Firmware, TinyALSA, servizi e
+strumenti delle altre periferiche restano byte-identici. `dt-delta.json`
+registra soltanto camera, gruppo safety cellulare e descrizione modello;
+RTC e gruppi pinctrl preesistenti sono preservati, UART5 resta senza DMA.
+Il verificatore risolve i phandle rinumerati e tutte le dipendenze ELF dei
+nuovi strumenti camera nell'archivio composto.
+
+Il servizio possiede un lock per boot e marker irreversibili di bind/finalizzazione.
+La UI usa socket locale e worker; nessuna acquisizione o lettura foto nel
+thread LVGL. In C2 r8 apertura pagina e avvio servizio non caricano il sensore.
+La candidata anteprima r10 avvia invece il flusso solo nella pagina Camera,
+ferma prima l'audio/scanner e chiude lo stream uscendo dalla pagina o prima
+dello scatto; mantiene l'unico bind per boot. I fotogrammi 320x240 RGB565
+sono temporanei in `/run` e non consumano quota della galleria. Un breve
+lampo e la foto acquisita precedono il ritorno all'anteprima nel codice.
+Le transizioni del servizio sono verificate con una camera simulata;
+comportamento e sicurezza fisica dell'anteprima non sono ancora provati.
+Riavviare la sola UI C2 conserva servizio e bind; riavviare il servizio dopo
+il bind blocca gli scatti fino al POR. Annullamento e timeout chiudono la
+sessione e richiedono POR: nessun retry con rebind. La deadline acquisizione
+vale 30 s; una transazione storage gia iniziata termina prima del cleanup,
+senza kill durante il commit. Cleanup oltre 10 s viene dichiarato non sicuro,
+mai promosso automaticamente a riuscito.
+
+Fra scatti vengono verificati GPIO rail bassi, use count regolatori zero,
+runtime_status suspended, CKO enable/prepare zero e taint zero. I consumer
+restano associati al modulo durante l'inattivita; il cleanup finale esegue
+unbind/rmmod una sola volta. Questi controlli integrati non sostituiscono ne
+indeboliscono `camera-safe-check.sh`, che resta congelato e richiede RAM senza
+mount interno e modulo rimosso.
+
+Galleria: RAW frame 10, RAW frame 1 per confronto AEC/AWB, miniatura RGB565 e
+record binario v1 privato con SHA-256 dei RAW, controlli riletti, tempi monotoni,
+ora UTC soltanto se il marker U25 e coerente. Conversione BT.601 limited,
+senza schiarimento o sharpening. I due RAW portano il limite pratico a circa
+26 foto entro 32 MiB (massimo logico 32); niente cancellazione automatica.
+File corti, hash errati e miniature discordanti vengono esclusi e contati
+come corrotti, senza impedire l'accesso alle altre foto. Record parziali
+consumano quota e non sono cancellati automaticamente.
+
+C2 usa `/persist/radio4g-data/camera/v1/`, lock e identificazione U27,
+riserva minima 64 MiB, fsync, rename della directory completa, rilettura/hash,
+sync e verifica mount ro prima del successo. Un fallimento del ritorno ro
+nega il successo e blocca nuove acquisizioni. La UI sospende audio/scanner
+prima di Scatta/Test barre; galleria e foto non interrompono l'ascolto.
+Standby durante scatto annulla e attende sicurezza; timeout luminosita e
+arresto attendono la camera. I numeri delle pagine U27 sono invariati e una
+pagina camera viene salvata come Impostazioni, compatibile col rollback.
+
+Verifiche offline: build host/ARM, API ARM eseguita in QEMU; 40 test preesistenti
+passati; contratti camera con tre scatti, dieci riavvii client UI, timeout 30 s,
+annullamento, blocco post-finale e riavvio servizio; archivio con buffer corto,
+quota, riserva, errore begin/end e crash prima/dopo rename. Tutti i sei RAW
+ram24 sono passati nel convertitore di produzione e in LVGL, con confronto
+BT.601 floating-point entro la quantizzazione RGB565 e viste anteprima,
+galleria, 1:1 e dettagli. Evidenze offline sotto `firmware/ui-prototype/`:
+`camera-ctest.log`, `camera-final-tests.log`, `camera-last-tests.log`,
+`camera-render-r6/`, `camera-r6-tests.log`, manifesti e SHA256SUMS dei bundle. I due initramfs sono
+riprodotti byte-identici in `camera-bundle-r8-repro/`; anche zImage,
+config e moduli coincidono con la seconda compilazione indipendente.
+Il riesame finale preserva lo scorrimento durante aggiornamenti asincroni
+e mantiene il polling cleanup audio prima dell'attesa finale camera.
+
+Verifiche specifiche della candidata anteprima r10: compilati servizio,
+helper V4L2 e UI ARM, API UI eseguita con QEMU; compilati servizio/helper
+e simulatore host. Il contratto isolato del servizio copre start/stop
+dell'anteprima, passaggio anteprima -> scatto, scatti ripetuti, annullamento,
+cleanup e blocco al riavvio. Sei RAW ram24 sono stati riconvertiti e
+renderizzati in LVGL. Sintassi shell/Python e SHA-256 del tar RAM verificati.
+Il test host usa una camera simulata: frequenza dei frame, resa in movimento,
+touch durante lo streaming, temperatura e rail durante lo stream richiedono
+ancora prova fisica. Il servizio r10 e stato avviato live senza bind;
+l'anteprima r10 non e stata avviata live.
+
+| Artefatto | Byte | CRC U-Boot |
+| --- | ---: | --- |
+| zImage C1/C2 | 5089864 | `ee10e708` |
+| DTB C1/C2 | 40185 | `aa56399d` |
+| initramfs C1 r8 | 17980102 | `e5f7ea8d` |
+| initramfs C2 r8 | 17980063 | `13c53cc1` |
+
+C1 RAM: usare i tre file `c1/`, bootargs RAM senza `radio4g.uuid`, CRC e
+preflight; attivare il boardctl con la procedura corrente e verificare stato
+sicuro. `radio4g-camera-lab 600` avvia servizio RAM e UI; il catalogo DAB
+qualificato e copiato in /run senza montare eMMC. Da Impostazioni -> Camera,
+provare scena e barre; ripetere almeno 20 scatti nello stesso bind. Concludi
+test disattiva definitivamente il sensore, lasciando le foto consultabili.
+Prima di qualsiasi nuova prova fisica: verificare radio e COM8, armare cattura,
+poi chiedere POR all'operatore. Il test C1 r8 limitato e descritto sopra.
+
+C2 r8 ha usato `stage.sh`: identifica soltanto p10, verifica
+hash e spazio, ferma UI, copia trio/app in una nuova directory bundle, ritorna
+ro e rilegge hash. L'app C2 usa un proprio root versionato; `/persist/app`
+precedente resta disponibile al vecchio sistema. `recovery.json` conserva il
+percorso di rollback coordinato: dopo printenv registrato, selezione temporanea
+`radio4g_path` del nuovo bundle e `run bootcmd`, senza saveenv. Ripristinare il
+vecchio path dopo reboot ripristina anche il vecchio root applicativo. P6 e
+bootloader non vengono scritti. Lo staging e stato autorizzato dopo la prova
+C1 limitata e la richiesta dell'utente di passare a C2.
+
+Confidenza alta sui gate C2 live sopra e sui contratti offline; non ancora
+qualificata l'anteprima in movimento. Prossimo discriminante: nuovo POR
+con il fix del servizio impacchettato nell'initramfs, poi prova
+anteprima/scatto sul display con la candidata. Restano esposizione e
+nitidezza in altre luci,
+regressioni Wi-Fi/BT/CD e rollback. Oops storico, autofocus e 5 MP restano
+non risolti o non qualificati.
+
+Sono preparati due bundle coordinati. Il primo include gia UI camera e galleria
 locale, evitando il trasferimento delle foto al PC. Il secondo chiude uso
 ripetuto, persistenza e integrazione finale; la divisione e motivata anche
 dall'Oops storico al rebind, non soltanto dalla dimensione della UI.

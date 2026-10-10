@@ -30,9 +30,11 @@ Fonti operative: [matrice periferiche](../peripheral-status.md),
 
 Richiesta dell'utente successiva al collaudo ram24: scattare e vedere il
 risultato direttamente sulla radio. E un'estensione della UI attuale,
-progettata ma non implementata o collaudata. Il confronto HREF A/B/A ha
-prodotto scena riconoscibile e barre corrette; la qualifica della camera
-resta nel [documento del Modulo 6](camera-status.md#prossima-integrazione-camera-lab-e-galleria-sulla-radio).
+implementata e provata in parte sulla radio. C1 r8 ha prodotto 12 foto RAM;
+C2 r8 ha prodotto 24 foto persistenti, rimaste integre dopo POR, con galleria,
+vista 1:1 e comportamento FM confermati dall'utente. Il confronto HREF A/B/A ha
+prodotto scena riconoscibile e barre corrette; i limiti della qualifica
+sono nel [documento del Modulo 6](camera-status.md#prossima-integrazione-camera-lab-e-galleria-sulla-radio).
 
 Due bundle: **C1 Camera Lab** include gia correzione HREF fissa, scatto,
 test barre e galleria temporanea sulla radio; **C2 Camera integrata** aggiunge
@@ -40,7 +42,16 @@ persistenza, ciclo di vita completo e qualifica fotografica. Il motivo tecnico
 della separazione e anche l'Oops storico dopo unbind/rebind nello stesso boot.
 Entrambi sono aggiornamenti coerenti di sistema e app, con primo collaudo RAM
 e successivo staging recuperabile; non sostituire la baseline persistente
-RTC/U27 con la sola ram24. Nessun artefatto C1/C2 e ancora stato prodotto.
+RTC/U27 con la sola ram24. I bundle C1/C2 r8 sono compilati offline in
+`firmware/ui-prototype/camera-bundle-r8/`, con kernel/moduli coerenti RTC,
+servizio separato, UI e galleria RAM/persistente. Manifesti, CRC, verifiche
+offline e recupero coordinato sistema/app sono nel documento camera. C2 r8 e
+stato staged su p10 e scelto solo temporaneamente in U-Boot; il boot U27
+persistente non e stato cambiato. L'autoboot C2 con 24 foto fallisce dopo
+`radio4g-ui: OK`, ma la UI parte manualmente. La candidata successiva con
+attesa corretta del servizio, anteprima in movimento e animazione scatto e
+stata compilata, trasferita e avviata in RAM senza aprire Camera: il flusso
+e l'animazione non hanno ancora prova live.
 
 ### Percorso sul display 1024x600
 
@@ -51,11 +62,11 @@ scorrevole; aggiornare anche il numero di elementi per gli encoder.
 
 | Vista | Contenuto e azioni | Comportamento |
 | --- | --- | --- |
-| Camera | Ultimo scatto, stato, pulsanti Scatta / Test barre / Galleria | Aprire la pagina non alimenta il sensore. C1 mostra "Collaudo camera" e durata temporanea delle foto |
+| Camera | Ultimo scatto, stato, pulsanti Scatta / Test barre / Galleria | C1/C2 r8: aprire la pagina non alimenta il sensore. La candidata successiva avvia l'anteprima solo qui, dopo arresto audio/scanner; comportamento ancora da collaudare live |
 | Acquisizione | Stato Preparazione / Assestamento / Scatto, Annulla | Richiesta asincrona, pulsanti duplicati disabilitati, touch e annullamento restano reattivi |
 | Risultato | Immagine, Scatta ancora / Galleria / Dettagli | Immagine fresca associata alla richiesta; un errore mantiene il vecchio scatto etichettato, senza farlo passare per nuovo |
 | Galleria | Griglia di miniature, contatore e spazio | Scena e barre distinguibili; funzionante con sensore spento. C1 RAM; C2 archivio persistente |
-| Foto | Visualizzazione adattata, scala 1:1, precedente/successiva, Elimina | Nessuna deformazione. A 1:1 consentire spostamento nel frame; eliminazione con conferma |
+| Foto | Visualizzazione adattata, scala 1:1, precedente/successiva, Elimina | Nessuna deformazione. VGA intera visibile a 1:1, senza bisogno di spostamento; eliminazione con conferma |
 | Dettagli test | Risoluzione, controlli effettivi, stato acquisizione/sicurezza, esito barre da confermare visivamente | Informazioni tecniche raccolte qui; nessun PASS fotografico automatico dal solo hash o dal probe |
 
 Nel corpo corrente alto 368 px l'immagine 4:3 entra, per esempio, in
@@ -83,7 +94,7 @@ nuovi scatti richiedono POR, ma la galleria temporanea resta consultabile.
   stream-on/off, deadline, runtime PM e controlli di inattivita. Servizio
   separato dalla UI per conservare il graph durante i riavvii applicativi C2.
 - Servizio galleria: raw UYVY originali, metadati/hash e miniature; conversione
-  RGB565 controllata e caricamento limitato a foto/miniature visibili.
+  RGB565 controllata, una foto completa e cache limitata a 32 miniature.
   C2 riusa le transazioni e il lock p10 di `persistent_state.c`/U27,
   con commit atomici e ritorno ro prima di dichiarare il salvataggio riuscito.
 - Launcher/gestore app e arresto: estendere i gate di cleanup a camera e

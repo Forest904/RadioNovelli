@@ -94,13 +94,16 @@ fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.
   il valore. Ram24 da nuovo POR ha invertito solo HREF al CSI: nello stesso bind
   la libreria e riconoscibile e le barre sono corrette; ripristinando HREF
   tornano i raw grigi. I sei export sono integri e il cleanup e sicuro. Una
-  candidata fissa con HREF invertito deve ripetere scena e barre da POR prima
-  della promozione; esposizione, colore e mappatura interna flat/die restano da
-  qualificare. Progettati C1 Camera Lab (fix, scatto e galleria temporanea sul
-  display) e C2 (galleria persistente e ciclo di vita completo): non ancora
-  implementati. Ram23 con testgen CSI resta non avviata. Non
-  ripetere il bind nello stesso boot: ram17 ha causato un
-  Oops V4L2 in questa condizione;
+  candidata fissa con HREF invertito ha superato il gate scena/barre da POR.
+  C1 Camera Lab r8 ha prodotto 12 foto RAM; C2 r8 ha prodotto 24 foto
+  persistenti nello stesso bind, con galleria e audio FM verificati e foto
+  integre dopo POR. C2 resta selezionata solo temporaneamente in U-Boot;
+  l'autoboot con galleria popolata fallisce e la UI parte manualmente.
+  Un fix di attesa e l'anteprima in movimento sono candidati offline:
+  l'anteprima non e stata avviata live. Esposizione, colore in altre luci,
+  regressioni Wi-Fi/BT/CD e rollback restano da qualificare. Ram23 con testgen
+  CSI resta non avviata. Non ripetere il bind nello stesso boot: ram17 ha
+  causato un Oops V4L2 in questa condizione;
   [procedura](ram-test-6.18/camera-status.md);
 - RTC: kernel/DTB persistenti con PCF85063 e `hctosys` installati; ora valida
   copiata a Linux al boot, flag power-loss correttamente rifiutato. La retention
