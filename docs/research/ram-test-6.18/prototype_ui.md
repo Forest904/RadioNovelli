@@ -26,6 +26,75 @@ Fonti operative: [matrice periferiche](../peripheral-status.md),
 [FM/audio](audio-fm-validated.md), [media](storage-media-status.md),
 [Bluetooth](bluetooth-status.md), [rete](wifi-network-validated.md).
 
+## Estensione Camera Lab e galleria: progetto C1/C2
+
+Richiesta dell'utente successiva al collaudo ram24: scattare e vedere il
+risultato direttamente sulla radio. E un'estensione della UI attuale,
+progettata ma non implementata o collaudata. Il confronto HREF A/B/A ha
+prodotto scena riconoscibile e barre corrette; la qualifica della camera
+resta nel [documento del Modulo 6](camera-status.md#prossima-integrazione-camera-lab-e-galleria-sulla-radio).
+
+Due bundle: **C1 Camera Lab** include gia correzione HREF fissa, scatto,
+test barre e galleria temporanea sulla radio; **C2 Camera integrata** aggiunge
+persistenza, ciclo di vita completo e qualifica fotografica. Il motivo tecnico
+della separazione e anche l'Oops storico dopo unbind/rebind nello stesso boot.
+Entrambi sono aggiornamenti coerenti di sistema e app, con primo collaudo RAM
+e successivo staging recuperabile; non sostituire la baseline persistente
+RTC/U27 con la sola ram24. Nessun artefatto C1/C2 e ancora stato prodotto.
+
+### Percorso sul display 1024x600
+
+Accesso da **Impostazioni -> Camera**, mantenendo le quattro voci della
+navigazione inferiore. Nuovi identificativi pagina vanno aggiunti senza
+rinumerare i valori gia persistiti da U27. La lista Impostazioni diventa
+scorrevole; aggiornare anche il numero di elementi per gli encoder.
+
+| Vista | Contenuto e azioni | Comportamento |
+| --- | --- | --- |
+| Camera | Ultimo scatto, stato, pulsanti Scatta / Test barre / Galleria | Aprire la pagina non alimenta il sensore. C1 mostra "Collaudo camera" e durata temporanea delle foto |
+| Acquisizione | Stato Preparazione / Assestamento / Scatto, Annulla | Richiesta asincrona, pulsanti duplicati disabilitati, touch e annullamento restano reattivi |
+| Risultato | Immagine, Scatta ancora / Galleria / Dettagli | Immagine fresca associata alla richiesta; un errore mantiene il vecchio scatto etichettato, senza farlo passare per nuovo |
+| Galleria | Griglia di miniature, contatore e spazio | Scena e barre distinguibili; funzionante con sensore spento. C1 RAM; C2 archivio persistente |
+| Foto | Visualizzazione adattata, scala 1:1, precedente/successiva, Elimina | Nessuna deformazione. A 1:1 consentire spostamento nel frame; eliminazione con conferma |
+| Dettagli test | Risoluzione, controlli effettivi, stato acquisizione/sicurezza, esito barre da confermare visivamente | Informazioni tecniche raccolte qui; nessun PASS fotografico automatico dal solo hash o dal probe |
+
+Nel corpo corrente alto 368 px l'immagine 4:3 entra, per esempio, in
+480x360 con comandi laterali. Il visualizzatore foto dedicato usa l'area
+centrale estesa (sospendendo visivamente il mini-player) per mostrare VGA
+640x480 a scala 1:1; audio e volume restano controllabili. Il rendering
+RGB565 usa memoria posseduta dal backend fino al rilascio LVGL, mai un
+puntatore a buffer V4L2 rimesso in coda. La UI mostra soltanto frame completati.
+
+In C1 il comando Scatta/Test barre informa che fermera l'ascolto, quindi
+richiede Stop al player e alla scansione FM e attende rilascio confermato
+prima di acquisire. Nessun autoplay dopo; la galleria non interrompe l'audio.
+La pressione lunga mantiene il percorso U24, esteso a stop camera e
+salvataggi. Un timeout display non puo troncare uno scatto o un commit.
+Nella pagina di collaudo C1, "Concludi test" esegue il cleanup definitivo;
+nuovi scatti richiedono POR, ma la galleria temporanea resta consultabile.
+
+### Integrazione nei tre strati
+
+- `ui/view.c` e componente camera dedicato: pagine, controlli e immagine LVGL;
+  aggiornamento dal main loop, nessun accesso diretto a V4L2/storage.
+- Nuovo modello camera: stati, identificativi richieste, annullamento,
+  risultato, quota e disponibilita; backend simulato per navigazione e fault.
+- Servizio Linux camera: unico proprietario media/V4L2, un bind per boot,
+  stream-on/off, deadline, runtime PM e controlli di inattivita. Servizio
+  separato dalla UI per conservare il graph durante i riavvii applicativi C2.
+- Servizio galleria: raw UYVY originali, metadati/hash e miniature; conversione
+  RGB565 controllata e caricamento limitato a foto/miniature visibili.
+  C2 riusa le transazioni e il lock p10 di `persistent_state.c`/U27,
+  con commit atomici e ritorno ro prima di dichiarare il salvataggio riuscito.
+- Launcher/gestore app e arresto: estendere i gate di cleanup a camera e
+  salvataggi; il rollback deve scegliere un insieme compatibile sistema/app.
+
+La qualifica comprende simulatori/fault e build ARM offline, poi confronto
+dei raw ram24 nel nuovo renderer e prova sul display reale. I gate live,
+le quote proposte, la sequenza esposizione/nitidezza e i criteri di
+promozione C1/C2 sono definiti nel documento camera. Non promettere autofocus
+o risoluzioni oltre VGA prima della verifica delle capacita reali.
+
 ## Prossima milestone: Linux su eMMC e aggiornamento separato dell'app
 
 Decisione dell'utente: alla ripresa del lavoro eseguire **U26 -> U28a**,
@@ -315,7 +384,9 @@ il controller usa quindi protocollo completo e hash, non il solo exit status.
 | Alimentazione | Standby applicativo e arresto ordinato | Spegnimento elettrico e sospensione SoC non dimostrati |
 | Persistenza | Impostazioni, reti, bond, catalogo, ultime selezioni | Implementazione e collaudo eMMC dedicati |
 
-V2: camera, LTE, microfoni, DAB operativo dopo validazione, sveglie, timer
+Camera e galleria sono ora un'estensione richiesta, progettata come C1/C2
+sopra, senza cambiare retroattivamente i gate v1. V2: LTE, microfoni,
+DAB operativo dopo validazione, sveglie, timer
 di spegnimento, schermata orologio, eventuali altri formati audio e funzioni DVD.
 Multilingua, temi aggiuntivi e consultazione di directory Web dalla radio restano fuori v1.
 Il catalogo italiano viene preparato sul PC da fonti esterne, con priorita a Roma,

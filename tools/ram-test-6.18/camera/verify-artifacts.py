@@ -11,6 +11,7 @@ p.add_argument('artifacts', type=Path)
 p.add_argument('--audit', action='store_true', help='require ram20 register instrumentation')
 p.add_argument('--passthrough', action='store_true', help='require ram21 direct UYVY capture')
 p.add_argument('--dvp-diagnostic', action='store_true', help='require ram22 DVP matrix')
+p.add_argument('--href', action='store_true', help='require ram24 HREF A/B/A')
 args = p.parse_args()
 a = args.artifacts
 manifest = json.loads((a / 'manifest.json').read_text())
@@ -43,7 +44,8 @@ for path in Path(__file__).parent.glob('camera-*.sh'):
         continue
     mode, data = entries['usr/bin/' + path.name]
     assert mode & 0o111, path
-    expected = (path.parent / 'camera-capture-dvp-diagnostic.sh' if
+    expected = (path.parent / 'href-capture.sh' if args.href and path.name == 'camera-capture.sh' else
+                path.parent / 'camera-capture-dvp-diagnostic.sh' if
                 args.dvp_diagnostic and path.name == 'camera-capture.sh' else
                 path.parent / 'camera-capture-passthrough.sh' if
                 args.passthrough and path.name == 'camera-capture.sh' else path)
@@ -78,7 +80,10 @@ assert b'sleep 30' in capture and b'\ntimeout ' not in capture
 assert b'media=$candidate\n\t\t\tbreak' not in capture
 assert b'--set-ctrl=test_pattern=0' in capture
 assert b'--set-ctrl=test_pattern=1' in capture
-if args.dvp_diagnostic:
+if args.href:
+    assert b'for phase in normal inverted restored' in capture
+    assert entries['usr/bin/href-export.sh'][1] == (Path(__file__).parent / 'href-export.sh').read_bytes()
+elif args.dvp_diagnostic:
     assert b'baseline:0 pclk_flip:1 order_02:2 order_04:3 bit_reverse:4 restored:0' in capture
     assert b'capture_batch "$label" "/tmp/camera-$label.uyvy"' in capture
 else:

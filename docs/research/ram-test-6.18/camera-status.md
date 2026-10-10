@@ -1,6 +1,148 @@
 # Camera: ricerca e piano di collaudo
 
-## Stato
+## Prossima integrazione: Camera Lab e galleria sulla radio
+
+Progetto richiesto dall'utente dopo il risultato ram24: continuare il collaudo
+con scatto e consultazione sul display, fino a qualificare immagini e ciclo di
+vita della periferica. Questa sezione e **progetto**, non implementazione o
+nuova prova live. Il fix HREF ha evidenza A/B/A; nitidezza, esposizione,
+ripetibilita e riapertura della camera non sono ancora qualificate.
+
+Si preparano due bundle coordinati. Il primo include gia UI camera e galleria
+locale, evitando il trasferimento delle foto al PC. Il secondo chiude uso
+ripetuto, persistenza e integrazione finale; la divisione e motivata anche
+dall'Oops storico al rebind, non soltanto dalla dimensione della UI.
+
+| Bundle | Contenuto | Gate prima della promozione |
+| --- | --- | --- |
+| C1 Camera Lab | Kernel con HREF corretto fisso e readback, DTB/modulo/userspace coerenti, UI Scatta/Test barre, anteprima e galleria temporanea sulla radio, diagnostica locale | POR, scena/barre, sequenza di scatti nello stesso bind, autosuspend/rail, nessun mount interno nel collaudo RAM, regressioni integrate e cleanup |
+| C2 Camera integrata | Galleria persistente sulla p10 identificata, riapertura pagina e riavvio app sicuri, gestione errori/standby/arresto, qualifica esposizione e risoluzioni effettivamente provate | POR ripetuti, immagini in luce buona/scarsa, durata/scatti ripetuti, integrita archivio dopo riavvio, rollback sistema/app e regressioni |
+
+### Sistema coerente e fix
+
+Non installare ram24 sopra il sistema persistente per sola numerazione della
+release. C1 deve integrare la camera nella baseline corrente RTC/U24/U27 e
+nella app corrente comprensiva delle funzioni DAB, conservandone manifesti,
+configurazione, DTB e contenuti userspace. Servono kernel, modulo OV5640 e
+initramfs ricostruiti insieme: non e un aggiornamento della sola app.
+Verificare esplicitamente compat time32, UART5 PIO, TinyALSA SYNC_PTR, audio,
+Wi-Fi/BT, display/touch, CD/microSD, RTC e persistenza U27.
+
+La prima correzione fissa riproduce esattamente l'inversione CSI0 parallelo
+UYVY provata da ram24, circoscritta alla board e al percorso camera; eliminare
+il comando diagnostico scrivibile 0/1. Conservare readback atteso
+`CSI_SENS_CONF=04008a02`, ID prima delle tabelle e dump utili. Non correggere
+contemporaneamente DT e sensore: una doppia inversione annullerebbe il fix.
+Una futura espressione tramite proprieta DT/quirk deve prima dimostrare la
+stessa configurazione effettiva. Non cambiare PCLK, VSYNC, ordine bit o rail.
+
+Produrre un bundle versionato con trio di boot, modulo, app, servizio camera,
+manifesto delle differenze rispetto alle baseline, SHA-256 e CRC. Prima prova
+in RAM; staging persistente solo dopo i gate, in una directory nuova della
+sola p10 identificata, conservando vecchio trio, app e p6 rescue. Commutazione
+temporanea di boot prima dell'eventuale selezione persistente; rollback deve
+riportare insieme sistema e app compatibili. La presente progettazione non
+esegue scritture eMMC o cambiamenti U-Boot.
+
+### Ciclo di vita e sicurezza
+
+Un servizio camera dedicato e proprietario di V4L2/media graph; la UI invia
+richieste asincrone con identificativo e legge stato/risultato. Niente ioctl,
+attese di acquisizione o scritture storage nel thread LVGL. Nessun caricamento
+automatico del sensore all'avvio; la galleria funziona anche a camera spenta.
+
+Stati: non inizializzata -> pronta -> acquisizione -> pronta; errore grave ->
+bloccata fino al POR. Un solo bind per boot. Fra scatti usare stream-off,
+rilascio buffer/descrittori e runtime PM; verificare rail inattive e clock
+rilasciato, mantenendo il modulo caricato. Uscire dalla pagina non esegue
+unbind. La stessa app/servizio deve consentire scatti ripetuti senza creare
+un nuovo media graph. Questo percorso e da collaudare: i sei stream ram24
+costituiscono solo un primo precedente.
+
+C1 consente una sessione di collaudo per boot: conclusione esplicita con
+cleanup definitivo, unbind/rmmod una sola volta e nuovi scatti bloccati fino
+al POR; le foto restano consultabili. C2 deve rendere sicuri anche riavvio
+della sola UI, riapertura pagina e arresto del servizio senza rebind cieco.
+Il servizio puo vivere oltre la UI, con sessione di acquisizione rilasciata;
+un arresto definitivo invalida la camera fino al reboot. Non dichiarare
+risolto l'Oops finche non esiste una correzione e una prova dedicate.
+
+Separare il controllo integrato di inattivita (modulo ancora legato, nessuno
+stream, rail off) dal safe-check RAM storico (modulo rimosso, storage non
+montato). Non indebolire gli script congelati. Deadline complessiva iniziale
+30 s per scatto, annullamento e chiusura controllata; timeout/Oops/taint o
+rail non sicure bloccano ulteriori acquisizioni. Standby/arresto attendono
+stop stream, ripristino pattern, chiusura storage e stato sicuro verificato.
+
+### Immagini, galleria e qualita
+
+Prima risoluzione 640x480 UYVY, gia provata. Ogni scatto deve essere fresco,
+con buffer di dimensione verificata e periodo di assestamento AEC/AWB
+misurato; confrontare almeno il primo frame e frame successivi prima di
+scegliere il numero da scartare. Mostrare subito il risultato sul display,
+convertito UYVY -> RGB565 senza alterare l'originale. Usare matrice/range
+colorimetrici dichiarati e verificati con barre e conversione PC: il successo
+del PNG ram24 non basta a qualificare il nuovo renderer LVGL.
+
+C1 conserva fino a 32 scatti in RAM sotto `/run/radio4g-camera/`, con limite
+32 MiB: raw originale, miniatura e metadati (dimensioni, formato, controlli,
+tempo monotono, ora attendibile se disponibile, hash, build e tipo scena/barre).
+Mostrare "Foto temporanee: si cancellano spegnendo" e lo spazio disponibile.
+Nessuna cancellazione automatica quando piena: consentire eliminazione
+esplicita. C2 usa `/persist/radio4g-data/camera/v1/`, stessa quota iniziale e
+riserva minima 64 MiB per sistema/aggiornamenti, verificata prima di scrivere.
+La quota e un limite di progetto, da confrontare con lo spazio live.
+
+In C2 riusare il lock delle transazioni U27: identificazione p10, remount rw
+limitato al salvataggio, file temporanei, hash, fsync file/directory, rename
+atomico, sync e ritorno ro verificato prima di "Foto salvata". Non cambiare
+schema o contenuti di preferenze, Wi-Fi e bond. Recuperare solo record completi
+all'avvio; file parziali/corrotti danno un errore leggibile senza bloccare UI.
+La galleria resta in sola lettura durante consultazione; eliminazione con
+conferma e transazione analoga. RAW+miniatura evita una nuova dipendenza JPEG
+e conserva i dati per diagnosi; esportazione JPEG e video sono successive.
+
+Controlli iniziali: automatici del sensore e test barre. Il sorgente OV5640
+locale espone esposizione, guadagno analogico, AWB, anti-flicker, orientamento
+e pattern; interrogare e rileggere i controlli effettivi, senza attribuire
+unita inventate a `V4L2_CID_EXPOSURE`. Impostazioni manuali avanzate soltanto
+dopo prova live, con reset esplicito ai valori qualificati. Non promettere
+autofocus: il driver esaminato non espone un controllo focus e l'attuatore
+del modulo montato non e identificato. Nessuna modifica meccanica della lente.
+
+La nitidezza si valuta su testo/oggetti fermi a distanze annotate e luce
+sufficiente, a scala 1:1; distinguere sfocatura ottica, mosso, rumore e resa
+del display. Evitare filtri automatici di schiarimento/nitidezza che
+nascondano il dato originale. Provare 720p o altre risoluzioni solo dopo VGA,
+interrogando i modi reali e verificando stride, buffer, CMA, tempi e renderer.
+La specifica commerciale 5 MP non promuove quei modi sul percorso DVP.
+
+### Collaudo richiesto
+
+1. Offline: confronto baseline completo; build ARM/modulo coerenti, DT,
+   manifesto e riproducibilita; conversione delle sei foto ram24 nel renderer
+   UI con geometria/colori verificati. Test dei contratti di timeout,
+   cancellazione, buffer corto, galleria piena/corrotta e cleanup.
+2. C1 da POR: tre CRC, preflight, identita, HREF fisso, scena illuminata e
+   barre riconoscibili sul pannello, almeno 20 scatti nello stesso bind,
+   alternanza scena/barre e ritorno alla scena; nessuna immagine obsoleta.
+3. Stato sicuro: inattivita fra gli scatti, uscita pagina, timeout e stop;
+   cleanup finale unico, taint zero. Un errore non comporta retry con rebind.
+4. C2: dieci aperture/chiusure pagina e riavvii UI, tre POR, galleria ancora
+   integra, niente attivazione sensore all'avvio, limiti spazio e arresto
+   durante acquisizione/salvataggio. Crash/power-loss simulati offline;
+   spegnimento brusco su eMMC non e incluso automaticamente nel collaudo.
+5. Regredire display/touch/manopole, FM/DAB, Web/BT e CD/microSD nei percorsi
+   gia qualificati e disponibili; RTC/U27 e update/rollback restano validi.
+   C1 ferma l'audio prima della cattura, dichiarandolo nella UI, e non fa
+   autoplay dopo lo scatto. Consultare la galleria non ferma l'audio.
+
+La promozione finale deve indicare risoluzioni, luce/distanze e funzioni
+realmente provate. "Camera collaudata" non significa automaticamente video,
+autofocus, 5 MP o tutte le condizioni di illuminazione. I risultati C1/C2
+andranno riportati qui e nella matrice, con i limiti residui.
+
+## Stato storico e prove
 
 Il boot RAM del 2026-09-28 con `ram16-camera-photo-dualrail-final` ha chiuso
 l'identita hardware: la correzione CLKO1 da GPIO_0 a GPIO_5 ha ripristinato
@@ -264,7 +406,213 @@ previsti: kernel `7648fe3e` (5076816 byte), initramfs ram20 `0d8cab36`
 (17985239 byte), DTB `c310b81b` (40072 byte). Richiede nuovo POR fisico e
 `capture-camera` con lo stesso gate e cleanup ram20; **non e ancora live**.
 
-## Audit hardware e progetto ram20
+## Audit hardware e progetto ram20/ram24
+
+### Riesame diretto CleO e candidata ram24 HREF
+
+Il PDF locale `firmware/reference/camera/DS_CleO-Camera.pdf` e stato riletto,
+inclusa ispezione grafica ingrandita di pagina 8. SHA-256 ricalcolato:
+`fce123903245ed6efdc3e06ccbc12ae54ab1e511140b2cc224e467728b31e3e6`,
+uguale a quello gia registrato: non e una nuova fonte o una nuova identificazione.
+Pagine 1-2 descrivono OV5640/CleO-CAM1; l'ID live `0x5640` resta acquisito.
+Pagina 4 distingue CN3 (verso CleO) da CN13 (verso il modulo sensore).
+
+Tracciamento del **progetto**, non misura di continuita della radio:
+`C` = CleO pp. 4-5 tabella 2 e p. 8 figura 3;
+`B` = RN_BOARD `hardware/10. Board/10.4 rn_board.pdf`, fogli 7 e 23;
+`N` = `hardware/3. DOC_17LK10401B_RN_BOARD_V4/OTHER/NEUTRAL-RN_BOARD_04.txt`,
+record `NET`, `N_PIN` dei segnali/resistenze riportati;
+`D` = `firmware/ram-test-6.18/android-original-audit.dts`, `ipu1grp-2`
+(phandle `0x1f`), e `tools/ram-test-6.18/common/imx6dl-radionovelli-ram.dts`,
+`cameraparallelgrp`/`cameracontrolslegacygrp`/`cameraxclkgrp`.
+
+| Segnale CleO | CN3 (C) | CN13 (C) | J56 (B,N) | R / J43 (B,N) | Pinmux Linux (D), limite della prova |
+| --- | ---: | ---: | ---: | --- | --- |
+| CAM_D0 | 6 | 19 | 19 | R681 / 82 | gruppo CSI0 DATA12..19; associazione individuale SoM non provata |
+| CAM_D1 | 4 | 21 | 21 | R680 / 80 | stesso gruppo, associazione individuale non provata |
+| CAM_D2 | 3 | 22 | 22 | R687 / 89 | stesso gruppo, associazione individuale non provata |
+| CAM_D3 | 5 | 20 | 20 | R684 / 88 | stesso gruppo, associazione individuale non provata |
+| CAM_D4 | 7 | 18 | 18 | R683 / 86 | stesso gruppo, associazione individuale non provata |
+| CAM_D5 | 9 | 16 | 16 | R686 / 85 | stesso gruppo, associazione individuale non provata |
+| CAM_D6 | 11 | 14 | 14 | R685 / 81 | stesso gruppo, associazione individuale non provata |
+| CAM_D7 | 13 | 12 | 12 | R682 / 84 | stesso gruppo, associazione individuale non provata |
+| CAM_PCLK | 8 | 17 | 17 | diretto / 96 | CSI0_PIXCLK -> IPU1_CSI0_PIXCLK |
+| CAM_HD | 16 | 9 | 9 | diretto / 90 | CSI0_MCLK -> IPU1_CSI0_HSYNC |
+| CAM_VD | 18 | 7 | 7 | diretto / 97 | CSI0_VSYNC -> IPU1_CSI0_VSYNC |
+| CAM_XCLK | 12 | 13 | 13 | J42-99, non J43 | GPIO_5 -> CCM_CLKO1, tuple Android 230/600 |
+| CAM_PWDN | 17 | 8 | 8 | diretto / 49 | CSI0_DATA_EN -> GPIO5_IO20 |
+| RESETn | 19 | 6 | 6 | diretto / 93 | CSI0_DAT6 -> GPIO5_IO24 |
+| I2C0_SCL (nome CleO) | 20 | 5 | 5 | R123 / 4, I2C1_SCL | controller I2C1 della radio |
+| I2C0_SDA (nome CleO) | 22 | 3 | 3 | R132 / 2, I2C1_SDA | controller I2C1 della radio |
+| PWM0 | 1 | assente | 24 | diretto / 98 | non pilotato nella baseline |
+| CAM_5V | 2,21 | nessuna connessione diretta | 23,4 | rail Q69/Q70, non bus CSI | su CleO alimenta LED, non CN13 |
+| CAM_3V3 | 14,15 | 11 diretto; 10/4 via LDO | 11,10 | rail Q71/Q72, non bus CSI | CN13-10 = CAM_1V2, CN13-4 = CAM_2V8 |
+| GND | 10,23,24 | 15,2; pin 0 schermo | 15,2,1 | massa | CN13-1/23/24 disegnati NC |
+
+I nomi D0..7 sono etichette di net **fra connettori**. La figura 3 non contiene
+un simbolo OV5640 con pad del die: non dimostra ne D[7:0] ne D[9:2].
+CN3 e J56 hanno numerazione speculare per funzione; CN13 riusa la numerazione
+dei segnali J56 ma **non** il pinout delle alimentazioni. Non si deve quindi
+dedurre che J56 sia collegato direttamente a CN13. Il flat/unita non e stato
+misurato. La figura mostra anche CAM_PWDN collegato a GND sull'adattatore,
+mentre la tabella CN3 lo descrive come ingresso attivo alto; CN13-10 reca
+l'etichetta `1V8` ma la net e `CAM_1V2`. Queste contraddizioni del riferimento
+restano distinte dalla popolazione osservata e non autorizzano modifiche ai rail.
+
+Il riferimento `hardware/10. Board/10.5 RN_CB.DSN` contiene i nomi
+CSI0_DAT12..19 e le etichette parallelo OV5642/MIPI OV5640; il PDF
+`10.6 rn_cb.pdf` non fornisce lo schema completo del SoM. La catena B/N chiude
+J56 -> resistenze -> J43; D chiude la selezione software dei pad. La relazione
+fisica individuale J43 -> pad SoM resta un anello non provato. Per questo la
+tabella non attribuisce arbitrariamente CAM_D0 a DATA12. Nessuna correzione
+di bit-order o `data-shift` discende dal riesame CleO.
+
+**Ipotesi discriminante ram24:** acquisizione dell'intervallo non attivo HREF.
+Il [datasheet OV5640 v2.03, tabella 7-18, pp. 7-36/37](https://docs1.toradex.com/103996-omnivision-ov5640-datasheet.pdf)
+descrive il valore di blanking `0x200` e le permutazioni di `4745`.
+Assumendo temporaneamente il collegamento canonico D[9:2], un dato costante
+a die `0x200` predice esattamente ram22: normale `80`, rotazione destra 2
+(`4745=02`) `20`, rotazione sinistra 2 (`04`) `00`, inversione bit (`01`) `00`.
+Il solo cambio PCLK lascia invariato un dato statico. Questa e una spiegazione
+condizionale dei risultati ram20-22, **non** la prova del fan-out o del blanking:
+`4730=00` disabilita CCIR656, e il comportamento del blanking in questo modo
+non e stato misurato. Un'altra origine di dato costante resta possibile.
+
+Il codice Linux `ov5640_set_power_dvp()` imposta `4740=22` con HREF dichiarato
+alto; `fill_csi_bus_cfg()` in `drivers/gpu/ipu-v3/ipu-csi.c` traduce lo stesso
+flag in `hsync_pol=0`. Nel percorso corrente
+`drivers/staging/media/imx/imx-media-csi.c::csi_idmac_setup_channel()` usa
+`ipu_cpmem_set_image()`, non passthrough, e
+`drivers/gpu/ipu-v3/ipu-cpmem.c::ipu_cpmem_set_fmt()` seleziona UYVY
+PFS `0xa`, BPP `3`. Non c'e una conversione RGB richiesta da questo graph.
+La candidata inverte **solo** `cfg.hsync_pol` sul CSI0 parallelo UYVY;
+non cambia polarita sensore, PCLK, VSYNC, pinmux, formatter o packing DMA.
+E una sonda dell'intervallo accettato, non un fix da promuovere offline.
+
+Ram23 e stata valutata come controllo a valle, ma resta non avviata: genera
+RGB in un graph UYVY e il suo test non definisce una corrispondenza esatta fra
+componenti generate ed esportate. Un risultato negativo o colori inattesi
+sarebbero ambigui; raw diversi dimostrerebbero soltanto una risposta a valle,
+non il corretto packing di tutte le componenti. Per la prima nuova prova si
+preferisce ram24, che mantiene interpretabili scena e barre UYVY.
+
+Build riproducibile: `bash tools/ram-test-6.18/camera/build-ram24.sh`.
+Pacchetto: `firmware/ram-test-6.18/artifacts-ram24-camera-href/`,
+con `manifest.json` (SHA-256/CRC/size), `payload.tar` e sorgente CSI esatto.
+Seconda build `artifacts-ram24-camera-href-repro` byte-identica anche per payload.
+Rimossa la sola patch HREF, il kernel ricompilato e byte-identico al ram20:
+il confronto verifica anche l'assenza di modifiche residue ram21/23.
+Confronto automatico `tools/ram-test-6.18/camera/verify-ram24.py`: DTB/config
+identici a ram20; modulo OV5640 in-tree invariato
+`932a3998dc06834696b9547959a8d8cf94ecdfeb90d0c1a4476dbaa3eabe2d49`;
+nell'initramfs cambiano soltanto `usr/bin/camera-capture.sh` e il nuovo
+`usr/bin/href-export.sh`. Restano intatti TinyALSA, strumenti FM/audio,
+firmware e utenti delle altre periferiche. Build ARM, schema/assert DT,
+fixture GPIO, sintassi shell, integrita/PNG/nuove etichette host passano.
+Suite host: 16 pass, un test ARM XMODEM saltato; non e un nuovo collaudo live.
+Log e render di audit sono sotto `firmware/reference/camera/audit/`.
+
+| Artefatto ram24 | Byte | CRC U-Boot |
+| --- | ---: | --- |
+| zImage | 5076784 | `956016fa` |
+| initramfs.cpio.gz | 17986275 | `8dd85f06` |
+| board.dtb | 40072 | `c310b81b` |
+
+Procedura prevista e poi eseguita live il 2026-10-10:
+COM8 e stata aperta con cattura e arresto autoboot armati in
+`firmware/evidence/serial/2026-10-09T-module6-ram24-camera-href-live/`;
+il POR e stato osservato e l'autoboot arrestato in U-Boot. Su richiesta
+dell'operatore la prova e stata rinviata: il trasferimento YMODEM del solo
+kernel e stato cancellato dopo 841728 byte in RAM. La sessione
+`...-ram24-camera-href-safe-stop/` mostra `xyzModem ... 0(CAN)` e ritorno al
+prompt `LNK001#`. Nessun CRC, `bootz`, preflight, bind, frame o cleanup Linux
+ram24 e stato eseguito. La radio e ora spenta secondo l'operatore; la
+connessione seriale host risultava ancora aperta. Il nuovo test e ripartito da
+POR e ha trasferito integralmente la terna, senza usare il kernel parziale.
+Armare COM8 115200 8N1 e arresto autoboot prima del POR. Trasferire
+la terna agli indirizzi del contratto RAM, verificare i tre CRC e avviare:
+
+```text
+crc32 0x12000000 0x004d7730
+crc32 0x12c00000 0x011272e3
+crc32 0x18000000 0x00009c88
+setenv bootargs 'console=ttymxc3,115200n8 earlycon rdinit=/init'
+bootz 0x12000000 0x12c00000:0x011272e3 0x18000000
+```
+
+Dopo `camera-preflight.sh` e `camera-start.sh CAMERA_PREFLIGHT_OK`, una sola
+operazione host `{"op":"capture-camera-href"}` acquisisce sei batch nello
+stesso bind: scena/barre normali, scena/barre HREF invertito, scena/barre
+ripristinate. Il parametro `camera_href_invert` viene consumato solo a
+stream setup, ammette 0/1 e torna a 0; readback CSI fail-closed e dump OV5640
+precedono ogni stream. Il dump CSI completo deve differire solo per bit 1:
+`04008a00` -> `04008a02` -> `04008a00`; il log iniziale prima di set_dest puo
+non avere ancora il campo destinazione `04`. Pattern atteso `503d=00/84`.
+Il watchdog limita ogni batch a 30 s. Export di sei raw 614400 byte con hash
+target/host indipendenti, JSON Y/U/V e sei PNG; il filtro pixel puo respingere
+le baseline anche quando la variante e utile: esaminare ciascun esito.
+
+Gate discriminante: barre corrette e/o scena riconoscibile nella sola fase
+invertita, con baseline finale tornata invalida, supportano causalmente HREF.
+Servira poi una candidata fissa e ripetizione da POR prima della promozione.
+Frame tutti uniformi non distinguono definitivamente sensore, flat e ingresso
+CSI; il prossimo controllo sara un testgen con formato nativo coerente oppure
+misura PCLK/HREF/VSYNC e dati su J56 durante `503d=84`. Il software da solo non
+certifica continuita o livelli elettrici. Nessun successo da probe/DMA/hash.
+Cleanup unico con modulo rimosso, rail senza consumer, safe-check, storage
+interno non montato e `tainted=0`; se fallisce, nessun rebind: POR necessario.
+Niente flash, saveenv, scrittura eMMC o modifica hardware. Confidenza alta
+sui file e sulla riproducibilita offline, ancora limitata sulla causa fisica.
+
+### Risultato live ram24, 2026-10-10
+
+Sessione: `firmware/evidence/serial/2026-10-10T-module6-ram24-camera-href-live/`,
+con `SHA256SUMS` per transcript, sei raw, sei JSON e sei PNG.
+COM8 115200 8N1 ha catturato un nuovo `Reset cause: POR` e l'arresto autoboot.
+Kernel, initramfs e DTB sono stati ritrasferiti integralmente in RAM; i CRC
+U-Boot `956016fa`, `8dd85f06`, `c310b81b` coincidono col manifesto. Linux
+6.18.52 ha avviato `rdinit=/init`. Il preflight ha mostrato CMA 128 MiB,
+rail camera senza consumer e nessun mount interno; `camera-safe-check.sh` ha
+restituito 0. Non e stata eseguita una nuova misura elettrica sui pin J56.
+Un solo `camera-start.sh CAMERA_PREFLIGHT_OK` ha identificato OV5640 con
+XCLK 24 MHz, rail richieste, SCCB split/STOP e un solo media graph.
+
+Una sola operazione host `capture-camera-href` ha acquisito dieci frame per
+ciascuna delle sei fasi nello stesso bind. Il readback CSI ha seguito
+`04008a00` normale, `04008a02` invertito e `04008a00` ripristinato; il
+readback OV5640 ha confermato il pattern `503d=00/84`. I sei raw UYVY sono
+di 614400 byte ciascuno; gli SHA-256 dichiarati dal target coincidono con
+quelli verificati dall'host. L'host ha creato sei JSON Y/U/V e sei PNG,
+aperti e ispezionati localmente.
+
+| Fase | Scena | Barre interne |
+| --- | --- | --- |
+| HREF normale | quartetti UYVY identici, grigio a bande, Y/U/V 113..134 | uniforme `0x80`, nessuna barra |
+| HREF invertito | libreria riconoscibile, molto scura; Y 2..104, U 78..152, V 114..153, zero quartetti identici | sette barre verticali nette e colori corretti; Y 4..255, U/V 0..255, zero quartetti identici |
+| HREF ripristinato | ritorno al grigio a bande, quartetti identici, Y/U/V 112..136 | di nuovo uniforme `0x80`, byte-identica alla baseline |
+
+Il controller host riporta `Pixel gate failed` per le quattro immagini
+normali/ripristinate: e l'esito atteso del confronto A/B/A, non un errore
+di trasporto o del cleanup. Le due immagini HREF invertite richiedevano
+ispezione visiva, ora eseguita: scena riconoscibile e barre corrette.
+L'operatore conferma che la libreria ripresa e nella sua stanza e che la
+stanza era poco illuminata; questa osservazione rafforza l'identificazione
+della scena, senza costituire una misura dell'esposizione del sensore.
+L'inversione della sola polarita HREF al CSI causa dunque il passaggio da
+pixel invalidi a un'immagine leggibile in questo boot. La scena scura non
+qualifica esposizione, colore o qualita fotografica. Il risultato sostiene
+fortemente l'ipotesi di acquisizione del blanking nella configurazione
+precedente, ma non prova il fan-out D[9:2] del die o livelli e continuita
+elettrica. Ram23 resta non avviata.
+
+L'export ha concluso `CAMERA_EXPORT_STATUS ... status=0` dopo un unico
+cleanup. La verifica successiva, di sola lettura, ha dato
+`SAFE_STATUS=0`, `TAINT=0`, `INTERNAL_STORAGE_MOUNTED=0`, driver rimosso
+e 3V3_CAM/5V_CAM a zero consumer. Nessun rebind, flash, `saveenv` o scrittura
+eMMC. La camera non e ancora promossa: il prossimo test discriminante piu
+semplice e una candidata RAM con HREF invertito fisso, ripetuta da POR, con
+scena riconoscibile, barre corrette e lo stesso cleanup. Dopo tale ripetizione
+si potra qualificare il percorso VGA; la causa elettrica precisa resta aperta.
 
 All'inizio del progetto ram20, ram19 era l'ultima baseline live con trasporto,
 export e cleanup riusciti;
@@ -470,8 +818,8 @@ completato il media graph e, con la patch bus caricata in RAM, acquisito dieci
 frame VGA. Non sono disponibili
 misure dirette ai pin J56 o una forma d'onda XCLK: 3V3_CAM, XCLK, PWDN, RESETn,
 SCL e SDA non sono misurabili direttamente perche non sono disponibili
-multimetro o oscilloscopio. Il successo SCCB e video live rende non piu attuale
-l'ipotesi di un guasto elettrico sul percorso camera.
+multimetro o oscilloscopio. Ram24 ha prodotto scena e barre valide con HREF
+invertito al CSI, senza misure elettriche individuali sulle linee DVP.
 
 ## Implementazione Linux 6.18
 

@@ -91,8 +91,14 @@ fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.
   negoziato il passthrough e acquisito i frame, ma il pattern resta uniforme
   con U sempre zero. Ram22 ha completato sei varianti PCLK/ordine DVP nello
   stesso bind: tutti i raw sono uniformi (`80`, `20` o `00`), ma `4745` cambia
-  il valore. Senza strumenti per J56, ram23 e pronta offline con testgen CSI
-  come controllo a valle. La mappatura interna flat/die resta da dimostrare. Non
+  il valore. Ram24 da nuovo POR ha invertito solo HREF al CSI: nello stesso bind
+  la libreria e riconoscibile e le barre sono corrette; ripristinando HREF
+  tornano i raw grigi. I sei export sono integri e il cleanup e sicuro. Una
+  candidata fissa con HREF invertito deve ripetere scena e barre da POR prima
+  della promozione; esposizione, colore e mappatura interna flat/die restano da
+  qualificare. Progettati C1 Camera Lab (fix, scatto e galleria temporanea sul
+  display) e C2 (galleria persistente e ciclo di vita completo): non ancora
+  implementati. Ram23 con testgen CSI resta non avviata. Non
   ripetere il bind nello stesso boot: ram17 ha causato un
   Oops V4L2 in questa condizione;
   [procedura](ram-test-6.18/camera-status.md);

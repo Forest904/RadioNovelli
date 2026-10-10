@@ -16,11 +16,12 @@ tutto 128; la scena ha tutti i quartetti UYVY identici. Ram21 ha provato live
 il passthrough CSI: graph e DMA funzionano, ma le barre restano uniformi e U
 e sempre zero. Ram22 ha completato sei catture nello stesso bind: PCLK invertito
 non cambia il raw, tre opzioni di ordine DVP cambiano solo il byte uniforme
-(`80`, `20` o `00`), senza produrre barre. La causa dei pixel invalidi resta ignota e manca
-ancora una foto valida. Il cleanup ha lasciato modulo rimosso,
-rail senza consumer, eMMC non montata e `tainted=0`.
-Senza strumenti per i segnali J56, ram23 e pronta offline con un generatore
-interno CSI a due colori per localizzare il guasto a monte o a valle del CSI.
+(`80`, `20` o `00`), senza produrre barre. Ram24 da nuovo POR ha mostrato
+una scena riconoscibile e barre corrette con HREF invertito solo al CSI;
+normale e ripristinato restano grigi. Sei raw e hash target/host sono integri;
+cleanup con rail senza consumer, eMMC non montata e `tainted=0`. Serve una
+candidata fissa ripetuta da POR prima della promozione. Il fan-out del die
+resta ignoto; ram23 con testgen CSI non e stata avviata.
 
 La baseline da proteggere e:
 

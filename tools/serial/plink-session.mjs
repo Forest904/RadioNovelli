@@ -178,12 +178,12 @@ function crc16(data) {
   return crc;
 }
 
-async function capturePhoto(diagnostic = false) {
+async function capturePhoto(diagnostic = false, href = false) {
   const token = randomBytes(8).toString('hex');
-  const kinds = diagnostic ? ['baseline', 'pclk_flip', 'order_02', 'order_04', 'bit_reverse', 'restored'] : ['scene', 'pattern'];
+  const kinds = href ? ['scene', 'pattern', 'href_scene', 'href_pattern', 'restored_scene', 'restored_pattern'] : diagnostic ? ['baseline', 'pclk_flip', 'order_02', 'order_04', 'bit_reverse', 'restored'] : ['scene', 'pattern'];
   // DONE follows cleanup status on success and failure; fail promptly on either.
   const pending = captureUntil(`CAMERA_EXPORT_DONE ${token}`, diagnostic ? 1200000 : 300000, diagnostic ? 6500000 : 2200000);
-  plink.stdin.write(Buffer.from(`${diagnostic ? 'camera-photo-diagnostic-export.sh' : 'camera-photo-export.sh'} ${token}\r`, 'ascii'));
+  plink.stdin.write(Buffer.from(`${href ? 'href-export.sh' : diagnostic ? 'camera-photo-diagnostic-export.sh' : 'camera-photo-export.sh'} ${token}\r`, 'ascii'));
   const captured = await pending;
   const rejected = [];
   for (const kind of kinds) {
@@ -383,6 +383,8 @@ rl.on("line", (line) => {
       await captureCdda(command);
     } else if (command.op === "capture-camera") {
       await capturePhoto();
+    } else if (command.op === "capture-camera-href") {
+      await capturePhoto(true, true);
     } else if (command.op === "capture-camera-diagnostic") {
       await capturePhoto(true);
     } else if (command.op === "push-gzip-base64") {

@@ -34,7 +34,7 @@ export function analyzePhoto(data) {
 
 export function decodePhoto(text, token, kind) {
   if (!/^[0-9a-f]{16}$/.test(token)) throw new Error('Invalid token');
-  if (!/^(scene|pattern|baseline|pclk_flip|order_02|order_04|bit_reverse|restored)$/.test(kind)) throw new Error('Invalid photo kind');
+  if (!/^(scene|pattern|href_scene|href_pattern|restored_scene|restored_pattern|baseline|pclk_flip|order_02|order_04|bit_reverse|restored)$/.test(kind)) throw new Error('Invalid photo kind');
   const header = new RegExp(`(?:^|\\n)CAMERA_EXPORT_BEGIN ${token} kind=${kind} bytes=614400 sha256=([0-9a-f]{64})\\r?\\n`);
   const match = header.exec(text);
   if (!match) throw new Error('Photo header missing');

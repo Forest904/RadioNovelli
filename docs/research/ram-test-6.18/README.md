@@ -52,7 +52,7 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram12 | microSD read-only | `85be501c` | `1a105df3` | `9aa4e98e` |
 | ram13q | Bluetooth A2DP Source | `1a80f534` | `ad71a53c` | `e76bbac1` |
 
-`ram19` e la baseline diagnostica camera corrente. Da POR ha superato CRC,
+`ram19` e la baseline diagnostica camera storica. Da POR ha superato CRC,
 boot, preflight, ID OV5640, graph e DMA; ha esportato con hash corretto e aperto
 sul PC scena e pattern interno nello stesso bind. Entrambi sono invalidi: scena
 125..129 e pattern soltanto 128, quindi il residuo e nel
@@ -61,6 +61,12 @@ rail a zero consumer, eMMC non montata e `tainted=0`. Non entra nella tabella
 qualificata finche scena e pattern non sono validi. CRC ram19: zImage
 `de5eada5`, initramfs `aa298df9`, DTB `c310b81b`. Hash e procedura sono in
 [Camera](camera-status.md).
+
+`ram24` ha completato un nuovo boot RAM da POR con tre CRC corretti, preflight,
+un bind e sei catture A/B/A. Invertendo HREF solo al CSI appaiono una scena
+riconoscibile e barre colore corrette; il ripristino torna ai raw grigi.
+Hash target/host, PNG e cleanup sono verificati. Serve una candidata fissa
+ripetuta da POR prima della promozione del percorso VGA.
 
 `ram11l-video-knob` e una candidata per riprese FM/CD e volume speaker
 bidirezionale tramite manopola destra. I singoli strumenti sono stati

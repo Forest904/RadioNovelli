@@ -37,6 +37,15 @@ test('verified DVP diagnostic frame label', () => {
   const diagnostic = text.replaceAll('kind=scene', 'kind=pclk_flip');
   assert.deepEqual(decodePhoto(diagnostic, token, 'pclk_flip').data, data);
 });
+
+test('HREF A/B/A labels remain independently hash- and cleanup-checked', () => {
+  for (const kind of ['href_scene', 'href_pattern', 'restored_scene', 'restored_pattern']) {
+    const frame = text.replaceAll('kind=scene', `kind=${kind}`);
+    assert.deepEqual(decodePhoto(frame, token, kind).data, data);
+    assert.throws(() => decodePhoto(frame.replace('status=0', 'status=1'), token, kind));
+    assert.throws(() => decodePhoto(frame.replace(hash, '0'.repeat(64)), token, kind));
+  }
+});
 test('reject corruption', () => assert.throws(() => decodePhoto(text.replace(payload.slice(0, 76), 'A'.repeat(76)), token, 'scene')));
 test('reject kernel log inside payload', () => assert.throws(() => decodePhoto(text.replace(payload, payload + '\n[12] kernel message'), token, 'scene')));
 test('reject failed cleanup', () => assert.throws(() => decodePhoto(text.replace('status=0', 'status=1'), token, 'scene')));
