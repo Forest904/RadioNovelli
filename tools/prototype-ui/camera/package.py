@@ -144,7 +144,14 @@ exec radio4g-ui-run "${1:-600}" --fm-real
         values['usr/bin/radio4g-camera-lab']=(stat.S_IFREG|0o755,launcher,0,0)
     if mode=='c2':
         apphash=sha((a.app_build/'radio4g-ui').read_bytes())
-        bundle_id='camera-'+sha((a.app_build/'radio4g-ui').read_bytes()+bt_service)[:16]
+        # Include every composed payload, not only app/BT: daemon-only fixes
+        # must never collide with an existing staged directory.
+        identity=hashlib.sha256()
+        for name,entry in sorted(entries.items()):
+            identity.update(name.encode()+b'\0'+str(entry[0]).encode()+b'\0'+entry[1])
+        identity.update((a.output/'zImage').read_bytes())
+        identity.update((a.output/'board.dtb').read_bytes())
+        bundle_id='camera-'+identity.hexdigest()[:16]
         boot=before['usr/bin/radio4g-boot'][1].decode()
         assert boot.count('radio4g-app start')==1
         boot=boot.replace('radio4g-app start',f"printf '%s\\n' /persist/bundles/{bundle_id}/app > /run/radio4g-app-root\nradio4g-app start")

@@ -27,6 +27,7 @@ wait_service() {
     done
     return 1
 }
+trace() { echo "U27_BT_STAGE uptime=$(cut -d ' ' -f1 /proc/uptime) $*"; }
 case "${1:-}" in
 start)
     [ "$(cat /proc/sys/kernel/tainted)" = 0 ]
@@ -34,6 +35,7 @@ start)
     mkdir -p "$root"
     mkdir "$root/lock" || { echo 'Another service operation or incomplete lock'; exit 1; }
     trap 'rmdir "$root/lock"' EXIT
+    trace "stage=start context=${RADIO_BT_START_CONTEXT:-manual}"
     # Reject an existing Bluetooth stack whose endpoint configuration we do not own.
     for service in bluetoothd bluealsa; do
         if [ -n "$(pidof "$service" 2>/dev/null || true)" ]; then
@@ -60,7 +62,7 @@ start)
     fi
     # The bus is shared infrastructure, retained even when this helper started it.
     if ! owned bluetoothd; then
-        bluetoothd --nodetach > "$root/bluetoothd.log" 2>&1 &
+        bluetoothd --nodetach </dev/null > "$root/bluetoothd.log" 2>&1 &
         record bluetoothd "$!"
     fi
     wait_service bluetoothd bluetoothctl show
@@ -72,22 +74,35 @@ start)
     # The controller and restored bonds can still be settling after btmgmt.
     # A cold-boot BlueALSA launch has exited during this interval, while a
     # later launch in the same boot succeeded. Keep the delay bounded.
-    sleep 20
+    if ! owned bluealsa; then
+        trace 'stage=bluealsa-settle seconds=20'
+        sleep 20
+    fi
     # Retry only an exited owned instance; never replace a running service.
     ready=0
     for attempt in 1 2 3; do
         if ! owned bluealsa; then
             [ -z "$(pidof bluealsa 2>/dev/null || true)" ] || { echo 'Unowned bluealsa'; exit 1; }
             echo "BlueALSA launch attempt=$attempt uptime=$(cut -d. -f1 /proc/uptime)" >> "$root/bluealsa-attempts.log"
-            bluealsa -p a2dp-source >> "$root/bluealsa.log" 2>&1 &
-            record bluealsa "$!"
+            bluealsa -p a2dp-source </dev/null >> "$root/bluealsa.log" 2>&1 &
+            launched=$!
+            # An early exit may precede /proc sampling; keep it in the retry
+            # path instead of letting set -e abort the entire boot attempt.
+            record bluealsa "$launched" || :
+            trace "stage=bluealsa-launch attempt=$attempt pid=$launched"
         fi
         if wait_service bluealsa bluealsa-cli status; then ready=1; break; fi
         owned bluealsa && { echo 'BlueALSA running but not ready'; exit 1; }
+        [ -z "$(pidof bluealsa 2>/dev/null || true)" ] || { echo 'BlueALSA ownership changed; inspect before retry'; exit 1; }
+        if [ -n "${launched:-}" ]; then
+            result=0; wait "$launched" || result=$?
+            trace "stage=bluealsa-exit attempt=$attempt status=$result"
+        fi
         echo "BlueALSA exited attempt=$attempt uptime=$(cut -d. -f1 /proc/uptime)" >> "$root/bluealsa-attempts.log"
         sleep 2
     done
     [ "$ready" = 1 ] || { echo 'BlueALSA unavailable after retries'; exit 1; }
+    trace 'stage=ready'
     preferred=$(/usr/bin/radio4g-data preferred || true)
     if [ -n "$preferred" ]; then
         # Headphones may still be booting when BlueZ becomes ready. Retry in

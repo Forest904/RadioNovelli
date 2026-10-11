@@ -86,7 +86,8 @@ capture|preview)
     trap restore EXIT
     v4l2-ctl -d "$subdev" --set-ctrl=test_pattern="$pattern"
     if [ "$action" = preview ]; then
-        rm -f "$state/preview.stop" "$state/preview.rgb" "$state/preview.tmp"
+        # The daemon clears stale files before fork. Never erase a stop that
+        # arrived while bind/graph setup was in progress.
         radio4g-camera-preview "$video" "$state/preview.stop"
         rm -f "$state/preview.rgb" "$state/preview.tmp" "$state/preview.stop"
         restore; trap - EXIT

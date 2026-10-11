@@ -8,11 +8,233 @@
 | C2 r8 su p10 | 24 foto integre dopo POR, galleria e touch confermati | Due POR con `U28A_BOOT_FAILED` a galleria piena |
 | r12 | Fix dell'attesa status: autoboot riuscito; anteprima, uscita/rientro, scatto e animazione confermati; archivio a 26 foto | Primo avvio Bluetooth fallito; Wi-Fi riuscito dalla UI; CD non disponibile |
 | r13 | Autoboot riuscito con 26 foto; Beats connesse dopo start Bluetooth manuale, Wi-Fi e Web riferiti funzionanti | Camera `CAM_BLOCKED` prima della verifica del verso; retry Bluetooth insufficiente |
+| r15 | Autoboot e BlueALSA A2DP Source al primo tentativo; Wi-Fi e Bluetooth confermati dall'utente | Camera bloccata: watchdog primo frame partiva prima della preparazione V4L2, che ha richiesto ~9,8 s |
+| r16 | Bundle riproducibile, 43/43 test offline; C2 da POR con 26 foto, tre primi frame, anteprima in movimento e verso richiesto confermati; galleria/1:1/touch e cleanup sicuro | Refresh dell'anteprima percepito lento, tempo di scatto da ridurre; nuovi scatti rifiutati dalla quota quasi piena; CD senza disco |
 
-Resta da misurare la sequenza di caricamento delle miniature e dei frame con
-26 foto, provare il solo ribaltamento dell'anteprima da POR e qualificare
-l'avvio Bluetooth senza intervento manuale. R14 e solo una preparazione locale
-incompleta; nessun risultato live le appartiene.
+Le 26 miniature sono state caricate prima della richiesta di anteprima r15:
+non spiegano il blocco osservato. R16 ha corretto il timeout ed e stata
+confermata da POR sul display. R14 resta una preparazione locale incompleta.
+
+### Percorso validato e miglioramenti richiesti
+
+Il percorso C2 r16 validato e: POR con selezione U-Boot temporanea del bundle,
+autoboot Linux/UI e BlueALSA Source, archivio di 26 foto integro, apertura
+Camera con un solo bind OV5640, anteprima in movimento e ribaltata nel verso
+richiesto, uscita/rientro dalla pagina, consultazione galleria e foto 1:1,
+poi `Concludi test` con cleanup definitivo fino al POR. L'utente ha confermato
+anche Wi-Fi, Beats, FM, volume e Stop. La selezione U-Boot persistente resta
+U27. Il collaudo r16 e concluso positivamente per questo percorso; non include
+un nuovo scatto, rifiutato per quota. Le misure seriali e i riscontri visivi
+sono distinti nella sezione seguente.
+
+L'utente segnala che il refresh dell'anteprima e ancora un po' lento e chiede
+di velocizzarlo insieme al tempo tra comando Scatta e foto disponibile. La
+fluidita di navigazione confermata non misura il frame rate: FPS, intervalli
+fra frame pubblicati e latenza delle fasi di scatto non sono stati misurati
+nel collaudo r16. Prima di ottimizzare, misurare con log monotoni i tempi
+sensore/V4L2, conversione, trasferimento, rendering e salvataggio; dopo ogni
+modifica ripetere POR, un solo bind, uscita/rientro, timeout e cleanup. Per
+misurare uno scatto reale occorre prima una quota adeguata, senza eliminare
+automaticamente le 26 foto.
+
+La galleria attuale ha griglia, vista 1:1 e touch verificati. Il codice offre
+gia pulsanti Precedente/Successiva, scala adattata/1:1 ed Elimina con conferma,
+ma il collaudo r16 non ha esercitato l'eliminazione. Sono richiesti come
+evoluzioni una foto a schermo intero, swipe orizzontale per scorrere, zoom
+oltre il solo cambio adattata/1:1 e rotazione; va anche rifinito e verificato
+il comando Elimina. Queste evoluzioni non sono state collaudate. La navigazione
+deve mantenere ordine e foto selezionata dopo eliminazione, evitare
+cancellazioni accidentali e funzionare
+anche a sensore spento e dopo `Concludi test`. Zoom e rotazione sono
+trasformazioni di visualizzazione: conservare RAW e metadati originali salvo
+una futura scelta esplicita di modifica persistente. Verificare touch, memoria
+e reattivita con una galleria popolata prima di promuovere queste funzioni.
+
+La quota iniziale di 32 MiB e gia quasi esaurita con 26 foto. In una fase
+successiva rivedere capacita della galleria, riserva per aggiornamenti,
+layout delle partizioni e spazio effettivamente disponibile, per assegnare
+alla raccolta una dimensione d'uso realistica. Definire prima inventario,
+recupero e migrazione delle foto; questa richiesta non autorizza ora a
+ridimensionare partizioni, cancellare foto o cambiare il boot persistente.
+
+### R15 live e correzione r16
+
+R15 e stato installato nel nuovo path dopo verifica di CID/geometria/UUID p10,
+mount `ro`, manifesti e tarball SHA-256. Con autorizzazione dell'utente e
+stato rimosso soltanto il bundle r13
+`/persist/bundles/camera-cc20e8ed982891c5` (30.798 KiB); i bundle r8/r12,
+U27 e le 26 foto sono rimasti. Lo staging r15 e terminato con codice 0,
+quattro hash riletti corretti, p10 `ro`, 75.513 KiB liberi e taint 0.
+Il boot temporaneo da POR ha caricato r15 senza `saveenv`: U27 e rimasto nel
+`radio4g_path` persistente. BlueALSA si e avviato in contesto `app-start`:
+settle a uptime 14,67 s, launch tentativo 1 a 34,72 s, ready a 34,86 s,
+`U27_SERVICES_READY`, profilo A2DP Source. L'utente ha confermato Wi-Fi e
+Bluetooth funzionanti. Questo e un successo di autoboot, distinto dallo
+start manuale r13. La nota BlueALSA sulla directory `/usr/var/lib/bluealsa`
+non ha impedito lo stato ready e resta da investigare se incide sullo storage.
+
+La Camera e passata a `CAM_BLOCKED` con `safe=1`, `count=26`, `used=33061392`,
+`corrupt=0`, nessuno scatto. Tutti i 26 `CAM_LOAD` erano conclusi a uptime
+~43 s; `CAM_PREVIEW_START` e arrivato a ~105,8 s. Il watchdog primo frame
+e scattato dopo 10 s dalla richiesta, durante la preparazione dell'helper.
+Cleanup: modulo OV5640 e helper assenti, p10 `ro`, taint 0. Nessun secondo bind
+nello stesso boot.
+
+Un secondo POR con solo helper diagnostico ARM sostituito in RAM ha riprodotto
+il blocco e discriminato il timeout: richiesta a 120.912 ms, `STREAMON` a
+130.668 ms (setup 9.756 ms), primo buffer V4L2 di 614.400 byte 62 ms dopo,
+otto buffer ricevuti prima dell'uscita. Il watchdog del daemon e scattato a
+130.932 ms, quando il tempo dalla richiesta superava 10 s. Non e stato
+osservato un frame pubblicato prima del timeout; l'utente ha riferito
+"Anteprima senza fotogrammi" e poi il messaggio di blocco. Anche qui cleanup
+sicuro e nessun secondo bind. La misura esclude il caricamento miniature come
+causa e mostra che il sensore/CSI ha prodotto buffer; non dimostra ancora che
+il verso dell'anteprima sia corretto.
+
+R16 crea `preview.stream` solo dopo `VIDIOC_STREAMON`. Il daemon impone un
+limite di 12 s al setup, poi 10 s al primo frame da `STREAMON`, conservando
+lease client 3 s, stop preview 8 s e cleanup finale 10 s. Ogni scadenza resta
+finale fino al POR. L'helper registra stream, primo buffer, eventuali poll
+vuoti ed exit; una lettura non bloccante periodica copre un eventuale mancato
+wakeup di `poll`. Il test offline simula setup di 10 s e verifica che il primo
+frame arrivi senza blocco; 43/43 test e build ARM passano. Bundle completo in
+`firmware/ui-prototype/camera-r16-complete/bundle/`, riproduzione byte per
+byte in `repro/`, initramfs SHA-256
+`b103117259e4467c86876947ccee726af7d1323dc49fc98700d362d9c830c637`,
+trasporto completo SHA-256
+`b4c97559a84b2ad9233a721c43fb7a32127bd8be5e0ed2695833c86267bad9be`.
+`ALL-SHA256SUMS` copre bundle, riproduzione e archivio sorgenti
+`prototype-ui-sources.tar.gz` (SHA-256
+`dc945c2f1f05457331bba508e135b3e3442ffc2bbb36e556407700de66f9b440`).
+Boot temporaneo `/bundles/camera-fc9a6e5ea60ec899/boot`, U27 persistente
+invariato. Il trasferimento live ha usato solo l'initramfs cambiato
+(18.212.678 byte, SHA-256 verificato sul target) e i metadati; kernel, DTB e
+app sono stati copiati in `/tmp/c2` dal bundle r15 prima della sua rimozione.
+Tutti i nove file assemblati hanno superato `sha256sum -c SHA256SUMS` sul
+target. Solo dopo sono stati fermati UI e servizio Camera, rimosso il bundle
+r15 fallito e lanciato `stage.sh /tmp/c2`. Staging esito 0, quattro hash
+riletti sul nuovo path, p10 `ro`, 75.512 KiB liberi, taint 0. Bundle r8/r12,
+U27 e 26 foto conservati. Il nuovo boot r16 e avvenuto da POR catturato,
+con `setenv` temporaneo e senza `saveenv`.
+
+R16 ha avviato UI e BlueALSA automaticamente al primo tentativo:
+`context=app-start`, settle uptime 14,70 s, launch 34,75 s, ready 34,88 s,
+`U27_SERVICES_READY` Source. Camera iniziale `state=0 safe=1 count=26
+used=33061392 corrupt=0`. Le miniature erano concluse a ~43 s; prima
+richiesta preview a 104.284 ms, `CAM_STREAM_READY` dopo 9.868 ms,
+`CAM_FIRST_FRAME` a 114.415 ms, 263 ms dopo stream ready. Due successivi
+rientri hanno prodotto primi frame a 194.993 e 340.483 ms, con setup di
+4.924 e 4.944 ms. Il log dimostra tre stream riusciti, due stop con
+`CAMERA_IDLE_SAFE`, nessun watchdog e nessun secondo bind. L'utente ha
+confermato anteprima in movimento con ribaltamento orizzontale nel verso
+richiesto, fluidita dopo cambi pagina, galleria, vista 1:1 e touch. La sua
+conferma riferisce circa dieci cambi pagina; il log seriale quantifica tre
+sessioni di stream, percio non attribuire dieci restart al daemon.
+
+Richieste `CAM_SCENE` sono state rifiutate: archivio a 33.061.392 byte su
+quota 33.554.432, solo 493.040 byte liberi, insufficienti per un nuovo RAW.
+Il messaggio UI "camera occupata, bloccata o galleria piena" e generico e
+non distingue la quota; nessuna foto e stata scattata o eliminata in r16.
+`Concludi test` confermato sul display: `state=5 safe=1 count=26
+used=33061392 corrupt=0`, helper e modulo OV5640 assenti, p10 `ro`, taint 0.
+Il marker `final` impedisce ulteriori bind fino al POR. CD non riprovato senza
+disco. L'utente ha confermato FM sugli speaker, volume e Stop, poi Wi-Fi e
+Beats senza start manuale sul boot r16. Il controllo seriale finale registra
+amplificatore/unmute/speaker `lo`, BlueALSA vivo, p10 `ro` e taint 0.
+Le catture r15 e r16 condividono
+`firmware/evidence/serial/2026-10-11T-module6-r15-live/`; il preflight e in
+`firmware/evidence/serial/2026-10-11T-module6-r15-preflight/`. I rispettivi
+`SHA256SUMS` sono stati verificati integralmente dopo la chiusura di COM8.
+La radio e rimasta accesa su r16, mentre la sessione seriale e stata chiusa.
+
+### R15: correzioni e bundle offline per il nuovo POR
+
+Ripresa da Git pulito `38e8e98`: i sei file indicati come non committati nel
+passaggio di consegne erano gia in HEAD. Il manifesto della cattura r12/r13
+`firmware/evidence/serial/2026-10-11T-module6-final-r12/SHA256SUMS` e stato
+riletto integralmente, con tutti gli hash corretti. Al momento della
+preparazione r15 non esistevano nuove prove live; sono riportate sopra.
+
+Il codice r13 poteva servire 26 caricamenti RAW/miniature consecutivi dopo
+lo start preview, prima della prima richiesta frame. R15 carica al massimo
+una miniatura per iterazione e nessuna durante preview/cattura/salvataggio.
+Il test con 26 record e galleria lenta verifica primo frame entro 2,5 s,
+assenza di CAM_LOAD durante preview, flip dei soli pixel preview e stop.
+Questo elimina una causa possibile, senza attribuirla retroattivamente a r13.
+Un secondo difetto individuato offline era la cancellazione di `preview.stop`
+nell'helper dopo bind/graph: poteva perdere uno stop precoce. La pulizia dei
+file obsoleti ora precede il fork nel daemon; l'helper conserva lo stop.
+Fallimenti allocazione e STREAMOFF dell'helper non possono piu uscire con 0.
+
+Log monotoni in `/run/radio4g-camera-service.log`: `CAM_SCAN`,
+`CAM_REQUEST`, `CAM_LOAD`, `CAM_TRANSITION`, `CAM_FIRST_FRAME`,
+`CAM_WATCHDOG` e `CAM_CHILD` con job, status waitpid, durata e finalizzazione.
+Il client registra il tempo di ogni miniatura; `hardware.log` conserva gli
+errori helper e `CAM_PREVIEW_EXIT`. Deadline invariate: lease client 3 s,
+primo frame 10 s, stop preview 8 s, scatto 30 s, cleanup finale 10 s.
+Ogni timeout preview finalizza fino al POR anche se era gia arrivato un frame;
+uscita pagina esplicita conserva invece l'unico bind. Nessun rebind/retry
+sensore, modifica dei RAW o scrittura all'archivio durante anteprima.
+
+Bluetooth: il ritardo di 20 s preparato dopo r13 e ora impacchettato;
+viene saltato se BlueALSA e gia posseduto. Massimo tre avvii, soltanto dopo
+uscita del processo precedente; un processo vivo non pronto o estraneo non
+viene sostituito. Un'uscita prima della lettura `/proc/PID/stat` non tronca
+piu i retry per `set -e`. Log `U27_BT_STAGE` distingue `context=app-start`
+da `manual`, uptime, PID, tentativi, exit status e ready. Il launcher usa il
+runner della release del bundle, non implicitamente quello del vecchio root
+U27. Stdin dei daemon e `/dev/null`. Il ritardo resta una mitigazione empirica:
+la causa dell'uscita BlueALSA r13 non e dimostrata e il successo manuale non
+qualifica l'autoboot. L'avvio Home puo attendere questi 20 s aggiuntivi.
+
+Bundle completo: `firmware/ui-prototype/camera-r15-complete/bundle/`, C1 e C2,
+manifesti SHA-256/CRC, preservazione, delta DT, dipendenze e recupero.
+`repro/` riproduce byte per byte i due pacchetti dagli stessi binari ARM;
+non e una seconda compilazione indipendente del kernel. Kernel e moduli sono
+byte-identici alla r8 validata, config RTC/time32 e UART5 PIO verificati;
+script RAM congelati, TinyALSA e firmware delle altre periferiche preservati.
+L'identificatore bundle include ora tutti i payload, evitando collisioni
+quando cambia soltanto daemon/helper. R14 non e un input della build.
+
+Ricetta offline ripetibile da WSL, con dipendenze locali fissate gia presenti:
+
+```sh
+bash tools/prototype-ui/camera/build-bundle.sh /percorso/assoluto/output-nuovo
+```
+
+La ricetta compila host/ARM, esegue CTest e API ARM in QEMU, estrae gli input
+kernel dalla r8, genera due pacchetti e verifica il trasporto deterministico.
+Verifiche: 43/43 CTest, inclusi galleria lenta, helper fallito, stop precoce,
+lease scaduto, primo frame assente, cancellazione, quota e blocco post-finale;
+10 scenari shell Bluetooth e 9 test separati del gestore persistente.
+Il primo giro concorrente ha fallito un test SD per eseguibile in rilink:
+la ripetizione a build ferma passa integralmente, senza modifica al decoder SD.
+Sono prove host con hardware simulato; QEMU verifica l'API, non il sensore.
+
+| Payload C2 r15 | SHA-256 / CRC |
+| --- | --- |
+| App | `17e0eff9c4d3b7e1b5f5fbdd589dcda6c73b726cf4112e4cef2c88c5f002b8ae` |
+| Initramfs, 18211780 byte | `c5ac6dab7df2717cb545fe389786df444e0f5161140943c1abaff5847409bd27` / `c6502eda` |
+| Kernel / DTB | CRC `ee10e708` / `aa56399d`, invariati dalla r8 |
+| `c2-transfer.tar.gz`, 25514842 byte | `b616864040783ae30e14fd2864222b90d03959d397a154807930b862da51e87c` |
+
+Path temporaneo usato per r15: `/bundles/camera-34099779e4004c82/boot`.
+Persistente invariato `/boot/u27-2f85d138ea52`; niente `saveenv`.
+Prima del trasferimento: POR catturato con una sola COM8 e autoboot armato,
+registrare printenv e avviare U27 per rileggere CID/start/size/UUID p10,
+mount `ro`, spazio libero, current/previous, 26 foto e stato sicuro/taint.
+La verifica e lo staging live r15/r16 sono descritti sopra. `stage.sh` ha
+mantenuto la soglia di oltre 100000 KiB prima della scrittura; nessuna foto
+o release U27 e stata eliminata.
+
+Collaudo discriminante C2 dopo staging verificato e nuovo POR: nessuno start
+Bluetooth manuale; registrare ready/profilo Source e reconnect, poi Camera
+prima/dopo apertura con 26 foto, verso del solo feed e dieci cambi pagina.
+Nessuno scatto con quota quasi piena. Concludi test deve rimuovere helper e
+OV5640, restare sicuro/bloccato fino al POR e lasciare galleria intatta;
+arresto UI/storage secondo U24, FM/volume/Stop e Wi-Fi/Web/Beats separati.
+CD solo con disco disponibile. Questa era la procedura preparatoria r15;
+gli esiti r15/r16 sono riportati sopra.
 
 **Candidata r12, 11 ottobre 2026:** bundle C1/C2 rigenerato con
 zImage e moduli byte-identici alla r8 provata live; l'initramfs C2 include

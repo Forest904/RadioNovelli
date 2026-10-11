@@ -49,18 +49,42 @@ int main(int argc,char **argv)
     }
     enum v4l2_buf_type type=V4L2_BUF_TYPE_VIDEO_CAPTURE;
     if(xioctl(fd,VIDIOC_STREAMON,&type)<0) goto unmap;
+    uint64_t stream_start=cam_now(), last_probe=stream_start, last_report=stream_start;
+    unsigned poll_timeouts=0, dq_empty=0, seq=0;
+    char stream_path[512];
+    snprintf(stream_path,sizeof(stream_path),"%s/preview.stream",cam_state_path());
+    int stream_marker=open(stream_path,O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
+    if(stream_marker<0) { result=1; goto streamoff; }
+    if(close(stream_marker)<0) { result=1; goto streamoff; }
+    fprintf(stderr,"CAM_PREVIEW_STREAM ms=%llu buffers=%u format=%ux%u bytes=%u\n",
+        (unsigned long long)stream_start,req.count,fmt.fmt.pix.width,
+        fmt.fmt.pix.height,fmt.fmt.pix.sizeimage);
     uint16_t *full=malloc(CAM_BYTES);
     uint16_t *small=malloc(CAM_PREVIEW_BYTES);
-    if(!full || !small) { free(full); free(small); goto streamoff; }
-    unsigned seq=0; uint64_t emitted=0;
+    if(!full || !small) { free(full); free(small); result=1; goto streamoff; }
+    uint64_t emitted=0;
     while(!stopped && access(argv[2],F_OK)!=0) {
         struct pollfd p={.fd=fd,.events=POLLIN};
         int ready=poll(&p,1,500);
         if(ready<0 && errno==EINTR) continue;
-        if(ready<=0) continue;
+        if(ready<0) { result=1; break; }
+        uint64_t now=cam_now();
+        if(!ready) poll_timeouts++;
+        /* A nonblocking DQ also tests drivers that miss a poll wakeup. */
+        if(!ready && now-last_probe<1000) continue;
+        last_probe=now;
+        if(!seq && now-last_report>=2000) {
+            fprintf(stderr,"CAM_PREVIEW_WAIT ms=%llu elapsed_ms=%llu poll_timeouts=%u dq_empty=%u revents=0x%x\n",
+                (unsigned long long)now,(unsigned long long)(now-stream_start),
+                poll_timeouts,dq_empty,p.revents);
+            last_report=now;
+        }
         struct v4l2_buffer b={.type=type,.memory=V4L2_MEMORY_MMAP};
-        if(xioctl(fd,VIDIOC_DQBUF,&b)<0) { if(errno==EAGAIN) continue; result=1; break; }
+        if(xioctl(fd,VIDIOC_DQBUF,&b)<0) { if(errno==EAGAIN) { dq_empty++; continue; } result=1; break; }
         if(b.index>=mapped || b.bytesused<CAM_BYTES) { result=1; break; }
+        if(!seq) fprintf(stderr,"CAM_PREVIEW_BUFFER ms=%llu first_elapsed_ms=%llu index=%u bytes=%u flags=0x%x\n",
+            (unsigned long long)cam_now(),(unsigned long long)(cam_now()-stream_start),
+            b.index,b.bytesused,b.flags);
         if(seq>=3 && cam_now()-emitted>=100 && cam_convert(buffers[b.index],CAM_BYTES,full,CAM_WIDTH,CAM_HEIGHT)) {
             for(unsigned y=0;y<CAM_PREVIEW_H;y++) for(unsigned x=0;x<CAM_PREVIEW_W;x++)
                 small[y*CAM_PREVIEW_W+x]=full[(y*2)*CAM_WIDTH+x*2];
@@ -79,7 +103,9 @@ int main(int argc,char **argv)
     }
     free(full); free(small);
 streamoff:
-    xioctl(fd,VIDIOC_STREAMOFF,&type);
+    if(xioctl(fd,VIDIOC_STREAMOFF,&type)<0) result=1;
+    fprintf(stderr,"CAM_PREVIEW_EXIT ms=%llu result=%d stopped=%d seq=%u poll_timeouts=%u dq_empty=%u\n",
+        (unsigned long long)cam_now(),result,(int)stopped,seq,poll_timeouts,dq_empty);
     for(unsigned i=0;i<mapped;i++) munmap(buffers[i],sizes[i]);
     close(fd); return result;
 unmap:

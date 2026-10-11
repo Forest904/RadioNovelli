@@ -74,6 +74,33 @@ class ServiceTest(unittest.TestCase):
         self.assertNotEqual(self.run_service('start').returncode, 0)
         self.assertNotIn('KILL', self.log.read_text())
 
+    def test_early_exit_record_failure_retries_are_bounded(self):
+        self.owned()
+        (self.root/'proc/uptime').write_text('12.34 0\n')
+        (self.root/'bin/pidof').write_text('#!/bin/sh\n[ "$1" != bluetoothd ] || echo 101\n')
+        launch=self.root/'bin/bluealsa'
+        launch.write_text('#!/bin/sh\necho launch >> "$CALLS"\nexit 42\n')
+        launch.chmod(0o755)
+        code=self.script.read_text()
+        code=re.sub(r'record\(\) \{.*?\n\}', 'record() { return 1; }', code, flags=re.S)
+        self.script.write_text(code)
+        r=self.run_service('start')
+        self.assertNotEqual(r.returncode,0)
+        self.assertEqual(self.log.read_text().splitlines().count('launch'),3)
+        self.assertEqual(r.stdout.count('status=42'),3)
+        self.assertIn('unavailable after retries',r.stdout)
+        self.assertNotIn('U27_SERVICES_READY',r.stdout)
+        self.assertFalse((self.root/'run/radio4g-bluetooth/lock').exists())
+
+    def test_running_unready_is_not_replaced(self):
+        self.owned()
+        (self.root/'bin/bluealsa-cli').write_text('#!/bin/sh\nexit 1\n')
+        r=self.run_service('start')
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn('running but not ready',r.stdout)
+        self.assertNotIn('stage=bluealsa-launch',r.stdout)
+        self.assertNotIn('KILL',self.log.read_text())
+
     def test_absent_hci_no_rebind(self):
         (self.root / 'sys/class/bluetooth/hci0').rmdir()
         r = self.run_service('start')

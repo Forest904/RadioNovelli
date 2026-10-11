@@ -38,7 +38,20 @@ static pid_t hardware(const char *action,bool pattern)
     _exit(127);
 }
 static void message(cam_snapshot_t *s,uint32_t state,const char *text)
-{ s->state=state; snprintf(s->message,sizeof(s->message),"%s",text); s->revision++; }
+{
+    fprintf(stderr,"CAM_TRANSITION ms=%llu from=%u to=%u safe=%u error=%u reason=%s\n",
+        (unsigned long long)cam_now(),s->state,state,s->safe,s->error,text);
+    s->state=state; snprintf(s->message,sizeof(s->message),"%s",text); s->revision++;
+}
+static bool preview_prepare(void)
+{
+    const char *names[]={"preview.stop","preview.rgb","preview.tmp","preview.stream"};
+    for(unsigned i=0;i<4;i++) {
+        char path[512]; snprintf(path,sizeof(path),"%s/%s",cam_state_path(),names[i]);
+        if(unlink(path) && errno!=ENOENT) return false;
+    }
+    return true;
+}
 static void preview_stop(void)
 {
     char path[512]; snprintf(path,sizeof(path),"%s/preview.stop",cam_state_path());
@@ -46,6 +59,7 @@ static void preview_stop(void)
 }
 int main(int argc,char **argv)
 {
+    setvbuf(stderr,NULL,_IONBF,0);
     if(argc==2 && (!strcmp(argv[1],"--status") || !strcmp(argv[1],"--finish") || !strcmp(argv[1],"--idle"))) {
         bool final=!strcmp(argv[1],"--finish"),check=strcmp(argv[1],"--status")!=0;
         uint64_t end=cam_now()+45000; bool sent=false;
@@ -86,7 +100,10 @@ int main(int argc,char **argv)
     if(access(bind_marker,F_OK)==0 || access(final_marker,F_OK)==0) {
         s.safe=0; message(&s,CAM_BLOCKED,"Servizio riavviato: camera bloccata fino al POR");
     } else message(&s,CAM_OFF,"Camera spenta. Pronta al primo scatto");
+    uint64_t scan_started=cam_now();
     cam_gallery_scan(root,&s);
+    fprintf(stderr,"CAM_SCAN ms=%llu elapsed_ms=%llu count=%u corrupt=%u used=%u\n",
+        (unsigned long long)cam_now(),(unsigned long long)(cam_now()-scan_started),s.count,s.corrupt,s.used);
     uint32_t next=1; for(unsigned i=0;i<s.count;i++) if(s.records[i].id>=next) next=s.records[i].id+1;
     for(;;next++) {
         char existing[512],partial[512];
@@ -94,19 +111,36 @@ int main(int argc,char **argv)
         snprintf(partial,sizeof(partial),"%s/.%08u.tmp",root,next);
         if(access(existing,F_OK) && access(partial,F_OK)) break;
     }
-    pid_t child=0; uint64_t started=0,preview_stop_at=0,last_preview_client=0,last_preview_frame=0;
+    pid_t child=0; uint64_t started=0,preview_stop_at=0,last_preview_client=0,last_preview_frame=0,preview_stream_at=0;
     bool pattern=false,final_pending=false,failed=false,pending_capture=false;
     uint32_t job=0,after_delete=CAM_OFF; uint64_t cancel_at=0;
     while(!stopping || child || final_pending) {
         if(stopping && !child && s.state!=CAM_FINISHED) final_pending=true;
         if(stopping && child && job==CAM_CAPTURE) { kill(-child,SIGTERM); final_pending=true; failed=true; }
         if(stopping && child && job==CAM_PREVIEW) { preview_stop(); if(!preview_stop_at) preview_stop_at=cam_now(); final_pending=true; }
+        if(child && job==CAM_PREVIEW && !preview_stop_at && !preview_stream_at) {
+            char marker[512]; snprintf(marker,sizeof(marker),"%s/preview.stream",cam_state_path());
+            if(!access(marker,F_OK)) {
+                preview_stream_at=cam_now();
+                fprintf(stderr,"CAM_STREAM_READY ms=%llu setup_ms=%llu\n",
+                    (unsigned long long)preview_stream_at,(unsigned long long)(preview_stream_at-started));
+            }
+        }
+        bool lease_expired=last_preview_client && cam_now()-last_preview_client>3000;
+        bool setup_expired=!preview_stream_at && cam_now()-started>12000;
+        bool frame_expired=preview_stream_at && !last_preview_frame && cam_now()-preview_stream_at>10000;
         if(child && job==CAM_PREVIEW && !preview_stop_at &&
-           ((last_preview_client && cam_now()-last_preview_client>3000) ||
-            (cam_now()-started>10000 && !last_preview_frame))) {
+           (lease_expired || setup_expired || frame_expired)) {
+            const char *reason=lease_expired?"client-lease":setup_expired?"setup":"first-frame";
+            fprintf(stderr,"CAM_WATCHDOG ms=%llu reason=%s age_ms=%llu stream_age_ms=%llu client_age_ms=%llu frame_seen=%u\n",
+                (unsigned long long)cam_now(),reason,
+                (unsigned long long)(cam_now()-started),
+                preview_stream_at?(unsigned long long)(cam_now()-preview_stream_at):0,
+                (unsigned long long)(cam_now()-last_preview_client),last_preview_frame!=0);
             preview_stop(); preview_stop_at=cam_now();
-            if(!last_preview_frame) { failed=true; final_pending=true; s.error=1;
-                message(&s,CAM_BLOCKED,"Anteprima senza fotogrammi: richiesto POR"); }
+            failed=true; final_pending=true; s.error=1;
+            message(&s,CAM_BLOCKED,lease_expired?"Client anteprima scaduto: richiesto POR":
+                setup_expired?"Preparazione camera scaduta: richiesto POR":"Anteprima senza fotogrammi: richiesto POR");
         }
         if(child && job==CAM_PREVIEW && preview_stop_at && cam_now()-preview_stop_at>8000) {
             kill(-child,SIGKILL); failed=true; final_pending=true;
@@ -123,6 +157,9 @@ int main(int argc,char **argv)
         if(child) {
             int status; pid_t done=waitpid(child,&status,WNOHANG);
             if(done==child) {
+                fprintf(stderr,"CAM_CHILD ms=%llu job=%u pid=%ld status=%d elapsed_ms=%llu final=%u failed=%u\n",
+                    (unsigned long long)cam_now(),job,(long)child,status,
+                    (unsigned long long)(cam_now()-started),final_pending,failed);
                 child=0; bool ok=WIFEXITED(status) && WEXITSTATUS(status)==0;
                 if(job==CAM_PREVIEW) {
                     preview_stop_at=0;
@@ -166,6 +203,10 @@ int main(int argc,char **argv)
         struct timeval timeout={.tv_sec=2}; setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout)); setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
         cam_request_t r={0};
         if(!transfer(fd,&r,sizeof(r),false) || r.protocol!=CAM_PROTOCOL) { close(fd); continue; }
+        uint64_t request_started=cam_now();
+        if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME)
+            fprintf(stderr,"CAM_REQUEST ms=%llu op=%u id=%u request=%u state=%u child=%ld\n",
+                (unsigned long long)request_started,r.op,r.id,r.request,s.state,(long)child);
         uint16_t *rgb=NULL; uint32_t frame_size=0;
         if(r.op==CAM_SCENE || r.op==CAM_PATTERN) {
             if((!child || job==CAM_PREVIEW) && !final_pending &&
@@ -181,8 +222,8 @@ int main(int argc,char **argv)
         } else if(r.op==CAM_PREVIEW_START) {
             if(!child && !final_pending && (s.state==CAM_OFF || s.state==CAM_READY)) {
                 s.safe=0; s.error=0; message(&s,CAM_PREVIEW,"Anteprima in diretta");
-                job=CAM_PREVIEW; child=hardware("preview",false); started=last_preview_client=cam_now();
-                last_preview_frame=0;
+                job=CAM_PREVIEW; child=preview_prepare()?hardware("preview",false):-1; started=last_preview_client=cam_now();
+                last_preview_frame=preview_stream_at=0;
                 if(child<0) { child=0; failed=true; final_pending=true; }
             }
         } else if(r.op==CAM_PREVIEW_STOP) {
@@ -214,7 +255,11 @@ int main(int argc,char **argv)
                     if(n<=0) break;
                     p+=n; left-=(size_t)n;
                 }
-                if(!left) { frame_size=CAM_PREVIEW_BYTES+sizeof(uint32_t); last_preview_frame=cam_now(); }
+                if(!left) {
+                    if(!last_preview_frame) fprintf(stderr,"CAM_FIRST_FRAME ms=%llu elapsed_ms=%llu\n",
+                        (unsigned long long)cam_now(),(unsigned long long)(cam_now()-started));
+                    frame_size=CAM_PREVIEW_BYTES+sizeof(uint32_t); last_preview_frame=cam_now();
+                }
             }
             if(image>=0) close(image);
         }
@@ -223,6 +268,8 @@ int main(int argc,char **argv)
         if(r.op==CAM_PREVIEW_FRAME) { (void)transfer(fd,&frame_size,sizeof(frame_size),true);
             if(frame_size) (void)transfer(fd,rgb,frame_size,true); }
         free(rgb); close(fd);
+        if(r.op==CAM_LOAD) fprintf(stderr,"CAM_LOAD id=%u elapsed_ms=%llu\n",r.id,
+            (unsigned long long)(cam_now()-request_started));
     }
     close(server); unlink(cam_socket_path()); close(lock); return s.safe?0:1;
 }

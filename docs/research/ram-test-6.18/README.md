@@ -96,6 +96,10 @@ Il manifesto locale corrente di ram12 include due correzioni post-prova del
 solo harness (topologia USB e riconoscimento exFAT) verificate offline; il
 secondo boot e stato rinunciato esplicitamente dopo il POR in U-Boot.
 
+L'integrazione Camera C1/C2 r8 e la successiva anteprima r12 hanno prove live
+separate dalle sonde RAM storiche. R13 e bloccata; r15 ha discriminato il
+timeout e r16 da POR ha ripristinato l'anteprima, con gate e quote nel
+[documento Camera](camera-status.md).
 Hash, procedure, limiti e catture sono nei documenti del modulo corrispondente.
 
 ## Sorgenti riproducibili

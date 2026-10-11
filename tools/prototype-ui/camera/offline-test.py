@@ -36,7 +36,13 @@ capture)
   ;;
 preview)
   touch "$CAM_TEST_STATE/bind"
-  python3 -c 'import os,struct; from pathlib import Path; p=Path(os.environ["CAM_TEST_STATE"]); (p/"preview.rgb").write_bytes(struct.pack("I",1)+bytes(153600))'
+  [ ! -e "$CAM_TEST_STATE/preview-fail" ] || exit 9
+  sleep .3
+  if [ -e "$CAM_TEST_STATE/slow-preview" ]; then sleep 10; fi
+  touch "$CAM_TEST_STATE/preview.stream"
+  if [ ! -e "$CAM_TEST_STATE/no-frame" ]; then
+    python3 -c 'import os,struct; from pathlib import Path; p=Path(os.environ["CAM_TEST_STATE"]); (p/"preview.rgb").write_bytes(struct.pack("I",1)+bytes(153600))'
+  fi
   while [ ! -e "$CAM_TEST_STATE/preview.stop" ]; do sleep .05; done
   rm -f "$CAM_TEST_STATE/preview.rgb" "$CAM_TEST_STATE/preview.stop"
   ;;
@@ -125,6 +131,51 @@ esac
         rpc(1)
         s=wait(lambda x:x.state==4 and x.safe,seconds=35)
         assert s.error and (state/'final').exists()
+    finally:
+        proc.terminate(); proc.wait(timeout=8)
+    # Independent fake boots discriminate helper failure and both watchdogs.
+    for scenario in ('early-stop','preview-fail','client-lease','no-frame'):
+        for name in ('bind','final','preview.stop','preview.rgb','preview.stream','preview-fail','no-frame'):
+            (state/name).unlink(missing_ok=True)
+        if scenario in ('preview-fail','no-frame'): (state/scenario).touch()
+        proc=start()
+        try:
+            rpc(7)
+            if scenario=='early-stop':
+                rpc(8)
+                wait(lambda x:x.state==3 and x.safe)
+                assert not (state/'final').exists(), 'page exit must keep the single bind'
+                rpc(4); wait(lambda x:x.state==5 and x.safe)
+            elif scenario=='no-frame':
+                until=time.monotonic()+12
+                while time.monotonic()<until:
+                    value,_=rpc(9)
+                    if value.state==4 and value.safe: break
+                    time.sleep(.1)
+                assert value.state==4 and value.safe and value.error
+            else:
+                wait(lambda x:x.state==4 and x.safe)
+            if scenario!='early-stop':
+                assert (state/'final').exists()
+                rpc(7); assert rpc().state==4, 'no retry after fatal preview error'
+        finally:
+            proc.terminate(); proc.wait(timeout=8)
+    # Graph setup can take almost ten seconds live. Frame deadline starts at STREAMON.
+    for name in ('bind','final','preview.stop','preview.rgb','preview.stream','preview-fail','no-frame'):
+        (state/name).unlink(missing_ok=True)
+    (state/'slow-preview').touch()
+    proc=start()
+    try:
+        rpc(7)
+        until=time.monotonic()+12
+        while time.monotonic()<until:
+            value,frame=rpc(9)
+            if frame: break
+            assert value.state==7
+            time.sleep(.1)
+        assert len(frame)==153604 and not (state/'final').exists()
+        rpc(8); wait(lambda x:x.state==3 and x.safe)
+        rpc(4); wait(lambda x:x.state==5 and x.safe)
     finally:
         proc.terminate(); proc.wait(timeout=8)
 print('PASS: service preview/start/stop, capture handoff, repeated requests, RGB565, deletion, corruption, cancel, final cleanup and restart lockout')

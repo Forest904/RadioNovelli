@@ -98,10 +98,19 @@ fase eMMC U26/U28a e collaudata come base persistente, non come v1 completa.
   C1 Camera Lab r8 ha prodotto 12 foto RAM; C2 r8 ha prodotto 24 foto
   persistenti nello stesso bind, con galleria e audio FM verificati e foto
   integre dopo POR. C2 resta selezionata solo temporaneamente in U-Boot;
-  l'autoboot con galleria popolata fallisce e la UI parte manualmente.
-  Un fix di attesa e l'anteprima in movimento sono candidati offline:
-  l'anteprima non e stata avviata live. Esposizione, colore in altre luci,
-  regressioni Wi-Fi/BT/CD e rollback restano da qualificare. Ram23 con testgen
+  r12 ha verificato autoboot, anteprima, cambio pagina e archivio a 26 foto.
+  R13 ha trovato Camera bloccata e richiesto start Bluetooth manuale.
+  R15 ha confermato BlueALSA in autoboot e identificato il timeout Camera
+  durante il setup. R16 da POR ha tre primi frame, movimento e verso della
+  preview confermati, galleria e cleanup sicuri; Wi-Fi, Beats e FM verificati
+  dall'utente. La quota di 32 MiB rifiuta nuovi scatti senza perdere foto.
+  Il percorso r16 e accettato, ma il refresh dell'anteprima e percepito lento;
+  misurare FPS e durata dello scatto prima di velocizzarli. Estendere la
+  galleria con schermo intero, swipe, zoom, rotazione e rifinitura di Elimina;
+  poi riesaminare partizioni, riserva aggiornamenti e quota per una raccolta
+  di dimensione d'uso realistica, preservando le 26 foto.
+  Esposizione e colore in altre luci, CD e rollback restano da qualificare.
+  Ram23 con testgen
   CSI resta non avviata. Non ripetere il bind nello stesso boot: ram17 ha
   causato un Oops V4L2 in questa condizione;
   [procedura](ram-test-6.18/camera-status.md);

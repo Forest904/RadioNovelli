@@ -72,15 +72,19 @@ static void *worker(void *arg)
                 if(rpc(load,&ignored,pixels->full,NULL)) selected=s.selected;
                 else { s.error=1; snprintf(s.message,sizeof(s.message),"Foto salvata ma anteprima non leggibile"); }
             }
-            {
+            /* Preview has a strict client lease. Never drain the gallery while
+             * streaming; fetch at most one thumbnail per idle iteration. */
+            if(s.state!=CAM_PREVIEW && s.state!=CAM_CAPTURE && s.state!=CAM_SAVE) {
                 for(unsigned i=0;i<s.count;i++) {
                     if(thumbnail_ids[i]==s.records[i].id) continue;
+                    uint64_t began=cam_now();
                     cam_snapshot_t ignored; cam_request_t load={CAM_PROTOCOL,CAM_LOAD,s.records[i].id,0};
                     if(rpc(load,&ignored,scratch,NULL)) { cam_thumbnail(scratch,pixels->thumbs[i]); thumbnail_ids[i]=s.records[i].id; }
                     else memset(pixels->thumbs[i],0,CAM_THUMB_BYTES);
+                    fprintf(stderr,"CAM_CLIENT thumbnail=%u elapsed_ms=%llu state=%u\n",s.records[i].id,
+                        (unsigned long long)(cam_now()-began),s.state);
                     changed=true;
-                    pthread_mutex_lock(&c->mutex); bool interrupted=c->stop || c->queued; pthread_mutex_unlock(&c->mutex);
-                    if(interrupted) break;
+                    break;
                 }
             }
         }

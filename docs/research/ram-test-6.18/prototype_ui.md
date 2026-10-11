@@ -47,11 +47,20 @@ RTC/U27 con la sola ram24. I bundle C1/C2 r8 sono compilati offline in
 servizio separato, UI e galleria RAM/persistente. Manifesti, CRC, verifiche
 offline e recupero coordinato sistema/app sono nel documento camera. C2 r8 e
 stato staged su p10 e scelto solo temporaneamente in U-Boot; il boot U27
-persistente non e stato cambiato. L'autoboot C2 con 24 foto fallisce dopo
-`radio4g-ui: OK`, ma la UI parte manualmente. La candidata successiva con
-attesa corretta del servizio, anteprima in movimento e animazione scatto e
-stata compilata, trasferita e avviata in RAM senza aprire Camera: il flusso
-e l'animazione non hanno ancora prova live.
+persistente non e stato cambiato. R12 ha corretto l'autoboot con galleria
+popolata e verificato live anteprima, cambio pagina, animazione e due scatti:
+26 foto integre. R13 ha avviato la UI ma Camera e stata trovata bloccata e
+Bluetooth ha richiesto start manuale. R15 ha portato BlueALSA Source in
+autoboot, ma Camera scadeva durante il setup V4L2; il log esclude il
+caricamento delle miniature come causa. R16 separa timeout setup/primo frame:
+tre stream riusciti da POR, anteprima in movimento e verso orizzontale
+richiesto confermati, galleria/1:1/touch e cleanup sicuro. Bundle, hash e
+limiti sono nel [documento Camera](camera-status.md#r15-live-e-correzione-r16).
+Nessuno scatto r16: archivio quasi alla quota di 32 MiB.
+Il percorso r16 e accettato per anteprima e cleanup, ma l'utente percepisce
+il refresh del feed lento e chiede anche uno scatto piu rapido. Frame rate e
+latenza di scatto non sono ancora misurati; le ottimizzazioni e il prossimo
+collaudo sono nel [documento Camera](camera-status.md#percorso-validato-e-miglioramenti-richiesti).
 
 ### Percorso sul display 1024x600
 
@@ -62,11 +71,11 @@ scorrevole; aggiornare anche il numero di elementi per gli encoder.
 
 | Vista | Contenuto e azioni | Comportamento |
 | --- | --- | --- |
-| Camera | Ultimo scatto, stato, pulsanti Scatta / Test barre / Galleria | C1/C2 r8: aprire la pagina non alimenta il sensore. La candidata successiva avvia l'anteprima solo qui, dopo arresto audio/scanner; comportamento ancora da collaudare live |
+| Camera | Anteprima, ultimo scatto, stato, pulsanti Scatta / Test barre / Galleria | Anteprima solo qui, dopo arresto audio/scanner; movimento, cambio pagina e verso della sola preview verificati r16. Con quota piena, gli scatti sono rifiutati con messaggio ancora generico |
 | Acquisizione | Stato Preparazione / Assestamento / Scatto, Annulla | Richiesta asincrona, pulsanti duplicati disabilitati, touch e annullamento restano reattivi |
 | Risultato | Immagine, Scatta ancora / Galleria / Dettagli | Immagine fresca associata alla richiesta; un errore mantiene il vecchio scatto etichettato, senza farlo passare per nuovo |
-| Galleria | Griglia di miniature, contatore e spazio | Scena e barre distinguibili; funzionante con sensore spento. C1 RAM; C2 archivio persistente |
-| Foto | Visualizzazione adattata, scala 1:1, precedente/successiva, Elimina | Nessuna deformazione. VGA intera visibile a 1:1, senza bisogno di spostamento; eliminazione con conferma |
+| Galleria | Griglia di miniature, contatore e spazio | Griglia e touch verificati r16, anche con sensore spento. C1 RAM; C2 archivio persistente. Da aggiungere swipe orizzontale nella vista foto |
+| Foto | Visualizzazione adattata, scala 1:1, precedente/successiva, Elimina | Scala 1:1 verificata r16; pulsanti precedente/successiva ed Elimina con conferma presenti nel codice, eliminazione non esercitata live r16. Richiesti schermo intero, zoom ulteriore e rotazione, da implementare e collaudare |
 | Dettagli test | Risoluzione, controlli effettivi, stato acquisizione/sicurezza, esito barre da confermare visivamente | Informazioni tecniche raccolte qui; nessun PASS fotografico automatico dal solo hash o dal probe |
 
 Nel corpo corrente alto 368 px l'immagine 4:3 entra, per esempio, in
@@ -75,6 +84,12 @@ centrale estesa (sospendendo visivamente il mini-player) per mostrare VGA
 640x480 a scala 1:1; audio e volume restano controllabili. Il rendering
 RGB565 usa memoria posseduta dal backend fino al rilascio LVGL, mai un
 puntatore a buffer V4L2 rimesso in coda. La UI mostra soltanto frame completati.
+L'estensione a schermo intero dovra lasciare accessibili uscita e comandi,
+preservare l'originale durante zoom/rotazione e mantenere coerente la
+selezione dopo Elimina. La quota iniziale di 32 MiB non e una dimensione
+finale di prodotto: inventariare spazio, partizioni, riserva di update e
+migrazione delle 26 foto prima di proporre un nuovo layout; nessun
+ridimensionamento e autorizzato da questo requisito.
 
 In C1 il comando Scatta/Test barre informa che fermera l'ascolto, quindi
 richiede Stop al player e alla scansione FM e attende rilascio confermato

@@ -19,9 +19,17 @@ non cambia il raw, tre opzioni di ordine DVP cambiano solo il byte uniforme
 (`80`, `20` o `00`), senza produrre barre. Ram24 da nuovo POR ha mostrato
 una scena riconoscibile e barre corrette con HREF invertito solo al CSI;
 normale e ripristinato restano grigi. Sei raw e hash target/host sono integri;
-cleanup con rail senza consumer, eMMC non montata e `tainted=0`. Serve una
-candidata fissa ripetuta da POR prima della promozione. Il fan-out del die
-resta ignoto; ram23 con testgen CSI non e stata avviata.
+cleanup con rail senza consumer, eMMC non montata e `tainted=0`. La candidata
+fissa C1/C2 r8 ha poi prodotto foto valide; r12 ha verificato anteprima e
+portato l'archivio persistente a 26 foto. R13 ha trovato Camera bloccata e
+Bluetooth disponibile solo dopo start manuale. R15 ha qualificato BlueALSA
+in autoboot e identificato il timeout durante il setup Camera; r16 da POR
+ha prodotto tre primi frame, anteprima e verso confermati, galleria intatta
+e cleanup sicuro. Gli scatti sono rifiutati dalla quota quasi piena;
+restano da velocizzare anteprima e scatto, ampliare i comandi galleria e
+rivedere in seguito lo spazio allocato, preservando le foto;
+[stato e prove](ram-test-6.18/camera-status.md#r15-live-e-correzione-r16).
+Il fan-out del die resta ignoto; ram23 con testgen CSI non e stata avviata.
 
 La baseline da proteggere e:
 
