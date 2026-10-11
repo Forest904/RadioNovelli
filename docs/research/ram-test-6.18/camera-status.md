@@ -1,5 +1,71 @@
 # Camera: ricerca e piano di collaudo
 
+## Stato della milestone e percorso
+
+| Passo | Evidenza | Limite aperto |
+| --- | --- | --- |
+| C1 r8 in RAM | CRC, HREF/CSI, scena e barre confermate; 12 scatti integri, cleanup sicuro | Gate volontario di 20 scatti non raggiunto |
+| C2 r8 su p10 | 24 foto integre dopo POR, galleria e touch confermati | Due POR con `U28A_BOOT_FAILED` a galleria piena |
+| r12 | Fix dell'attesa status: autoboot riuscito; anteprima, uscita/rientro, scatto e animazione confermati; archivio a 26 foto | Primo avvio Bluetooth fallito; Wi-Fi riuscito dalla UI; CD non disponibile |
+| r13 | Autoboot riuscito con 26 foto; Beats connesse dopo start Bluetooth manuale, Wi-Fi e Web riferiti funzionanti | Camera `CAM_BLOCKED` prima della verifica del verso; retry Bluetooth insufficiente |
+
+Resta da misurare la sequenza di caricamento delle miniature e dei frame con
+26 foto, provare il solo ribaltamento dell'anteprima da POR e qualificare
+l'avvio Bluetooth senza intervento manuale. R14 e solo una preparazione locale
+incompleta; nessun risultato live le appartiene.
+
+**Candidata r12, 11 ottobre 2026:** bundle C1/C2 rigenerato con
+zImage e moduli byte-identici alla r8 provata live; l'initramfs C2 include
+l'attesa dello status del servizio con galleria popolata, l'helper di
+anteprima e l'app con animazione scatto. La navigazione fuori dalla pagina
+Camera richiede stream-off; rientrando nella pagina, l'anteprima riparte
+solo dopo lo stato Ready. Una cattura lasciata a meta viene annullata,
+mentre il salvataggio gia iniziato termina. La priorita dei comandi del
+client impedisce allo stop automatico di sostituire annullamento o
+finalizzazione. Build ARM e 42 test host sono riusciti. Il path U-Boot
+persistente resta U27; i test selezionano il bundle solo per il boot corrente.
+
+**Primo collaudo r12 da POR:** con 24 foto l'autoboot ha raggiunto `UI_READY`
+senza `U28A_BOOT_FAILED`. L'utente conferma scena in movimento, ripresa
+fluida dopo Camera -> altra pagina -> Camera, lampo, foto e ritorno al feed,
+galleria/1:1 e touch. Serialmente l'helper e attivo solo nella pagina Camera;
+fuori pagina scompaiono processo e frame, `CAMERA_IDLE_SAFE`, p10 `ro`,
+taint 0. Due nuovi scatti portano la galleria a 26 foto, zero corrotti;
+`Concludi test` termina con `state=5 safe=1` e modulo OV5640 assente.
+FM, volume e Stop sono confermati dall'utente. Wi-Fi fallisce la prima
+associazione automatica ma riesce dalla UI con IP e route. Bluetooth non e
+disponibile al primo avvio per BlueALSA assente; un secondo start dei servizi
+nello stesso boot riesce, e dopo riavvio della sola UI l'utente conferma
+Beats connesse e Web/Stop nelle cuffie. La causa precisa dell'uscita iniziale
+di BlueALSA non e dimostrata.
+
+**R13 da POR, 11 ottobre:** UI avviata automaticamente con 26 foto, senza
+`U28A_BOOT_FAILED`; p10 `ro` e taint 0. Il retry BlueALSA non ha risolto
+l'avvio iniziale: `U27_BLUETOOTH_START failed=1`, BlueALSA assente. Un avvio
+manuale successivo ha prodotto `U27_SERVICES_READY` e lo status Bluetooth e
+riuscito; l'utente riferisce che le Beats si sono connesse poco dopo, con
+Wi-Fi e ascolto Web funzionanti. Questa
+non e una prova di autoboot Bluetooth. L'app aggiornata
+per ribaltare orizzontalmente solo i pixel RGB565 dell'anteprima e installata
+nel bundle r13; nessuna conferma visiva del verso corretto. Alla verifica
+Camera il servizio riportava `state=4` (`CAM_BLOCKED`), `safe=1 count=26 used=33061392
+corrupt=0 request=0 completed=0` e messaggio `Camera disattivata. Nuovi
+scatti dopo POR`; l'utente conferma che feed e pulsanti di scatto non erano
+operativi. Il motivo del blocco in questo boot non e ancora accertato.
+Ipotesi dal codice, non provata dal log: il client carica le miniature delle
+26 foto mentre il daemon attende richieste di frame; dopo 3 s senza client,
+oppure dopo 10 s senza un primo frame, il daemon ferma l'anteprima e puo
+finalizzare in `CAM_BLOCKED`. Servono log delle transizioni e dei tempi per
+distinguere questa ipotesi da un errore dell'helper. Nessun altro bind nello
+stesso boot: modulo OV5640 e helper di
+anteprima assenti, p10 `ro`, taint 0. Il nuovo ritardo BlueALSA di 20 s con
+retry delimitato ha passato 8 test offline e `sh -n`, ma non e stato
+impacchettato o provato live. La preparazione locale r14 e incompleta e
+non e stata trasferita sulla radio. Prossimo discriminante: bundle completo
+con log delle richieste Camera, POR catturato, osservazione dello stato prima
+di aprire Camera e del passaggio a `FINISHED`, poi orientamento del feed.
+Nessuna selezione persistente U-Boot e stata modificata.
+
 ## Prossima integrazione: Camera Lab e galleria sulla radio
 
 **C1 r8 live, 10 ottobre 2026:** nuovo POR, terna interamente in RAM con CRC

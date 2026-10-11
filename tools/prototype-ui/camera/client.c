@@ -45,6 +45,16 @@ static void *worker(void *arg)
         if(end) break;
         uint32_t frame_number=0;
         bool ok=rpc(r,&s,r.op==CAM_LOAD?pixels->full:r.op==CAM_PREVIEW_FRAME?pixels->preview:NULL,&frame_number);
+        if(ok && r.op==CAM_PREVIEW_FRAME && frame_number) {
+            for(unsigned y=0;y<CAM_PREVIEW_H;y++)
+                for(unsigned x=0;x<CAM_PREVIEW_W/2;x++) {
+                    unsigned left=y*CAM_PREVIEW_W+x;
+                    unsigned right=y*CAM_PREVIEW_W+CAM_PREVIEW_W-1-x;
+                    uint16_t value=pixels->preview[left];
+                    pixels->preview[left]=pixels->preview[right];
+                    pixels->preview[right]=value;
+                }
+        }
         pthread_mutex_lock(&c->mutex);
         if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME && ok) c->acknowledged=r.request;
         pthread_mutex_unlock(&c->mutex);
@@ -95,7 +105,11 @@ camera_client_t *camera_client_start(void)
 bool camera_client_command(camera_client_t *c,unsigned op,unsigned id)
 {
     if(!c) return false;
-    pthread_mutex_lock(&c->mutex); bool ok=!c->queued || op==CAM_FINISH || op==CAM_CANCEL || op==CAM_PREVIEW_STOP;
+    pthread_mutex_lock(&c->mutex);
+    /* Leaving the page may stop preview, but must not replace final cleanup. */
+    bool ok=!c->queued || op==CAM_FINISH || op==CAM_CANCEL ||
+        (op==CAM_PREVIEW_STOP &&
+         (c->command.op==CAM_PREVIEW_START || c->command.op==CAM_PREVIEW_STOP));
     if(ok) { c->command=(cam_request_t){CAM_PROTOCOL,op,id,++c->serial}; c->queued=true; }
     pthread_mutex_unlock(&c->mutex); return ok;
 }

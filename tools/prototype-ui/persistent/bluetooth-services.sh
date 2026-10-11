@@ -69,11 +69,25 @@ start)
     timeout 5 btmgmt --index 0 bondable on
     timeout 5 btmgmt --index 0 info > "$root/controller.status"
     grep -Eq 'current settings:.*(^|[[:space:]])bondable([[:space:]]|$)' "$root/controller.status"
-    if ! owned bluealsa; then
-        bluealsa -p a2dp-source > "$root/bluealsa.log" 2>&1 &
-        record bluealsa "$!"
-    fi
-    wait_service bluealsa bluealsa-cli status
+    # The controller and restored bonds can still be settling after btmgmt.
+    # A cold-boot BlueALSA launch has exited during this interval, while a
+    # later launch in the same boot succeeded. Keep the delay bounded.
+    sleep 20
+    # Retry only an exited owned instance; never replace a running service.
+    ready=0
+    for attempt in 1 2 3; do
+        if ! owned bluealsa; then
+            [ -z "$(pidof bluealsa 2>/dev/null || true)" ] || { echo 'Unowned bluealsa'; exit 1; }
+            echo "BlueALSA launch attempt=$attempt uptime=$(cut -d. -f1 /proc/uptime)" >> "$root/bluealsa-attempts.log"
+            bluealsa -p a2dp-source >> "$root/bluealsa.log" 2>&1 &
+            record bluealsa "$!"
+        fi
+        if wait_service bluealsa bluealsa-cli status; then ready=1; break; fi
+        owned bluealsa && { echo 'BlueALSA running but not ready'; exit 1; }
+        echo "BlueALSA exited attempt=$attempt uptime=$(cut -d. -f1 /proc/uptime)" >> "$root/bluealsa-attempts.log"
+        sleep 2
+    done
+    [ "$ready" = 1 ] || { echo 'BlueALSA unavailable after retries'; exit 1; }
     preferred=$(/usr/bin/radio4g-data preferred || true)
     if [ -n "$preferred" ]; then
         # Headphones may still be booting when BlueZ becomes ready. Retry in

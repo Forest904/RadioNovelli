@@ -24,10 +24,12 @@ spec=importlib.util.spec_from_file_location('persistent',here.parent/'package-pe
 module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
 base=repo/'firmware/ui-prototype/evidence-u27/bundle-r16/system'
 camera=repo/'firmware/ram-test-6.18/artifacts-ram24-camera-href'
+validated=repo/'firmware/ui-prototype/camera-bundle-r8/c2'
 sha=lambda data:hashlib.sha256(data).hexdigest()
 assert sha((base/'initramfs.cpio.gz').read_bytes())=='2f85d138ea5269db5e7a7a74f275902783c774b149cf8d3d14d9da322d3b1e7f'
 before=module.entries(base/'initramfs.cpio.gz')
 donor=module.entries(camera/'initramfs.cpio.gz')
+validated_entries=module.entries(validated/'initramfs.cpio.gz')
 a.output.mkdir(parents=True,exist_ok=False)
 entries=dict(before)
 for name,entry in donor.items():
@@ -41,6 +43,9 @@ for built in a.kernel_build.rglob('*.ko'):
     name='modules/'+built.name
     if name in before:
         put(name,built.read_bytes())
+for name,entry in entries.items():
+    if name.startswith('modules/') and name in validated_entries:
+        assert entry==validated_entries[name],f'validated module changed: {name}'
 sensor=entries['modules/ov5640.ko'][1]
 for marker in (b'RadioNovelli legacy identity gate passed before register programming',
                b'identity transport: SCCB split transfers with STOP',b'RadioNovelli DVP audit',
@@ -52,6 +57,8 @@ for src,dest in [('radio4g-camera','radio4g-camera'),('radio4g-ui','radio4g-ui')
 for src,dest in [('hardware.sh','radio4g-camera-hardware'),('service.sh','radio4g-camera-service')]:
     put('usr/bin/'+dest,(here/src).read_bytes(),True)
 put('usr/bin/radio4g-app',(here.parent/'persistent/app.sh').read_bytes(),True)
+bt_service=(here.parent/'persistent/bluetooth-services.sh').read_bytes()
+put('usr/bin/radio4g-bluetooth',bt_service,True)
 catalog=repo/'firmware/evidence/serial/2026-10-09T-dab-r9-ui-repeat/catalog-reused.tsv'
 assert sha(catalog.read_bytes())=='c97dd039e8504c7adb2e40c71c6ad71edd4feffbf654085b1eaa630c45138ce9'
 put('usr/share/radio4g-dab-catalog.tsv',catalog.read_bytes())
@@ -59,7 +66,8 @@ put('usr/share/radio4g-dab-catalog.tsv',catalog.read_bytes())
 for name in ('camera-safe-check.sh','camera-preflight.sh','camera-cleanup.sh'):
     put('usr/bin/'+name,(repo/'tools/ram-test-6.18/camera'/name).read_bytes(),True)
 for name in ('zImage','kernel.config'):
-    src=a.kernel_build/('arch/arm/boot/zImage' if name=='zImage' else '.config')
+    src=validated/'zImage' if name=='zImage' else a.kernel_build/'.config'
+    assert sha(src.read_bytes())==sha((validated/name).read_bytes()),name
     shutil.copyfile(src,a.output/name)
 shutil.copyfile(camera/'board.dtb',a.output/'board.dtb')
 rtc='/soc/bus@2100000/i2c@21a0000/rtc@51'
@@ -136,7 +144,7 @@ exec radio4g-ui-run "${1:-600}" --fm-real
         values['usr/bin/radio4g-camera-lab']=(stat.S_IFREG|0o755,launcher,0,0)
     if mode=='c2':
         apphash=sha((a.app_build/'radio4g-ui').read_bytes())
-        bundle_id='camera-'+apphash[:16]
+        bundle_id='camera-'+sha((a.app_build/'radio4g-ui').read_bytes()+bt_service)[:16]
         boot=before['usr/bin/radio4g-boot'][1].decode()
         assert boot.count('radio4g-app start')==1
         boot=boot.replace('radio4g-app start',f"printf '%s\\n' /persist/bundles/{bundle_id}/app > /run/radio4g-app-root\nradio4g-app start")
@@ -147,7 +155,8 @@ exec radio4g-ui-run "${1:-600}" --fm-real
     check=module.entries(target/'initramfs.cpio.gz')
     changed=sorted(k for k in before if before[k]!=check.get(k))
     assert set(changed)<= {'usr/bin/radio4g-app','usr/bin/radio4g-ui','usr/bin/radio4g-boot',
-        'modules/wl18xx.ko','modules/wlcore.ko','modules/wlcore_sdio.ko'},changed
+        'modules/wl18xx.ko','modules/wlcore.ko','modules/wlcore_sdio.ko',
+        'usr/bin/radio4g-bluetooth'},changed
     assert b'camera' not in check['init'][1], 'No automatic camera power or bind'
     manifest={n:dict(bytes=(target/n).stat().st_size,sha256=sha((target/n).read_bytes()),
         uboot_crc32=f'{zlib.crc32((target/n).read_bytes()):08x}') for n in ('zImage','board.dtb','initramfs.cpio.gz','kernel.config')}

@@ -496,8 +496,12 @@ int main(int argc, char **argv)
             }
             if(view.page!=PAGE_CAMERA && view.camera_request==CAM_PREVIEW_START)
                 view.camera_request=0;
-            if(view.page!=PAGE_CAMERA && view.camera->status.state==CAM_PREVIEW)
-                (void)camera_client_command(view.camera,CAM_PREVIEW_STOP,0);
+            if(view.page!=PAGE_CAMERA) {
+                if(view.camera->status.state==CAM_CAPTURE)
+                    (void)camera_client_command(view.camera,CAM_CANCEL,0);
+                else if(view.camera->status.state==CAM_PREVIEW)
+                    (void)camera_client_command(view.camera,CAM_PREVIEW_STOP,0);
+            }
             if(view.page==PAGE_CAMERA && !view.camera_request && !view.camera_power_request &&
                (view.camera->status.state==CAM_OFF || view.camera->status.state==CAM_READY) &&
                !camera_client_busy(view.camera)) {
