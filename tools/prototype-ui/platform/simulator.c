@@ -714,6 +714,34 @@ static int camera_test(simulator_t *s,const char *directory)
     }
     s->view.camera=NULL; pthread_mutex_destroy(&camera->mutex); free(camera); return 0;
 }
+static int microphone_test(simulator_t *s,const char *directory)
+{
+    s->view.page=PAGE_SETTINGS; s->view.settings_focus=7; s->view.dirty=true; pump(s,80);
+    if(!capture(s,directory,"microphone-settings")) return 2;
+    click(s,350,400);
+    if(s->view.page!=PAGE_MICROPHONE) return 2;
+    if(!capture(s,directory,"microphone-empty")) return 2;
+    click(s,200,144); if(s->view.microphone_source!=1) return 2;
+    click(s,200,144); if(s->view.microphone_source!=2) return 2;
+    s->view.microphone_status=(mic_snapshot_t){.safe=true,.count=2,.state=MIC_IDLE};
+    for(unsigned i=0;i<2;i++) {
+        s->view.microphone_status.records[i]=(mic_record_t){.id=i+1,.source=i,.frames=480000};
+        snprintf(s->view.microphone_status.records[i].hash,65,"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+    }
+    snprintf(s->view.microphone_status.message,192,"SIMULAZIONE UI - nessun audio acquisito");
+    s->view.dirty=true; pump(s,80); if(!capture(s,directory,"microphone-archive")) return 2;
+    click(s,300,350); if(s->view.microphone_selected!=1) return 2;
+    s->view.microphone_status.busy=true; s->view.microphone_status.state=MIC_RECORDING;
+    s->view.microphone_status.elapsed=4; s->view.microphone_status.levels[0].peak=12000;
+    s->view.dirty=true; pump(s,80); if(!capture(s,directory,"microphone-recording")) return 2;
+    click(s,200,144); if(s->view.microphone_source!=2) return 2; /* Busy source locked. */
+    s->view.microphone_status.busy=false; s->view.microphone_status.safe=false;
+    snprintf(s->view.microphone_status.message,192,"Cleanup non confermato: audio bloccato");
+    s->view.dirty=true; pump(s,80); if(!capture(s,directory,"microphone-blocked")) return 2;
+    s->view.microphone_status.safe=true;
+    printf("MIC_UI_PASS simulated_states_only=1 navigation=1 source_lock=1 archive_selection=1\n");
+    return 0;
+}
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
@@ -722,7 +750,8 @@ int main(int argc, char **argv)
     bool sd_testing=argc==3 && strcmp(argv[1],"--sd-test")==0;
     bool bt_testing=argc==3 && strcmp(argv[1],"--bt-test")==0;
     bool camera_testing=argc==3 && strcmp(argv[1],"--camera-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing) {
+    bool microphone_testing=argc==3 && strcmp(argv[1],"--microphone-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -761,6 +790,7 @@ int main(int argc, char **argv)
     else if(sd_testing) result=sd_test(&sim,argv[2]);
     else if(bt_testing) result=bluetooth_test(&sim,argv[2]);
     else if(camera_testing) result=camera_test(&sim,argv[2]);
+    else if(microphone_testing) result=microphone_test(&sim,argv[2]);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
     SDL_SetEventFilter(NULL,NULL);

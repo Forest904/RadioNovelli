@@ -17,6 +17,7 @@
 #include "platform/board_port.h"
 #include "platform/bounded_command.h"
 #include "ui/view.h"
+#include "ui/microphone_view.h"
 #include "ui/touch_probe.h"
 #include "platform/time_status.h"
 #include "platform/persistent_state.h"
@@ -115,6 +116,11 @@ static void control_action(void *context, input_action_t action, int value, uint
 {
     display_policy_t *d=context;
     radio_view_t *v=d->view;
+    if((action==INPUT_POWER_SHORT || action==INPUT_POWER_LONG) && microphone_view_blocks(v)) {
+        v->microphone_power_request=(unsigned)action+1;
+        microphone_view_stop(v);
+        return;
+    }
     if((action==INPUT_POWER_SHORT || action==INPUT_POWER_LONG) &&
        (v->camera_request || camera_client_busy(v->camera) ||
         (v->camera && v->camera->status.state==CAM_PREVIEW))) {
@@ -192,6 +198,7 @@ static bool ui_time_network(void *context,time_status_t *status)
 int main(int argc, char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--camera-api")) { puts("radio4g-camera-v1"); return 0; }
+    if(argc==2 && !strcmp(argv[1],"--microphone-api")) { puts("radio4g-microphone-v1"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--time-status")) {
         time_status_t status; time_status_read(&status);
         printf("UI_TIME_STATUS os=%s rtc=%s source=%s validity=%s error=%s https_trusted=%u\n",
@@ -290,7 +297,7 @@ int main(int argc, char **argv)
     controls_t controls;
     input_t input;
     linux_controls_t keys;
-    radio_view_t view;
+    radio_view_t view={0};
     touch_probe_t probe;
     fm_scan_t scan;
     linux_wifi_t wifi;
@@ -349,6 +356,7 @@ int main(int argc, char **argv)
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         view.camera=camera_client_start();
+        if(fm_real) view.microphone=mic_start(persistent);
         if(fm_real) view.fm_rds=&real_audio.fm.rds;
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
@@ -428,7 +436,7 @@ int main(int argc, char **argv)
             printf("UI_WAKE home=1 autoplay=0 player=%u owned=%u\n",player.status,player.owned);
         }
         if(!probing && controls.power==CONTROL_AWAKE && !display_policy.dimmed &&
-           !view.camera_request && !camera_client_busy(view.camera) &&
+           !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
            view.timeout_seconds && tick()-display_policy.last_activity>=view.timeout_seconds*1000U) {
             display_policy.dimmed=true; (void)backlight_set(&display_policy,0);
             printf("UI_DISPLAY_TIMEOUT player=%u owned=%u audio=unchanged\n",player.status,player.owned);
@@ -452,8 +460,36 @@ int main(int argc, char **argv)
         bt_output_publish(bt_address);
         unsigned output_state=(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
+        if(!probing && view.microphone) {
+            mic_snapshot_t next=mic_snapshot(view.microphone);
+            if(next.revision!=view.microphone_status.revision) {
+                if(next.count>view.microphone_status.count) view.microphone_selected=next.count-1;
+                view.microphone_status=next; view.dirty=true;
+            }
+            mic_volume(view.microphone,controls.volume,controls.muted);
+            if(view.page!=PAGE_MICROPHONE && (view.microphone_request || next.busy)) microphone_view_stop(&view);
+            if(view.microphone_request) {
+                if(tick()-view.microphone_wait_at>15000 || player.status==PLAYER_FAULT ||
+                   (scanning && !scan.running && !atomic_load(&scan.released))) {
+                    view.microphone_request=0; view.dirty=true;
+                    snprintf(view.microphone_status.message,sizeof(view.microphone_status.message),"Audio non rilasciato: registrazione non avviata");
+                } else if(!player.owned && !player.queued && player.status!=PLAYER_STOPPING &&
+                          (!scanning || !scan.running) && !camera_client_busy(view.camera) &&
+                          (!view.camera || view.camera->status.safe)) {
+                    unsigned id=view.microphone_selected<next.count?next.records[view.microphone_selected].id:0;
+                    bool started=mic_command(view.microphone,view.microphone_request==1?MIC_RECORD:MIC_PLAY,
+                        view.microphone_source,view.microphone_boost,view.microphone_filter,id);
+                    view.microphone_request=0; view.microphone_status=mic_snapshot(view.microphone); view.dirty=true;
+                    if(!started) snprintf(view.microphone_status.message,sizeof(view.microphone_status.message),"Microfono occupato o non disponibile");
+                }
+            }
+            if(view.microphone_power_request && !view.microphone_status.busy && view.microphone_status.safe) {
+                input_action_t pending=(input_action_t)(view.microphone_power_request-1);
+                view.microphone_power_request=0; control_action(&display_policy,pending,0,tick());
+            }
+        }
         if(scanning) {
-            if(controls.power!=CONTROL_AWAKE || view.camera_request || camera_client_busy(view.camera)) fm_scan_cancel(&scan);
+            if(controls.power!=CONTROL_AWAKE || view.camera_request || camera_client_busy(view.camera) || microphone_view_blocks(&view)) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
             if(view.scan_requested) {
                 fm_scan_cancel(&scan);
@@ -465,7 +501,7 @@ int main(int argc, char **argv)
                 }
             }
             if(controls.power==CONTROL_AWAKE && !view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
-               !view.camera_request && !camera_client_busy(view.camera) &&
+               !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
                !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
                 (void)fm_scan_start(&scan);
@@ -502,7 +538,7 @@ int main(int argc, char **argv)
                 else if(view.camera->status.state==CAM_PREVIEW)
                     (void)camera_client_command(view.camera,CAM_PREVIEW_STOP,0);
             }
-            if(view.page==PAGE_CAMERA && !view.camera_request && !view.camera_power_request &&
+            if(view.page==PAGE_CAMERA && !view.camera_request && !view.camera_power_request && !microphone_view_blocks(&view) &&
                (view.camera->status.state==CAM_OFF || view.camera->status.state==CAM_READY) &&
                !camera_client_busy(view.camera)) {
                 view.camera_request=CAM_PREVIEW_START; view.camera_wait_at=tick();
@@ -578,6 +614,7 @@ int main(int argc, char **argv)
     player_stop(&player,tick());
     bool camera_failed=false;
     bool camera_final=!getenv("RADIO_CAMERA_C2") || controls.power==CONTROL_SHUTDOWN_PREVIEW;
+    if(!probing) mic_cancel(view.microphone);
     if(!probing && view.camera && (camera_final || camera_client_busy(view.camera)))
         camera_client_command(view.camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
     if(persistent && !probing) {
@@ -617,7 +654,9 @@ int main(int argc, char **argv)
             const struct timespec pause={0,10000000}; nanosleep(&pause,NULL);
         }
     }
-    bool audio_failed=player.owned || player.status==PLAYER_STOPPING ||
+    bool microphone_safe=mic_close(view.microphone); view.microphone=NULL;
+    printf("UI_MICROPHONE_CLEANUP confirmed=%u\n",microphone_safe);
+    bool audio_failed=!microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
                       player.status==PLAYER_FAULT || (scanning && scan.running);
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
     if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;

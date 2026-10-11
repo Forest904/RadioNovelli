@@ -14,10 +14,11 @@
 #include "platform/time_status.h"
 #include "services/fm_rds.h"
 #include "camera/client.h"
+#include "microphone/microphone.h"
 typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
-    PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS } ui_page_t;
+    PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE } ui_page_t;
 typedef struct {
     player_t *player;
     controls_t *controls;
@@ -87,6 +88,11 @@ typedef struct {
     lv_image_dsc_t camera_images[CAM_MAX+2];
     lv_obj_t *settings_list;
     lv_obj_t *camera_scroll;
+    mic_service_t *microphone;
+    mic_snapshot_t microphone_status;
+    unsigned microphone_source, microphone_boost, microphone_filter, microphone_selected;
+    unsigned microphone_request, microphone_power_request;
+    uint32_t microphone_wait_at;
 } radio_view_t;
 void radio_view_init(radio_view_t *view, player_t *player, controls_t *controls, const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);

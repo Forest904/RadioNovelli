@@ -1,6 +1,7 @@
 #include "ui/view.h"
 #include "ui/theme.h"
 #include "ui/camera_view.h"
+#include "ui/microphone_view.h"
 #include "core/fm_request.h"
 #include <stdio.h>
 #include <string.h>
@@ -34,7 +35,7 @@ static const char *diagnostic_player_error(player_error_t error)
 }
 static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
 {
-    if(v->camera_request || camera_client_busy(v->camera)) return false;
+    if(v->camera_request || camera_client_busy(v->camera) || microphone_view_blocks(v)) return false;
     return player_request(v->player,source,item,now);
 }
 static radio_source_t explored(const radio_view_t *v)
@@ -112,7 +113,10 @@ static void on_action(lv_event_t *event)
             if(!v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,NULL))
                 ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
         }
+    } else if(action == DETAIL_BASE+7) {
+        v->page=PAGE_MICROPHONE;
     } else if(action == DETAIL_BASE+6) {
+        if(microphone_view_blocks(v)) return;
         v->page=PAGE_CAMERA;
     } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
@@ -674,7 +678,8 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             btn(v->settings_list,row,0,(int)i*60,960,52,v->settings_focus==i,DETAIL_BASE+i);
         }
         btn(v->settings_list,"Camera - Scatta e galleria",0,360,960,52,v->settings_focus==6,DETAIL_BASE+6);
-        if(v->settings_focus==6) lv_obj_scroll_to_y(v->settings_list,60,LV_ANIM_OFF);
+        btn(v->settings_list,"Microfono - Registra e ascolta",0,420,960,52,v->settings_focus==7,DETAIL_BASE+7);
+        if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
         if(v->detail==0) {
@@ -755,6 +760,7 @@ void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, co
     v->fm_draft=98700;
     v->brightness=80; v->timeout_seconds=60;
     v->music_tab=RADIO_CD;
+    v->microphone_status.safe=true;
     v->screen=lv_screen_active();
     lv_obj_set_user_data(v->screen,v);
     v->dirty=true;
@@ -784,12 +790,12 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=7; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=8; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);
     if(v->page==PAGE_SETTINGS && v->settings_list)
-        lv_obj_scroll_to_y(v->settings_list,v->settings_focus==6?60:0,LV_ANIM_OFF);
+        lv_obj_scroll_to_y(v->settings_list,v->settings_focus>=6?(v->settings_focus-5)*60:0,LV_ANIM_OFF);
     if(v->page==PAGE_RADIO && v->carousel.track)
         carousel_focus(&v->carousel,*focus);
     else v->dirty=true;
@@ -814,7 +820,7 @@ static void overlays(radio_view_t *v)
         lv_obj_set_style_radius(box,10,0);
         char value[48];
         snprintf(value,sizeof(value),"%u%% %s",c->volume,c->muted?"· Muto":"");
-        ui_text(box,v->fm_real && v->player->source==RADIO_FM?"Volume FM":"Volume simulato",
+        ui_text(box,v->microphone_status.state==MIC_PLAYING?"Volume registrazione":v->fm_real && v->player->source==RADIO_FM?"Volume FM":"Volume simulato",
                 20,10,344,&radio_font_18,UI_MUTED);
         ui_text(box,value,20,36,344,&radio_font_28,UI_INK);
     }
@@ -888,6 +894,7 @@ void radio_view_refresh(radio_view_t *v)
     lv_obj_t *body=ui_panel(v->screen,24,v->page==PAGE_PHOTO?52:80,976,v->page==PAGE_PHOTO?480:368,UI_PAPER);
     if(v->page==PAGE_HOME) home(body,v);
     else if(v->page==PAGE_RADIO || v->page==PAGE_MUSIC) source_page(v,body);
+    else if(v->page==PAGE_MICROPHONE) microphone_view_render(v,body);
     else if(v->page>=PAGE_CAMERA) camera_view_render(v,body);
     else settings(v,body);
     if(v->wifi_list) lv_obj_scroll_to_y(v->wifi_list,wifi_scroll,LV_ANIM_OFF);
@@ -897,7 +904,10 @@ void radio_view_refresh(radio_view_t *v)
     lv_obj_t *mini=ui_panel(v->screen,0,464,1024,68,UI_SURFACE);
     if(v->page==PAGE_PHOTO) lv_obj_add_flag(mini,LV_OBJ_FLAG_HIDDEN);
     player_t *p=v->player;
-    if(p->status==PLAYER_STOPPED) {
+    if(v->microphone_status.busy && v->microphone_status.state!=MIC_LOADING) {
+        ui_text(mini,v->microphone_status.state==MIC_PLAYING?"Registrazione in ascolto":"Registrazione microfono",24,22,370,&radio_font_21,UI_INK);
+        ui_text(mini,"Stop dalla pagina Microfono. Uscire ferma l'operazione.",410,25,590,&radio_font_18,UI_MUTED);
+    } else if(p->status==PLAYER_STOPPED) {
         ui_text(mini,"Nessuna riproduzione",24,22,330,&radio_font_21,UI_INK);
         ui_text(mini,"Seleziona una stazione o un brano",370,25,610,&radio_font_18,UI_MUTED);
     } else {

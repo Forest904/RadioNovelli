@@ -1,0 +1,191 @@
+#define _GNU_SOURCE
+#include "microphone/microphone.h"
+#include "platform/persistent_state.h"
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
+struct mic_service {
+    pthread_mutex_t mutex; pthread_t thread; bool joinable;
+    atomic_bool cancel; atomic_uint volume;
+    mic_snapshot_t status; mic_command_t command;
+    unsigned source,boost,filter,id; char root[256];
+};
+const char *mic_source_name(unsigned source)
+{ static const char *names[]={"J18 / EXTMIC","J19 / MIC2","J18 sinistra + J19 destra","Jack / MIC1"}; return source<4?names[source]:"?"; }
+static void message(mic_service_t *m,const char *text)
+{ pthread_mutex_lock(&m->mutex); snprintf(m->status.message,sizeof(m->status.message),"%s",text); ++m->status.revision; pthread_mutex_unlock(&m->mutex); }
+static void progress(void *context,unsigned elapsed,const mic_level_t *levels)
+{
+    mic_service_t *m=context; pthread_mutex_lock(&m->mutex);
+    m->status.elapsed=elapsed; memcpy(m->status.levels,levels,sizeof(m->status.levels)); ++m->status.revision;
+    snprintf(m->status.message,sizeof(m->status.message),"%s",m->command==MIC_RECORD?"Registrazione in corso: parla ora":"Riproduzione sugli speaker interni");
+    pthread_mutex_unlock(&m->mutex);
+}
+static int order(const void *a,const void *b)
+{ const mic_record_t *x=a,*y=b; return x->id<y->id?-1:x->id!=y->id; }
+static bool scan(mic_service_t *m,mic_snapshot_t *s)
+{
+    s->count=s->rejected=0; DIR *d=opendir(m->root); if(!d) return errno==ENOENT;
+    struct dirent *e;
+    while((e=readdir(d))) {
+        size_t length=strlen(e->d_name);
+        if(e->d_name[0]=='.' || length<4 || strcmp(e->d_name+length-4,".wav")) continue;
+        mic_record_t r={0}; int consumed=0;
+        bool valid=sscanf(e->d_name,"m%u-s%u-g%u-f%u.wav%n",&r.id,&r.source,&r.boost,&r.filter,&consumed)==4 &&
+            consumed==(int)strlen(e->d_name) && r.id && r.source<4 && r.boost<=1 && r.filter<=1;
+        char canonical[64]; snprintf(canonical,sizeof(canonical),"m%06u-s%u-g%u-f%u.wav",r.id,r.source,r.boost,r.filter);
+        valid=valid && !strcmp(canonical,e->d_name);
+        char path[384],hashpath[400],expected[66]={0}; snprintf(path,sizeof(path),"%s/%s",m->root,canonical);
+        snprintf(hashpath,sizeof(hashpath),"%s.sha256",path);
+        int fd=valid?open(hashpath,O_RDONLY|O_CLOEXEC|O_NOFOLLOW):-1;
+        if(fd>=0) { valid=read(fd,expected,65)==65 && expected[64]=='\n'; close(fd); expected[64]=0; } else valid=false;
+        if(valid) valid=mic_wav_read(path,&r,NULL) && !strcmp(expected,r.hash);
+        if(!valid || s->count==MIC_MAX) { ++s->rejected; continue; }
+        snprintf(r.name,sizeof(r.name),"%s",canonical); s->records[s->count++]=r;
+    }
+    closedir(d); qsort(s->records,s->count,sizeof(s->records[0]),order); return true;
+}
+static bool write_text(const char *path,const char *text)
+{
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600); if(fd<0) return false;
+    size_t n=strlen(text); bool ok=write(fd,text,n)==(ssize_t)n;
+    if(fsync(fd)) ok=false;
+    if(close(fd)) ok=false;
+    return ok;
+}
+static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
+{
+    bool mounted=false,ok=false;
+    if(s->persistent) { if(!radio_persist_begin()) return false; mounted=true; }
+    if(mkdir(m->root,0700) && errno!=EEXIST) goto done;
+    struct stat st; if(lstat(m->root,&st) || !S_ISDIR(st.st_mode)) goto done;
+    struct statvfs fs;
+    if(statvfs(m->root,&fs) || (uint64_t)fs.f_bavail*fs.f_frsize<8*1024*1024) goto done;
+    if(!scan(m,s) || s->count>=MIC_MAX || s->rejected) goto done;
+    unsigned id=s->count?s->records[s->count-1].id+1:1;
+    if(id>999999) goto done;
+    char path[384],hashpath[400],reportpath[400],report[1600];
+    snprintf(path,sizeof(path),"%s/m%06u-s%u-g%u-f%u.wav",m->root,id,m->source,m->boost,m->filter);
+    snprintf(hashpath,sizeof(hashpath),"%s.sha256",path); snprintf(reportpath,sizeof(reportpath),"%s.txt",path);
+    /* WAV without the final hash sidecar is never admitted to the archive. */
+    if(!mic_wav_write(path,data,MIC_SECONDS*MIC_RATE)) goto done;
+    mic_record_t r={0}; if(!mic_wav_read(path,&r,NULL)) goto done;
+    snprintf(report,sizeof(report),"source=%s\nsource_index=%u\nboost_raw=%u\npga_raw=20\nfilter=%s\n"
+        "format=S16_LE stereo 48000\nframes=%u\nrecognizable_voice=UNVERIFIED\n"
+        "left_dc=%.4f left_rms=%.4f left_ac=%.4f left_peak=%.0f left_clipped=%u\n"
+        "right_dc=%.4f right_rms=%.4f right_ac=%.4f right_peak=%.0f right_clipped=%u\nsha256=%s\n",
+        mic_source_name(m->source),m->source,m->boost,m->filter?"Music DC-block AVFLT=5":"Music AVFLT=0",r.frames,
+        r.levels[0].dc,r.levels[0].rms,r.levels[0].ac,r.levels[0].peak,r.levels[0].clipped,
+        r.levels[1].dc,r.levels[1].rms,r.levels[1].ac,r.levels[1].peak,r.levels[1].clipped,r.hash);
+    if(!write_text(reportpath,report)) goto done;
+    char hash[66]; snprintf(hash,sizeof(hash),"%s\n",r.hash);
+    if(!write_text(hashpath,hash)) goto done;
+    int dir=open(m->root,O_DIRECTORY|O_RDONLY|O_CLOEXEC);
+    if(dir<0) goto done;
+    ok=fsync(dir)==0; close(dir);
+    fprintf(stderr,"MIC_SAVED path=%s sha256=%s voice=unverified\n",path,r.hash);
+done:
+    if(mounted && !radio_persist_end()) { ok=false; s->safe=false; }
+    return ok;
+}
+static void *run(void *context)
+{
+    mic_service_t *m=context;
+    pthread_mutex_lock(&m->mutex); mic_snapshot_t result=m->status; pthread_mutex_unlock(&m->mutex);
+    bool ok=true,safe=result.safe; int16_t *data=NULL; unsigned frames=MIC_SECONDS*MIC_RATE;
+    int lock=-1;
+    if(m->command!=MIC_REFRESH) {
+        lock=open("/tmp/radio4g-microphone.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
+        if(lock<0 || flock(lock,LOCK_EX|LOCK_NB)) { ok=false; message(m,"Microfono gia occupato"); goto done; }
+    }
+    if(!scan(m,&result)) { ok=false; message(m,"Archivio non leggibile"); goto done; }
+    if(m->command==MIC_RECORD) {
+        if(result.count>=MIC_MAX || result.rejected) { ok=false; message(m,"Archivio pieno o incompleto: esportare i campioni"); goto done; }
+        data=calloc(frames,4); if(!data) { ok=false; goto done; }
+    } else if(m->command==MIC_PLAY) {
+        unsigned i=0; while(i<result.count && result.records[i].id!=m->id) ++i;
+        if(i==result.count) { ok=false; message(m,"Registrazione assente o hash non valido"); goto done; }
+        char path[384]; snprintf(path,sizeof(path),"%s/%s",m->root,result.records[i].name);
+        mic_record_t actual={0};
+        ok=mic_wav_read(path,&actual,&data) && !strcmp(actual.hash,result.records[i].hash);
+        if(!ok) goto done;
+        m->source=result.records[i].source;
+        m->boost=result.records[i].boost;
+        m->filter=result.records[i].filter;
+        frames=actual.frames;
+    }
+    if(data) {
+        ok=mic_hardware(m->command==MIC_PLAY,m->source,m->boost,m->filter,data,frames,
+            &m->cancel,&m->volume,progress,m,&safe); result.safe=safe;
+        if(ok && m->command==MIC_RECORD && !atomic_load(&m->cancel)) {
+            mic_levels(data,frames,result.levels);
+            ok=save(m,data,&result);
+            if(ok) message(m,"Registrazione salvata. Verificare la voce con l'ascolto.");
+            else message(m,"Salvataggio fallito; nessuna registrazione promossa");
+        } else if(!ok) message(m,safe?"Operazione fallita: consultare il log del test":"Cleanup non confermato: audio bloccato");
+        else message(m,"Riproduzione terminata");
+    } else message(m,"Archivio riletto; ingressi ancora da collaudare");
+done:
+    free(data); if(lock>=0) close(lock);
+    if(!scan(m,&result)) ok=false;
+    if(atomic_load(&m->cancel) && result.safe) message(m,"Operazione fermata; campione interrotto scartato");
+    pthread_mutex_lock(&m->mutex);
+    result.revision=m->status.revision+1; result.busy=false;
+    result.state=ok && result.safe?MIC_IDLE:MIC_ERROR;
+    snprintf(result.message,sizeof(result.message),"%s",m->status.message);
+    m->status=result; pthread_mutex_unlock(&m->mutex); return NULL;
+}
+mic_service_t *mic_start(bool persistent)
+{
+    mic_service_t *m=calloc(1,sizeof(*m)); if(!m) return NULL;
+    if(pthread_mutex_init(&m->mutex,NULL)) { free(m); return NULL; }
+    atomic_init(&m->cancel,false); atomic_init(&m->volume,25);
+    m->status=(mic_snapshot_t){.safe=true,.persistent=persistent};
+    snprintf(m->root,sizeof(m->root),"%s",persistent?"/persist/radio4g-data/microphone-v1":"/tmp/radio4g-microphone");
+#ifdef MIC_TESTING
+    const char *root=getenv("RADIO_MIC_TEST_ROOT"); if(root) snprintf(m->root,sizeof(m->root),"%s",root);
+#endif
+    mic_command(m,MIC_REFRESH,0,0,0,0); return m;
+}
+bool mic_command(mic_service_t *m,mic_command_t command,unsigned source,unsigned boost,unsigned filter,unsigned id)
+{
+    if(!m || command>MIC_PLAY || source>3 || boost>1 || filter>1) return false;
+    pthread_mutex_lock(&m->mutex); bool busy=m->status.busy,safe=m->status.safe; pthread_mutex_unlock(&m->mutex);
+    if(busy || !safe) return false;
+    if(m->joinable) { pthread_join(m->thread,NULL); m->joinable=false; }
+    m->command=command; m->source=source; m->boost=boost; m->filter=filter; m->id=id;
+    atomic_store(&m->cancel,false);
+    pthread_mutex_lock(&m->mutex);
+    m->status.busy=true; m->status.elapsed=0;
+    m->status.state=command==MIC_RECORD?MIC_RECORDING:command==MIC_PLAY?MIC_PLAYING:MIC_LOADING;
+    snprintf(m->status.message,sizeof(m->status.message),"%s",command==MIC_RECORD?"Assestamento, poi 10 secondi di registrazione":command==MIC_PLAY?"Avvio riproduzione sugli speaker":"Lettura archivio");
+    ++m->status.revision; pthread_mutex_unlock(&m->mutex);
+    if(pthread_create(&m->thread,NULL,run,m)) {
+        pthread_mutex_lock(&m->mutex); m->status.busy=false; m->status.state=MIC_ERROR;
+        snprintf(m->status.message,sizeof(m->status.message),"Avvio worker fallito"); ++m->status.revision;
+        pthread_mutex_unlock(&m->mutex); return false;
+    }
+    m->joinable=true; return true;
+}
+void mic_cancel(mic_service_t *m) { if(m) atomic_store(&m->cancel,true); }
+void mic_volume(mic_service_t *m,unsigned volume,bool muted)
+{ if(m) atomic_store(&m->volume,muted?0:volume>100?100:volume); }
+mic_snapshot_t mic_snapshot(mic_service_t *m)
+{
+    if(!m) return (mic_snapshot_t){.state=MIC_ERROR,.safe=true,.message="Servizio microfono non disponibile"};
+    pthread_mutex_lock(&m->mutex); mic_snapshot_t s=m->status; pthread_mutex_unlock(&m->mutex); return s;
+}
+bool mic_close(mic_service_t *m)
+{
+    if(!m) return true;
+    mic_cancel(m); if(m->joinable) pthread_join(m->thread,NULL);
+    bool safe=m->status.safe; pthread_mutex_destroy(&m->mutex); free(m); return safe;
+}

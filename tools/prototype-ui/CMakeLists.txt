@@ -51,6 +51,7 @@ FetchContent_Declare(lvgl
 FetchContent_MakeAvailable(lvgl)
 include(cmake/web.cmake)
 include(cmake/bluetooth.cmake)
+include(cmake/microphone.cmake)
 add_library(radio_camera camera/image.c camera/client.c)
 target_include_directories(radio_camera PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(radio_camera PUBLIC pthread)
@@ -91,11 +92,11 @@ target_include_directories(radio_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(radio_web PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_library(radio_mock services/mock_audio.c services/mock_catalog.c)
 target_link_libraries(radio_mock PUBLIC radio_core)
-add_library(radio_view ui/view.c ui/camera_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
+add_library(radio_view ui/view.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
   "${RADIO_DEPS_DIR}/radio_font_18.c"
   "${RADIO_DEPS_DIR}/radio_font_21.c"
   "${RADIO_DEPS_DIR}/radio_font_28.c")
-target_link_libraries(radio_view PUBLIC radio_core radio_web radio_sd_catalog radio_bluetooth radio_camera lvgl)
+target_link_libraries(radio_view PUBLIC radio_core radio_web radio_sd_catalog radio_bluetooth radio_camera radio_microphone lvgl)
 if(RADIO_UI_LINUX)
   set(RADIO_TINYALSA_ROOT "$ENV{HOME}/radionovelli-6.18/tinyalsa" CACHE PATH "Validated TinyALSA source tree")
   if(NOT EXISTS "${RADIO_TINYALSA_ROOT}/src/libtinyalsa.a")
@@ -319,6 +320,9 @@ target_link_options(linux-port-test PRIVATE
 add_test(NAME linux-port-contract COMMAND linux-port-test)
 if(NOT RADIO_UI_LINUX)
 add_test(NAME simulator-navigation COMMAND radio4g-sim --self-test ${CMAKE_CURRENT_BINARY_DIR})
+add_test(NAME simulator-microphone COMMAND radio4g-sim --microphone-test ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(simulator-microphone PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 20)
 add_test(NAME simulator-bluetooth-worker COMMAND radio4g-sim --bt-test ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(simulator-bluetooth-worker PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 20)
