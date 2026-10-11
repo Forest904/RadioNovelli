@@ -12,6 +12,10 @@ Clean engineering baseline for rebuilding the Radio4G software stack on Linux wh
 
 Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/ram-test-6.18/audio-fm-validated.md`](docs/research/ram-test-6.18/audio-fm-validated.md).
 
+For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
+Hardware baseline builders are indexed in [`tools/ram-test-6.18/README.md`](tools/ram-test-6.18/README.md);
+`tools/serial/` contains the serial recorder and transfer utilities.
+
 Obsolete application material, temporary extractions, build caches and embedded credentials are not part of Git.
 
 ## Source

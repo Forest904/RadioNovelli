@@ -117,12 +117,10 @@ Il contatto RN_CB termina su `JACK_SENSE_OLD`, non su `JACKSNS`; il jack detect 
 
 ### Microfono
 
-**J18/EXTMIC e J19/MIC2 qualificati live per voce sulla radio; pagina
-Impostazioni -> Microfono collaudata nel bundle RAM r4.** Il primo
-candidato r2 conteneva un controllo di routing inesistente e ha fallito
-prima della cattura; r3 ha qualificato J19 e il kernel r4 ha abilitato
-J18. Nessun bundle microfono e installato su eMMC. Restano aperti i lati
-fisici delle capsule e la persistenza dell'archivio.
+J18/EXTMIC, J19/MIC2 e duale sono verificati per voce, registrazione e
+playback dalla UI RAM r4. L'utente riconosce la voce e distingue singolo/duale;
+lati fisici delle capsule non ancora associati. Nessun bundle microfono
+installato su eMMC. J18 usa EXTMIC, non il MIC1 ordinario del jack.
 
 #### Schema e unita osservata
 
@@ -153,238 +151,75 @@ il codec. L'identificazione delle due capsule richiede una risposta acustica
 selettiva, non solo probe, registri o PCM non vuoto. Il comando Android vendor
 `SetMic` non e un prerequisito dimostrato del percorso Linux ALSA.
 
-#### Evidenza precedente e analisi offline
 
-Lo [script storico](../../../tools/ram-test-6.18/audio-fm/microphone-test.sh)
-provava MIC2 a 48 kHz, stereo S16_LE, boost 0, PGA raw 20; il preroll era
-chiuso e riaperto prima dell'acquisizione. Rimane invariato. Riesaminati gli
-artefatti `firmware/ram-test-6.18/artifacts-ram6f-microphone/` (quattro hash
-del manifesto verificati) e le catture
-`firmware/evidence/serial/2026-09-22T-microphone-bringup/` e
-`2026-09-22T-microphone-pc-playback-reconnect/`.
+#### Configurazione e artefatto qualificato
 
-Il WAV storico `microphone.wav` ha SHA-256
-`774a5b91fb2c4c8ac9eaf0e6768aa33b5acae008f05630bca66c0925ab32ee97`,
-385024 frame, 8,021333 s. Analisi signed 16 bit: offset L/R circa
--4000/-4012, RMS AC 1789/1780, picchi 13752/13715; campioni negativi salvo
-due zeri, nessuna saturazione, correlazione 0,99999943. L'anomalia richiede
-discriminazione fra ingresso, bias, routing e formato; non prova quale sia
-la causa e non dimostra voce. I derivati senza offset in
-`firmware/microphone-research/historical-analysis/` sono **solo analizzati,
-non ascoltati** in questa fase. Hash delle fonti consultate in
-`firmware/microphone-research/input-audit.json`.
+R4 aggiunge il kcontrol regmap `External MIC Route` (None/MIC1/MIC2);
+il mux DAPM del kernel precedente era orfano. J18 usa il preamplificatore
+MIC1, J19 MIC2; duale WAV L=J18/R=J19, non lati fisici certificati.
+48 kHz stereo S16_LE, 10 s dopo 1 s di assestamento sullo stesso PCM,
+PGA raw 20 (+9 dB), boost 0/+20 dB. Filtro opzionale AVFLT=5 Music:
+non chiamarlo 200 Hz. INAEN, bypass, mux e AGC vanno controllati.
 
-#### Candidato riproducibile e limiti
+Bundle `firmware/ui-prototype/microphone-bundle-r4/bundle/` con manifesti
+e `boot-ram.txt`; CRC kernel `ffde9e30`, initramfs `598634bf`, DTB `aa56399d`.
+Kernel SHA-256 `eb11745e6b52d87773d2589e029b608a4ad1c133dd9f6ba0a34200facb8773bb`.
+Sorgenti `tools/prototype-ui/microphone/`, `patch-codec.py`,
+`build-codec-kernel.sh`, `build-bundle.sh`, pagina `ui/microphone_view.c`.
 
-Sorgenti in [microphone/](../../../tools/prototype-ui/microphone/), pagina
-[microphone_view.c](../../../tools/prototype-ui/ui/microphone_view.c).
-Build offline da WSL, con le dipendenze della baseline gia predisposte:
+Archivio RAM `/tmp/radio4g-microphone`, massimo 24 WAV, circa 46 MB;
+hash verificato prima dell'ascolto, nessuna sovrascrittura automatica.
+Il percorso `/persist/radio4g-data/microphone-v1` esiste nel codice ma non
+e collaudato. Camera/scansione FM/microfono mutuamente esclusivi; nessun
+autoplay. Playback con offset medio rimosso, guadagno 1 e raw massimo 16;
+originale invariato. Amplificatore spento durante cattura.
+
+#### Prove e limite di cleanup
+
+J19 +20 dB: voce chiara su PC e speaker, hash
+`e54b0a516a6627bd7e177f4951f111a8c575969f15e6ebd32a1db7d43e39034b`.
+J18 +20 dB: zero saturazioni, mux `01` durante cattura e `00` dopo;
+hash `1df1cfec4eab70763e66223eafb90cdc10dfaec4029979869b72ad072f78277e`.
+Duale: canali differenti, hash
+`21cfcfe7d72f883e7492c814e694ba97636493abfd611893da725a4e5a2a7c7c`.
+Hash target/host concordi, originali e derivati per canale conservati.
+Per J18 una riga kernel interposta e stata rimossa solo dalla copia di
+decodifica: il log grezzo resta intatto, SHA finale verificato.
+
+Tre WAV UI r4 J18/J19/duale a boost 0 sono stati registrati e riprodotti,
+voce fedele confermata; quei WAV erano ancora in RAM, non esportati.
+FM e DAB ascoltati nella stessa UI, Wi-Fi con IP/DNS; nessun ascolto Web
+concluso prima della finestra 600 s, camera non riprovata.
+
+Cleanup microfono passato dopo cattura/playback. **Dopo FM/DAB MIC Bias
+Switch era ancora On**, pur con UI_AUDIO_CLEANUP e GPIO sicuri. Solo dopo
+spegnimento manuale di bias, Speaker Volume e Speaker Switch il check
+finale e passato con `tainted=0`: correggere il cleanup automatico.
+Il fix successivo di etichetta sorgente in `service.c` non era nel binario live.
+
+Evidenze: `firmware/evidence/serial/2026-10-11-microphone-r2-live/` e
+`2026-10-11-microphone-r2-live-transfer/`; includono anche r3/r4,
+manifesti e WAV esportati. Non eliminarle in base al nome r2.
+
+#### Prossimo controllo ripetibile
+
+Dopo POR RAM e CRC del bundle, `radio4g-microphone-lab 600`.
+Registrare frasi distinte vicino alle due capsule, duale e ingressi isolati;
+ascoltare separatamente i canali per associare connettori e lati.
+Esportare prima di spegnere:
 
 ```sh
-bash tools/prototype-ui/microphone/build-bundle.sh \
-  /mnt/c/Users/lucap/Documents/RadioNovelli/firmware/ui-prototype/microphone-bundle-r2
+radio4g-microphone list
+radio4g-microphone-export NOME.wav
+radio4g-microphone-check final
+python tools/prototype-ui/microphone/analyze.py RX_CAPTURE NUOVA_CARTELLA --serial-name NOME.wav
 ```
 
-L'output deve essere nuovo; per ripetere scegliere un'altra directory.
-Due build ARM confrontate byte per byte, suite host, API ARM sotto QEMU,
-render UI simulati e round-trip dell'esportazione sono verifiche offline;
-gli I/O del test hardware sono sostituiti da stub, non una radio simulata
-qualificata. I manifesti SHA-256/CRC e `preservation.json` accompagnano il
-bundle. Kernel, DTB, init e helper camera/Bluetooth della baseline Camera
-r16 C1 restano identici; nell'initramfs cambia la UI e si aggiungono i tool
-microfono. `app/` contiene i binari per una futura installazione separata,
-senza installatore automatico. `boot-ram.txt` contiene solo boot transitorio.
-
-Esito del candidato r2: **46/46 test host passati**, UI/CLI ARM e pacchetti
-identici nelle due build; manifesti, CRC, parser e rifiuto di hash errato
-passati. Render della pagina esaminati, nessun audio acquisito o ascoltato.
-Log in `firmware/ui-prototype/microphone-bundle-r2/`.
-SHA-256 di `bundle.tar.gz`:
-`de3976982ffd3fdd180d5f75b17a5050290362738f9026c4261a4633a17cd95f`.
-Initramfs: 18636309 byte, CRC32 `e5e36506`; kernel `ee10e708`, DTB
-`aa56399d`. I 18 file sorgente/evidenza censiti nell'audit sono invariati.
-
-La pagina offre J18 isolato, J19 isolato e **J18 sul canale sinistro / J19
-sul destro** (canali WAV, non lati fisici accertati). Cattura 10 s a 48 kHz
-stereo S16_LE dopo 1 s di assestamento sullo stesso PCM; mostra picco,
-offset e saturazione. PGA raw 20 (+9 dB), boost selezionabile 0/+20 dB;
-filtro DC disattivato oppure AVFLT=5 in modalita Music, ripristinata alla
-fine. Non chiamare questo filtro "200 Hz": la tabella 14 del datasheet
-distingue Music da Voice. Registri di mux, ingresso analogico, INAEN,
-bypass e AGC sono controllati/loggati; incompatibilita blocca il test.
-
-Archivio massimo 24 WAV, hash integrale controllato prima dell'ascolto;
-nessuna sovrascrittura automatica. Nel collaudo tutto e in RAM
-(`/tmp/radio4g-microphone`, circa 46 MB a pieno archivio). La modalita UI
-persistente dispone del percorso `/persist/radio4g-data/microphone-v1`
-attraverso il gestore mount/sync/ro esistente, **non collaudato qui**.
-File incompleti o con hash errato vengono esclusi e bloccano nuove catture.
-La radio FM viene fermata prima della cattura; non riparte automaticamente.
-Camera, scansione FM e microfono sono mutuamente esclusivi: integrazione
-audio/video e sincronizzazione futura non sono implementate.
-
-Stop, uscita dalla pagina e spegnimento richiedono cancellazione/cleanup;
-un cleanup non confermato blocca nuove operazioni audio. Playback sugli
-speaker con offset medio rimosso, guadagno digitale 1, volume limitato a
-raw 16, switch spento a volume zero. Il WAV originale rimane invariato.
-Durante la cattura amplificatore spento; alla fine route ADC/output,
-MICBIAS e preamplificatori devono risultare spenti, tuner fermo, GPIO
-sicuri e `tainted=0`. Questi sono controlli implementati, non esiti live.
-
-#### Collaudo minimo successivo
-
-1. Prima di COM8 verificare processi Plink/PuTTY/seriale e stato reale della
-   radio. Per POR preparare **una sola sessione** con cattura e arresto
-   autoboot armati, poi chiedere l'accensione. Verificare identita/CRC dei
-   tre file RAM secondo `boot-ram.txt`; niente `saveenv`, installazione o
-   mount eMMC. Avviare `radio4g-microphone-lab 600` dopo il boot RAM.
-2. Aprire Impostazioni -> Microfono, selezionare duale, boost 0, filtro
-   spento. Dopo l'assestamento: 2 s silenzio, frase "lato A, uno due tre"
-   vicino al primo microfono, poi "lato B, quattro cinque sei" vicino
-   all'altro. Annotare i lati effettivi senza dedurre J18/J19 prima della
-   misura. Ripetere J18 e J19 isolati. Ogni campione deve mostrare la
-   temporizzazione parlato/silenzio e una risposta selettiva coerente.
-3. Se il livello e insufficiente, ripetere lo stesso stimolo con boost
-   +20 dB; se offset anomalo, confronto A/B col filtro DC. Non cambiare
-   insieme gain, routing e filtro. Confrontare registri, RMS AC, offset,
-   clipping, correlazione e forma signed del campione. Mancanza di risposta
-   lascia aperti bias/capsula/cablaggio; il software non li misura da solo.
-4. Uscire dalla UI attendendo cleanup. Nella **stessa sessione catturata**:
-
-   ```sh
-   radio4g-microphone list
-   radio4g-microphone-export m000001-s2-g0-f0.wav
-   radio4g-microphone-check final
-   ```
-
-   Usare il nome effettivo, non presupporre indice/sorgente. Sul PC:
-
-   ```sh
-   python tools/prototype-ui/microphone/analyze.py RX_CAPTURE NUOVA_CARTELLA \
-     --serial-name m000001-s2-g0-f0.wav
-   ```
-
-   Il parser richiede una sola esportazione completa, verifica lunghezza e
-   SHA-256 dichiarati dalla radio, conserva `original.wav`, statistiche e
-   derivati separati per canale senza offset. Per un WAV gia trasferito
-   richiede `--sha256 HASH_TARGET`. Non normalizza e non certifica la voce.
-5. L'utente ascolta originale e canali sul PC, riportando nome/hash,
-   applicazione di riproduzione, frase realmente riconosciuta e lato.
-   Registrare il giudizio nella cattura/evidenza locale con manifesto;
-   l'ascolto PC qualifica il file, **non gli speaker della radio**.
-   Separatamente provare "Ascolta sugli speaker" nella pagina, registrare
-   il giudizio, Stop/uscita e controllo finale. Esportare prima del power-off.
-6. Ripetere almeno una cattura per sorgente e controllare le regressioni
-   FM/speaker e camera della baseline. Promuovere solo dopo voce
-   riconoscibile, associazione fisica coerente, hash concordi e cleanup live.
-   Se resta ambiguo, il successivo discriminante e un microfono noto
-   compatibile o misura di bias/cablaggio, da concordare quando disponibile.
-
-#### Sessione live del 11 ottobre 2026: J19 verificato, prove r4 J18 e duale
-
-Da POR, COM8 con cattura e autoboot arrestato: il bundle r2 e stato caricato
-interamente in RAM. U-Boot ha confermato CRC kernel `ee10e708`, initramfs
-`e5e36506`, DTB `aa56399d`; Linux 6.18.52, codec ALSA capture/playback e
-GPIO sicuri. Nessuna scrittura eMMC o `saveenv`. La UI sul display/touch
-si e avviata. Il tentativo J18 dell'utente si e fermato prima del PCM:
-`MIC_MISSING_CONTROL External MIC Mux`, pagina "Cleanup non confermato",
-0/10 s e 0 file. `tinymix contents` live non contiene quel controllo.
-La dichiarazione DAPM del mux e orfana nel driver C1; non viene esposta
-come kcontrol. La foto dell'utente conferma lo stato della pagina. La prima
-UI era un test di disponibilita del routing, non una cattura.
-
-La correzione diagnostica r3, trasferita solo in `/tmp` con SHA-256 target
-`b89e4132fba3d564ea7cab86edc01097f3c12ad011f42fa77e5c3c86db6d969f`,
-ha isolato J19 senza il mux EXTMIC. Due catture da 10 s, 48 kHz stereo S16_LE,
-filtro spento, PGA raw 20 e stesso PCM dopo 1 s di assestamento:
-
-| WAV e SHA-256 | Boost | RMS AC L/R | Picco L/R | Esito |
-| --- | ---: | ---: | ---: | --- |
-| `m000001-s1-g0-f0.wav` `ce1b908ca0a20ddfbb41fb573643625c62901f79051c865f46d61dac8912aaad` | 0 dB | 75/75 | 555/578 | file valido, livello debole |
-| `m000002-s1-g1-f0.wav` `e54b0a516a6627bd7e177f4951f111a8c575969f15e6ebd32a1db7d43e39034b` | +20 dB | 612/609 | 4249/4258 | voce chiara riferita dall'utente sul PC e sugli speaker della radio |
-
-Nessuna saturazione in entrambi. I canali sono quasi identici (correlazione
-0,9996 e 0,999995); sono due copie della stessa sorgente MIC2, non prova di
-due capsule. L'utente ha parlato a distanza normale e giudica la seconda
-cattura piu forte e riconoscibile. Entrambi i WAV sono stati esportati nella
-stessa sessione seriale: lunghezza 1920044 byte e hash target/PC concordi;
-originali e derivati senza offset in
-`firmware/evidence/serial/2026-10-11-microphone-r2-live-transfer/`.
-La riproduzione di `m000002` sugli speaker e stata completata; l'utente ha
-riconosciuto chiaramente la frase. Log `MIC_CLEANUP safe=1` per le catture
-e il playback, `radio4g-microphone-check final` passato con bias, route e
-speaker spenti, GPIO sicuri e `tainted=0`. **J19/MIC2 e verificato su questa
-unita per voce, WAV e playback; J18 resta non verificato.**
-
-Il candidato r4 aggiunge il controllo regmap `External MIC Route` al driver
-MAX98089 esistente, senza cambiare la configurazione kernel C1, il DTB o i
-percorsi FM. Script riproducibili
-[patch-codec.py](../../../tools/prototype-ui/microphone/patch-codec.py) e
-[build-codec-kernel.sh](../../../tools/prototype-ui/microphone/build-codec-kernel.sh).
-Build kernel e UI/CLI, test mirati e due build app identiche sono stati
-verificati offline; `firmware/ui-prototype/microphone-bundle-r4/bundle/`
-contiene manifesti e `boot-ram.txt`. Il kernel r4 ha SHA-256
-`eb11745e6b52d87773d2589e029b608a4ad1c133dd9f6ba0a34200facb8773bb`,
-CRC `ffde9e30`; initramfs CRC `598634bf`, DTB `aa56399d`.
-Il r4 e stato caricato da un nuovo POR, sempre solo in RAM, con CRC U-Boot
-kernel `ffde9e30`, initramfs `598634bf`, DTB `aa56399d`. Il controllo
-`External MIC Route` appare in `tinymix` con le opzioni None/MIC1/MIC2.
-Una cattura J18 isolata di 10 s, +20 dB, filtro spento ha prodotto
-`m000001-s0-g1-f0.wav`, SHA-256
-`1df1cfec4eab70763e66223eafb90cdc10dfaec4029979869b72ad072f78277e`;
-RMS AC L/R 712/710, picchi 4242/4258, zero saturazioni. Il registro del
-mux passa a `01` durante la prova e torna a `00` nel cleanup. La cattura
-duale di 10 s con le stesse impostazioni ha prodotto
-`m000002-s2-g1-f0.wav`, SHA-256
-`21cfcfe7d72f883e7492c814e694ba97636493abfd611893da725a4e5a2a7c7c`;
-RMS AC L(J18)/R(J19) 566/428, picchi 3313/2538, zero saturazioni,
-correlazione 0,947. Le differenze fra i canali indicano due percorsi,
-ma non identificano da sole i lati fisici o l'intelligibilita. Entrambi
-i WAV sono stati esportati via COM8 e verificati contro l'hash target.
-Per J18 una riga kernel `random: crng init done` si e interposta nella
-codifica seriale: il log grezzo resta conservato; una copia con la sola
-riga riconosciuta rimossa ha superato il controllo SHA. Gli originali e i
-canali derivati senza offset sono in
-`firmware/evidence/serial/2026-10-11-microphone-r2-live-transfer/`, con
-`MANIFEST.sha256` verificato per 23 file. Anche la prima cattura POR
-`2026-10-11-microphone-r2-live/` ha manifesto verificato (5 file).
-Dopo entrambe le registrazioni `MIC_CLEANUP safe=1` e
-`radio4g-microphone-check final` sono passati. La UI r4 e partita sul
-display/touch (`UI_READY`); dalla pagina Microfono sono riuscite tre
-registrazioni di 10 s, prima J18 a 0 dB
-(`m000003-s0-g0-f0.wav`, SHA-256
-`e92b3448188cf3440885de4e44fdcc674d627f8a0355e8c195b842e932a41709`)
-e J19 a 0 dB (`m000004-s1-g0-f0.wav`, SHA-256
-`49f3ca4799d995c1fff391c8426a702d0a79658f3a38d924b666fcaa5248fb47`).
-I log mostrano tre riproduzioni dalla pagina e cleanup sicuro. L'utente
-ha confermato all'ascolto voce fedele e riconoscibile da J18,
-J19 e da entrambi, con differenza percepibile fra sorgente singola e
-duale. Non ha ancora assegnato J18/J19 ai lati fisici. La terza
-registrazione UI e `m000005-s2-g0-f0.wav`, SHA-256
-`011dab4cafbd44bb1715ae329db6836078f4123823a9563f687343b726e224dc`;
-anche questa e stata riprodotta con cleanup sicuro. I WAV UI sono in RAM
-e non ancora esportati; gli originali CLI J18 e duale sono gia salvati
-sul PC. Il riavvio software
-precedente aveva dato `Reboot failed -- System halted`; l'utente ha
-eseguito un ciclo di alimentazione fisico. Nessuna scrittura eMMC o
-`saveenv`.
-
-Nella stessa UI r4 l'utente ha ascoltato regolarmente FM e DAB. Il log
-mostra `FM_FREQUENCY_CONFIRMED khz=87600`, `DAB_INDEX_CONFIRMED index=3`
-e il successivo cleanup di tuner, amplificatore e GPIO. Il Wi-Fi si e
-connesso (`WIFI_CONNECTED` con IP e DNS), ma la ricerca della stazione Web
-non e terminata prima della scadenza della finestra UI di 600 s: nessun
-ascolto Web e attribuito a questa sessione. La UI ha terminato con
-`UI_MICROPHONE_CLEANUP confirmed=1`, `UI_AUDIO_CLEANUP release_confirmed=1`,
-`FM_FAILSAFE_GPIO_SAFE` e `tainted=0`. Un controllo
-`radio4g-microphone-check final` subito dopo ha tuttavia rilevato
-`MIC Bias Switch: On`; il percorso FM/DAB lascia quindi il bias attivo
-anche con audio e GPIO spenti. Spenti manualmente bias, Speaker Volume e
-Speaker Switch via `tinymix`, il check finale e passato. Correggere il
-cleanup UI/audio per ottenere lo stesso esito senza intervento manuale.
-Il piccolo fix successivo in `service.c` usa i metadati dell'archivio
-per etichettare correttamente la sorgente durante il playback: non era
-presente nel binario r4 live; il PCM riprodotto e gli hash non cambiano.
+Usare il nome reale. Il parser verifica lunghezza/hash e conserva originali
+e derivati; per un WAV gia trasferito richiede `--sha256 HASH_TARGET`.
+Ripetere il check finale dopo FM/DAB senza correzioni manuali; bias, ADC,
+preamplificatori, speaker e tuner devono risultare spenti. Il PCM non vuoto
+o due canali correlati non identificano da soli due capsule.
 
 ## Stato sicuro
 

@@ -6,21 +6,15 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [Wi-Fi e rete](wifi-network-validated.md)
 - [Display, touch e controlli](display-touch-controls-validated.md)
 - [Storage e media: microSD e CD audio](storage-media-status.md)
-- [Bluetooth: ricerca e piano di collaudo](bluetooth-status.md)
-- [Camera: ricerca e piano di collaudo](camera-status.md)
+- [Bluetooth: risultati e procedura](bluetooth-status.md)
+- [Camera: risultati e vincoli](camera-status.md)
 - [Cellulare LTE: ricerca e piano di collaudo](cellular-status.md)
 - [DAB: stato e gate di ripresa](dab-status.md)
 
-Piano applicativo: [prototipo UI LVGL](prototype_ui.md), requisiti v1/v2,
-navigazione e milestone. U26/U28a sono concluse: Linux 6.18 su eMMC con
-avvio automatico Linux/UI e app aggiornabile separatamente via seriale.
-U16/U17 CD sono concluse per v1. Il bundle separato U18-U20 (indice microSD,
-WAV e MP3) e preparato ma non collaudato; il binario U21 installato contiene
-quelle funzioni senza chiuderne i gate live. [Artefatto e gate live](prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
-U21 ha superato live il percorso principale UI Bluetooth con Beats Fit Pro;
-restano prove di errore e stop dei servizi. Il routing audio e in U22.
-La fase persistente ha criteri propri di installazione e recupero e non
-modifica il contratto delle baseline RAM sotto.
+Sistema e app: [UI, persistenza e recupero](prototype_ui.md).
+U26/U28a e U27 sono collaudate; lo stato delle funzioni e nella
+[matrice periferiche](../peripheral-status.md). La fase persistente non
+modifica il contratto RAM seguente.
 
 ## Contratto comune
 
@@ -52,21 +46,9 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram12 | microSD read-only | `85be501c` | `1a105df3` | `9aa4e98e` |
 | ram13q | Bluetooth A2DP Source | `1a80f534` | `ad71a53c` | `e76bbac1` |
 
-`ram19` e la baseline diagnostica camera storica. Da POR ha superato CRC,
-boot, preflight, ID OV5640, graph e DMA; ha esportato con hash corretto e aperto
-sul PC scena e pattern interno nello stesso bind. Entrambi sono invalidi: scena
-125..129 e pattern soltanto 128, quindi il residuo e nel
-percorso/configurazione DVP/CSI. Il cleanup ha rimosso il modulo, lasciato le
-rail a zero consumer, eMMC non montata e `tainted=0`. Non entra nella tabella
-qualificata finche scena e pattern non sono validi. CRC ram19: zImage
-`de5eada5`, initramfs `aa298df9`, DTB `c310b81b`. Hash e procedura sono in
-[Camera](camera-status.md).
-
-`ram24` ha completato un nuovo boot RAM da POR con tre CRC corretti, preflight,
-un bind e sei catture A/B/A. Invertendo HREF solo al CSI appaiono una scena
-riconoscibile e barre colore corrette; il ripristino torna ai raw grigi.
-Hash target/host, PNG e cleanup sono verificati. Serve una candidata fissa
-ripetuta da POR prima della promozione del percorso VGA.
+Camera VGA e integrazione C1/C2 hanno bundle dedicati nel
+[documento Camera](camera-status.md). I vecchi raw grigi sono superati dal
+fix HREF qualificato; non usarli come descrizione del risultato corrente.
 
 `ram11l-video-knob` e una candidata per riprese FM/CD e volume speaker
 bidirezionale tramite manopola destra. I singoli strumenti sono stati
@@ -96,10 +78,6 @@ Il manifesto locale corrente di ram12 include due correzioni post-prova del
 solo harness (topologia USB e riconoscimento exFAT) verificate offline; il
 secondo boot e stato rinunciato esplicitamente dopo il POR in U-Boot.
 
-L'integrazione Camera C1/C2 r8 e la successiva anteprima r12 hanno prove live
-separate dalle sonde RAM storiche. R13 e bloccata; r15 ha discriminato il
-timeout e r16 da POR ha ripristinato l'anteprima, con gate e quote nel
-[documento Camera](camera-status.md).
 Hash, procedure, limiti e catture sono nei documenti del modulo corrispondente.
 
 ## Sorgenti riproducibili

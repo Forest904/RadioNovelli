@@ -12,22 +12,22 @@ La baseline RAM Linux 6.18 per antenna FM, Keystone T4B, MAX98089, amplificatore
 4. `docs/research/prototype-roadmap.md`;
 5. l'indice `docs/research/ram-test-6.18/README.md` e il documento del modulo interessato.
 
-## Priorita alla ripresa: Linux su eMMC
+## Base persistente e priorita
 
-La prossima implementazione richiesta e **U26 -> U28a**, prima di riprendere
-U10 o nuove funzioni UI. Seguire `docs/research/ram-test-6.18/prototype_ui.md`:
-identificazione del target e recupero, poi kernel/initramfs/DTB e userspace persistenti
-con tutte le periferiche gia validate, app aggiornabile separatamente via
-seriale e regressioni documentate. Le scritture eMMC sono esplicitamente
-autorizzate per questa fase; non eseguirle durante la sola pianificazione.
-Riutilizzare il Linux 6.18 gia sviluppato, con avvio automatico Linux/UI.
-L'utente autorizza la sovrascrittura senza backup della sola partizione
-attualmente dedicata all'app Linux, da identificare prima delle scritture;
-non estendere la cancellazione ad altre aree. Le modifiche mirate alla
-configurazione persistente U-Boot sono autorizzate; conservare il bootloader
-e registrare la configurazione precedente per recupero. Le procedure
-RAM congelate mantengono i propri vincoli; la fase persistente ha criteri
-propri di mount, sync e arresto sicuro. Non promuovere U10 con l'installazione.
+U26/U28a sono completate: Linux 6.18/UI si avviano da eMMC p10,
+con app aggiornabile via seriale e rollback; U27 e collaudata per v1.
+Non riproporre l'installazione iniziale come prossimo lavoro. Seguire
+`docs/research/prototype-roadmap.md` e i limiti del modulo interessato.
+Identita p10, layout e recupero sono in
+`docs/research/ram-test-6.18/prototype_ui.md`.
+
+Le autorizzazioni della fase persistente riguardano solo la partizione app
+identificata e modifiche mirate all'ambiente U-Boot, con configurazione
+precedente registrata. Conservare bootloader, p6 rescue e altre aree;
+nessun ridimensionamento o cancellazione estesa impliciti. Le procedure
+RAM congelate restano senza mount/scritture eMMC; il sistema persistente
+richiede transazioni, sync e arresto sicuro. Non promuovere nuove funzioni
+per il solo fatto che siano incluse in un bundle installato.
 
 ## Autorita delle fonti
 

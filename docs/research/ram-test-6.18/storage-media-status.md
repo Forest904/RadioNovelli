@@ -1,28 +1,14 @@
-# Modulo 4: microSD J7 e lettore ottico J8
+# Storage: microSD e CD audio
 
-## Base persistente e integrazione applicativa
+## Integrazione applicativa
 
-U26/U28a sono concluse: Linux 6.18 e UI si avviano da eMMC p10, con
-aggiornamento separato della sola app e rollback. Layout, identificazione
-e recupero restano nel [piano UI](prototype_ui.md#prossima-milestone-linux-su-emmc-e-aggiornamento-separato-dellapp).
-Questa nota corregge il vecchio stato prospettico; le procedure microSD/CD
-sotto restano congelate e i loro divieti di mount eMMC valgono per quei test RAM.
-
-U16/U17 CD sono concluse per v1. Il bundle applicativo **U18/U19/U20 e
-preparato come aggiornamento della sola app e testato offline**, ma non
-ancora installato ne collaudato sulla radio, con tre gate live distinti aperti:
-su richiesta del 6 ottobre 2026 installazione e prove radio sono rinviate.
-Scanner USB2244 con mount rigorosamente RO, lista ricorsiva unica,
-player WAV/MP3 tramite FFmpeg e sink PCM esistente; limiti, formati,
-artefatto e piano di collaudo sono nel
-[documento UI](prototype_ui.md#u18-u19-e-u20-bundle-microsd-candidata-offline).
-Il preflight persistente ha confermato app `070711b2...b3b0312`, p10 `ro`
-e `tainted=0`, ma non enumerava il reader `0424:2240`: la sua presenza
-va verificata prima del mount applicativo. Nessun update e nessun ascolto
-microSD eseguiti. La successiva preparazione della cartella di campioni
-sulla scheda collegata al PC e stata autorizzata espressamente; il WAV
-originale e conservato e le copie sono verificate con hash. La radio
-continua a non avere autorizzazione a scrivere sulla scheda.
+Sistema eMMC e recupero sono nel [documento UI](prototype_ui.md#sistema-persistente-e-recupero).
+U16/U17 CD sono chiuse per v1; U18-U20 indice/WAV/MP3 sono implementate e
+incluse nelle app successive ma non collaudate sulla radio. Il preflight
+persistente non enumerava USB2244 `0424:2240`: identificarlo prima del mount.
+La lettura RAM gia qualificata non prova il player UI. Nessuna scrittura SD.
+[Limiti e gate applicativi](prototype_ui.md#media-rete-e-bluetooth).
+Le procedure RAM sotto conservano il vincolo eMMC non montata.
 
 ## Stato qualificato microSD
 

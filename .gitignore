@@ -16,3 +16,6 @@ __pycache__/
 # Investigation scratch space and raw captures belong under ignored firmware/.
 /tmp/
 /logs/
+
+# A CLI option must never become a serial capture directory.
+/--help/

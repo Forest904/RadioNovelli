@@ -18,6 +18,29 @@ sinistro e destro sia nel test A2DP sia durante il traffico Wi-Fi.
 Il collaudo end-to-end ram13q e riuscito da POR ed e stato accettato
 esplicitamente dall'utente come chiusura del Modulo 5.
 
+## Bug attuali segnalati
+
+- **Audio Bluetooth a intermittenza regolare:** l'utente riferisce interruzioni
+  a intervalli costanti, indipendenti dall'ingresso selezionato: FM, DAB o Web.
+  Il difetto e aperto; causa e periodicita misurata non ancora determinate.
+- **Stato Bluetooth non aggiornato nelle Impostazioni:** anche con cuffie
+  correttamente connesse, la scritta di stato resta non aggiornata. La voce
+  Wi-Fi si aggiorna invece correttamente. Il difetto di visualizzazione e
+  distinto da quello audio e deve riflettere connessione e disconnessione reali.
+
+Fonte: osservazione attuale dell'utente; build, routing e cattura seriale
+associati non ancora identificati. I risultati ram13q/U22 restano prove delle
+rispettive sessioni, non una garanzia di continuita della release corrente.
+La segnalazione comprende FM/DAB verso Bluetooth, mentre la matrice precedente
+non qualificava queste coppie: registrare il percorso effettivo senza ignorare
+il sintomo ne promuovere automaticamente le due integrazioni.
+
+Prossimo test: sulla stessa build e con le stesse cuffie, riprodurre il difetto
+per ciascuna sorgente segnalata e annotare tempi delle interruzioni, routing,
+stato BlueZ/BlueALSA ed eventuali underrun. Separatamente connettere e
+scollegare le cuffie con Impostazioni aperte, confrontando testo UI e stato
+reale senza riaprire la pagina. Nessuna causa software o RF e ancora dimostrata.
+
 ## Risultato live ram13q
 
 La parola "persistente" riferita al bond della prova ram13q indica la sua
@@ -43,139 +66,23 @@ La persistenza dopo riavvio appartiene a U27.
 - eMMC mai montata; fine prova con `BT_EN` al pull-down, `hci0` assente, nessun
   daemon o modulo Wi-Fi residuo, amplificatore/T4B/DVD sicuri e `tainted=0`.
 
-## U21: integrazione UI Bluetooth
 
-La pagina Impostazioni -> Bluetooth e implementata con backend asincrono e
-adattatore D-Bus BlueZ/BlueALSA: discovery, pairing, connessione A2DP Source,
-disconnessione e rimozione selettiva con conferma. **Installata e verificata
-live nel percorso principale; i gate di errore restano aperti.** Le prove ram13q sopra non
-certificano questa integrazione ne la persistenza dei bond dopo POR.
-Dipendenze U05/U08; nessuna subordinazione ai gate U18-U20, ancora aperti.
-U22 routing/selettore uscite e U27 persistenza restano fuori perimetro.
+## Integrazione UI e persistenza
 
-Sono riusati i daemon 5.85/4.3.1 presenti nell'initramfs U28a archiviata.
-Il preflight live U21 ha confrontato i nove hash runtime del bundle con i
-file della radio; tutti coincidono.
-La UI usa connessione bus privata e agent non-default NoInputNoOutput,
-limitato al pairing locale selezionato e al sender BlueZ corrente. Rifiuta
-PIN/passkey/numeric comparison invece di accettarli automaticamente.
-UUID assenti prima del pairing non escludono il device; dopo SDP occorrono
-ServicesResolved e Audio Sink. Connessione confermata da link e PCM
-BlueALSA Source del selezionato; nessun PCM viene aperto per riprodurre.
-Lo stack deve esporre soltanto A2DP-source: altri profili lo rendono
-indisponibile alla UI. Non si accetta audio dal telefono.
+U21: discovery, pairing, link, disconnessione/reconnect, perdita e Dimentica
+verificati con Beats Fit Pro. U22: Web e CD realmente ascoltati nelle Beats,
+volume/mute/Stop, perdita senza fallback e ripresa; Web anche con collegamento
+durante Play. CD 44,1 kHz convertito a 48 kHz: cambio speaker->BT durante
+Play ancora non osservato per errore BlueZ. Cinque retry massimi su letture
+CD transitorie EIO, recuperate live. U27 qualifica bond e reconnect dopo POR.
 
-Il helper esterno `tools/prototype-ui/persistent/bluetooth-services.sh`
-possiede i daemon tramite PID/starttime/exe; rifiuta processi estranei e
-stop con UI attiva o dispositivi connessi. Il bus e il controller restano
-attivi/bound; Wi-Fi, bond e collegamenti estranei non vengono ripuliti.
-L'app rilascia soltanto agent/discovery propri; su annullamento puo
-disconnettere il selezionato solo se il collegamento non preesisteva.
-Gli esiti tardivi vengono riletti, i bond gia creati restano conservati;
-cleanup non confermato blocca ulteriori operazioni e update.
-Questi criteri applicativi sono diversi dal cleanup RAM congelato sotto.
-Nessun unbind/rebind, nessun reset WL1837 o cancellazione globale dei bond.
+Restano cancel/rifiuto durante Pair, secondo bond, helper indisponibile,
+latenza e errore A2DP persistente. FM->BT richiede prima acquisizione PCM
+T4B riconoscibile a speaker spenti; presenza del PCM BlueALSA non basta.
+[Matrice e contratti UI](prototype_ui.md#matrice-audio).
 
-Verifiche PC/ARM-QEMU: contratti di stato e annullamento, D-Bus reale privato
-con daemon simulati, assenza servizi, autenticazione/timeout, agent estraneo,
-SDP/PCM, profilo ricevente rifiutato, ownership e PID riciclati; simulatore
-con touch e worker, navigazione durante discovery e mantenimento dell'audio
-precedente. Regressioni offline FM/Wi-Fi/Web/CD/U18-U20 e decoder ARM incluse.
-Non sono prove RF, acustiche, di coesistenza live, di latenza SoC o POR.
-
-Artefatti locali in `firmware/ui-prototype/evidence-u21/`: bundle versionato,
-`manifest.json`, `SHA256SUMS`, `RUNTIME-SHA256SUMS`, log e schermate.
-Il pacchetto **non e app-only**: app ARM con client libdbus statico e helper
-per avviare i servizi esistenti, da rieseguire dopo POR. Il helper resta
-volatilmente in `/tmp`; sistema U28a e autoboot non cambiano. Bond in
-`/var/lib/bluetooth` RAM, nessuna persistenza U27 implicita.
-Release finale `bundle-u21-r2.tar.gz`, SHA-256
-`1febde91225d548207e402dacab7c9f6e7f47e1794b9a4da829693942871b023`.
-App ARM `bundle-u21-r2/radio4g-ui`, SHA-256
-`6f6ea885f17bf4ec031eef4e7ccad8009f4e9f6d7d28e97cc8a2d3a0e214695e`.
-La prima cartella `bundle-u21` e una candidata superata, da non installare.
-Il helper usa `--bt-run` del binario U21 per i timeout, poiche il BusyBox
-installato non ha l'applet timeout. Conservare la copia app verificata
-in `/tmp` se occorre fermare i servizi dopo il rollback a una app precedente.
-
-Procedura concreta di installazione, rollback e prove live nel
-[piano U21](prototype_ui.md#procedura-di-installazione-e-collaudo-u21-con-gate-residui).
-Nella prova live U21, `bundle-u21-r2` e stato installato via COM8 con SHA app
-`6f6ea885...14695e`; il helper `/tmp/bluetooth-services.sh` ha restituito
-`U21_SERVICES_READY source_only=1`. Dalla UI sono riusciti ricerca, pairing,
-connessione, disconnessione/riconnessione, perdita link rilevata dopo un
-ritardo, Dimentica annullato e confermato e nuovo pairing delle Beats Fit Pro
-`F0:D3:1F:3D:29:F7`. BlueZ ha mostrato Paired/Connected e UUID Audio Sink;
-BlueALSA ha esposto `/a2dpsrc/sink`. Le 48 righe di ricerca erano quasi tutte
-nomi-indirizzo, mentre Beats aveva il nome corretto. Lo stop/start della sola
-app ha prodotto `UI_BLUETOOTH_CLEANUP confirmed=1` e ha preservato bond,
-link e PCM. Con Beats collegate, Wi-Fi ha ottenuto IP, ping 3/3 e Web e stato
-ascoltato dagli speaker interni; questo prova coesistenza, non audio BT.
-Stato finale: UI e servizi attivi, Beats collegate, p10 `ro`, `tainted=0`.
-Catture `firmware/evidence/serial/u21-live*` con hash in
-`firmware/evidence/serial/SHA256SUMS.txt` (fuori Git).
-
-Restano da indurre live cancel durante Pair, device non raggiungibile/rifiuto,
-secondo bond per dimentica selettiva, servizio indisponibile e helper stop;
-nessun POR o persistenza bond U27 e stato provato. Il log BlueALSA segnala
-storage `/usr/var/lib/bluealsa` assente, senza impedire il PCM osservato;
-verificarne l'effetto su volume/codec quando U22 apre il flusso. Confidenza
-alta nel percorso principale osservato, moderata nei gate residui.
-L'utente ha precisato il requisito U22: con cuffie connesse, Web e CD devono
-suonare nelle cuffie e non negli speaker; FM segue la prova PCM T4B. Il
-collegamento U21 non equivale alla verifica di quel routing.
-
-## U22: Web/CD A2DP ascoltati live
-
-L'app usa il link e il PCM confermati dal worker U21 per scegliere un
-solo MAC Audio Sink. `aplay` e il plugin BlueALSA gia presenti nell'initramfs
-U28a ricevono Web stereo S16_LE a 44,1/48 kHz. Il CD e letto S16_LE a
-44,1 kHz; da r8 l'app lo converte esplicitamente a 48 kHz prima di `aplay`,
-poiche BlueALSA ha rifiutato l'apertura CD a 44,1 kHz live nonostante ALSA
-`plug`. La sintassi del device e stata esercitata con
-`aplay` ARM sotto QEMU fino alla richiesta D-Bus, attesa fallita per assenza
-del daemon nel test offline. Il packager confronta gli hash
-dei relativi file runtime e non altera il sistema installato. Volume/mute BT
-sono applicati ai campioni. La sessione che ha scelto BT rimane su quel MAC:
-perdita del link = silenzio, senza fallback speaker; al ritorno dello stesso
-PCM riprende automaticamente. L'amplificatore viene spento prima del passaggio
-dagli speaker e resta spento sul percorso BT.
-
-Test PC con sink simulato coprono link prima dell'avvio, passaggio Web/CD,
-perdita e ritorno, arresto, MAC/rate, volume, GPIO e un errore CD transitorio.
-Build ARM e versione sotto QEMU riuscite. Il bundle corrente
-`bundle-u22-r9.tar.gz` (SHA-256
-`07588e21ac74fb597408ce08dbb1fd5cfec8c893d5d9dded31b1aac031585374`)
-e il manifesto sono in `firmware/ui-prototype/evidence-u22/`, esclusi da Git;
-le candidate precedenti fino a r8 sono superate. La r6 iniziale e stata
-installata come sola app via COM8 dopo il confronto di 15 hash runtime;
-allora current `6971f8ad...eaab3`, previous
-U21 `6f6ea885...14695e`, UI avviata senza autoplay, p10 `ro`, `tainted=0` e
-amplificatore spento. Cattura in `firmware/evidence/serial/u22-live/`.
-**Web->Bluetooth verificato live il 6 ottobre 2026 con Beats Fit Pro e Wi-Fi.**
-Dopo `--web-trust-time` seriale (orologio inizialmente al 1970), l'utente ha
-ascoltato Web nelle Beats e confermato speaker muti, volume, mute, Stop,
-perdita senza fallback, ripresa e passaggio dagli speaker alle cuffie durante
-Play. La seriale mostra `aplay` A2DP S16 stereo a 48 kHz, GPIO amplificatore
-spenti sul percorso BT e alla perdita; dopo Stop non restano decoder o sink,
-p10 `ro` e `tainted=0`. Il PCM da solo non sarebbe prova di ascolto:
-questa promozione usa l'osservazione acustica dell'utente. Dopo POR, helper
-riavviato e nuovo pairing (bond RAM), la r9 ha confermato CD->Beats:
-CD-DA 44,1 kHz convertito dall'app a 48 kHz, `aplay` A2DP 48 kHz, speaker
-muti, volume/mute/Stop e oltre un minuto di ascolto. Errori di lettura CD
-`EIO` transitori sono stati recuperati con retry limitato e registrati.
-Durante una sessione CD la disconnessione seriale ha lasciato speaker muti;
-la riconnessione ha ripreso l'audio nelle stesse Beats. Un nuovo Play senza
-link ha suonato sugli speaker. Il tentativo di collegamento durante questa
-sessione speaker e fallito in BlueZ (`le-connection-abort-by-local`), quindi
-il passaggio CD speaker->BT resta da osservare live. U22 e stata accettata
-dall'utente con questo limite; latenza ed errore A2DP persistente restano
-prove mirate. La r9 corrente ha SHA
-`7aaad88978c14df26e3bc4c98a0f581f89c1a3df6daa19adaf9026aeabfd54d0`,
-r8 e `previous`, p10 `ro`, GPIO sicuri e `tainted=0` dopo Stop/start.
-FM->BT resta bloccata
-fino alla cattura PCM T4B riconoscibile con speaker spenti. U18-U20 e U27
-mantengono i propri gate.
+Evidenze UI: `firmware/evidence/serial/u21-live/`, `u21-live-interactive/`,
+`u22-live/`, `u22-cd-live/`, `u22-cd-live2/` e `u27-resume/`.
 
 ## Artefatto ram13q
 

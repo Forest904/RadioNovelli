@@ -7,7 +7,15 @@ import { decodePhoto, analyzePhoto } from "./camera-photo.mjs";
 import { sendXmodem } from "./xmodem.mjs";
 
 const [sessionDirArg, port = "COM8", ...options] = process.argv.slice(2);
-if (!sessionDirArg) throw new Error("usage: node plink-session.mjs SESSION_DIR [COM_PORT]");
+const usage = "usage: node plink-session.mjs SESSION_DIR [COM_PORT] [--arm-autoboot] [--persistent-development]";
+if (sessionDirArg === "--help" || sessionDirArg === "-h") {
+  console.log(usage);
+  process.exit(0);
+}
+if (!sessionDirArg || sessionDirArg.startsWith("-")) {
+  console.error(usage);
+  process.exit(1);
+}
 const armAutobootAtStart = options.includes("--arm-autoboot");
 const plinkPath = process.env.PLINK_PATH || "C:\\Program Files\\PuTTY\\plink.exe";
 
