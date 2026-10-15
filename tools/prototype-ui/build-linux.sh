@@ -8,6 +8,6 @@ export SOURCE_DATE_EPOCH=1750000000
 cmake -S "$SOURCE" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$SOURCE/cmake/arm-linux.cmake" \
     -DRADIO_UI_LINUX=ON -DBUILD_TESTING=OFF \
-    -DRADIO_DEPS_DIR="$REPO/firmware/ui-prototype/deps"
+    -DRADIO_DEPS_DIR="$REPO/firmware/ui-prototype/deps" "$@"
 cmake --build "$BUILD" --parallel "${JOBS:-8}"
 file "$BUILD/radio4g-ui"

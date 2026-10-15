@@ -80,9 +80,11 @@ bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
     if(posix_spawn_file_actions_init(&actions)) { close(pipefd[0]); close(pipefd[1]); return false; }
     bool ok=!posix_spawn_file_actions_adddup2(&actions,pipefd[0],STDIN_FILENO) &&
         !posix_spawn_file_actions_addclose(&actions,pipefd[1]);
-    char device[80],frequency[8];
-    /* pcm.bluealsa in the pinned 20-bluealsa.conf already wraps a plug PCM. */
-    snprintf(device,sizeof(device),"bluealsa:DEV=%s,PROFILE=a2dp",address);
+    char device[112],frequency[8];
+    /* App PCM attenuation is the volume authority. Reset BlueALSA local gain
+     * on every open/reconnect; never import a remote volume into controls.
+     * pcm.bluealsa in the pinned 20-bluealsa.conf already wraps a plug PCM. */
+    snprintf(device,sizeof(device),"bluealsa:DEV=%s,PROFILE=a2dp,VOL=100,SOFTVOL=yes",address);
     snprintf(frequency,sizeof(frequency),"%u",rate);
     char *args[]={"aplay","-q","-D",device,"-t","raw","-f","S16_LE","-c","2","-r",frequency,"-",NULL};
     pid_t pid=0;

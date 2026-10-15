@@ -36,6 +36,8 @@ bool fm_mixer_route(fm_mixer_t *m,bool enabled)
     if(!set(m,"Right SPK Mixer Right DAC Switch",1,0)) ok=false;
     if(!set(m,"Left SPK Mixer INB1 Switch",1,0)) ok=false;
     if(!set(m,"Right SPK Mixer INB2 Switch",1,0)) ok=false;
+    /* hw_params may leave bias enabled; FM/DAB do not own a microphone. */
+    if(!set(m,"MIC Bias Switch",1,0)) ok=false;
     if(!enabled || !ok) return ok;
     if(!set(m,"Left SPK Mixer INB1 Switch",1,1)) return false;
     if(!set(m,"Right SPK Mixer INB2 Switch",1,1)) return false;

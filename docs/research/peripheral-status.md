@@ -14,6 +14,10 @@ e WAV nelle tabelle seguenti appartengono alla radio precedente. Identita,
 stato e prossimo test della nuova unita sono in
 [sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
+Candidata integrata `p4-c42ae8ff13c07609` pronta e verificata offline:
+identita p4 coerente, stato Bluetooth, bias FM/DAB e cleanup aggiornati.
+Non installata; nessun nuovo risultato live. [Verifiche e gate](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+
 ## Sistema, display e controlli
 
 | Periferica | Risultato live | Limite residuo |
@@ -42,11 +46,11 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | TPA3116D2 | Power/fault/unmute, ascolto e cleanup inverso | Potenza/distorsione strumentale |
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
-| Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack detect non qualificabile sul cablaggio attuale |
+| Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack automatico bloccato: JACK_SENSE_OLD separato dal codec; transizione da verificare sulla nuova unita |
 | Microfoni | J18/EXTMIC, J19/MIC2 e duale nella UI RAM r4; v15 p4: WAV precedente riaperto dopo POR, nuovo WAV con sidecar SHA-256 e playback confermato | Lati fisici ignoti; bias dopo FM/DAB da ricontrollare; nuovo WAV non riaperto dopo POR, quote limite e fault volume/identita aperti |
-| FM U10-U12 | Sintonia, Search nei due versi U11, catalogo ordinato, volume/mute/Stop e POR U12 | Filtro qualita non qualificato; Search non riesercitata dopo U11 |
+| FM U10-U12 | Sintonia, Search nei due versi U11, catalogo ordinato, volume/mute/Stop e POR U12 | Retry RDS e strength raw implementati offline; SNR non disponibile; Search non riesercitata dopo U11 |
 | RDS | Baseline same-tune 87,6 MHz; fallback UI U12 alla frequenza senza nomi inventati | Nessun nome positivo UI nelle 46 misure U12; seconda stazione e freschezza buffer aperte |
-| DAB | Controllo, ricezione fresca 3 e poi 57 servizi; Radio1 udibile dalla UI RAM/persistente, volume/mute/Stop | 57 nomi non sono 57 ascolti; EMMEDAB senza audio riconoscibile, frequenze inattendibili; POR dopo installazione aperto |
+| DAB | Controllo, ricezione fresca 3 e poi 57 servizi; Radio1 udibile dalla UI RAM/persistente, volume/mute/Stop | Qualita raw implementata offline, scala da verificare; 57 nomi non sono 57 ascolti; EMMEDAB senza audio riconoscibile, frequenze inattendibili; POR dopo installazione aperto |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Speaker: MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS; volume/mute/Stop, errori URL/TLS e perdita rete | HE-AAC con campioni finiti; singolo HLS intermittente; in taglio rete cleanup Wi-Fi non confermato, audio sicuro |
 | CD U16/U17 | Speaker: TOC/tracce, pausa/ripresa, precedente/successiva, seek, repeat/shuffle, fine disco/eject e disco assente | Chiusura accettata anche su conferme utente di altra chat, senza relativi transcript/hash locali |
@@ -59,12 +63,12 @@ la candidata integrata `ram11l-video-knob` attende ancora il proprio cold boot.
 
 ## Rete, storage e camera
 
-**Bluetooth: due bug attuali aperti, segnalati dall'utente.** Audio a tratti
-con cadenza costante su FM/DAB/Web; scritta di stato nelle Impostazioni non
-aggiornata anche con cuffie connesse (Wi-Fi invece corretto).
+**Bluetooth:** segnalazione di intermittenze audio chiusa il 15 ottobre 2026
+sulla conferma dell'utente: ultimo ascolto fluido. Resta aperto il testo di
+stato nelle Impostazioni non aggiornato con cuffie connesse.
 [Dettagli e verifica](ram-test-6.18/bluetooth-status.md#bug-attuali-segnalati).
-Le prove precedenti sotto non certificano l'assenza di questi difetti nella
-release corrente; build e routing FM/DAB->BT della segnalazione da identificare.
+Nessuna nuova misura in questa sessione; la conferma non estende la qualifica
+alle coppie FM/DAB->BT, il cui routing resta da verificare.
 
 | Periferica | Risultato live | Limite residuo |
 | --- | --- | --- |
@@ -88,8 +92,8 @@ Riferimenti: [Wi-Fi](ram-test-6.18/wifi-network-validated.md),
 | RTC PCF85063 | I2C0 0x51, hctosys valido e rifiuto power-loss; RTC/Linux concordi a radio accesa su batteria | Retention a radio davvero spenta non verificata; fallisce POR/WDOG senza batteria |
 | Ora/diagnostica U25 | Salva e rilettura, Italia/UTC coerenti, NTP richiesto dall'utente, HTTPS/Web e FM | SNTP non autenticato; titolo finale non rivisto live; recupero dopo esaurimento batteria da qualificare |
 | INA226 | Letture 3,2825 V e 5,0125 V | Accuratezza da confrontare con multimetro |
-| LTC2944 | Progetto/bus/indirizzo documentati | Scaling, sense resistor e letture live |
-| Telit LE910-EU V2 | Candidata ram14, ricostruzione GPIO/AT/PPP offline | Identita/power/SIM, rete e dati instradati su ppp0, cleanup e regressioni ancora da provare |
+| LTC2944 | Progetto/bus/indirizzo documentati | Scaling, sense resistor e letture live; integrazione batteria rinviata esplicitamente |
+| Telit LE910-EU V2 | Servizio/UI v1 SIM/APN/PPP, esclusione Wi-Fi/LTE e cleanup implementati offline | Identita/power/SIM, rete e dati instradati su ppp0, cleanup e regressioni ancora da provare |
 | Ethernet | MAC presente, porta/MagJack assenti | Eventuale adattatore USB non qualificato |
 
 Riferimenti: [ora e arresto](ram-test-6.18/prototype_ui.md#display-standby-ora-e-arresto),

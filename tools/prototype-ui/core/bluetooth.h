@@ -46,6 +46,7 @@ bool bluetooth_poll(bluetooth_t *);
 bool bluetooth_close(bluetooth_t *);
 int bt_find(const bt_state_t *,const char *);
 void bt_upsert(bt_state_t *,const bt_device_t *);
+const char *bt_connection_status(const bt_state_t *);
 bool bt_agent_allows(const char *owner,const char *sender,const char *selected,
     const char *device,const char *method,const char *uuid,bool pairing,bool cancelled);
 #endif

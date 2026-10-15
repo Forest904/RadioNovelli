@@ -9,7 +9,12 @@ typedef struct {
     char name[97], text[385];
     bool valid;
 } fm_rds_t;
-/* Publish only a complete observation bracketed by the same frequency/PI.
+/* Native tuner values. Strength is NOT SNR; quality has no calibrated scale. */
+typedef struct {
+    unsigned identity, strength, quality;
+    bool dab, strength_valid, quality_valid;
+} radio_reception_t;
+/* Publish a station name bracketed by the same frequency/PI; text is optional.
  * All input strings are T4B UTF-16BE, including their trailing terminator. */
 bool fm_rds_observe(fm_rds_t *out, unsigned expected, unsigned before,
     unsigned after, uint16_t pi_before, uint16_t pi_after,

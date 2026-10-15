@@ -32,6 +32,10 @@ Le 26 foto occupano 33.061.392 su 33.554.432 byte: 493.040 liberi non bastano
 per un RAW. Nessuna foto eliminata nel collaudo r16. Il messaggio UI di rifiuto
 e ancora generico; la lentezza percepita della preview non e una misura FPS.
 
+Fix d'identita pronto nella [candidata integrata v1](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio):
+Camera/UI/Microfono ricompilati con il medesimo UUID p4, controllato in ARM/QEMU.
+Non installata: primo scatto, hash e riapertura dopo POR restano da verificare.
+
 ## Configurazione da preservare
 
 - GPIO_5/CCM_CLKO1 a 24 MHz, non GPIO_0; PWDN GPIO5_IO20 alto attivo,

@@ -8,6 +8,8 @@ if [ -r /run/radio4g-app-root ]; then
 fi
 lock=/run/radio4g-ui.lock
 safe() {
+    [ ! -e /run/cellular/owned ] || return 1
+    ! pidof pppd >/dev/null 2>&1 || return 1
     [ "$(cat /proc/sys/kernel/tainted)" = 0 ] || return 1
     [ "$(pidof boardctl | wc -w)" -eq 1 ] || return 1
     grep -Eq 'ram-amp_unmute.*out lo' /sys/kernel/debug/gpio || return 1
@@ -17,13 +19,23 @@ safe() {
     ! pidof aplay >/dev/null 2>&1 || return 1
 }
 verify() { (cd "$1" && sha256sum -c SHA256SUMS); }
+compatible() {
+    [ "$("$1" --camera-api)" = radio4g-camera-v1 ] || return 1
+    # Older dedicated Camera bundles retain their original API-only contract.
+    [ -e /etc/radio4g-device-identity ] || return 0
+    identity=$(cat /etc/radio4g-device-identity) || return 1
+    case "$identity" in 'radio4g-device-v1 '*) ;; *) return 1;; esac
+    [ "$(radio4g-camera --device-identity)" = "$identity" ] || return 1
+    [ "$(radio4g-microphone --device-identity)" = "$identity" ] || return 1
+    [ "$("$1" --device-identity)" = "$identity" ]
+}
 finish_readonly() { sync; mount -o remount,ro /persist; }
 case "${1:-}" in
 start)
     safe
     verify "$root/current"
     if [ -x /usr/bin/radio4g-camera-service ]; then
-        [ "$("$root/current/radio4g-ui" --camera-api)" = radio4g-camera-v1 ]
+        compatible "$root/current/radio4g-ui"
         if mount | grep -q '^/dev/mmcblk2p4 on /data type ext4 (ro,' &&
            [ -d /data/radio4g/v1/camera ] && radio4g-camera-service start --persistent; then
             export RADIO_CAMERA_C2=1
@@ -87,7 +99,7 @@ stop)
         [ "$(readlink /proc/"$pid"/exe)" = "$(readlink -f "$root/current/radio4g-ui")" ]
         kill -TERM "$pid"
         i=0
-        while [ -e "$lock" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+        while [ -e "$lock" ] && [ "$i" -lt 3600 ]; do sleep 0.1; i=$((i+1)); done
         [ ! -e "$lock" ] || { echo 'Cleanup incomplete; update refused'; exit 1; }
         [ -f /run/radio4g-app.clean ]
     fi
@@ -102,7 +114,7 @@ update)
     [ "${#hash}" -eq 64 ]
     echo "$hash  $file" | sha256sum -c -
     if [ -x /usr/bin/radio4g-camera-service ]; then
-        [ "$("$file" --camera-api)" = radio4g-camera-v1 ]
+        compatible "$file"
     fi
     "$0" stop
     mount -o remount,rw /persist
@@ -131,7 +143,7 @@ rollback)
     "$0" stop
     verify "$root/previous"
     if [ -x /usr/bin/radio4g-camera-service ]; then
-        [ "$("$root/previous/radio4g-ui" --camera-api)" = radio4g-camera-v1 ] || {
+        compatible "$root/previous/radio4g-ui" || {
             echo 'Previous app requires coordinated system rollback'; exit 1;
         }
     fi

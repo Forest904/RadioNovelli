@@ -7,6 +7,7 @@
 #include "ui/form.h"
 #include "ui/carousel.h"
 #include "core/wifi.h"
+#include "core/cellular.h"
 #include "core/bluetooth.h"
 #include "services/web_catalog.h"
 #include "platform/cd_audio.h"
@@ -35,7 +36,9 @@ typedef struct {
     bool dirty, password_tested;
     bool fm_real;
     const fm_rds_t *fm_rds;
-    unsigned fm_rds_rendered;
+    fm_rds_t fm_rds_rendered;
+    const radio_reception_t *reception;
+    radio_reception_t reception_rendered;
     unsigned brightness, timeout_seconds;
     unsigned timezone;
     void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
@@ -46,6 +49,10 @@ typedef struct {
     bool (*time_network)(void *context,time_status_t *status);
     void *time_context;
     time_status_t time_status;
+    bool cellular_requested;
+    cellular_action_t cellular_action;
+    cellular_port_t cellular_port;
+    const cellular_state_t *cellular;
     wifi_port_t wifi_port;
     const wifi_state_t *wifi;
     wifi_network_t wifi_selected;

@@ -18,6 +18,9 @@ typedef struct {
     bool muted,mixer_failed,dab_mode;
     unsigned dab_index;
     fm_rds_t rds;
+    radio_reception_t reception, reception_next;
+    uint32_t reception_due;
+    unsigned reception_stage;
     uint32_t rds_due;
     unsigned rds_stage,rds_before;
     uint16_t rds_pi,rds_pi_after;

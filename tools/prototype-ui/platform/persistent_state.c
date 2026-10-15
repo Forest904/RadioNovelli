@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/persistent_state.h"
+#include "device_identity.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/limits.h>
@@ -193,7 +194,7 @@ bool radio_persist_begin(void)
         if(!strcmp(mountpoint,"/persist")) { found=!strcmp(source,"/dev/mmcblk2p10") && !strcmp(kind,"ext4") &&
             !strncmp(options,"ro,",3); break; }
     fclose(f);
-    if(!found || !file_equals("/sys/class/block/mmcblk2/device/cid","150100384753443452137c5b58e83400") ||
+    if(!found || !file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID) ||
        !file_equals("/sys/class/block/mmcblk2p10/start","3272704") ||
        !file_equals("/sys/class/block/mmcblk2p10/size","716800") ||
        !file_equals("/persist/radio4g-layout","radio4g-u28a-v1") ||
@@ -214,11 +215,10 @@ bool radio_persist_end(void)
 }
 static bool media_identity(bool readonly)
 {
-    if(!file_equals("/sys/class/block/mmcblk2/device/cid","150100384753443452137c5b58e83400") ||
+    if(!file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID) ||
        !file_equals("/sys/class/block/mmcblk2p4/start","3997696") ||
        !file_equals("/sys/class/block/mmcblk2p4/size","10883072")) return false;
-    static const unsigned char uuid[16]={0x20,0x50,0x95,0x7e,0xf7,0x03,0x45,0x05,
-        0x9f,0x4c,0x41,0x04,0x7b,0xf8,0xf2,0xc6};
+    static const unsigned char uuid[16]={RADIO_MEDIA_UUID_BYTES};
     unsigned char observed[16],state[2]; int block=open("/dev/mmcblk2p4",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
     bool same=block>=0 && pread(block,observed,sizeof(observed),1024+104)==(ssize_t)sizeof(observed) &&
         !memcmp(observed,uuid,sizeof(uuid)) &&

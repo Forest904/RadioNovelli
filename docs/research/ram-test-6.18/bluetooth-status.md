@@ -20,26 +20,30 @@ esplicitamente dall'utente come chiusura del Modulo 5.
 
 ## Bug attuali segnalati
 
-- **Audio Bluetooth a intermittenza regolare:** l'utente riferisce interruzioni
-  a intervalli costanti, indipendenti dall'ingresso selezionato: FM, DAB o Web.
-  Il difetto e aperto; causa e periodicita misurata non ancora determinate.
-- **Stato Bluetooth non aggiornato nelle Impostazioni:** anche con cuffie
-  correttamente connesse, la scritta di stato resta non aggiornata. La voce
-  Wi-Fi si aggiorna invece correttamente. Il difetto di visualizzazione e
-  distinto da quello audio e deve riflettere connessione e disconnessione reali.
+- **Intermittenze audio Bluetooth: segnalazione chiusa.** Il 15 ottobre 2026
+  l'utente conferma che l'ultimo test ha riprodotto audio fluido e che il
+  problema non sussiste. Chiusura basata sulla conferma di ascolto dell'utente,
+  senza nuova cattura o misura eseguita in questa sessione; non e attribuita
+  a una specifica correzione software.
+- **Stato Bluetooth non aggiornato nelle Impostazioni: aperto.** Anche con
+  cuffie correttamente connesse, la scritta di stato resta non aggiornata.
+  La voce Wi-Fi si aggiorna invece correttamente. La conferma sull'audio
+  non chiude questo distinto difetto di visualizzazione.
 
-Fonte: osservazione attuale dell'utente; build, routing e cattura seriale
-associati non ancora identificati. I risultati ram13q/U22 restano prove delle
-rispettive sessioni, non una garanzia di continuita della release corrente.
-La segnalazione comprende FM/DAB verso Bluetooth, mentre la matrice precedente
-non qualificava queste coppie: registrare il percorso effettivo senza ignorare
-il sintomo ne promuovere automaticamente le due integrazioni.
+La segnalazione audio precedente comprendeva FM/DAB/Web; build, routing e
+cattura associati non erano identificati. La conferma attuale non dettaglia
+le coppie provate e non qualifica automaticamente FM/DAB->BT, ancora aperte
+nella matrice. I risultati ram13q/U22 restano prove delle rispettive sessioni.
 
-Prossimo test: sulla stessa build e con le stesse cuffie, riprodurre il difetto
-per ciascuna sorgente segnalata e annotare tempi delle interruzioni, routing,
-stato BlueZ/BlueALSA ed eventuali underrun. Separatamente connettere e
-scollegare le cuffie con Impostazioni aperte, confrontando testo UI e stato
-reale senza riaprire la pagina. Nessuna causa software o RF e ancora dimostrata.
+Prossimo test del bug residuo: connettere e scollegare le cuffie con
+Impostazioni aperte, confrontando testo UI e stato reale senza riaprire
+la pagina. La continuita audio resta parte della regressione integrata v1.
+
+La candidata integrata `p4-c42ae8ff13c07609` corregge offline la riga
+Impostazioni e Diagnostica usando lo stato osservato e aggiornando la pagina
+al polling; distingue cuffie pronte da connessione audio in attesa.
+Il reconnect richiede anche `Connected: yes`. Test PC/ARM passati, verifica
+live di connessione/disconnessione ancora aperta.
 
 ## Risultato live ram13q
 
@@ -182,3 +186,23 @@ Il cleanup rimuove il bond locale e disconnette le Beats. Non eseguire
 
 Fuori dal percorso qualificato restano profili diversi da A2DP Source, qualifica
 RF/throughput e endpoint diversi dalle Beats Fit Pro.
+
+## Volume comandato dalla radio: candidata offline
+
+La manopola destra modifica il volume globale 0-100 e mute gia distribuiti
+ai player Web/CD. L'uscita Bluetooth attenua il PCM prima della trasmissione;
+ora ogni apertura/riconnessione richiede esplicitamente BlueALSA
+`VOL=100,SOFTVOL=yes`, evitando una seconda attenuazione locale ricordata.
+Il 100 e il guadagno interno del backend, non un comando per portare le
+cuffie al massimo: i campioni sono gia scalati al livello scelto sulla radio.
+Overlay corretto in `Volume Bluetooth`. Nessun volume remoto modifica il
+valore della manopola; i test seguono encoder destro, incremento/decremento,
+mute e riapertura a 44,1/48 kHz fino ai campioni inviati.
+
+Questo implementa la radio come autorita del livello audio trasmesso, non
+un blocco universale dei pulsanti/amplificatori delle cuffie. Non si promette
+una sincronizzazione AVRCP unidirezionale su ogni dispositivo: guadagno e
+limiti locali delle cuffie vanno verificati. Riferimento semantica backend:
+[BlueALSA volume control](https://github.com/arkq/bluez-alsa/blob/master/doc/bluealsad.8.rst).
+Prova live: Web/CD su Beats, manopola nei due versi, zero/mute, Stop e
+riconnessione senza salto di volume. FM/DAB->BT resta un gate PCM distinto.

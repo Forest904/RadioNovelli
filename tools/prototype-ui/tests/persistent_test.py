@@ -35,6 +35,8 @@ class PersistenceTest(unittest.TestCase):
         code = SOURCE.read_text()
         code = re.sub(r'(?<![a-z])/(?:persist|run|proc|sys|tmp)(?=/|\b)',
                       lambda m: str(self.root) + m[0], code)
+        code = code.replace('/usr/bin/radio4g-camera-service', str(self.root / 'bin/radio4g-camera-service'))
+        code = code.replace('/etc/radio4g-device-identity', str(self.root / 'device-identity'))
         self.script = self.root / 'service'
         self.script.write_text(code)
         self.script.chmod(0o755)
@@ -64,6 +66,29 @@ class PersistenceTest(unittest.TestCase):
         self.assertNotEqual(self.run_service('update', self.new, '0' * 64).returncode, 0)
         self.assertFalse((self.root / 'mounts').exists())
         self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+
+    def identity_helpers(self):
+        (self.root / 'device-identity').write_text('radio4g-device-v1 current current-p4\n')
+        for name in ('radio4g-camera-service', 'radio4g-camera', 'radio4g-microphone'):
+            helper = self.root / 'bin' / name
+            helper.write_text('#!/bin/sh\necho "radio4g-device-v1 current current-p4"\n')
+            helper.chmod(0o755)
+
+    def test_old_device_update_refused_before_stop_or_write(self):
+        self.identity_helpers()
+        self.new.write_text('#!/bin/sh\ncase "$1" in --camera-api) echo radio4g-camera-v1;; *) echo "radio4g-device-v1 old old-p4";; esac\n')
+        self.new.chmod(0o755)
+        digest = hashlib.sha256(self.new.read_bytes()).hexdigest()
+        self.assertNotEqual(self.run_service('update', self.new, digest).returncode, 0)
+        self.assertFalse((self.root / 'mounts').exists())
+
+    def test_current_device_update_accepted(self):
+        self.identity_helpers()
+        self.new.write_text('#!/bin/sh\ncase "$1" in --camera-api) echo radio4g-camera-v1;; *) echo "radio4g-device-v1 current current-p4";; esac\n')
+        self.new.chmod(0o755)
+        digest = hashlib.sha256(self.new.read_bytes()).hexdigest()
+        result = self.run_service('update', self.new, digest)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_unsafe_gpio_no_write(self):
         self.gpio.write_text('ram-amp_power out hi\n')

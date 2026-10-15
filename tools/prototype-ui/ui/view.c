@@ -3,6 +3,7 @@
 #include "ui/camera_view.h"
 #include "ui/microphone_view.h"
 #include "core/fm_request.h"
+#include "platform/bt_output.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -20,7 +21,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        SD_ROW_BASE,
        BT_SEARCH=SD_ROW_BASE+SD_MAX_FILES, BT_ASSOCIATE, BT_LINK, BT_UNLINK,
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
-       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT };
+       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -35,6 +36,7 @@ static const char *diagnostic_player_error(player_error_t error)
 }
 static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
 {
+    if(source==RADIO_WEB && v->cellular && (v->cellular->busy || v->cellular_requested)) return false;
     if(v->camera_request || camera_client_busy(v->camera) || microphone_view_blocks(v)) return false;
     return player_request(v->player,source,item,now);
 }
@@ -76,6 +78,18 @@ static void time_result(void *context,const char *value)
 {
     radio_view_t *v=context;
     if(v->time_set) (void)v->time_set(v->time_context,value,&v->time_status);
+    v->dirty=true;
+}
+static void cellular_apn_result(void *context,const char *value)
+{
+    radio_view_t *v=context;
+    if(v->cellular_port.request) v->cellular_port.request(v->cellular_port.context,CELL_SET_APN,value);
+    v->dirty=true;
+}
+static void cellular_pin_result(void *context,const char *value)
+{
+    radio_view_t *v=context;
+    if(v->cellular_port.request) v->cellular_port.request(v->cellular_port.context,CELL_SUBMIT_PIN,value);
     v->dirty=true;
 }
 static void on_action(lv_event_t *event)
@@ -137,6 +151,20 @@ static void on_action(lv_event_t *event)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
         }
     } else switch(action) {
+        case CELL_PAGE: v->detail=8; v->page=PAGE_DETAIL; break;
+        case CELL_APN_EDIT: ui_form_open(&v->form,FORM_APN,"APN dati mobili",cellular_apn_result,v); break;
+        case CELL_PIN_EDIT: ui_form_open(&v->form,FORM_PIN,"PIN SIM - un solo tentativo",cellular_pin_result,v); break;
+        case CELL_ON: case CELL_DATA: case CELL_OFF_ACTION: case CELL_WIFI_ACTION: case CELL_ABORT:
+            if(v->cellular_port.request) {
+                player_stop(v->player,lv_tick_get());
+                if(action==CELL_ABORT) v->cellular_port.request(v->cellular_port.context,CELL_CANCEL,NULL);
+                else {
+                    v->cellular_requested=true;
+                    v->cellular_action=action==CELL_ON?CELL_ENABLE:action==CELL_DATA?CELL_CONNECT:
+                        action==CELL_WIFI_ACTION?CELL_USE_WIFI:CELL_DISABLE;
+                }
+            }
+            break;
         case BT_SEARCH: case BT_ASSOCIATE: case BT_LINK: case BT_UNLINK: case BT_REMOVE_YES: case BT_ABORT:
             if(v->bluetooth_port.request) {
                 bt_action_t a=action==BT_SEARCH?BT_SCAN:action==BT_ASSOCIATE?BT_PAIR:action==BT_LINK?BT_CONNECT:
@@ -323,7 +351,7 @@ static void home(lv_obj_t *body,radio_view_t *v)
             btn(card,"Web",320,152,136,48,false,TAB_BASE+RADIO_WEB);
         }
     }
-    ui_text(body,"Aprire una sorgente non avvia la riproduzione.",0,334,976,&radio_font_18,UI_MUTED);
+    ui_text(body,"Aprire una sorgente non avvia la riproduzione.",0,318,976,&radio_font_18,UI_MUTED);
     if(v->resume_available) btn(body,"Riprendi ultima pagina (senza audio)",0,378,530,52,false,GO_RESUME);
 }
 static void carousel_action(void *context,unsigned index,bool activate)
@@ -554,8 +582,19 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         }
         const char *rds_name=source==RADIO_FM && playing>=0 && v->fm_rds &&
             v->fm_rds->valid && v->fm_rds->frequency==p->fm_frequency?v->fm_rds->name:NULL;
+        const char *unknown=source==RADIO_FM?"SNR n/d":source==RADIO_DAB?"Qualita n/d":NULL;
+        char quality[80];
+        snprintf(quality,sizeof(quality),"%s",unknown?unknown:"");
+        const radio_reception_t *rx=v->reception;
+        if(playing>=0 && rx && ((source==RADIO_FM && !rx->dab && rx->identity==p->fm_frequency) ||
+            (source==RADIO_DAB && rx->dab && rx->identity==p->item))) {
+            if(source==RADIO_FM && rx->strength_valid)
+                snprintf(quality,sizeof(quality),"Segnale %u raw | SNR n/d",rx->strength);
+            if(source==RADIO_DAB && rx->quality_valid)
+                snprintf(quality,sizeof(quality),"Qualita %u raw",rx->quality);
+        }
         carousel_create(&v->carousel,body,&v->catalog->sources[source],v->focus[source],
-                        playing,rds_name,carousel_action,v);
+                        playing,rds_name,quality,unknown,carousel_action,v);
         if(source==RADIO_FM) {
             v->fm_slider_label=ui_text(body,"",8,278,960,&radio_font_21,UI_INK);
             lv_label_set_text_fmt(v->fm_slider_label,"%u,%02u MHz",v->fm_draft/1000,(v->fm_draft%1000)/10);
@@ -597,6 +636,26 @@ static lv_obj_t *bluetooth_button(lv_obj_t *parent,const char *text,int x,int y,
 }
 static void settings(radio_view_t *v, lv_obj_t *body)
 {
+    if(v->page==PAGE_DETAIL && v->detail==8) {
+        const cellular_state_t *c=v->cellular;
+        ui_text(body,"Dati mobili",0,8,976,&radio_font_28,UI_INK);
+        ui_text(body,c?c->message:"Modem non disponibile nel simulatore",0,60,976,&radio_font_21,UI_INK);
+        if(!c) return;
+        if(v->cellular_requested) { ui_text(body,"Arresto ascolto prima del cambio rete",0,190,976,&radio_font_21,UI_INK); return; }
+        ui_text(body,c->operator_name,0,102,976,&radio_font_18,UI_MUTED);
+        ui_text(body,c->apn_set?"APN impostato per questa sessione":"APN da impostare",0,138,976,&radio_font_18,UI_INK);
+        if(c->busy) { btn(body,"Annulla e spegni",0,190,400,52,false,CELL_ABORT); return; }
+        btn(body,"Attiva modem",0,190,300,52,false,CELL_ON);
+        btn(body,"Imposta APN",320,190,300,52,false,CELL_APN_EDIT);
+        if(c->phase==CELL_PIN) btn(body,"Inserisci PIN",640,190,300,52,false,CELL_PIN_EDIT);
+        btn(body,"Connetti dati",0,258,300,52,false,CELL_DATA);
+        btn(body,"Spegni modem",320,258,300,52,false,CELL_OFF_ACTION);
+        btn(body,"Usa Wi-Fi",640,258,300,52,false,CELL_WIFI_ACTION);
+        ui_text(body,"Roaming disabilitato. La connessione usa il traffico della SIM.",0,318,976,&radio_font_18,UI_MUTED);
+        ui_text(body,"Cambio rete: ascolto fermato. Alla riaccensione il modem resta spento.",0,344,976,&radio_font_18,UI_MUTED);
+        return;
+    }
+
     if(v->page==PAGE_DETAIL && v->detail==4 && v->bluetooth) {
         const bt_state_t *s=v->bluetooth;
         ui_text(body,"Bluetooth",0,0,320,&radio_font_28,UI_INK);
@@ -674,11 +733,13 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         for(unsigned i=0;i<6;++i) {
             char row[140];
             snprintf(row,sizeof(row),"%s  ·  %s   ›",sections[i],i==3 && v->wifi?
-                     (v->wifi->connected?"Connesso":v->wifi->busy?"Operazione in corso":"Non connesso"):values[i]);
+                     (v->wifi->connected?"Connesso":v->wifi->busy?"Operazione in corso":"Non connesso"):
+                     i==4?bt_connection_status(v->bluetooth):values[i]);
             btn(v->settings_list,row,0,(int)i*60,960,52,v->settings_focus==i,DETAIL_BASE+i);
         }
         btn(v->settings_list,"Camera - Scatta e galleria",0,360,960,52,v->settings_focus==6,DETAIL_BASE+6);
         btn(v->settings_list,"Microfono - Registra e ascolta",0,420,960,52,v->settings_focus==7,DETAIL_BASE+7);
+        btn(v->settings_list,"Dati mobili - SIM e connessione",0,480,960,52,v->settings_focus==8,CELL_PAGE);
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
@@ -724,7 +785,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             ui_text(body,line,0,88,976,&radio_font_18,UI_INK);
             snprintf(line,sizeof(line),"Wi-Fi: %s",v->wifi?v->wifi->message:"non disponibile");
             ui_text(body,line,0,126,976,&radio_font_18,UI_INK);
-            snprintf(line,sizeof(line),"Bluetooth: %s",v->bluetooth?v->bluetooth->message:"non disponibile");
+            snprintf(line,sizeof(line),"Bluetooth: %s",bt_connection_status(v->bluetooth));
             ui_text(body,line,0,164,976,&radio_font_18,UI_INK);
             btn(body,"Rileggi stati",0,220,300,52,false,TIME_REFRESH);
             btn(body,"Aggiorna ora da Internet",320,220,390,52,false,TIME_NETWORK);
@@ -790,7 +851,7 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=8; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=9; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);
@@ -820,7 +881,8 @@ static void overlays(radio_view_t *v)
         lv_obj_set_style_radius(box,10,0);
         char value[48];
         snprintf(value,sizeof(value),"%u%% %s",c->volume,c->muted?"· Muto":"");
-        ui_text(box,v->microphone_status.state==MIC_PLAYING?"Volume registrazione":v->fm_real && v->player->source==RADIO_FM?"Volume FM":"Volume simulato",
+        ui_text(box,v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"Volume Bluetooth":
+                v->microphone_status.state==MIC_PLAYING?"Volume registrazione":v->fm_real?"Volume radio":"Volume simulato",
                 20,10,344,&radio_font_18,UI_MUTED);
         ui_text(box,value,20,36,344,&radio_font_28,UI_INK);
     }

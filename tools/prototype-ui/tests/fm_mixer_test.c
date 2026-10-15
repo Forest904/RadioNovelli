@@ -11,7 +11,8 @@ static struct mixer_ctl controls[]={
     {"Left SPK Mixer Left DAC Switch",1,{0,0}},
     {"Right SPK Mixer Right DAC Switch",1,{0,0}},
     {"Left SPK Mixer INB1 Switch",1,{0,0}},
-    {"Right SPK Mixer INB2 Switch",1,{0,0}}
+    {"Right SPK Mixer INB2 Switch",1,{0,0}},
+    {"MIC Bias Switch",1,{1,0}}
 };
 static int writes,fail_at,wrong_read;
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"mixer failure line %d\n",__LINE__); exit(1); } } while(0)
@@ -20,7 +21,7 @@ void mixer_close(struct mixer *m) { CHECK(m==&device); device.active=0; }
 struct mixer_ctl *mixer_get_ctl_by_name(struct mixer *m,const char *name)
 {
     CHECK(m==&device && device.active);
-    for(unsigned i=0;i<6;++i) if(!strcmp(name,controls[i].name)) return &controls[i];
+    for(unsigned i=0;i<sizeof(controls)/sizeof(*controls);++i) if(!strcmp(name,controls[i].name)) return &controls[i];
     return NULL;
 }
 unsigned mixer_ctl_get_num_values(const struct mixer_ctl *ctl) { return ctl->count; }
@@ -45,14 +46,15 @@ int main(void)
     int before=writes; CHECK(!fm_mixer_volume(&mixer,101,false) && writes==before);
     CHECK(fm_mixer_volume(&mixer,100,true) && controls[0].values[0]==0);
     CHECK(fm_mixer_route(&mixer,true));
+    CHECK(controls[6].values[0]==0);
     CHECK(controls[1].values[0]==1 && controls[4].values[0]==1 && controls[5].values[0]==1);
     fail_at=writes+1; before=writes;
     CHECK(!fm_mixer_route(&mixer,false));
-    CHECK(writes-before==8); /* Cleanup continues after first failed write. */
+    CHECK(writes-before==9); /* Cleanup continues after first failed write. */
     CHECK(controls[1].values[0]==0 && controls[4].values[0]==0 && controls[5].values[0]==0);
     wrong_read=1; CHECK(!fm_mixer_volume(&mixer,25,false)); wrong_read=0;
     fail_at=writes+1; before=writes;
-    CHECK(!fm_mixer_route(&mixer,true) && writes-before==8);
+    CHECK(!fm_mixer_route(&mixer,true) && writes-before==9);
     CHECK(controls[1].values[0]==0); /* Failed safe baseline prevents enable. */
     fm_mixer_close(&mixer); CHECK(!device.active && !mixer.handle);
     CHECK(!fm_mixer_volume(&mixer,25,false));

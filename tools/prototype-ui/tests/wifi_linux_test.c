@@ -19,6 +19,8 @@ static int output_fd=-1,scenario,commands,credentials_in_argv;
 static pid_t next_pid=10000,daemon_pid[2];
 static bool daemon_killed[2];
 static int cli_status;
+static bool fail_down_once;
+static unsigned down_attempts;
 int __real_open(const char *,int,...);
 int __real_access(const char *,int);
 int __real_mkdir(const char *,mode_t);
@@ -65,6 +67,10 @@ int __wrap_posix_spawnp(pid_t *pid,const char *file,const posix_spawn_file_actio
     for(unsigned i=0;argv[i];++i) if(strstr(argv[i],"s3cret")) ++credentials_in_argv;
     const char *reply="";
     if(!strcmp(file,"pidof")) cli_status=scenario==4?0:1;
+    if(!strcmp(file,"ifconfig") && argv[2] && !strcmp(argv[2],"down")) {
+        ++down_attempts;
+        if(fail_down_once) { cli_status=1; fail_down_once=false; }
+    }
     if(!strcmp(file,"wpa_supplicant")) {
         daemon_pid[0]=*pid; daemon_killed[0]=false;
         char path[256]; snprintf(path,sizeof(path),"%s/radio4g-wifi/wpa.conf",root);
@@ -137,6 +143,12 @@ int main(void)
     assert(p.request(&w,WIFI_FORGET,NULL,NULL)); finish(&w);
     assert(!w.state.connected && strstr(w.state.message,"annullata"));
     assert(linux_wifi_close(&w)); clean_files();
+    linux_wifi_init(&w); p=linux_wifi_port(&w);
+    assert(p.request(&w,WIFI_CONNECT,&network,"s3cret-value")); finish(&w);
+    fail_down_once=true; unsigned before=down_attempts;
+    assert(!linux_wifi_close(&w) && w.owned && w.cleanup_failed);
+    assert(!linux_wifi_close(&w) && !w.owned && down_attempts==before+2);
+    clean_files(); /* retry cleaned resources, but the original fault remains visible */
     assert(rmdir(root)==0);
     puts("Wi-Fi async contract: success, auth timeout, DHCP timeout, DNS failure, external owner, cancel and cleanup passed");
 }

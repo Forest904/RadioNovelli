@@ -51,6 +51,15 @@ static void init(fixture_t *f,bluetooth_t *b)
 static void run(bluetooth_t *b,bt_action_t a) { bt_port_t p=bluetooth_port(b); assert(p.request(p.context,a,"/selected")); settle(b); }
 int main(void)
 {
+    bt_state_t connection={.available=true,.count=1};
+    assert(!strcmp(bt_connection_status(NULL),"Non disponibile"));
+    assert(!strcmp(bt_connection_status(&connection),"Non connesso"));
+    connection.devices[0]=(bt_device_t){.connected=true,.sink=true};
+    assert(!strcmp(bt_connection_status(&connection),"Connessione audio in attesa"));
+    connection.devices[0].resolved=connection.devices[0].pcm=true;
+    assert(!strcmp(bt_connection_status(&connection),"Cuffie connesse"));
+    connection.devices[0].connected=false;
+    assert(!strcmp(bt_connection_status(&connection),"Non connesso"));
     bt_state_t s={0}; bt_device_t d={0}; snprintf(d.path,128,"/one"); snprintf(d.address,18,"01:02:03:04:05:06");
     bt_upsert(&s,&d); assert(s.count==1 && !strcmp(s.devices[0].name,d.address));
     snprintf(d.name,96,"Cuffie"); bt_upsert(&s,&d); assert(s.count==1 && !strcmp(s.devices[0].name,"Cuffie"));

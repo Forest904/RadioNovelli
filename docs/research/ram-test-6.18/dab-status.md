@@ -81,3 +81,14 @@ Catture sotto `firmware/evidence/serial/`:
 Confidenza alta su Radio1, metadati e controllo; bassa su frequenze e margine
 RF. Prossimi controlli: POR persistente, EMMEDAB con ascolto e stato T4B,
 frequenza durante Playing stabile o confronto con ricevitore Band III.
+
+La candidata UI offline interroga periodicamente `STREAM_GetSignalQuality`
+(`0x48`, risposta attesa un byte), delimitando la lettura con modo/indice
+correnti. Card attiva con valore raw, altre card `n/d`; NAK/errore elimina
+la misura e non interrompe l'audio. Zero non significa dato assente. Scala,
+formato e comportamento RF non qualificati sul T4B live: niente percentuali
+o soglie arbitrarie. Riferimenti di protocollo locali:
+`firmware/ram-test-6.18/dab-research/pidab/oceanus.h` e API vendor
+`firmware/reference/keystone/demo-source/Module1.vb`. Prova discriminante:
+Radio1 udibile, letture ripetute, variazione ricezione e Stop/cambio servizio
+senza dati della stazione precedente. [UI](prototype_ui.md#fm-e-rds).

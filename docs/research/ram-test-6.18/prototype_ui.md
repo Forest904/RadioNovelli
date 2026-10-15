@@ -17,7 +17,7 @@ live, conferme dell'utente e verifiche solo offline.
 | Web U14/U15 | Catalogo Italia/Roma e MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS | Catalogo non garantisce stream attivo; singolo HLS con timeout intermittenti |
 | CD U16/U17 | TOC, tracce, pausa/ripresa, seek, repeat/shuffle, eject e disco assente | Parte della chiusura deriva da conferma utente di prove in altra chat |
 | microSD U18-U20 | Scanner, WAV e MP3 implementati/testati offline | Nessun ascolto UI sulla radio; reader assente nel preflight persistente |
-| Bluetooth U21/U22 | Pairing e Web/CD nelle Beats Fit Pro nelle prove precedenti | Bug attuali: audio intermittente regolare su FM/DAB/Web riferito dall'utente e stato Impostazioni non aggiornato; casi di errore e switch CD ancora aperti |
+| Bluetooth U21/U22 | Pairing e Web/CD nelle Beats Fit Pro nelle prove precedenti | Intermittenze audio chiuse sulla conferma utente del 15 ottobre; stato Impostazioni non aggiornato, casi di errore e switch CD ancora aperti |
 | Display U23 | Quattro livelli, timeout che conserva FM, standby e wake in Home | Zero PWM resta acceso al minimo |
 | Arresto U24 | FM fermata, cleanup, sync, smontaggio e halt | Spegnimento elettrico non dimostrato; Web/CD/BT da riprovare |
 | Ora U25 | Regolazione manuale, sync NTP, RTC/Linux concordi, HTTPS e FM | Italia fissa v1; retention a radio realmente spenta aperta |
@@ -104,9 +104,9 @@ La correzione della sola app esterna p10 non poteva modificare i due servizi
 nell'initramfs. Questa e la causa piu probabile del rifiuto, da confermare
 con un test di scrittura dei servizi dopo la correzione completa.
 
-Preparare **offline** un initramfs coerente sostituendo in tutti e tre i
-binari la singola sequenza binaria di 16 byte con quella di p4 corrente;
-verificare conteggi, SHA-256, API Camera/Microfono e manifesto aggiornato.
+Il fix offline e ora preparato ricompilando tutti e tre i programmi da
+un unico profilo d'identita, con verifica delle sequenze UUID, SHA-256 e API;
+vedere la candidata integrata sotto. Non ripetere la patch della sola app.
 Prima di scrivere, rileggere su COM8 CID, geometria, UUID, U-Boot e hash
 installati. Installare su p10 il nuovo boot trio con staging, hash e sync;
 selezionarlo temporaneamente in U-Boot e salvare la nuova selezione solo
@@ -122,6 +122,60 @@ smontate, `tainted=0`, amplificatore/DAB sicuri, poi `halt -f` e
 `System halted`. Evidenza locale in
 `firmware/evidence/serial/2026-10-15-new-radio-p10-*` e artefatti adattati
 in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
+
+### Candidata integrata v1 per la nuova radio
+
+Preparata offline `p4-c42ae8ff13c07609`, in
+`firmware/ui-prototype/v1-cellular-r4/`; non installata e non collaudata live.
+Kernel/DTB v15 invariati. UI, Camera e Microfono sono ricompilati da un solo
+profilo CID/UUID p4, senza patch binarie. Il gestore verifica API e identita
+dei tre programmi rispetto al marker immutabile dell'initramfs prima di
+avvio/update/rollback della sola app; le vecchie app incompatibili sono rifiutate.
+
+Integrazioni aggiunte: pagina Dati mobili e servizio SIM/APN/PPP asincrono,
+selezione esclusiva Wi-Fi/LTE, controllo perdita rete e cleanup in standby/
+arresto; modem spento al boot. APN volatile, PIN mascherato senza retry,
+roaming bloccato. [Contratto e limiti LTE](cellular-status.md#integrazione-app-v1-preparata-offline).
+Volume Bluetooth dalla manopola destra: PCM scalato dalla radio e guadagno
+BlueALSA esplicito ad ogni apertura; overlay Bluetooth. Non forza i controlli
+locali delle cuffie. [Dettagli](bluetooth-status.md#volume-comandato-dalla-radio-candidata-offline).
+Batteria/energia e finitura UI restano aperte.
+
+Correzioni incluse: stato Bluetooth osservato e refresh di Impostazioni/
+Diagnostica; reconnect verificato con `Connected: yes`; MIC Bias disattivato
+con readback nel routing/cleanup FM/DAB; chiusura dei player prima del Wi-Fi,
+timeout di cleanup Wi-Fi estesi e ownership conservata per ritentare dopo
+un errore. Un fault resta segnalato e `tainted` non viene aggirato. La causa
+del warning/recovery SDIO precedente non e dimostrata risolta.
+
+Verifiche offline: 49/49 CTest; 11 test del gestore persistente (incluso
+rifiuto di identita incompatibile) e 4 test staging (copia interrotta, hash/
+CID errati, conservazione boot precedente). Identita/API ARM eseguite in
+QEMU, 17 script analizzati dal BusyBox target, manifesti e due payload
+identici byte per byte. Runtime PPP 2.5.2 avviato in QEMU, provider OpenSSL
+legacy incluso; test SIM/PIN/APN/roaming/ownership/cleanup e catena manopola->PCM
+Bluetooth, pagina Dati mobili e PIN mascherato nel simulatore. Log `v1-cellular-tests.log`,
+`v1-cellular-verification.log` e dettagli `v1-cellular-r4-validation/` sotto
+`firmware/ui-prototype/`. Questi risultati non chiudono i gate hardware.
+
+`stage-p10.sh` verifica CID/geometria/UUID/hash vecchi e nuovi/spazio,
+ferma l'app, copia in staging, verifica, sync, rename e ritorno RO; conserva
+il trio attuale e non scrive p4/p6 o l'ambiente U-Boot. Selezione temporanea
+`/bundles/p4-c42ae8ff13c07609/boot`; il percorso precedente resta
+`/bundles/p4-e49c0872ee18733a/boot`. `boot-temporary.txt`,
+`boot-rollback.txt` e `recovery-ram.txt` nel bundle contengono i comandi:
+nessun `saveenv`. Il recupero RAM omette `radio4g.uuid` e quindi non monta
+storage. Il rollback ripristina Home v15 ma anche il suo blocco di salvataggio
+p4; i nuovi dati restano conservati.
+
+Primo test discriminante: rilettura identita e hash live, boot temporaneo,
+`--storage-check`, scatto e WAV dalla UI, hash e riapertura dopo POR.
+Poi microSD RO/WAV/MP3/rimozione, FM/DAB->Microfono e MIC Bias, DAB dopo POR,
+CD speaker->BT durante Play, stato cuffie, preferenze/reti/bond/RTC dopo POR,
+update/rollback, cambi sorgente/standby/perdita rete/arresto integrato.
+`radio4g-v1-check` raccoglie osservazioni in sola lettura senza avviare audio.
+FM/DAB->BT resta non qualificato: non e stato introdotto un percorso PCM
+presunto. U30/finitura grafica esclusa da questa candidata.
 
 ### Radio precedente: baseline U26/U28a e collaudo v15
 
@@ -337,7 +391,8 @@ coincidente con il sidecar. L'utente ha confermato registrazione e playback
 udibili. La persistenza dopo un altro POR, il limite di quota e gli errori
 di volume/identita restano da provare. L'utente ha riferito regressione
 positiva di FM, DAB, Web, Wi-Fi, Bluetooth e input sullo stesso boot,
-senza misure dedicate; i due bug Bluetooth gia noti restano aperti.
+senza misure dedicate; a quella data i due bug Bluetooth erano aperti
+(intermittenze poi chiuse sulla conferma utente del 15 ottobre).
 Arresto finale: `radio4g-app shutdown` RC0, p4 e p10 smontate con stato
 ext4 `clean`, GPIO audio/DAB sicuri, `tainted=0`, poi `halt -f` e
 `System halted`. Cattura unica e `MANIFEST.sha256` sotto
@@ -392,8 +447,8 @@ Anche quote limite, fault di volume/identita e rollback v15->v14 non sono
 stati esercitati. Durante il boot di prova il Wi-Fi SDIO ha fallito la
 recovery con warning kernel e `tainted=512`; l'arresto automatico ha
 rifiutato il cleanup Wi-Fi. UI e stata fermata, p4/p10 smontate clean,
-GPIO sicuri, poi halt. Non attribuire quel guasto ai due bug Bluetooth gia
-noti. Evidenza nella cattura unica
+GPIO sicuri, poi halt. Non attribuire quel guasto alle segnalazioni Bluetooth allora
+aperte. Evidenza nella cattura unica
 `firmware/evidence/serial/2026-10-13-p4-v15-live/` con manifesto SHA-256.
 
 Evidenza: `firmware/evidence/serial/emmc-layout-inspection-live/`, transcript,
@@ -465,21 +520,47 @@ due versi, mute/unmute, Stop e Home silenziosa. Conservare le
 U11 ha verificato ricerca nei due versi e scansioni ordinate 76/79;
 U12 scansioni 66/67 anche dopo POR e fallback alla frequenza. Strength e
 stereo raw non distinguono qualita/fruscio: nessuna soglia introdotta.
-In 46 misure U12 nessun RDS same-tune valido. PS/PI/radiotext devono essere
-coerenti e ripetuti sulla stessa sintonia; nome positivo UI ancora da provare.
+In 46 misure U12 nessun RDS same-tune valido. PS e PI devono essere coerenti e ripetuti sulla stessa sintonia; il
+RadioText e opzionale. Nome positivo UI ancora da provare.
 La baseline RDS a 87,6 MHz resta valida; PI `0x5241` a 98,7 con PS NAK `fa`
 non prova il nome della stazione. Ricerca T4B non riesercitata dopo U11.
 Evidenze: `u10-codec-live/`, `u10-codec-resume/`, `u11-slider-scan/`,
 `u11-slider-scan2/`, `u11-quality/`, `u12-live/` sotto `firmware/evidence/serial/`.
 
+La candidata offline aggiunge retry RDS ogni 5 s dopo un ciclo, con PS
+indipendente da RadioText assente, NAK o variabile. Frequenza e PI delimitano
+la lettura; PS variabile/PI diverso annullano il nome. Stop e cambio sorgente
+azzerano i dati; il refresh UI rileva anche variazioni sulla stessa frequenza.
+Le card FM mostrano il nome solo per la sintonia osservata e mantengono la
+frequenza come riferimento/fallback. Non si assegnano nomi alle altre card
+senza ricezione e non si risintonizza in background.
+
+Telemetria ogni 5 s: `STREAM_GetSignalStrength` (`0x15`, tre byte) e, solo
+in DAB, `STREAM_GetSignalQuality` (`0x48`, un byte), con verifica modo e
+frequenza/indice prima e dopo. La card in ascolto mostra `Segnale N raw`
+o `Qualita N raw`; le altre `n/d`. Zero e un valore valido, NAK/errore
+rimuove la misura senza fermare l'audio. Non si attribuiscono percentuali,
+soglie buono/scarso o dB senza qualificazione T4B. **SNR FM non disponibile**:
+nessun comando SNR identificato nelle fonti locali del protocollo; strength
+non e SNR. La UI dichiara `SNR n/d`. Questi formati restano da verificare live.
+
+**Jack automatico bloccato dal cablaggio documentato:** nella netlist RN_BOARD
+V4, `JACK_SENSE` collega R647-1/U32-45, mentre `JACK_SENSE_OLD` collega
+J26-9/TP154-1. Non e dimostrato un ingresso leggibile che cambi inserendo il
+jack. Nessun polling o routing automatico attivato su un segnale non collegato.
+Prossimo test discriminante: confrontare lo stato jack del codec a jack
+estratto/inserito, con speaker in stato sicuro, e verificare la revisione
+fisica della nuova unita. Un valore fisso non autorizza la commutazione;
+a hardware invariato l'automatismo potrebbe non essere realizzabile.
+
 ## Media, rete e Bluetooth
 
-**Bug Bluetooth aperti:** l'utente segnala audio a tratti con cadenza costante
-su FM, DAB e Web, e testo di stato nelle Impostazioni non aggiornato anche
-con cuffie connesse; il Wi-Fi aggiorna correttamente la propria voce.
-[Segnalazioni e prossimo test](bluetooth-status.md#bug-attuali-segnalati).
-Le coppie FM/DAB->BT riportate nella segnalazione richiedono riconciliazione
-con la matrice precedente e identificazione della build/routing effettivi.
+**Bluetooth:** intermittenze audio chiuse il 15 ottobre 2026 sulla conferma
+utente di ultimo ascolto fluido, senza nuova misura in questa sessione.
+Resta aperto il testo di stato nelle Impostazioni non aggiornato con cuffie
+connesse. [Stato e prossimo test](bluetooth-status.md#bug-attuali-segnalati).
+Le coppie FM/DAB->BT della segnalazione precedente richiedono ancora
+identificazione della build/routing effettivi e qualifica dedicata.
 
 Web: errori URL/TLS, ora 1970 e perdita rete HLS hanno prodotto messaggi e
 silenzio. HE-AAC v1/v2 ascoltati con campioni finiti, senza isolare ogni Stop.
@@ -580,8 +661,8 @@ Chiusura: confronto affiancato di tutte le schermate principali a 1024x600
 con le immagini, correzione delle differenze visive non motivate, assenza di
 testi troncati/sovrapposizioni, verifica di resa RGB565 e touch sulla radio,
 poi approvazione visiva dell'utente. Il solo simulatore non chiude la milestone.
-La dimostrazione finale v1 richiede anche i gate funzionali U29; i due bug
-Bluetooth mantengono verifiche dedicate e non si chiudono con il polishing.
+La dimostrazione finale v1 richiede anche i gate funzionali U29; il bug di stato
+Bluetooth mantiene una verifica dedicata e non si chiude con il polishing.
 
 ## Architettura e build
 

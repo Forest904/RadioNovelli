@@ -110,7 +110,9 @@ start)
         (
             : > "$root/reconnect.status"
             for attempt in 1 2 3 4; do
-                if timeout 15 bluetoothctl --timeout 12 connect "$preferred" >> "$root/reconnect.status" 2>&1; then
+                if timeout 15 bluetoothctl --timeout 12 connect "$preferred" >> "$root/reconnect.status" 2>&1 &&
+                   timeout 4 bluetoothctl info "$preferred" > "$root/reconnect.info" 2>&1 &&
+                   grep -q 'Connected: yes' "$root/reconnect.info"; then
                     echo "U27_RECONNECT attempt=$attempt result=connected" >> "$root/reconnect.status"
                     exit 0
                 fi

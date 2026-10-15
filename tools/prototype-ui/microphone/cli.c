@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "microphone/microphone.h"
+#include "device_identity.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,7 @@ static void wait_service(mic_service_t *m)
 }
 int main(int argc,char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
     if(argc==2 && !strcmp(argv[1],"--api")) { puts("radio4g-microphone-v1"); return 0; }
     if(argc==3 && !strcmp(argv[1],"inspect")) {
         mic_record_t r={0}; if(!mic_wav_read(argv[2],&r,NULL)) return 1;

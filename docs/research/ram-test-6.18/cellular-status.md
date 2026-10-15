@@ -17,6 +17,55 @@ regressione proporzionata e `tainted=0`. DTB, porte tty o registrazione alla
 rete da soli non bastano. Non esiste ancora un artefatto qualificato ne una
 prova live del modem sotto Linux 6.18.
 
+## Integrazione app v1 preparata offline
+
+La candidata persistente integra ora i punti 1-4: servizio asincrono,
+pagina **Impostazioni > Dati mobili**, selezione esclusiva Wi-Fi/LTE e cleanup
+in standby/arresto. Non e una qualifica live: SIM, modello/firmware e mappa
+porte della nuova radio devono ancora essere osservati. Batteria/energia
+INA226/LTC2944 restano aperte, escluse da questo intervento.
+
+- Modem spento al boot; `Attiva modem` ferma l'ascolto e chiude Wi-Fi prima
+  di alimentare LTE. `Connetti dati` richiede APN e SIM pronta. `Usa Wi-Fi`
+  chiude PPP/modem e rende nuovamente disponibili i controlli Wi-Fi; nessun
+  failover o autoplay automatico. Route/DNS hanno un solo proprietario.
+- APN valido fino alla chiusura dell'app, senza persistenza eMMC aggiuntiva;
+  PIN mascherato e passato su pipe anonima, senza argv/env/log. Un solo invio
+  PIN per boot Linux, anche dopo un riavvio dell'app; nessun PUK automatico.
+- Stati distinti: avvio, PIN richiesto, SIM assente/bloccata, ricerca rete,
+  registrato, connessione dati, connesso, chiusura, errore e cleanup incerto.
+  Roaming sempre rifiutato; controllo periodico di PPP e registrazione.
+  La dicitura connesso conferma bearer/IP/route/DNS disponibili, non prova
+  automaticamente Internet: HTTP e ascolto Web sono gate live separati.
+- Richieste AT e operazioni hanno scadenze. Annulla attende il completamento
+  dell'operazione limitata in corso (incluso impulso ON_OFF), poi pulisce;
+  non e uno spegnimento istantaneo. Nessun HW_SHUTDOWN automatico.
+- PPP e identificato con PID, nome processo e tempo d'avvio. Il cleanup
+  rifiuta PID estranei, conserva ownership e contesto PDP da ripristinare
+  in caso di errore e blocca il passaggio a Wi-Fi/arresto confermato.
+  Ripristina DNS, richiede PWRMON spento e scomparsa USB prima di concludere.
+- Kernel/DTB v15 invariati: ACM/option/NCM/PPP e pinmux cellulari gia presenti.
+  `boardctl` ricompilato aggiunge i quattro controlli spenti; un helper
+  verifica il livello GPIO osservato dopo ogni richiesta FIFO.
+- Userspace PPP 2.5.2 e librerie derivati dagli artefatti ram14 verificati.
+  La prova ARM ha scoperto che ram14 ometteva `ossl-modules/legacy.so`,
+  necessario a PPP: incluso dal `libcrypto3` con SHA-256 fissato. Non
+  considerare quindi la vecchia candidata ram14 gia pronta per i dati.
+
+Sorgenti app: `platform/cellular_linux.c`, `persistent/cellular.sh` e
+`persistent/cellular-control.c` sotto `tools/prototype-ui/`. La procedura
+RAM sotto resta congelata: non eseguire contemporaneamente harness e UI.
+Test sintetici coprono esclusione rete, APN/PIN, cancellazione, roaming,
+perdita collegamento, ownership e fallimenti cleanup; test shell verificano
+anche PIN non esposto e ripristino DNS. Runtime PPP e helper ARM eseguiti in
+QEMU senza periferiche. Restano da provare transizioni e temporizzazioni reali.
+
+Prova live sulla nuova unita: SIM J9 a radio disalimentata; prima PWRMON/USB,
+poi AT/identita/SIM/registrazione. Dopo questi gate: APN, PPP e unica route
+`ppp0`, DNS/HTTP e Web radio; Stop, Wi-Fi/LTE, annullamento, standby,
+riavvio e regressione FM/BT/Camera/microSD. Nessun aggiornamento firmware
+modem o composizione USB. [Bundle e recupero](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+
 ## Evidenza consolidata
 
 | Aspetto | Progetto/popolazione | Android/firmware storico | Uso nella candidata |

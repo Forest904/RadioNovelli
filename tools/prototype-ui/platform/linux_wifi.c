@@ -114,24 +114,26 @@ static bool cleanup(linux_wifi_t *w)
     if(w->owned) {
         /* wlan0 only: Bluetooth/shared rails are untouched. */
         (void)RUN(w,1000,false,"route","del","default","dev","wlan0");
-        if(RUN(w,1000,false,"ifconfig","wlan0","0.0.0.0")!=0 && access("/sys/class/net/wlan0",F_OK)==0) ok=false;
-        if(RUN(w,1000,false,"ifconfig","wlan0","down")!=0 && access("/sys/class/net/wlan0",F_OK)==0) ok=false;
+        if(RUN(w,6000,false,"ifconfig","wlan0","0.0.0.0")!=0 && access("/sys/class/net/wlan0",F_OK)==0) ok=false;
+        if(RUN(w,6000,false,"ifconfig","wlan0","down")!=0 && access("/sys/class/net/wlan0",F_OK)==0) ok=false;
         if(w->resolver_saved) {
             if(w->resolver_existed) {
                 if(!write_private("/etc/resolv.conf",w->resolver,w->resolver_length)) ok=false;
             } else if(unlink("/etc/resolv.conf") && errno!=ENOENT) ok=false;
-            w->resolver_saved=false;
+            if(ok) w->resolver_saved=false;
         }
         if(unlink("/run/radio4g-wifi/wpa.conf") && errno!=ENOENT) ok=false;
         if(unlink("/run/radio4g-wifi/ctrl/wlan0") && errno!=ENOENT) ok=false;
         if(rmdir("/run/radio4g-wifi/ctrl") && errno!=ENOENT) ok=false;
-        if(rmdir("/run/radio4g-wifi")) ok=false;
+        if(rmdir("/run/radio4g-wifi") && errno!=ENOENT) ok=false;
         static char *const modules[]={"wlcore","wl18xx","wlcore_sdio"};
         for(int i=2;i>=0;--i) if(w->loaded&(1u<<i)) {
-            if(RUN(w,1000,false,"rmmod",modules[i])) ok=false;
+            if(RUN(w,6000,false,"rmmod",modules[i])) ok=false;
             else w->loaded&=~(1u<<i);
         }
-        w->owned=false;
+        /* Retain ownership on failure so close() can retry actual cleanup.
+         * The fault stays latched; a retry never turns a kernel fault green. */
+        if(ok) w->owned=false;
     }
     wipe(w->password,sizeof(w->password));
     w->result.connected=false; w->result.address[0]=0; w->result.connected_ssid[0]=0;

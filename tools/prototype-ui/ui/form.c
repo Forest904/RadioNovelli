@@ -62,8 +62,8 @@ void ui_form_open(ui_form_t *f, form_kind_t kind, const char *title,
     if(kind==FORM_DATETIME) lv_textarea_set_placeholder_text(f->field,"Es.: 2026-10-07 00:39 (Italia)");
     lv_textarea_set_max_length(f->field,(uint32_t)form_limit(kind));
     lv_textarea_set_password_show_time(f->field,0);
-    lv_textarea_set_password_mode(f->field,kind==FORM_PASSWORD);
-    if(kind==FORM_PASSWORD) {
+    lv_textarea_set_password_mode(f->field,(kind==FORM_PASSWORD || kind==FORM_PIN));
+    if((kind==FORM_PASSWORD || kind==FORM_PIN)) {
         lv_obj_t *show=ui_button(f->root,"Tieni: mostra",804,76,196,64,false,NULL,0);
         lv_obj_add_event_cb(show,reveal,LV_EVENT_PRESSED,f);
         lv_obj_add_event_cb(show,reveal,LV_EVENT_RELEASED,f);

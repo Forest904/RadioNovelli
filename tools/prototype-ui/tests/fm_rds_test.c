@@ -17,6 +17,10 @@ int main(void)
     CHECK(!fm_rds_observe(&r,87600,87600,87600,0xffff,0xffff,name,sizeof(name),text,sizeof(text)));
     CHECK(!fm_rds_observe(&r,87600,87600,87600,1,1,name,sizeof(name)-1,text,sizeof(text)));
     const uint8_t bad[]={0xd8,0,0,0};
+    CHECK(fm_rds_observe(&r,87600,87600,87600,1,1,name,sizeof(name),NULL,0));
+    CHECK(r.valid && !r.text[0]);
+    CHECK(fm_rds_observe(&r,87600,87600,87600,1,1,name,sizeof(name),bad,sizeof(bad)));
+    CHECK(r.valid && !r.text[0]);
     CHECK(!fm_rds_observe(&r,87600,87600,87600,1,1,bad,sizeof(bad),text,sizeof(text)));
     const uint8_t empty[]={0,0};
     CHECK(!fm_rds_observe(&r,87600,87600,87600,1,1,empty,sizeof(empty),text,sizeof(text)));

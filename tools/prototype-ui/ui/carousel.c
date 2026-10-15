@@ -37,7 +37,7 @@ void carousel_focus(carousel_t *c,unsigned index)
     c->positioning=false;
 }
 void carousel_create(carousel_t *c,lv_obj_t *parent,const radio_collection_t *collection,
-                     unsigned focus,int playing,const char *playing_name,
+                     unsigned focus,int playing,const char *playing_name,const char *quality,const char *unknown_quality,
                      carousel_action_t action,void *context)
 {
     *c=(carousel_t){.collection=collection,.rendered_count=collection->count,
@@ -62,6 +62,8 @@ void carousel_create(carousel_t *c,lv_obj_t *parent,const radio_collection_t *co
                                  &radio_font_18,UI_MUTED);
         lv_label_set_long_mode(detail,LV_LABEL_LONG_SCROLL_CIRCULAR);
         lv_obj_set_height(detail,26);
+        ui_text(card,(int)i==playing && quality?quality:unknown_quality?unknown_quality:"",16,100,280,
+                &radio_font_18,UI_MUTED);
         ui_text(card,(int)i==playing?"In ascolto":"Tocca per ascoltare",16,126,280,
                 &radio_font_18,UI_INK);
         lv_obj_add_flag(card,LV_OBJ_FLAG_SNAPPABLE);

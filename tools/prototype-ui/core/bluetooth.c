@@ -5,6 +5,15 @@
 #include <time.h>
 static uint64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000; }
 static void pause_worker(void) { const struct timespec t={0,50000000}; nanosleep(&t,NULL); }
+const char *bt_connection_status(const bt_state_t *s)
+{
+    if(!s || !s->available) return "Non disponibile";
+    if(s->cleanup_failed) return "Errore di connessione";
+    if(s->busy) return "Operazione in corso";
+    for(unsigned i=0;i<s->count;i++) if(s->devices[i].connected && s->devices[i].sink)
+        return s->devices[i].resolved && s->devices[i].pcm?"Cuffie connesse":"Connessione audio in attesa";
+    return "Non connesso";
+}
 int bt_find(const bt_state_t *s,const char *path)
 { for(unsigned i=0;i<s->count;i++) if(!strcmp(s->devices[i].path,path)) return (int)i; return -1; }
 void bt_upsert(bt_state_t *s,const bt_device_t *d)

@@ -21,6 +21,8 @@
 #include "ui/touch_probe.h"
 #include "platform/time_status.h"
 #include "platform/persistent_state.h"
+#include "device_identity.h"
+#include "platform/cellular_linux.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -197,6 +199,10 @@ static bool ui_time_network(void *context,time_status_t *status)
 
 int main(int argc, char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
+    if(argc==2 && !strcmp(argv[1],"--storage-check")) {
+        bool ready=radio_media_ready(); printf("RADIO4G_MEDIA_READY %u\n",ready); return ready?0:1;
+    }
     if(argc==2 && !strcmp(argv[1],"--camera-api")) { puts("radio4g-camera-v1"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--microphone-api")) { puts("radio4g-microphone-v1"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--time-status")) {
@@ -302,6 +308,7 @@ int main(int argc, char **argv)
     fm_scan_t scan;
     linux_wifi_t wifi;
     linux_wifi_init(&wifi);
+    cellular_linux_t cellular; cellular_linux_init(&cellular,&wifi);
     if(persistent && !probing) printf("U27_PREFERENCES loaded=%u\n",preferences_loaded);
     bluetooth_t bluetooth;
     linux_bluetooth_t bluetooth_linux;
@@ -357,7 +364,7 @@ int main(int argc, char **argv)
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
         if(fm_real) view.microphone=mic_start(persistent);
-        if(fm_real) view.fm_rds=&real_audio.fm.rds;
+        if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
             view.timezone=preferences.timezone;
@@ -370,7 +377,8 @@ int main(int argc, char **argv)
             view.resume_available=preferences_loaded && preferences.page>PAGE_HOME && preferences.page<=PAGE_DETAIL;
             (void)linux_wifi_autoconnect(&wifi);
         }
-        view.wifi=&wifi.state; view.wifi_port=linux_wifi_port(&wifi);
+        view.wifi=&wifi.state; view.wifi_port=cellular_wifi_port(&cellular);
+        view.cellular=&cellular.state; view.cellular_port=cellular_linux_port(&cellular);
         view.bluetooth=&bluetooth.state; view.bluetooth_port=bluetooth_port(&bluetooth);
         view.time_read=ui_time_read; view.time_set=ui_time_set; view.time_attest=ui_time_attest;
         view.time_network=ui_time_network;
@@ -445,9 +453,23 @@ int main(int argc, char **argv)
            view.cd_status.state==CD_ABSENT && tick()-cd_refresh_at>=3000) {
             if(cd_audio_command(&cd_audio,CD_CMD_REFRESH)) cd_refresh_at=tick();
         }
-        if(!probing && linux_wifi_poll(&wifi)) view.dirty=true;
+        if(!probing && view.cellular_requested) {
+            if(controls.power!=CONTROL_AWAKE) view.cellular_requested=false;
+            else if(!player.owned && player.status!=PLAYER_STARTING && player.status!=PLAYER_STOPPING && player.status!=PLAYER_FAULT) {
+                cellular_port_t cp=cellular_linux_port(&cellular);
+                (void)cp.request(cp.context,view.cellular_action,NULL);
+                view.cellular_requested=false; view.dirty=true;
+            }
+        }
+        if(!probing && cellular_linux_poll(&cellular)) view.dirty=true;
+        if(!probing && controls.power!=CONTROL_AWAKE && !player.owned &&
+           (cellular.running || cellular.owned) && cellular.state.phase!=CELL_FAULT) {
+            cellular_port_t cp=cellular_linux_port(&cellular);
+            (void)cp.request(cp.context,cellular.running?CELL_CANCEL:CELL_DISABLE,NULL);
+        }
         if(bluetooth_started && bluetooth_poll(&bluetooth) && !probing &&
-           view.page==PAGE_DETAIL && view.detail==4) view.dirty=true;
+           (view.page==PAGE_SETTINGS || (view.page==PAGE_DETAIL &&
+            (view.detail==4 || view.detail==5)))) view.dirty=true;
         char bt_address[18]="",preferred[18];
         bool locked=bt_output_preferred(preferred);
         if(bluetooth_started) for(unsigned i=0;i<bluetooth.state.count;++i) {
@@ -591,8 +613,12 @@ int main(int argc, char **argv)
         }
         controls_tick(&controls,tick());
         if(!probing && view.fm_rds) {
-            unsigned shown=view.fm_rds->valid?view.fm_rds->frequency:0;
-            if(shown!=view.fm_rds_rendered) { view.fm_rds_rendered=shown; view.dirty=true; }
+            if(memcmp(view.fm_rds,&view.fm_rds_rendered,sizeof(view.fm_rds_rendered))) {
+                view.fm_rds_rendered=*view.fm_rds; view.dirty=true;
+            }
+            if(view.reception && memcmp(view.reception,&view.reception_rendered,sizeof(view.reception_rendered))) {
+                view.reception_rendered=*view.reception; view.dirty=true;
+            }
         }
         if(!probing) radio_view_refresh(&view);
         if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
@@ -633,7 +659,6 @@ int main(int argc, char **argv)
     if(!probing) (void)backlight_set(&display_policy,0);
     bt_output_publish(NULL);
     if(scanning) fm_scan_cancel(&scan);
-    bool wifi_failed=!linux_wifi_close(&wifi);
     bool bluetooth_failed=bluetooth_started && !bluetooth_close(&bluetooth);
     printf("UI_BLUETOOTH_CLEANUP confirmed=%u services=external bonds=preserved\n",!bluetooth_failed);
     bool controls_failed=!probing && keys.failed;
@@ -661,6 +686,8 @@ int main(int argc, char **argv)
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
     if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;
     if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
+    /* Stop and reap Web/SD/CD before dismantling their network dependency. */
+    bool wifi_failed=!cellular_linux_close(&cellular);
     if(audio_failed && fm_real) (void)emergency_audio_safe();
     /* Keep polling audio deadlines before waiting for the independent camera. */
     if(!probing && view.camera) {

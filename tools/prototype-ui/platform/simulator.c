@@ -159,20 +159,28 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->view.page==PAGE_HOME && s->player.status==PLAYER_STOPPED && s->mock.starts==0);
     CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"u04-home"));
+    cellular_state_t cellular={.phase=CELL_PIN,.message="SIM: inserire il PIN (un solo tentativo)"};
+    s->view.cellular=&cellular; s->view.page=PAGE_DETAIL; s->view.detail=8; s->view.dirty=true;
+    pump(s,30); CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"v1-cellular-pin"));
+    click(s,800,290); /* PIN form must be masked, never a Wi-Fi password form. */
+    CHECK(s->view.form.root && s->view.form.model.kind==FORM_PIN);
+    CHECK(lv_textarea_get_password_mode(s->view.form.field)); ui_form_close(&s->view.form);
+    s->view.cellular=NULL; s->view.page=PAGE_HOME; s->view.dirty=true; pump(s,30);
     /* Exercise the reusable component independently of mock audio fixtures. */
     lv_obj_t *catalog_host=lv_obj_create(lv_layer_top());
     lv_obj_set_size(catalog_host,1024,600);
     lv_obj_set_style_pad_all(catalog_host,0,0);
     carousel_t catalog_probe;
     const radio_collection_t empty={NULL,0};
-    carousel_create(&catalog_probe,catalog_host,&empty,0,-1,NULL,NULL,NULL);
+    carousel_create(&catalog_probe,catalog_host,&empty,0,-1,NULL,NULL,NULL,NULL,NULL);
     carousel_focus(&catalog_probe,99);
     CHECK(catalog_probe.focus==0);
     lv_obj_clean(catalog_host);
     radio_item_t many[80];
     for(unsigned i=0;i<80;++i) many[i]=(radio_item_t){.title="Una stazione con un nome particolarmente lungo da leggere per intero"};
     radio_collection_t long_catalog={many,80};
-    carousel_create(&catalog_probe,catalog_host,&long_catalog,79,-1,NULL,NULL,NULL);
+    carousel_create(&catalog_probe,catalog_host,&long_catalog,79,-1,NULL,NULL,NULL,NULL,NULL);
     lv_obj_update_layout(catalog_host);
     CHECK(catalog_probe.focus==79);
     CHECK(labels_fit(catalog_probe.track));
@@ -185,7 +193,7 @@ static int self_test(simulator_t *s, const char *directory)
      * Scroll callbacks must use the number of cards actually rendered. */
     lv_obj_clean(catalog_host);
     long_catalog.count=30;
-    carousel_create(&catalog_probe,catalog_host,&long_catalog,0,-1,NULL,NULL,NULL);
+    carousel_create(&catalog_probe,catalog_host,&long_catalog,0,-1,NULL,NULL,NULL,NULL,NULL);
     long_catalog.count=31;
     lv_obj_scroll_to_x(catalog_probe.track,29*332,LV_ANIM_OFF);
     lv_obj_send_event(catalog_probe.track,LV_EVENT_SCROLL_END,NULL);

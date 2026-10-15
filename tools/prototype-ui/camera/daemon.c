@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "camera/camera.h"
+#include "device_identity.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -59,6 +60,7 @@ static void preview_stop(void)
 }
 int main(int argc,char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
     setvbuf(stderr,NULL,_IONBF,0);
     if(argc==2 && (!strcmp(argv[1],"--status") || !strcmp(argv[1],"--finish") || !strcmp(argv[1],"--idle"))) {
         bool final=!strcmp(argv[1],"--finish"),check=strcmp(argv[1],"--status")!=0;

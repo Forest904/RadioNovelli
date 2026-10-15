@@ -1,0 +1,76 @@
+#define _GNU_SOURCE
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "device_identity.h"
+static char root[128];
+static unsigned rw_count;
+static const char *map(const char *path,char *out)
+{ assert(snprintf(out,512,"%s%s",root,path)<512); return out; }
+static FILE *fake_fopen(const char *path,const char *mode)
+{ char out[512]; return fopen(map(path,out),mode); }
+static int fake_open(const char *path,int flags,...)
+{ char out[512]; return open(map(path,out),flags,0600); }
+static void put(const char *path,const void *data,size_t size)
+{ FILE *f=fake_fopen(path,"wb"); assert(f); assert(fwrite(data,1,size,f)==size); assert(!fclose(f)); }
+static void mounts(bool ro);
+static int fake_mount(const char *a,const char *b,const char *c,unsigned long flags,const void *d)
+{
+    assert(!a && !strcmp(b,"/data") && !c && !d);
+    assert((flags&(MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC))==(MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC));
+    if(!(flags&MS_RDONLY)) rw_count++;
+    mounts(flags&MS_RDONLY); return 0;
+}
+static void fake_sync(void) {}
+#define fopen fake_fopen
+#define open fake_open
+#define mount fake_mount
+#define sync fake_sync
+#include "platform/persistent_state.c"
+#undef fopen
+#undef open
+#undef mount
+#undef sync
+static void mounts(bool ro)
+{
+    char line[160]; int n=snprintf(line,sizeof(line),"/dev/mmcblk2p4 /data ext4 %s,nosuid,nodev,noexec 0 0\n",ro?"ro":"rw");
+    put("/proc/mounts",line,(size_t)n);
+}
+static void directory(const char *path)
+{
+    char out[512]; map(path,out);
+    for(char *p=out+1;*p;p++) if(*p=='/') { *p=0; assert(!mkdir(out,0700)||errno==EEXIST); *p='/'; }
+    assert(!mkdir(out,0700)||errno==EEXIST);
+}
+int main(void)
+{
+    strcpy(root,"/tmp/radio-media-identity-XXXXXX"); assert(mkdtemp(root));
+    directory("/sys/class/block/mmcblk2/device"); directory("/sys/class/block/mmcblk2p4");
+    directory("/dev"); directory("/run"); directory("/proc");
+    put("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID,32);
+    put("/sys/class/block/mmcblk2p4/start","3997696",7);
+    put("/sys/class/block/mmcblk2p4/size","10883072",8);
+    unsigned char block[2048]={0},uuid[16]={RADIO_MEDIA_UUID_BYTES};
+    memcpy(block+1128,uuid,16); block[1082]=1;
+    put("/dev/mmcblk2p4",block,sizeof(block)); mounts(true);
+    assert(radio_media_ready());
+    block[1128]^=1; put("/dev/mmcblk2p4",block,sizeof(block));
+    assert(!radio_media_ready() && !radio_media_begin() && rw_count==0);
+    block[1128]^=1; block[1082]=0; put("/dev/mmcblk2p4",block,sizeof(block));
+    assert(!radio_media_begin() && rw_count==0); /* dirty ext4 fails before remount */
+    block[1082]=1; put("/dev/mmcblk2p4",block,sizeof(block));
+    assert(radio_media_begin() && rw_count==1); assert(!radio_media_ready());
+    assert(radio_media_end() && radio_media_ready());
+    put("/sys/class/block/mmcblk2/device/cid","wrong",5);
+    assert(!radio_media_begin() && rw_count==1);
+    puts("MEDIA_IDENTITY_PASS wrong UUID/CID/dirty volume refused; locked RW/RO transaction verified");
+    return 0;
+}

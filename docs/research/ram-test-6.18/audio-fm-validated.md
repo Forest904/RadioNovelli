@@ -321,3 +321,18 @@ unita: il test live ha usato gli stessi sorgenti trasferiti con SHA-256 in
 - `firmware/evidence/serial/2026-09-22T-microphone-pc-playback-reconnect/`
 - schema `hardware/10. Board/10.4 rn_board.pdf`, pp. 16-18 e 24
 - strumenti in `tools/ram-test-6.18/audio-fm/`, con infrastruttura condivisa in `tools/ram-test-6.18/common/`
+
+La [candidata integrata v1](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio)
+aggiunge `MIC Bias Switch=0` con readback nel routing e cleanup FM/DAB,
+senza cambiare T4B/INB1-INB2, livelli o sequenza amplificatore. Test mixer
+con guasto e cleanup passati offline; bias reale e passaggio al Microfono
+sulla nuova radio ancora da collaudare. Identita p4 del Microfono corretta
+nella stessa build; nessun nuovo WAV live attribuito alla candidata.
+
+La candidata UI offline aggiunge letture periodiche RDS e strength native,
+con identita di sintonia verificata; RadioText opzionale non blocca il PS.
+SNR non identificato nel protocollo disponibile: strength non va convertito
+in SNR. Il jack automatico resta disabilitato: la netlist RN_BOARD V4 separa
+J26-9/TP154-1 (`JACK_SENSE_OLD`) da R647-1/U32-45 (`JACK_SENSE`). Verificare
+la revisione e una transizione del sensore sulla nuova unita prima di
+progettare una commutazione attiva. Dettagli e gate in [UI](prototype_ui.md#fm-e-rds).
