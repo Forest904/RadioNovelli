@@ -17,7 +17,7 @@ class Record(c.Structure):
 class Snapshot(c.Structure):
     _fields_ = [(x, c.c_uint32) for x in ('protocol', 'revision', 'state', 'request', 'completed',
         'count', 'used', 'corrupt', 'persistent', 'selected', 'safe', 'error')] + [
-        ('message', c.c_char*160), ('records', Record*32)]
+        ('message', c.c_char*160), ('records', Record*128)]
 
 binary = str(Path(sys.argv[1]).resolve())
 with tempfile.TemporaryDirectory(prefix='camera-contract-') as tmp:

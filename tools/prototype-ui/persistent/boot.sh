@@ -20,4 +20,7 @@ mkdir -p /persist
 mount -t ext4 -o ro,nosuid,nodev "$device" /persist
 [ "$(cat /persist/radio4g-layout)" = radio4g-u28a-v1 ] || { umount /persist; exit 1; }
 echo "U28A_STORAGE $device read-only"
+if [ -x /usr/bin/radio4g-media-mount ]; then
+    radio4g-media-mount || echo 'RADIO4G_MEDIA_P4 unavailable: media features disabled'
+fi
 radio4g-app start

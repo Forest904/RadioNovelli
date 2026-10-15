@@ -7,7 +7,7 @@ import { decodePhoto, analyzePhoto } from "./camera-photo.mjs";
 import { sendXmodem } from "./xmodem.mjs";
 
 const [sessionDirArg, port = "COM8", ...options] = process.argv.slice(2);
-const usage = "usage: node plink-session.mjs SESSION_DIR [COM_PORT] [--arm-autoboot] [--persistent-development]";
+const usage = "usage: node plink-session.mjs SESSION_DIR [COM_PORT] [--baud=115200|460800|921600] [--arm-autoboot] [--persistent-development|--p4-inventory]";
 if (sessionDirArg === "--help" || sessionDirArg === "-h") {
   console.log(usage);
   process.exit(0);
@@ -17,6 +17,9 @@ if (!sessionDirArg || sessionDirArg.startsWith("-")) {
   process.exit(1);
 }
 const armAutobootAtStart = options.includes("--arm-autoboot");
+const baudOption = options.find((option) => option.startsWith("--baud="));
+const baud = baudOption ? Number(baudOption.slice(7)) : 115200;
+if (![115200, 460800, 921600].includes(baud)) throw new Error("unsupported serial baud rate");
 const plinkPath = process.env.PLINK_PATH || "C:\\Program Files\\PuTTY\\plink.exe";
 
 const sessionDir = resolve(sessionDirArg);
@@ -34,18 +37,20 @@ function event(value) {
 writeFileSync(resolve(sessionDir, "session.json"), JSON.stringify({
   started,
   port,
-  settings: "115200,8,n,1,N",
+  settings: `${baud},8,n,1,N`,
   client: plinkPath,
-  phase: options.includes("--persistent-development")
+  phase: options.includes("--p4-inventory")
+    ? "p4/p10 read-only inventory; no journal replay, fsck repair, or eMMC writes"
+    : options.includes("--persistent-development")
     ? "U26/U28a: authorized app partition only after live identification; preserve bootloader; record old environment"
     : "live RAM roadmap; no flash, saveenv, or internal filesystem mounts",
 }, null, 2));
 
 const plink = spawn(plinkPath, [
-  "-serial", port, "-sercfg", "115200,8,n,1,N",
+  "-serial", port, "-sercfg", `${baud},8,n,1,N`,
 ], { stdio: ["pipe", "pipe", "pipe"] });
 event({ event: "plink-start", pid: plink.pid });
-process.stderr.write(`[local] Plink pid=${plink.pid}, ${port} 115200 8N1 no-flow\n`);
+process.stderr.write(`[local] Plink pid=${plink.pid}, ${port} ${baud} 8N1 no-flow\n`);
 
 let rxQueue = Buffer.alloc(0);
 let waiter = null;
@@ -85,14 +90,17 @@ plink.stdout.on("data", (chunk) => {
   if (rxQueue.length > 65536) rxQueue = rxQueue.subarray(rxQueue.length - 65536);
   feedWaiter();
   if (serialCapture) {
-    serialCapture.text += chunk.toString("ascii");
+    if (serialCapture.stream) {
+      serialCapture.bytes += chunk.length;
+      serialCapture.text = (serialCapture.text + chunk.toString("ascii")).slice(-512);
+    } else serialCapture.text += chunk.toString("ascii");
     const endAt = serialCapture.text.indexOf(serialCapture.endMarker);
     if (endAt >= 0) {
       const active = serialCapture;
       serialCapture = null;
       clearTimeout(active.timer);
       active.resolve(active.text.slice(0, endAt + active.endMarker.length));
-    } else if (serialCapture.text.length > serialCapture.maxBytes) {
+    } else if ((serialCapture.stream ? serialCapture.bytes : serialCapture.text.length) > serialCapture.maxBytes) {
       const active = serialCapture;
       serialCapture = null;
       clearTimeout(active.timer);
@@ -136,6 +144,32 @@ function captureUntil(endMarker, timeoutMs, maxBytes) {
       }, timeoutMs),
     };
   });
+}
+
+async function captureBackup(command) {
+  const remote = String(command.remote || "");
+  if (!/^\/tmp\/[A-Za-z0-9._-]+$/.test(remote)) throw new Error("backup source must be a simple /tmp file");
+  if (serialCapture) throw new Error("serial capture already active");
+  const token = randomBytes(8).toString("hex");
+  const endMarker = `\r\nP4_BACKUP_END_${token}\r\n`;
+  plink.stdin.write(Buffer.from('stty -echo\r', 'ascii'));
+  await delay(400);
+  const pending = new Promise((resolvePromise, reject) => {
+    serialCapture = {
+      text: "", bytes: 0, stream: true, endMarker, maxBytes: 250000000, mute: true,
+      resolve: resolvePromise, reject,
+      timer: setTimeout(() => {
+        serialCapture = null;
+        reject(new Error(`timeout waiting for ${endMarker}`));
+      }, 7200000),
+    };
+  });
+  event({ event: "backup-stream-start", remote, token });
+  plink.stdin.write(Buffer.from(
+    `echo P4_BACKUP_BEGIN_${token}; sha256sum ${remote}; wc -c < ${remote}; base64 ${remote}; echo P4_BACKUP_END_${token}; stty echo\r`, "ascii"));
+  await pending;
+  event({ event: "backup-stream-complete", remote, token });
+  process.stderr.write(`[local] Backup stream ${remote} complete; decode and verify rx.bin using token ${token}\n`);
 }
 
 async function captureCdda(command) {
@@ -291,7 +325,8 @@ function packet(marker, number, payload) {
 
 async function pushXmodem(command) {
   const remote = String(command.remote || '');
-  if (!/^\/tmp\/[A-Za-z0-9._-]+$/.test(remote)) throw new Error('XMODEM destination must be a simple /tmp file');
+  if (!/^\/(?:tmp|persist)\/[A-Za-z0-9._-]+$/.test(remote))
+    throw new Error('XMODEM destination must be a simple /tmp or /persist file');
   const data = readFileSync(resolve(command.file));
   if (!data.length) throw new Error('Empty XMODEM input');
   const sha = createHash('sha256').update(data).digest('hex');
@@ -389,6 +424,8 @@ rl.on("line", (line) => {
       await sendYmodem(resolve(command.file), command.address);
     } else if (command.op === "capture-cdda") {
       await captureCdda(command);
+    } else if (command.op === "capture-backup") {
+      await captureBackup(command);
     } else if (command.op === "capture-camera") {
       await capturePhoto();
     } else if (command.op === "capture-camera-href") {

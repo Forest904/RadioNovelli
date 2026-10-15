@@ -64,20 +64,41 @@ static bool write_text(const char *path,const char *text)
 static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
 {
     bool mounted=false,ok=false;
-    if(s->persistent) { if(!radio_persist_begin()) return false; mounted=true; }
+    if(s->persistent) { if(!radio_media_begin()) { errno=ENODEV; return false; } mounted=true; }
+    if(s->persistent) {
+        if((mkdir("/data/radio4g",0700) && errno!=EEXIST) ||
+           (mkdir("/data/radio4g/v1",0700) && errno!=EEXIST)) goto done;
+    }
     if(mkdir(m->root,0700) && errno!=EEXIST) goto done;
     struct stat st; if(lstat(m->root,&st) || !S_ISDIR(st.st_mode)) goto done;
     struct statvfs fs;
-    if(statvfs(m->root,&fs) || (uint64_t)fs.f_bavail*fs.f_frsize<8*1024*1024) goto done;
+    if(statvfs(m->root,&fs)) goto done;
+    uint64_t free_bytes=(uint64_t)fs.f_bavail*fs.f_frsize;
+    if(free_bytes<(s->persistent?512u*1024u*1024u+8u*1024u*1024u:8u*1024u*1024u)) {
+        errno=ENOSPC; goto done;
+    }
+    uint64_t used=0; DIR *listing=opendir(m->root); if(!listing) goto done;
+    struct dirent *entry;
+    while((entry=readdir(listing))) {
+        char item[400]; struct stat item_stat;
+        if(snprintf(item,sizeof(item),"%s/%s",m->root,entry->d_name)>=(int)sizeof(item) ||
+           lstat(item,&item_stat)) { used=UINT64_MAX; break; }
+        if(S_ISREG(item_stat.st_mode)) used+=(uint64_t)item_stat.st_size;
+    }
+    closedir(listing);
+    if(s->persistent && used>256u*1024u*1024u-(44u+MIC_RATE*MIC_SECONDS*4u+2048u)) {
+        errno=ENOSPC; goto done;
+    }
     if(!scan(m,s) || s->count>=MIC_MAX || s->rejected) goto done;
     unsigned id=s->count?s->records[s->count-1].id+1:1;
     if(id>999999) goto done;
-    char path[384],hashpath[400],reportpath[400],report[1600];
+    char path[384],hashpath[400],reportpath[400],temporary[420],report[1600];
     snprintf(path,sizeof(path),"%s/m%06u-s%u-g%u-f%u.wav",m->root,id,m->source,m->boost,m->filter);
     snprintf(hashpath,sizeof(hashpath),"%s.sha256",path); snprintf(reportpath,sizeof(reportpath),"%s.txt",path);
     /* WAV without the final hash sidecar is never admitted to the archive. */
-    if(!mic_wav_write(path,data,MIC_SECONDS*MIC_RATE)) goto done;
-    mic_record_t r={0}; if(!mic_wav_read(path,&r,NULL)) goto done;
+    snprintf(temporary,sizeof(temporary),"%s.tmp",path);
+    if(!mic_wav_write(temporary,data,MIC_SECONDS*MIC_RATE)) goto done;
+    mic_record_t r={0}; if(!mic_wav_read(temporary,&r,NULL)) goto done;
     snprintf(report,sizeof(report),"source=%s\nsource_index=%u\nboost_raw=%u\npga_raw=20\nfilter=%s\n"
         "format=S16_LE stereo 48000\nframes=%u\nrecognizable_voice=UNVERIFIED\n"
         "left_dc=%.4f left_rms=%.4f left_ac=%.4f left_peak=%.0f left_clipped=%u\n"
@@ -85,15 +106,21 @@ static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
         mic_source_name(m->source),m->source,m->boost,m->filter?"Music DC-block AVFLT=5":"Music AVFLT=0",r.frames,
         r.levels[0].dc,r.levels[0].rms,r.levels[0].ac,r.levels[0].peak,r.levels[0].clipped,
         r.levels[1].dc,r.levels[1].rms,r.levels[1].ac,r.levels[1].peak,r.levels[1].clipped,r.hash);
-    if(!write_text(reportpath,report)) goto done;
+    char report_tmp[420],hash_tmp[420];
+    snprintf(report_tmp,sizeof(report_tmp),"%s.tmp",reportpath);
+    snprintf(hash_tmp,sizeof(hash_tmp),"%s.tmp",hashpath);
+    if(!write_text(report_tmp,report)) goto done;
     char hash[66]; snprintf(hash,sizeof(hash),"%s\n",r.hash);
-    if(!write_text(hashpath,hash)) goto done;
+    if(!write_text(hash_tmp,hash)) goto done;
+    if(rename(report_tmp,reportpath) || rename(hash_tmp,hashpath) || rename(temporary,path)) goto done;
     int dir=open(m->root,O_DIRECTORY|O_RDONLY|O_CLOEXEC);
     if(dir<0) goto done;
     ok=fsync(dir)==0; close(dir);
     fprintf(stderr,"MIC_SAVED path=%s sha256=%s voice=unverified\n",path,r.hash);
-done:
-    if(mounted && !radio_persist_end()) { ok=false; s->safe=false; }
+done:;
+    int failure_errno=errno;
+    if(mounted && !radio_media_end()) { ok=false; s->safe=false; failure_errno=EIO; }
+    if(!ok) errno=failure_errno;
     return ok;
 }
 static void *run(void *context)
@@ -106,6 +133,9 @@ static void *run(void *context)
         lock=open("/tmp/radio4g-microphone.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
         if(lock<0 || flock(lock,LOCK_EX|LOCK_NB)) { ok=false; message(m,"Microfono gia occupato"); goto done; }
     }
+#ifndef MIC_TESTING
+    if(result.persistent && !radio_media_ready()) { ok=false; message(m,"Archivio p4 assente o identita errata"); goto done; }
+#endif
     if(!scan(m,&result)) { ok=false; message(m,"Archivio non leggibile"); goto done; }
     if(m->command==MIC_RECORD) {
         if(result.count>=MIC_MAX || result.rejected) { ok=false; message(m,"Archivio pieno o incompleto: esportare i campioni"); goto done; }
@@ -129,7 +159,9 @@ static void *run(void *context)
             mic_levels(data,frames,result.levels);
             ok=save(m,data,&result);
             if(ok) message(m,"Registrazione salvata. Verificare la voce con l'ascolto.");
-            else message(m,"Salvataggio fallito; nessuna registrazione promossa");
+            else message(m,errno==ENOSPC?"Spazio insufficiente o quota Microfono raggiunta su p4":
+                errno==ENODEV?"Archivio p4 assente, errato o non scrivibile":
+                "Salvataggio fallito; nessuna registrazione promossa");
         } else if(!ok) message(m,safe?"Operazione fallita: consultare il log del test":"Cleanup non confermato: audio bloccato");
         else message(m,"Riproduzione terminata");
     } else message(m,"Archivio riletto; ingressi ancora da collaudare");
@@ -149,7 +181,7 @@ mic_service_t *mic_start(bool persistent)
     if(pthread_mutex_init(&m->mutex,NULL)) { free(m); return NULL; }
     atomic_init(&m->cancel,false); atomic_init(&m->volume,25);
     m->status=(mic_snapshot_t){.safe=true,.persistent=persistent};
-    snprintf(m->root,sizeof(m->root),"%s",persistent?"/persist/radio4g-data/microphone-v1":"/tmp/radio4g-microphone");
+    snprintf(m->root,sizeof(m->root),"%s",persistent?"/data/radio4g/v1/microphone":"/tmp/radio4g-microphone");
 #ifdef MIC_TESTING
     const char *root=getenv("RADIO_MIC_TEST_ROOT"); if(root) snprintf(m->root,sizeof(m->root),"%s",root);
 #endif

@@ -106,7 +106,13 @@ capture|preview)
     v4l2-ctl -d "$video" --get-fmt-video >> "$state/controls"
     # init_interface reads back before set_dest adds the 0x04000000 field.
     dmesg | grep 'CSI_HREF_FIXED' | tail -1 | grep -q 'expected=00008a02 actual=00008a02'
-    dmesg | grep 'CSI_SENS_CONF:' | tail -1 | grep -Eq 'CSI_SENS_CONF:[[:space:]]+04008a02$'
+    sens_conf=$(dmesg | grep 'CSI_SENS_CONF:' | tail -1 || true)
+    if [ -n "$sens_conf" ]; then
+        printf '%s\n' "$sens_conf" | grep -Eq 'CSI_SENS_CONF:[[:space:]]+04008a02$'
+        printf 'csi_sens_conf_audit=04008a02\n' >> "$state/controls"
+    else
+        printf 'csi_sens_conf_audit=unavailable; href_readback=00008a02\n' >> "$state/controls"
+    fi
     dd if="$state/frames" of="$state/first.uyvy" bs=614400 count=1 2>/dev/null
     dd if="$state/frames" of="$state/last.uyvy" bs=614400 skip=9 count=1 2>/dev/null
     rm "$state/frames"

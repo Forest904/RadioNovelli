@@ -58,7 +58,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
     cam_snapshot_t *s=&v->camera->status; int index=selected(v);
     bool busy=v->camera_request || camera_client_busy(v->camera);
     if(v->page==PAGE_GALLERY) {
-        char title[180]; snprintf(title,sizeof(title),"%u foto - %.1f / 32 MiB%s",s->count,s->used/1048576.0,s->corrupt?" - record incompleti o corrotti esclusi":"");
+        char title[180]; snprintf(title,sizeof(title),"%u foto - %.1f / %u MiB%s",s->count,s->used/1048576.0,CAM_QUOTA/1048576u,s->corrupt?" - record incompleti o corrotti esclusi":"");
         ui_text(body,title,0,0,750,&radio_font_21,UI_INK); button(body,"Camera",790,0,180,BACK_CAMERA);
         lv_obj_t *grid=ui_panel(body,0,58,976,302,UI_PAPER); lv_obj_add_flag(grid,LV_OBJ_FLAG_SCROLLABLE);
         v->camera_scroll=grid;
@@ -119,7 +119,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         lv_obj_add_state(shoot,LV_STATE_DISABLED); lv_obj_add_state(bars,LV_STATE_DISABLED); }
     button(body,"Galleria",x,174,230,GALLERY); button(body,"Dettagli test",x+240,174,230,DETAILS);
     button(body,busy?"Annulla e disattiva":"Concludi test",x,232,470,busy?CANCEL:FINISH);
-    char count[100]; snprintf(count,sizeof(count),"%u / 32 foto - %.1f / 32 MiB",s->count,s->used/1048576.0);
+    char count[100]; snprintf(count,sizeof(count),"%u / %u foto - %.1f / %u MiB",s->count,CAM_MAX,s->used/1048576.0,CAM_QUOTA/1048576u);
     ui_text(body,count,x,288,470,&radio_font_18,UI_MUTED);
     ui_text(body,"Scatto e barre fermano l'ascolto",x,88,470,&radio_font_18,UI_MUTED);
     if(index>=0) button(body,"Apri ultimo scatto",x,322,470,ITEM+(unsigned)index);

@@ -2,7 +2,9 @@
 
 Linux 6.18 e LVGL avviano una Home silenziosa dalla eMMC. L'app si aggiorna
 separatamente via seriale; preferenze, reti Wi-Fi e bond Bluetooth sopravvivono
-al POR. La [matrice periferiche](../peripheral-status.md) distingue risultati
+al POR sulla radio precedente. Sulla nuova unita l'autoboot e la Home sono
+verificati; update/rollback e retention dei dati richiedono nuove prove.
+La [matrice periferiche](../peripheral-status.md) distingue risultati
 live, conferme dell'utente e verifiche solo offline.
 
 ## Funzioni e limiti
@@ -20,8 +22,8 @@ live, conferme dell'utente e verifiche solo offline.
 | Arresto U24 | FM fermata, cleanup, sync, smontaggio e halt | Spegnimento elettrico non dimostrato; Web/CD/BT da riprovare |
 | Ora U25 | Regolazione manuale, sync NTP, RTC/Linux concordi, HTTPS e FM | Italia fissa v1; retention a radio realmente spenta aperta |
 | Persistenza U26-U28a/U27 | Autoboot, app update/rollback, preferenze, reti, bond e reconnect dopo POR | Non equivale a integrazione completa U28b/U29/U30 |
-| Camera C1/C2 | VGA, anteprima r16, galleria e 26 foto persistenti | Bundle selezionato temporaneamente; quota piena e prestazioni da migliorare |
-| Microfoni | J18/J19 e duale registrati/ascoltati nella UI RAM r4 | Nessuna installazione persistente; bias dopo FM/DAB da correggere |
+| Camera C1/C2 | Vecchia unita: VGA, galleria e scatti p4 v15; nuova unita: anteprima VGA | Nuova unita: scatto bloccato dalla verifica p4 |
+| Microfoni | Vecchia unita: J18/J19 e duale in RAM, WAV p4 v15 | Nuova unita: registrazione bloccata dalla verifica p4; bias dopo FM/DAB aperto |
 
 L'Italia e il perimetro del catalogo Web preparato sul PC: 1617 voci Italia,
 2 nella selezione Roma iniziale, non esaustiva. Nessun editor di URL sulla
@@ -43,6 +45,85 @@ automatico agli speaker. CD 44,1 kHz S16 stereo viene convertito a 48 kHz
 A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
+
+### Nuova radio in uso dal 15 ottobre 2026
+
+Questa e l'unita di lavoro corrente. Non applicare a essa CID, UUID p4,
+contenuti di p6, archivio Camera/Microfono o recupero U-Boot della radio
+collaudata in precedenza, descritta piu sotto. Identita osservata via COM8:
+
+| Elemento | Nuova radio osservata |
+| --- | --- |
+| eMMC | `8GSD4R`, CID `150100384753443452137d1358903400` |
+| p10 | U-Boot `mmc 1:a`, Linux `/dev/mmcblk2p10`, start `3272704`, size `716800` settori, ext4 `uppylite`, UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90` |
+| p4 | `/dev/mmcblk2p4`, start `3997696`, size `10883072` settori, ext4 `data`, UUID `436b6660-170a-4ad0-b345-cf950b83b59f` |
+| p6 | UUID `0f85c7ae-e514-440c-a0bf-983f48e7dd30`; contiene `backup/` e `recovery/`, non i file `/boot/rescue-*` della vecchia unita |
+
+Su p10 il vecchio root Ubuntu 16.04.2 e stato rimosso per scelta esplicita
+dell'utente, senza backup. Ora contiene il bundle v15 adattato in
+`/bundles/p4-e49c0872ee18733a/`, marker `/radio4g-layout` =
+`radio4g-u28a-v1`, app in `app/releases/297e55fc6f90a0a54d35d0c7e42a8881dfb8a0b6ccb59b4b28a1f20d91393ee0/`
+e `app/current` e `app/previous` diretti a tale release. Il pacchetto
+trasferito e rimasto come `/.radio4g-v15-payload.tar.gz` su p10. Kernel
+`eb11745e6b52d87773d2589e029b608a4ad1c133dd9f6ba0a34200facb8773bb`,
+DTB `a14368d05a50c91bac13af73a2b6962812b9aea29dbf5bed59e91b6f6764af78`
+e initramfs installato
+`0ee67f251c887ac6896389acbf6649847d275dd83b21d82728a3c2043ee911ce`
+sono stati verificati su p10. L'app esterna e stata poi corretta nei 16 byte
+dell'UUID p4, resa eseguibile e verificata con il nuovo SHA sopra. Il
+manifesto nel tar originale descrive la versione precedente dell'app, non
+questa correzione in loco.
+
+L'ambiente U-Boot iniziale aveva CRC non valido e `bootcmd=boota mmc1`.
+Ora `radio4g_path=/bundles/p4-e49c0872ee18733a/boot` e
+`bootcmd=run bootcmd_radio4g` sono salvati con `saveenv`; il comando legge
+il trio da p10, passa l'UUID p10 a Linux e, se il caricamento fallisce,
+stampa `RADIO4G_BOOT_FAILED`. **Questa unita non ha un fallback p6 Linux
+configurato.** Un reset dopo `saveenv` ha mostrato il countdown U-Boot senza
+intervento, il caricamento da p10, `radio4g-ui: OK`, mount p10/p4 RO e Home
+visibile confermata dall'utente. Restano disponibili arresto dell'autoboot
+su COM8 e boot di manutenzione via YMODEM; non assumere `bootcmd_rescue`.
+
+Su p4 sono state create soltanto `/radio4g/v1/camera/` e
+`/radio4g/v1/microphone/`, vuote all'ultimo controllo. Il vecchio contenuto
+Android di p4 e la partizione sistema p5 sono rimasti intatti, come scelto
+dall'utente per completare prima p10. Non serve riformattare p4 per il
+difetto osservato: UUID e geometria coincidono, il superblock era `clean`
+e il remount RW/RO manuale e riuscito.
+
+**Blocco p4 da risolvere alla prossima connessione.** Anteprima OV5640
+funzionante, ma salvataggio Camera fallito con `CAM_CHILD job=2 status=768`
+(exit 3/`ENODEV`) e messaggio `Archivio p4 assente, errato o non scrivibile`;
+nessuna foto creata. L'utente riferisce lo stesso errore di archivio per
+Microfono e nessuna registrazione. La verifica offline dell'initramfs
+installato ha trovato ancora una copia dell'UUID p4 *binario* della vecchia
+unita (`2050957e-f703-4505-9f4c-41047bf8f2c6`) in ciascuno di
+`usr/bin/radio4g-ui`, `usr/bin/radio4g-camera` e
+`usr/bin/radio4g-microphone`; il nuovo UUID binario non compare in essi.
+La correzione della sola app esterna p10 non poteva modificare i due servizi
+nell'initramfs. Questa e la causa piu probabile del rifiuto, da confermare
+con un test di scrittura dei servizi dopo la correzione completa.
+
+Preparare **offline** un initramfs coerente sostituendo in tutti e tre i
+binari la singola sequenza binaria di 16 byte con quella di p4 corrente;
+verificare conteggi, SHA-256, API Camera/Microfono e manifesto aggiornato.
+Prima di scrivere, rileggere su COM8 CID, geometria, UUID, U-Boot e hash
+installati. Installare su p10 il nuovo boot trio con staging, hash e sync;
+selezionarlo temporaneamente in U-Boot e salvare la nuova selezione solo
+dopo il collaudo, lasciando recuperabile il percorso v15 attuale. P4
+richiede solo le directory dati gia autorizzate.
+Al POR controllare mount p4 RO, scatto con record/hash e riapertura dopo POR,
+poi WAV/sidecar, ascolto e riapertura dopo POR. Chiudere con cleanup,
+smontaggio p4/p10, `tainted=0` e GPIO sicuri. Nessuna prova della vecchia
+unita promuove queste funzioni sulla nuova.
+
+Alla fine della sessione l'app e stata fermata, p4 e p10 sincronizzate e
+smontate, `tainted=0`, amplificatore/DAB sicuri, poi `halt -f` e
+`System halted`. Evidenza locale in
+`firmware/evidence/serial/2026-10-15-new-radio-p10-*` e artefatti adattati
+in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
+
+### Radio precedente: baseline U26/U28a e collaudo v15
 
 U26/U28a sono completate. Il target autorizzato e esclusivamente p10;
 non formattare altre aree, modificare la tabella partizioni o riscrivere
@@ -118,6 +199,202 @@ Allargare p10 richiederebbe invece intervenire sul contenitore esteso e sulla
 p4 adiacente: non e un semplice resize nel vuoto. Prima di ripartizionare
 servono mappa delle aree di boot/ambiente, backup verificato MBR/EBR e aree
 interessate, rescue da POR e piano settori/rollback preciso.
+
+### Inventario p4 live e candidata offline
+
+Il preflight e stato svolto su COM8/Prolific USB-UART, con una sola cattura
+`firmware/evidence/serial/p4-storage-inventory-live/`. COM3 era una porta
+Bluetooth locale e non si apriva; nessun comando e stato inviato su COM3.
+Boot RAM 6.18, CID/UUID/settori invariati, superblock ext4 p4 e p10 `clean`
+e `tainted=0`. Entrambe le partizioni sono state montate separatamente
+`ro,noload,nosuid,nodev,noexec`, senza replay del journal, poi smontate;
+nessuna eMMC montata alla fine. Nessuna scrittura, fsck o formattazione.
+
+p4 contiene un vecchio filesystem Linux (`bin`, `boot`, `etc`, `usr`, `var`
+e altre directory), da conservare. File visibili circa 136 MiB; `df`
+riporta 4.789.800 KiB disponibili ai processi non riservati. Il superblock
+riporta 4.959,2 MiB liberi includendo 265,7 MiB riservati. Nessuna directory
+Radio4G era presente al primo livello. p10 contiene 26 directory Camera,
+104 file e 33.061.392 byte; ogni file ha SHA-256 nel manifesto
+`camera-p10.sha256` (SHA-256 del manifesto
+`ede183a5bae9b700503c63fcabb7e2562099e95da69506e543727988c06fd09a`).
+I nove file U27 di preferenze, Wi-Fi e due slot bond restano su p10; non
+risulta un archivio Microfono persistente. `df` p10: 75.512 KiB disponibili.
+Il trio `/boot/u27-2f85d138ea52` e l'app corrente corrispondono agli hash
+in `boot-app-p10.sha256`; link app corrente
+`releases/2a00a4b497af04ae8384269af538f8175251077832dfe6386a54f20ccae7f6a7`.
+Questa lettura non prova assenza di errori futuri sotto scrittura.
+
+La candidata usa `/data` per p4 e `/data/radio4g/v1/` privata, con `camera/`
+e `microphone/`; `/persist` p10 mantiene boot, app, rollback, preferenze,
+Wi-Fi e bond U27. Il mount p4 e `ro,noload`; la transazione verifica di nuovo
+CID, UUID del superblock e geometria, acquisisce lock, rimonta RW, fsync/sync
+e ritorna RO. Nessun fallback di scrittura su p10 o RAM. Kernel r4, DTB
+Camera, initramfs e binari UI/Camera/Microfono richiedono un bundle coerente.
+
+Bundle candidato offline: `firmware/ui-prototype/p4-candidate-offline-v14/`,
+ID `p4-fd3aaafab6c748fc`, con `SHA256SUMS`, inventario, copia
+conservativa, staging p10 e scambio atomico del boot trio. Il packager e
+`tools/prototype-ui/package-p4.py`. Lo scambio usa `renameat2(RENAME_EXCHANGE)`
+tra `/persist/boot/u27-2f85d138ea52` e il boot nuovo in
+`/persist/bundles/ID/boot`, lasciando la versione precedente nel bundle.
+L'ambiente U-Boot non cambia. Prima di attivare occorre confermare live che
+`radio4g_path` punti a `/boot/u27-2f85d138ea52`. Lo scambio del trio
+consente il collaudo POR senza modificare U-Boot.
+
+Budget massimo iniziale 4 GiB **subordinato all'inventario**: almeno 512 MiB
+liberi non riservati restano margine, oltre a blocchi ext4 riservati e
+contenuti preesistenti. La candidata limita Camera a 256 MiB/128 foto e
+Microfono a 256 MiB/64 WAV. Il resto non e assegnato automaticamente.
+
+Offline: build ARM statica dei tre programmi, test galleria/servizio Camera,
+Microfono e stato U27, verifica SHA-256 del bundle, sintassi degli script,
+API Camera/Microfono via ARM-QEMU e prova di `renameat2` su due directory.
+Un ext4 temporaneo su WSL ha accettato `ro,noload` -> remount RW -> sync ->
+remount RO. La prima esecuzione del test servizio Camera ha rivelato che
+il fixture serializzava ancora 32 record; corretto a 128, il test passa.
+Identita errata, volume assente/RO, ENOSPC, I/O, interruzione durante
+transazione e arresto con storage attivo restano da discriminare sulla
+radio senza togliere alimentazione durante scritture.
+
+Sequenza eseguita dopo autorizzazione esplicita: conferma di
+`radio4g_path` in U-Boot senza modificarlo, boot RAM e una cattura COM8,
+mount p10 e p4 RO, controllo identita/clean/manifesto, migrazione con
+confronto di 104 hash e metadati, staging e attivazione. Un errore interrompeva la sequenza:
+nessuna rimozione degli originali o delle directory preesistenti. Il boot
+precedente resta nello slot scambiato e il rollback usa
+`rollback-p10.sh` dopo l'eventuale esportazione verificata dei nuovi scatti.
+
+L'utente ha autorizzato le scritture p4/p10 dopo il preflight live e scelto
+di conservare i 26 scatti su p10, copiandoli localmente su p4 per la
+candidata. La lunga esportazione seriale non e richiesta. Gli hash letti su
+p10 coincidono con copie locali: kernel e initramfs in
+`firmware/ui-prototype/evidence-u27/bundle-r10/system/`, DTB in
+`firmware/ram-test-6.18/artifacts-dab-r9/system/`, app in
+`firmware/ui-prototype/evidence-dab-r9-persistent/`. Prima del rollback
+`export-p4-camera.sh` crea in RAM archivio e manifesti SHA-256 dell'intera
+galleria; `capture-backup` li trasferisce e verifica sul PC. Solo dopo
+l'esportazione verificata si abilita `rollback-p10.sh`: la vecchia app legge
+p10, mentre la galleria p4 rimane intatta.
+
+Una successiva esportazione seriale Camera e stata interrotta su richiesta
+dell'utente perche le foto non sono prioritarie: le catture incomplete
+`p4-storage-backup-live/` e `p4-storage-backup-live-2/` **non sono backup**.
+Nell'ultima osservazione di quella sessione p10 era montata `ro,noload`
+in `/run/radio4g-p10-inspect`; COM8 e stata chiusa senza conferma live dello
+smontaggio. Il nuovo POR ha confermato che il mount e il processo di
+esportazione erano assenti, poi `tainted=0`.
+Gli originali su p10 non sono stati rimossi.
+La rinuncia alla copia esterna non era stata assunta come autorizzazione a
+scrivere p4. Nel nuovo POR, una sola cattura COM8 e stata aperta in
+`firmware/evidence/serial/2026-10-12-p4-live-v14/`. U-Boot ha confermato
+`radio4g_path=/boot/u27-2f85d138ea52` senza `saveenv`. La baseline RAM6b
+ha superato i tre CRC ma non espone eMMC; il suo `reboot -f` e terminato
+con `System halted`. Dopo POR, il trio p10 e stato caricato in RAM con
+`rdinit=/bin/sh` temporaneo. Nessuna eMMC montata all'avvio, nessuna
+esportazione residua, `tainted=0`. CID, geometria, UUID, ext4 `clean` e
+mount p4/p10 `ro,noload` coincidono con l'inventario precedente; p4 ha
+4.789.800 KiB disponibili, p10 75.512 KiB. I quattro hash live di boot/app
+coincidono con le copie locali e il digest dell'elenco ordinato dei 104
+hash Camera e `4c5f372d35b014b0b8afce1ef2d5f315baa7baec26a3ffd403cbdc92b5b2e84a`.
+Nessuna scrittura eMMC effettuata nel preflight. Dopo l'autorizzazione,
+`migrate-p4.sh` ha verificato 104 hash ma si e fermato sul confronto della
+dimensione allocata delle directory: 1024 byte su p10, 4096 su p4. Il
+controllo e stato corretto per ignorare solo quel campo; permessi,
+proprietari, link, orari, percorsi e hash sono risultati uguali. La copia
+temporanea e stata promossa a `/data/radio4g/v1/camera` con sync e ritorno
+RO: 26 directory/104 file su entrambe le partizioni, originali p10 intatti.
+P4 restano 4.757.236 KiB disponibili. Script corretto nei sorgenti e nel
+bundle offline; hash del solo helper aggiornato nel manifesto.
+
+I quattro artefatti candidati sono stati trasferiti via XMODEM e verificati
+SHA-256 in RAM. `stage-p10.sh` ha creato
+`/persist/bundles/p4-fd3aaafab6c748fc/` (27.888.678 byte di payload) e
+verificato gli hash dopo sync: p10 restano 48.264 KiB disponibili. Lo
+scambio atomico ha posto il nuovo trio nel percorso U-Boot invariato e il
+vecchio trio nello slot del bundle; app vecchia e dati U27 restano su p10.
+Un primo tentativo di `activate-p10.sh` non ha scritto nulla perche
+`boot-exchange` era in `/tmp` invece che nella directory sorgente prevista;
+ricollocato in RAM e verificato, il secondo tentativo ha concluso con
+`RADIO4G_P4_BOOT_ACTIVATE_SYNCED`. Dopo l'attivazione p4/p10 sono state
+smontate, ext4 `clean`, `tainted=0`, GPIO sicuri.
+
+Il POR fisico successivo ha avviato `p4-fd3aaafab6c748fc` dal percorso
+U-Boot invariato; p10 era `/persist` RO e p4 `/data` RO con `norecovery`.
+La galleria ha letto 26 miniature e l'utente ha aperto una foto a schermo
+intero anche dopo l'errore Camera. L'anteprima ha prodotto 202 frame;
+lo scatto ha acquisito 10 frame UYVY (6.144.000 byte) ma il controllo finale
+ha richiesto una riga `CSI_SENS_CONF:` assente dal log kernel. Lo script e
+uscito con errore, ha eseguito cleanup sicuro e bloccato altri bind fino
+al POR: nessuna 27a foto e stata salvata. `CSI_HREF_FIXED` risultava
+`expected=00008a02 actual=00008a02`, `tainted=0`. L'assenza del log
+non prova il valore finale del registro dopo `set_dest`.
+
+La UI ha registrato un WAV stereo di 10 s in
+`/data/radio4g/v1/microphone/` (1.920.044 byte); SHA-256 del WAV e
+`1c7e238e65737a6431443d0a9ac52e5d4655c5f216e5d362e322a7879db719a3`,
+coincidente con il sidecar. L'utente ha confermato registrazione e playback
+udibili. La persistenza dopo un altro POR, il limite di quota e gli errori
+di volume/identita restano da provare. L'utente ha riferito regressione
+positiva di FM, DAB, Web, Wi-Fi, Bluetooth e input sullo stesso boot,
+senza misure dedicate; i due bug Bluetooth gia noti restano aperti.
+Arresto finale: `radio4g-app shutdown` RC0, p4 e p10 smontate con stato
+ext4 `clean`, GPIO audio/DAB sicuri, `tainted=0`, poi `halt -f` e
+`System halted`. Cattura unica e `MANIFEST.sha256` sotto
+`firmware/evidence/serial/2026-10-12-p4-live-v14/`.
+
+Prima del collaudo live, la revisione `p4-e49c0872ee18733a` era preparata offline in
+`firmware/ui-prototype/p4-candidate-offline-v15/`: mantiene kernel/DTB,
+aggiorna initramfs e app, corregge il testo UI a 128 foto/256 MiB e rende
+esplicita la mancanza dell'audit CSI, conservando il check HREF e i 10
+frame. Rispetto a v14 cambiano nell'initramfs solo `radio4g-boot`,
+`radio4g-camera-hardware` e `radio4g-ui`; kernel, DTB e configurazione
+sono identici. Gli script di scambio/rollback v15 si aspettano come boot
+precedente proprio v14, che legge p4; il rollback v14 verso U27 continua
+a richiedere l'esportazione verificata dei nuovi scatti. Manifesto SHA-256
+verificato in quella fase; i risultati live sono riportati sotto.
+Revisione offline del 13 ottobre: `stage-p10.sh` verifica anche gli hash
+del boot v14 attivo e la root dell'app v14, richiede spazio per il payload
+piu 16 MiB, copia il catalogo DAB dalla app v14 e confronta la copia.
+Staging in directory temporanea su p10, hash prima della promozione con
+rename; un'interruzione lascia il temporaneo per ispezione, senza
+selezionarlo al boot. `activate-p10.sh` e `rollback-p10.sh` conservano
+il controllo degli hash sui due slot; i trap sui segnali escono con errore.
+Manifesto del bundle aggiornato e verificato. L'ID e gli artefatti
+kernel/initramfs/DTB/app non sono cambiati; preflight e autorizzazione
+alle scritture v15 sono stati ottenuti nel collaudo riportato sotto.
+
+Il 13 ottobre v15 e stata autorizzata e collaudata live: 14 hash host del
+bundle corretti; CID, geometria, UUID, ext4 clean, `radio4g_path`, boot e
+app v14 confermati prima della scrittura. P10 aveva 48.264 KiB disponibili
+contro 43.628 KiB richiesti dallo script. Il bundle completo in RAM ha
+superato gli SHA-256; `stage-p10.sh` RC0 ha verificato gli artefatti nel
+temporaneo e nella directory promossa, copiando il catalogo DAB v14.
+`activate-p10.sh` RC0 ha scambiato il trio: initramfs v15
+`1e281565cf79ce7e890a64536d5a353b9a7b8d3955297154fa257740535f88ca`
+nel percorso U-Boot invariato, initramfs v14
+`edfe68c3e5b0d0ad2252f3ddf71541a87ac64732c45ea1ac4213cdde8e82e8ff`
+nello slot v15; kernel e DTB identici. L'app v14 resta nel proprio bundle.
+P10 restavano 21.016 KiB dopo lo staging. Sync, smontaggio, ext4 clean,
+GPIO sicuri e `tainted=0` hanno preceduto il POR; il boot successivo ha
+selezionato app v15 `4913e52c0d180af2e2522c7038e45b4d36fe2c279d7b48be6f037f74e9c937e0`.
+
+Nello stesso boot v15 la Camera ha salvato tre nuovi record p4 (27 e 28
+scena, 29 barre), tutti con quattro file e verifica dell'archivio senza
+corrotti; l'utente ha visto la nuova foto. Un solo bind Camera nel boot,
+poi finish sicuro. Il WAV v14 e stato riaperto e ascoltato dopo POR; il
+nuovo WAV `m000002-s2-g0-f0.wav`, 1.920.044 byte, hash
+`885119654f188b06151c6b13cc784ed50ba473d87e2397f8f8ed6cdb06f57084`,
+coincide col sidecar ed e stato ascoltato. P4 restavano 4.749.708 KiB.
+Una successiva scansione dopo POR ha trovato 29 foto valide, ma apertura
+visiva dei nuovi record e riapertura del nuovo WAV dopo POR restano aperte.
+Anche quote limite, fault di volume/identita e rollback v15->v14 non sono
+stati esercitati. Durante il boot di prova il Wi-Fi SDIO ha fallito la
+recovery con warning kernel e `tainted=512`; l'arresto automatico ha
+rifiutato il cleanup Wi-Fi. UI e stata fermata, p4/p10 smontate clean,
+GPIO sicuri, poi halt. Non attribuire quel guasto ai due bug Bluetooth gia
+noti. Evidenza nella cattura unica
+`firmware/evidence/serial/2026-10-13-p4-v15-live/` con manifesto SHA-256.
 
 Evidenza: `firmware/evidence/serial/emmc-layout-inspection-live/`, transcript,
 contatori decodificati e manifesto SHA-256. Nessuna scrittura eMMC o `saveenv`
@@ -257,9 +534,13 @@ Radio1 e FM 94,2 MHz. POR successivo ancora da qualificare. Catalogo in
 perche non affidabili. Nessun ClearDB automatico. [Risultati DAB](dab-status.md).
 
 Camera C2 r16: anteprima, orientamento e galleria da POR con boot temporaneo;
-nessun nuovo scatto per quota. [Camera](camera-status.md) contiene vincoli,
-bundle, hardware e prove. [Microfoni](audio-fm-validated.md#microfono):
-voce verificata RAM r4, bias dopo FM/DAB e archivio persistente ancora aperti.
+nessun nuovo scatto per quota. P4 v14 ha mostrato galleria/anteprima, ma
+lo scatto e fallito al controllo CSI finale. V15 ha salvato tre nuovi record
+p4 e la scansione dopo POR li ha trovati validi. [Camera](camera-status.md)
+contiene vincoli, bundle, hardware e prove. [Microfoni](audio-fm-validated.md#microfono):
+voce verificata RAM r4, WAV v14 riaperto dopo POR e nuovo WAV v15
+salvato/riprodotto; riapertura del nuovo WAV dopo POR e bias dopo FM/DAB
+restano aperti.
 
 ## Interazione e stile approvati
 

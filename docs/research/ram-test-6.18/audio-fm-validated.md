@@ -117,6 +117,15 @@ Il contatto RN_CB termina su `JACK_SENSE_OLD`, non su `JACKSNS`; il jack detect 
 
 ### Microfono
 
+Sulla nuova radio (CID `150100384753443452137d1358903400`) l'utente ha
+tentato la registrazione dalla UI persistente v15, ma ha ricevuto l'errore
+di identita/archivio p4 e non e stato creato un WAV. Il programma
+`radio4g-microphone` nell'initramfs installato contiene ancora l'UUID p4
+binario della radio precedente. Preparare la correzione insieme a Camera/UI,
+poi provare registrazione, sidecar SHA-256, ascolto e riapertura dopo POR.
+Le registrazioni v14/v15 descritte sotto sono della radio precedente;
+[identita e piano](prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
+
 J18/EXTMIC, J19/MIC2 e duale sono verificati per voce, registrazione e
 playback dalla UI RAM r4. L'utente riconosce la voce e distingue singolo/duale;
 lati fisici delle capsule non ancora associati. Nessun bundle microfono
@@ -173,6 +182,25 @@ Il percorso `/persist/radio4g-data/microphone-v1` esiste nel codice ma non
 e collaudato. Camera/scansione FM/microfono mutuamente esclusivi; nessun
 autoplay. Playback con offset medio rimosso, guadagno 1 e raw massimo 16;
 originale invariato. Amplificatore spento durante cattura.
+
+La candidata p4 offline sposta l'archivio a `/data/radio4g/v1/microphone/`,
+con tetto di 256 MiB e 64 WAV, transazione separata da U27/p10 e rifiuto se
+il volume non e identificato e montato. I WAV r4 provati erano temporanei
+RAM: l'inventario p10 in sola lettura non ha trovato un archivio Microfono
+persistente. Sul bundle p4 v14 la UI ha salvato un WAV stereo di 10 s
+(1.920.044 byte) in `/data/radio4g/v1/microphone/`, con SHA-256
+`1c7e238e65737a6431443d0a9ac52e5d4655c5f216e5d362e322a7879db719a3`
+coincidente con il sidecar; l'utente ha confermato registrazione e playback
+udibili. Il file era ancora presente prima dell'arresto sicuro, ma la
+riapertura dopo POR, i limiti di quota e i fault di volume/identita non
+sono stati provati. Non estendere il risultato ai due bug Bluetooth noti.
+
+Con v15, il WAV v14 e stato riaperto e ascoltato dopo POR. Un nuovo WAV
+stereo di 10 s, `m000002-s2-g0-f0.wav`, 1.920.044 byte, SHA-256
+`885119654f188b06151c6b13cc784ed50ba473d87e2397f8f8ed6cdb06f57084`
+coincidente col sidecar, e stato registrato e ascoltato; l'utente ha
+confermato entrambi. Cleanup Microfono sicuro. Riapertura del nuovo WAV
+dopo POR, quote limite e fault di volume/identita restano aperti.
 
 #### Prove e limite di cleanup
 

@@ -15,6 +15,8 @@
 #define DATA_DIR "/persist/radio4g-data/v1"
 static int commit_lock=-1;
 static pthread_mutex_t commit_mutex=PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t media_mutex=PTHREAD_MUTEX_INITIALIZER;
+static int media_lock=-1;
 static bool file_equals(const char *path,const char *expected)
 {
     char value[128]; FILE *f=fopen(path,"r");
@@ -208,5 +210,53 @@ bool radio_persist_end(void)
     bool good=mount(NULL,"/persist",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0;
     if(commit_lock>=0) { flock(commit_lock,LOCK_UN); close(commit_lock); commit_lock=-1; }
     pthread_mutex_unlock(&commit_mutex);
+    return good;
+}
+static bool media_identity(bool readonly)
+{
+    if(!file_equals("/sys/class/block/mmcblk2/device/cid","150100384753443452137c5b58e83400") ||
+       !file_equals("/sys/class/block/mmcblk2p4/start","3997696") ||
+       !file_equals("/sys/class/block/mmcblk2p4/size","10883072")) return false;
+    static const unsigned char uuid[16]={0x20,0x50,0x95,0x7e,0xf7,0x03,0x45,0x05,
+        0x9f,0x4c,0x41,0x04,0x7b,0xf8,0xf2,0xc6};
+    unsigned char observed[16],state[2]; int block=open("/dev/mmcblk2p4",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    bool same=block>=0 && pread(block,observed,sizeof(observed),1024+104)==(ssize_t)sizeof(observed) &&
+        !memcmp(observed,uuid,sizeof(uuid)) &&
+        (!readonly || (pread(block,state,sizeof(state),1024+58)==(ssize_t)sizeof(state) &&
+                       state[0]==1 && state[1]==0));
+    if(block>=0) close(block);
+    if(!same) return false;
+    FILE *f=fopen("/proc/mounts","r");
+    if(!f) return false;
+    char source[80],mountpoint[80],kind[20],options[160]; bool found=false;
+    while(fscanf(f,"%79s %79s %19s %159s %*d %*d",source,mountpoint,kind,options)==4) {
+        if(strcmp(mountpoint,"/data")) continue;
+        found=!strcmp(source,"/dev/mmcblk2p4") && !strcmp(kind,"ext4") &&
+            !strncmp(options,readonly?"ro,":"rw,",3) && strstr(options,"nosuid") && strstr(options,"nodev");
+        break;
+    }
+    fclose(f); return found;
+}
+bool radio_media_ready(void) { return media_identity(true); }
+bool radio_media_begin(void)
+{
+    if(pthread_mutex_lock(&media_mutex)) return false;
+    int fd=open("/run/radio4g-media.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
+    if(fd<0 || flock(fd,LOCK_EX) || !media_identity(true) ||
+       mount(NULL,"/data",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)) {
+        if(fd>=0) { flock(fd,LOCK_UN); close(fd); }
+        pthread_mutex_unlock(&media_mutex); return false;
+    }
+    media_lock=fd;
+    if(!media_identity(false)) { radio_media_end(); return false; }
+    return true;
+}
+bool radio_media_end(void)
+{
+    sync();
+    bool good=mount(NULL,"/data",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)==0 &&
+        media_identity(true);
+    if(media_lock>=0) { flock(media_lock,LOCK_UN); close(media_lock); media_lock=-1; }
+    pthread_mutex_unlock(&media_mutex);
     return good;
 }

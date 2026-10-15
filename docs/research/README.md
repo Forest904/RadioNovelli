@@ -5,6 +5,9 @@ mantenendo l'hardware originale. FM, DAB Radio1, Web radio, CD audio,
 Wi-Fi e Bluetooth A2DP Source hanno prove funzionali live. Camera VGA e
 microfoni hanno percorsi validati dedicati, con integrazione finale ancora aperta.
 Il prototipo v1 non e ancora qualificato nel suo insieme.
+Dal 15 ottobre 2026 il target e una nuova radio: autoboot Linux/UI da p10
+verificato; scatto Camera e registrazione Microfono bloccati dalla verifica
+p4. [Identita e ripresa](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
 | Documento | Contenuto |
 | --- | --- |

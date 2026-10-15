@@ -80,7 +80,7 @@ int main(int argc,char **argv)
     }
     bool persistent=argc==2 && !strcmp(argv[1],"--persistent");
     if(argc!=2 || (!persistent && strcmp(argv[1],"--ram"))) return 2;
-    const char *root=persistent?"/persist/radio4g-data/camera/v1":"/run/radio4g-camera";
+    const char *root=persistent?"/data/radio4g/v1/camera":"/run/radio4g-camera";
     #ifdef CAMERA_TESTING
     if(getenv("CAM_TEST_ROOT")) root=getenv("CAM_TEST_ROOT");
 #endif
@@ -174,11 +174,21 @@ int main(int argc,char **argv)
                 } else if(job==CAM_CAPTURE && ok && !final_pending) {
                     s.safe=1; message(&s,CAM_SAVE,"Salvataggio e verifica foto"); job=CAM_SAVE;
                     child=fork();
-                    if(child==0) _exit(cam_gallery_save(root,cam_state_path(),next,pattern,persistent)?0:1);
+                    if(child==0) {
+                        if(cam_gallery_save(root,cam_state_path(),next,pattern,persistent)) _exit(0);
+                        _exit(errno==ENOSPC?2:errno==ENODEV?3:1);
+                    }
                     if(child<0) { child=0; ok=false; failed=true; final_pending=true; s.error=1; }
                 } else if(job==CAM_SAVE) {
                     if(ok) { s.completed=s.request; s.selected=next++; message(&s,CAM_READY,"Foto salvata e verificata"); }
-                    else { failed=true; final_pending=true; s.error=1; message(&s,CAM_ERROR,"Salvataggio fallito; archivio da verificare"); }
+                    else {
+                        failed=true; final_pending=true; s.error=1;
+                        message(&s,CAM_ERROR,WIFEXITED(status) && WEXITSTATUS(status)==2?
+                            "Spazio insufficiente o quota Camera raggiunta su p4":
+                            WIFEXITED(status) && WEXITSTATUS(status)==3?
+                            "Archivio p4 assente, errato o non scrivibile":
+                            "Salvataggio fallito; archivio da verificare");
+                    }
                     cam_gallery_scan(root,&s);
                 } else if(job==CAM_DELETE) {
                     if(ok) message(&s,after_delete,"Foto eliminata");

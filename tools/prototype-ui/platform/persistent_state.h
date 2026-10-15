@@ -27,4 +27,8 @@ bool radio_wifi_secret_remove(radio_wifi_secret_t *value,const char *hex);
 /* Production commits are limited to the identified p10 and return it to ro. */
 bool radio_persist_begin(void);
 bool radio_persist_end(void);
+/* p4 media transactions; independent of U27 preferences/bonds on p10. */
+bool radio_media_begin(void);
+bool radio_media_end(void);
+bool radio_media_ready(void);
 #endif

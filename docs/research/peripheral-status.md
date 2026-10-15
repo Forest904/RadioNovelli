@@ -5,6 +5,15 @@ Risultati delle prove gia svolte, non una nuova verifica della radio.
 in un bundle non promuovono una funzione. I dettagli tecnici e le catture
 sono nei documenti di modulo collegati sotto.
 
+**Unita corrente dal 15 ottobre 2026:** CID eMMC
+`150100384753443452137d1358903400`. Linux 6.18/v15 e Home avviano
+automaticamente da p10; l'utente ha confermato il display. Anteprima Camera
+funziona, ma scatto e registrazione Microfono sono bloccati dalla verifica
+dell'archivio p4: nessun nuovo file osservato. I risultati v14/v15 di foto
+e WAV nelle tabelle seguenti appartengono alla radio precedente. Identita,
+stato e prossimo test della nuova unita sono in
+[sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
+
 ## Sistema, display e controlli
 
 | Periferica | Risultato live | Limite residuo |
@@ -34,7 +43,7 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack detect non qualificabile sul cablaggio attuale |
-| Microfoni | J18/EXTMIC, J19/MIC2 e duale: voce registrata/riprodotta nella UI RAM r4; export CLI con hash concordi | Lati fisici ignoti; bias rimasto On dopo FM/DAB, corretto manualmente; archivio UI RAM, niente installazione persistente; camera/Web non riprovati |
+| Microfoni | J18/EXTMIC, J19/MIC2 e duale nella UI RAM r4; v15 p4: WAV precedente riaperto dopo POR, nuovo WAV con sidecar SHA-256 e playback confermato | Lati fisici ignoti; bias dopo FM/DAB da ricontrollare; nuovo WAV non riaperto dopo POR, quote limite e fault volume/identita aperti |
 | FM U10-U12 | Sintonia, Search nei due versi U11, catalogo ordinato, volume/mute/Stop e POR U12 | Filtro qualita non qualificato; Search non riesercitata dopo U11 |
 | RDS | Baseline same-tune 87,6 MHz; fallback UI U12 alla frequenza senza nomi inventati | Nessun nome positivo UI nelle 46 misure U12; seconda stazione e freschezza buffer aperte |
 | DAB | Controllo, ricezione fresca 3 e poi 57 servizi; Radio1 udibile dalla UI RAM/persistente, volume/mute/Stop | 57 nomi non sono 57 ascolti; EMMEDAB senza audio riconoscibile, frequenze inattendibili; POR dopo installazione aperto |
@@ -65,7 +74,8 @@ release corrente; build e routing FM/DAB->BT della segnalazione da identificare.
 | microSD J7 | USB2244 0424:2240 su hub U13 porta 4, `/dev/sdN`; exFAT RO, doppio hash/export e cleanup | Non prova indice/player UI; mai confondere con eMMC |
 | Indice/WAV/MP3 U18-U20 | Nessun gate live chiuso; implementazione PC/ARM-QEMU e codice incluso nelle app successive | Prima enumerare reader nel persistente, poi mount RO, indice, ascolto WAV/MP3, controlli e rimozione |
 | Lettore J8 | Initio 13fd:1140, MATSHITA UJ-85JS FWR7, `/dev/sr0`; CD-DA, eject/reinserimento, WAV PC e speaker | DVD dati/video e masterizzazione non qualificati |
-| Camera OV5640 | HREF CSI corretto, scena/barre; 24 foto r8, 26 r12; r16 da POR anteprima/verso/galleria/1:1/touch e cleanup, Wi-Fi/Beats/FM | Boot bundle temporaneo; quota 32 MiB quasi piena, nessuno scatto r16; FPS/latenza, galleria avanzata, Elimina, C1 20 scatti, CD, altra luce e rollback aperti |
+| Camera OV5640 | HREF CSI corretto; v15 da POR: anteprima, tre nuovi record p4 (27/28 scena, 29 barre), hash e apertura galleria; un solo bind e finish sicuro | Audit `CSI_SENS_CONF` assente, valore finale dopo `set_dest` non attestato; scansione 29 record dopo POR, apertura visiva nuova foto ancora aperta |
+| p4 dati | Identita/ext4 clean, 26 foto originali conservate su p10 e copiate su p4; v15 attivata, 29 foto valide e due WAV p4, sidecar corretti | Nuovo WAV e nuova foto da riaprire visivamente dopo POR; quote, errori volume/identita e rollback v15->v14 non provati |
 
 Riferimenti: [Wi-Fi](ram-test-6.18/wifi-network-validated.md),
 [Bluetooth](ram-test-6.18/bluetooth-status.md), [storage/media](ram-test-6.18/storage-media-status.md),

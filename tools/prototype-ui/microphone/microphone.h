@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdatomic.h>
-#define MIC_MAX 24
+#define MIC_MAX 64
 #define MIC_RATE 48000
 #define MIC_SECONDS 10
 typedef struct { double dc, rms, ac, peak; unsigned clipped; } mic_level_t;

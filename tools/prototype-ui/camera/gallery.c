@@ -52,12 +52,12 @@ static bool sync_dir(const char *name)
 { int fd=open(name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC); bool ok=fd>=0 && !fsync(fd); if(fd>=0) close(fd); return ok; }
 static bool end_transaction(void)
 {
-    bool ok=radio_persist_end();
+    bool ok=radio_media_end();
 #ifndef CAMERA_TESTING
     FILE *f=fopen("/proc/mounts","r"); char source[80],mountpoint[80],kind[20],options[160]; bool readonly=false;
     if(f) {
         while(fscanf(f,"%79s %79s %19s %159s %*d %*d",source,mountpoint,kind,options)==4)
-            if(!strcmp(source,"/dev/mmcblk2p10") && !strcmp(mountpoint,"/persist") && !strncmp(options,"ro,",3)) readonly=true;
+            if(!strcmp(source,"/dev/mmcblk2p4") && !strcmp(mountpoint,"/data") && !strncmp(options,"ro,",3)) readonly=true;
         fclose(f);
     }
     ok=ok && readonly;
@@ -141,7 +141,10 @@ static void remove_partial(const char *dir)
 bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool pattern,bool persistent)
 {
     cam_snapshot_t s={0};
-    if(!cam_gallery_scan(root,&s) || s.count>=CAM_MAX || s.used>CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) return false;
+    if(!cam_gallery_scan(root,&s)) return false;
+    if(s.count>=CAM_MAX || s.used>CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) {
+        errno=ENOSPC; return false;
+    }
     uint8_t *raw=malloc(CAM_BYTES),*first=malloc(CAM_BYTES); uint16_t *rgb=malloc(CAM_BYTES),*thumb=malloc(CAM_THUMB_BYTES);
     char name[600],temp[512],final[512]; bool begun=false,ok=false; cam_record_t r={0};
     snprintf(name,sizeof(name),"%s/last.uyvy",capture);
@@ -156,18 +159,21 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     snprintf(name,sizeof(name),"%s/controls",capture); FILE *f=fopen(name,"r");
     if(f) { size_t n=fread(r.controls,1,sizeof(r.controls)-1,f); r.controls[n]=0; fclose(f); }
     if(persistent) {
-        if(!radio_persist_begin()) goto done;
+        if(!radio_media_begin()) { errno=ENODEV; goto done; }
         begun=true;
-        const char *volume="/persist";
+        const char *volume="/data";
 #ifdef CAMERA_TESTING
         if(getenv("CAM_TEST_VOLUME")) volume=getenv("CAM_TEST_VOLUME");
 #endif
-        struct statvfs v; if(statvfs(volume,&v) || (uint64_t)v.f_bavail*v.f_frsize<64u*1024u*1024u+CAM_BYTES*2+CAM_THUMB_BYTES) goto done;
+        struct statvfs v; if(statvfs(volume,&v)) goto done;
+        if((uint64_t)v.f_bavail*v.f_frsize<512u*1024u*1024u+CAM_BYTES*2+CAM_THUMB_BYTES) {
+            errno=ENOSPC; goto done;
+        }
 #ifdef CAMERA_TESTING
-        if(getenv("CAM_TEST_NO_SPACE")) goto done;
+        if(getenv("CAM_TEST_NO_SPACE")) { errno=ENOSPC; goto done; }
         if(!getenv("CAM_TEST_VOLUME"))
 #endif
-        if(!mkdir_private("/persist/radio4g-data/camera")) goto done;
+        if(!mkdir_private("/data/radio4g") || !mkdir_private("/data/radio4g/v1")) goto done;
     }
     if(!mkdir_private(root)) goto done;
     snprintf(temp,sizeof(temp),"%s/.%08u.tmp",root,id); snprintf(final,sizeof(final),"%s/%08u",root,id);
@@ -185,15 +191,18 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
 #ifdef CAMERA_TESTING
     if(ok && getenv("CAM_TEST_CRASH") && !strcmp(getenv("CAM_TEST_CRASH"),"after-rename")) _exit(77);
 #endif
-    if(!ok) remove_partial(temp);
-done:
-    if(begun && !end_transaction()) ok=false;
-    free(raw); free(first); free(rgb); free(thumb); return ok;
+    if(!ok) { int saved_errno=errno; remove_partial(temp); errno=saved_errno; }
+done:;
+    int failure_errno=errno;
+    if(begun && !end_transaction()) { ok=false; failure_errno=EIO; }
+    free(raw); free(first); free(rgb); free(thumb);
+    if(!ok) errno=failure_errno;
+    return ok;
 }
 bool cam_gallery_delete(const char *root,uint32_t id,bool persistent)
 {
     cam_record_t r; if(!record_read(root,id,&r)) return false;
-    if(persistent && !radio_persist_begin()) return false;
+    if(persistent && !radio_media_begin()) return false;
     char dir[512],tomb[512]; snprintf(dir,sizeof(dir),"%s/%08u",root,id); snprintf(tomb,sizeof(tomb),"%s/.%08u.deleted",root,id);
     bool ok=!rename(dir,tomb) && sync_dir(root);
     if(ok) { remove_partial(tomb); ok=access(tomb,F_OK)!=0 && sync_dir(root); }

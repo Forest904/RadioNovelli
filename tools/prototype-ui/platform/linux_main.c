@@ -355,7 +355,7 @@ int main(int argc, char **argv)
     if(probing) touch_probe_init(&probe,probe_report);
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
-        view.camera=camera_client_start();
+        if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
         if(fm_real) view.microphone=mic_start(persistent);
         if(fm_real) view.fm_rds=&real_audio.fm.rds;
         if(persistent) {

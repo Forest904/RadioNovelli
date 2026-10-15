@@ -4,7 +4,7 @@ set -eu
 root=/persist/app
 if [ -r /run/radio4g-app-root ]; then
     root=$(cat /run/radio4g-app-root)
-    case "$root" in /persist/bundles/camera-*/app) ;; *) exit 1;; esac
+    case "$root" in /persist/bundles/camera-*/app|/persist/bundles/p4-*/app) ;; *) exit 1;; esac
 fi
 lock=/run/radio4g-ui.lock
 safe() {
@@ -24,8 +24,13 @@ start)
     verify "$root/current"
     if [ -x /usr/bin/radio4g-camera-service ]; then
         [ "$("$root/current/radio4g-ui" --camera-api)" = radio4g-camera-v1 ]
-        radio4g-camera-service start --persistent
-        export RADIO_CAMERA_C2=1
+        if mount | grep -q '^/dev/mmcblk2p4 on /data type ext4 (ro,' &&
+           [ -d /data/radio4g/v1/camera ] && radio4g-camera-service start --persistent; then
+            export RADIO_CAMERA_C2=1
+        else
+            export RADIO_CAMERA_UNAVAILABLE=1
+            echo 'RADIO4G_CAMERA_STORAGE unavailable: p4 media not ready' >/dev/console 2>/dev/null || :
+        fi
     fi
     [ ! -e "$lock" ] || { echo 'UI lock exists; inspect cleanup'; exit 1; }
     touchdev=
@@ -140,6 +145,13 @@ shutdown)
     safe
     if [ -x /usr/bin/radio4g-camera-service ]; then radio4g-camera-service finish; fi
     mount | grep -q ' /persist type ext4 (ro,'
+    if mount | grep -q ' /data type ext4 '; then
+        mount | grep -q ' /data type ext4 (ro,' || { echo 'p4 still writable; halt refused'; exit 1; }
+        sync
+        umount /data
+        ! mount | grep -q ' /data '
+        echo 'RADIO4G_MEDIA_P4_UNMOUNTED' >/dev/console 2>/dev/null || :
+    fi
     mount | grep ' /persist ' >/dev/console 2>/dev/null || :
     sync
     echo 'U24_SYNC_COMPLETE' >/dev/console 2>/dev/null || :

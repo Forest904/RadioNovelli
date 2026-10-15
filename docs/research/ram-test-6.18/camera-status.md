@@ -2,6 +2,19 @@
 
 ## Percorso verificato
 
+Sulla **nuova radio in uso** (CID
+`150100384753443452137d1358903400`) la v15 installata su p10 avvia la
+Home e produce anteprima OV5640. Lo scatto acquisisce i frame ma il
+salvataggio termina con `CAM_CHILD job=2 status=768` (exit 3/`ENODEV`),
+`Archivio p4 assente, errato o non scrivibile`; nessuna foto su p4. P4 ha
+UUID `436b6660-170a-4ad0-b345-cf950b83b59f`, directory
+`/radio4g/v1/camera/` vuota e remount RW/RO manuale riuscito. Il binario
+`radio4g-camera` nell'initramfs installato contiene ancora una copia
+dell'UUID binario p4 della radio precedente. Correggerlo nel bundle
+coerente, poi provare salvataggio, hash e riapertura dopo POR. Le foto v14/v15
+descritte sotto appartengono alla radio precedente. Dettagli in
+[sistema/UI](prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
+
 J56 ospita un sensore identificato live come OV5640. Il percorso DVP/CSI0
 produce scene VGA 640x480 UYVY e barre colore corrette con **HREF invertito
 solo al CSI**. La qualifica non si estende ad autofocus, 5 MP, video o altre luci.
@@ -65,6 +78,46 @@ per sistema/update. RAW, miniatura e metadati con dimensioni/formato/hash,
 build e tempi; nessuna eliminazione automatica. Consultazione in sola lettura.
 Salvataggio/eliminazione riusano lock U27, identita p10, temporanei, fsync,
 rename, sync e ritorno `ro`; non alterano preferenze/reti/bond.
+
+La candidata p4 offline usa `/data/radio4g/v1/camera/`, quota 256 MiB e
+massimo 128 foto, lasciando almeno 512 MiB non riservati liberi sul volume.
+Il bundle v14 `p4-fd3aaafab6c748fc` e stato avviato dopo POR.
+Le 26 foto/104 file sono stati
+inventariati in lettura e hanno hash nel manifesto
+`firmware/evidence/serial/p4-storage-inventory-live/camera-p10.sha256`.
+Restano su p10 anche dopo la copia locale su p4. L'utente ha
+rinunciato all'esportazione seriale delle vecchie foto; il preflight del
+12 ottobre ha riconfermato 26 directory, 104 file e gli hash precedenti.
+La copia p10->p4 e stata autorizzata, verificata file per file e completata;
+gli originali restano su p10. La galleria p4 ha mostrato 26 miniature e una
+foto vecchia si e aperta a schermo intero, anche dopo il blocco Camera.
+L'anteprima live ha funzionato (sequenza 202), ma lo scatto v14 e fallito
+dopo aver acquisito 10 frame UYVY/6.144.000 byte: il controllo finale
+cercava `CSI_SENS_CONF:` nel log kernel, che conteneva solo
+`CSI_HREF_FIXED expected=00008a02 actual=00008a02`. Cleanup confermato
+sicuro, nessun secondo bind nel boot e nessuna 27a foto. La causa del log
+assente e da confermare; il valore CSI finale dopo `set_dest` non e provato.
+La v15 `p4-e49c0872ee18733a` e stata preparata offline e poi provata live: se l'audit CSI
+e disponibile lo verifica, altrimenti registra esplicitamente l'assenza
+e conserva check HREF, impostazione UYVY e controllo dei 10 frame. Corregge il testo UI
+rimasto a 32 foto/32 MiB in 128 foto/256 MiB. Il risultato live e sotto;
+non promuovere il fix solo dai test PC.
+La quota nuova non si applica al bundle r16 gia provato. Un rollback del vecchio
+bundle non legge i nuovi scatti p4: esportarli prima di commutare.
+
+Live v15: dopo staging/attivazione autorizzati e POR, un solo bind ha
+prodotto anteprima e tre nuovi record p4: 27 e 28 scena, 29 barre.
+Ogni record ha RAW, primo frame, miniatura e metadati; la scansione riporta
+29 validi, zero corrotti. L'utente ha visto una nuova foto in galleria.
+Per il record 27 il RAW e `58961cd80d2e5ed485081707ffb86040f0e110c9bebc249263211809886ea018`
+e il primo frame e `20138fb10b51f0e7510efae1a63cf25d9d5a791f6991ffda1765a65a97e6fa1e`;
+entrambi coincidono con i campi del record. `CSI_HREF_FIXED` e passato;
+`CSI_SENS_CONF` manca ancora, e il record annota
+`csi_sens_conf_audit=unavailable; href_readback=00008a02`. Il valore CSI
+dopo `set_dest` resta non attestato. Finish sicuro, nessun secondo bind.
+La scansione successiva dopo POR ha trovato 29 record validi; la riapertura
+visiva di una nuova foto dopo POR resta da fare. Cattura e manifesto in
+`firmware/evidence/serial/2026-10-13-p4-v15-live/`.
 
 ## Bundle e prove conservate
 

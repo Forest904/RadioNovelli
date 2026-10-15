@@ -14,16 +14,26 @@ La baseline RAM Linux 6.18 per antenna FM, Keystone T4B, MAX98089, amplificatore
 
 ## Base persistente e priorita
 
-U26/U28a sono completate: Linux 6.18/UI si avviano da eMMC p10,
+Sulla radio precedente U26/U28a sono completate: Linux 6.18/UI si avviano da eMMC p10,
 con app aggiornabile via seriale e rollback; U27 e collaudata per v1.
 Non riproporre l'installazione iniziale come prossimo lavoro. Seguire
 `docs/research/prototype-roadmap.md` e i limiti del modulo interessato.
 Identita p10, layout e recupero sono in
 `docs/research/ram-test-6.18/prototype_ui.md`.
 
+Dal 15 ottobre 2026 il target e una nuova radio, CID eMMC
+`150100384753443452137d1358903400`: Linux v15/Home avviano in autoboot
+da p10, ma scatto Camera e registrazione Microfono sono bloccati dalla
+verifica d'identita p4. L'initramfs installato conserva l'UUID binario p4
+della radio precedente in UI, Camera e Microfono. Preparare e verificare il
+fix coerente offline prima della prossima connessione; dettagli e stato
+sicuro in `docs/research/ram-test-6.18/prototype_ui.md`. I collaudi U27 e
+v15 di foto/WAV appartengono alla radio precedente, salvo indicazione
+esplicita. Sulla nuova unita p6 non contiene il rescue Linux precedente.
+
 Le autorizzazioni della fase persistente riguardano solo la partizione app
 identificata e modifiche mirate all'ambiente U-Boot, con configurazione
-precedente registrata. Conservare bootloader, p6 rescue e altre aree;
+precedente registrata. Conservare bootloader, p6 e altre aree;
 nessun ridimensionamento o cancellazione estesa impliciti. Le procedure
 RAM congelate restano senza mount/scritture eMMC; il sistema persistente
 richiede transazioni, sync e arresto sicuro. Non promuovere nuove funzioni
