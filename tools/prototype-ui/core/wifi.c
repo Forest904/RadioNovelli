@@ -44,15 +44,21 @@ void wifi_parse_scan(char *text,wifi_state_t *state)
         }
         if(!valid || strlen(fields[0])!=17) continue;
         wifi_network_t n={0};
-        if(!wifi_decode_ssid(fields[4],&n)) continue;
+        bool named=wifi_decode_ssid(fields[4],&n);
+        if(!named) {
+            memset(&n,0,sizeof(n));
+            snprintf(n.ssid,sizeof(n.ssid),"%s",fields[4][0]?"Nome rete non leggibile":"Rete nascosta");
+        }
+        snprintf(n.bssid,sizeof(n.bssid),"%s",fields[0]);
         char *end; long signal=strtol(fields[2],&end,10);
         if(*end || signal>0 || signal< -150) continue;
         n.signal=(int)signal;
-        n.supported=strstr(fields[3],"[WPA2-PSK-CCMP]")!=NULL ||
-                    strstr(fields[3],"[WPA2-PSK+SAE-CCMP]")!=NULL;
+        n.supported=named && (strstr(fields[3],"[WPA2-PSK-CCMP]")!=NULL ||
+                    strstr(fields[3],"[WPA2-PSK+SAE-CCMP]")!=NULL);
         unsigned i;
         for(i=0;i<state->count;++i)
-            if(!strcmp(n.hex,state->networks[i].hex) && n.supported==state->networks[i].supported) break;
+            if(!strcmp(n.hex,state->networks[i].hex) && n.supported==state->networks[i].supported &&
+               (named || !strcmp(n.bssid,state->networks[i].bssid))) break;
         if(i<state->count) { if(n.signal>state->networks[i].signal) state->networks[i]=n; }
         else if(state->count<WIFI_MAX_NETWORKS) state->networks[state->count++]=n;
     }

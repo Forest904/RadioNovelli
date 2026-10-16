@@ -3,6 +3,7 @@
 #include "platform/persistent_state.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -110,8 +111,15 @@ static bool owner(linux_bluetooth_t *l,const char *name,char *out,size_t size,at
     if(r) dbus_message_unref(r);
     return ok;
 }
+static bool readable_name(const char *value,const char *address)
+{
+    char normalized[96]; snprintf(normalized,sizeof(normalized),"%s",value);
+    for(char *p=normalized;*p;p++) if(*p=='-') *p=':';
+    return value[strspn(value," \t\r\n")] && strcasecmp(normalized,address);
+}
 static void properties(DBusMessageIter *array,bt_device_t *d,bool *powered,bool *discovering)
 {
+    char alias[96]="",name[96]="";
     DBusMessageIter entries; dbus_message_iter_recurse(array,&entries);
     while(dbus_message_iter_get_arg_type(&entries)==DBUS_TYPE_DICT_ENTRY) {
         DBusMessageIter entry,v; const char *key;
@@ -128,7 +136,8 @@ static void properties(DBusMessageIter *array,bt_device_t *d,bool *powered,bool 
         } else if(type==DBUS_TYPE_STRING) {
             const char *s; dbus_message_iter_get_basic(&v,&s);
             if(!strcmp(key,"Address")) snprintf(d->address,sizeof(d->address),"%s",s);
-            if(!strcmp(key,"Alias") || (!strcmp(key,"Name") && !d->name[0])) snprintf(d->name,sizeof(d->name),"%s",s);
+            if(!strcmp(key,"Alias")) snprintf(alias,sizeof(alias),"%s",s);
+            if(!strcmp(key,"Name")) snprintf(name,sizeof(name),"%s",s);
         } else if(type==DBUS_TYPE_ARRAY && !strcmp(key,"UUIDs")) {
             DBusMessageIter uuids; dbus_message_iter_recurse(&v,&uuids);
             while(dbus_message_iter_get_arg_type(&uuids)==DBUS_TYPE_STRING) {
@@ -139,6 +148,9 @@ static void properties(DBusMessageIter *array,bt_device_t *d,bool *powered,bool 
         }
         dbus_message_iter_next(&entries);
     }
+    /* Resolve only after Address, Name and Alias have all been read. */
+    const char *chosen=readable_name(alias,d->address)?alias:readable_name(name,d->address)?name:"";
+    snprintf(d->name,sizeof(d->name),"%s",chosen);
 }
 static bool snapshot(void *context,bt_state_t *s,atomic_bool *cancel)
 {

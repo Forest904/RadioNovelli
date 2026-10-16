@@ -31,10 +31,15 @@ int main(void)
         "00:11:22:33:44:59\t2412\t-30\t[WPA2-PSK-CCMP][ESS]\t\n"
         "00:11:22:33:44:60\t2412\t-50\t[WPA2-PSK+SAE-CCMP][ESS]\tMixed\n";
     wifi_state_t state={0}; wifi_parse_scan(results,&state);
-    assert(state.count==4);
+    assert(state.count==5);
+    assert(!strcmp(state.networks[2].ssid,"Rete nascosta"));
+    assert(!state.networks[2].supported && !state.networks[2].hex[0]);
     assert(!state.networks[0].supported && !state.networks[1].supported);
-    assert(!strcmp(state.networks[2].ssid,"One") && state.networks[2].signal==-42);
-    assert(state.networks[2].supported && state.networks[3].supported);
+    assert(!strcmp(state.networks[3].ssid,"One") && state.networks[3].signal==-42);
+    assert(state.networks[3].supported && state.networks[4].supported);
+    assert(wifi_decode_ssid("Caff\\xc3\\xa8",&n));
+    assert(!strcmp(n.hex,"43616666c3a8"));
+    assert(wifi_decode_ssid("A",&n) && !strcmp(n.hex,"41"));
     puts("Wi-Fi parser/security contract passed");
     return 0;
 }

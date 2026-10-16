@@ -206,3 +206,15 @@ limiti locali delle cuffie vanno verificati. Riferimento semantica backend:
 [BlueALSA volume control](https://github.com/arkq/bluez-alsa/blob/master/doc/bluealsad.8.rst).
 Prova live: Web/CD su Beats, manopola nei due versi, zero/mute, Stop e
 riconnessione senza salto di volume. FM/DAB->BT resta un gate PCM distinto.
+
+## Candidata r6: nomi dei dispositivi
+
+Solo offline: alias leggibile prioritario; se e il MAC, usare `Name` senza
+dipendere dall'ordine D-Bus. Nome assente: `Dispositivo senza nome` con MAC
+separato. Polling della discovery conserva gli aggiornamenti tardivi; nessuna
+connessione/pairing aggiunta per cercare nomi. Test con D-Bus privato per
+alias-MAC, nome tardivo e alias personalizzato; non dimostrano i nomi degli
+apparecchi reali. Prima prova: secondo dispositivo con nome noto in modalita
+rilevabile, confronto proprieta/UI e regressione Beats. Un dispositivo che
+non trasmette il nome resta anonimo. Bundle e gate nel
+[documento UI](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).

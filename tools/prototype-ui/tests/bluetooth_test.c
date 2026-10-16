@@ -61,7 +61,7 @@ int main(void)
     connection.devices[0].connected=false;
     assert(!strcmp(bt_connection_status(&connection),"Non connesso"));
     bt_state_t s={0}; bt_device_t d={0}; snprintf(d.path,128,"/one"); snprintf(d.address,18,"01:02:03:04:05:06");
-    bt_upsert(&s,&d); assert(s.count==1 && !strcmp(s.devices[0].name,d.address));
+    bt_upsert(&s,&d); assert(s.count==1 && !strcmp(s.devices[0].name,"Dispositivo senza nome"));
     snprintf(d.name,96,"Cuffie"); bt_upsert(&s,&d); assert(s.count==1 && !strcmp(s.devices[0].name,"Cuffie"));
     snprintf(d.path,128,"/renamed"); bt_upsert(&s,&d); assert(s.count==1);
     memset(d.name,'a',94); d.name[94]=(char)0xc3; d.name[95]=0;

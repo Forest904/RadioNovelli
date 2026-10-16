@@ -40,9 +40,14 @@ class Objects(dbus.service.Object):
         }
         if not m.removed:
             # Missing name and UUIDs before SDP are intentional.
-            props = {'Address': '01:02:03:04:05:06', 'Paired': dbus.Boolean(m.paired),
+            props = {'Alias': '01-02-03-04-05-06', 'Address': '01:02:03:04:05:06', 'Paired': dbus.Boolean(m.paired),
                      'Connected': dbus.Boolean(m.connected), 'ServicesResolved': dbus.Boolean(m.resolved)}
+            if m.discovering:
+                props['Name'] = 'Cuffie studio'
+                props['Alias'] = '01-02-03-04-05-06'
             if m.resolved:
+                props['Alias'] = 'Alias personale'
+                props['Name'] = 'Cuffie studio'
                 props['UUIDs'] = dbus.Array([SINK], signature='s')
             # Keep chosen device first for the probe's deliberate assertions.
             result = {DEV: {'org.bluez.Device1': props}, **result}

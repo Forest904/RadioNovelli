@@ -83,3 +83,15 @@ prove indotte sulla radio. La qualifica Linux RAM sopra resta distinta.
 - `firmware/evidence/serial/2026-09-18T16-29-00-wifi-cleanup-check/`
 - regressione ram10 in `firmware/evidence/serial/2026-09-22T-module3-ram10-resume/`
 - strumenti in `tools/ram-test-6.18/wifi-network/`
+
+## Candidata r6: leggibilita e ora automatica
+
+Solo offline: SSID salvati UTF-8 ripristinati senza filtro ASCII; reti nascoste
+oppure non decodificabili hanno etichetta esplicita e BSSID distinto, senza
+connessione implicita. Nessun nome dedotto dal MAC. Il parser precedente
+mostrava gia SSID: la segnalazione di alcune reti mostrate come MAC richiede
+confronto live scan/UI, non e una causa dimostrata dal codice.
+Con IP disponibile viene tentato NTP asincrono anche dalla Home; link e DNS
+non sono prova di Internet. Retry e gate nel [documento UI](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+Prima prova: rete dal nome noto/accentato, rete nascosta, reconnect dopo POR,
+ora automatica e perdita/ripristino Internet. Nessuna nuova qualifica live.

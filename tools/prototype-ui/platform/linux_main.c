@@ -412,6 +412,7 @@ int main(int argc, char **argv)
     uint32_t cd_refresh_at=0;
     uint32_t time_refresh_at=0;
     int last_network_state=0;
+    time_auto_t auto_time={0};
     unsigned loop_count=0;
     uint32_t preferences_changed_at=0;
     radio_preferences_t pending_preferences=committed_preferences;
@@ -420,7 +421,16 @@ int main(int argc, char **argv)
         if(!probing && tick()-time_refresh_at>=1000) {
             time_refresh_at=tick();
             int network_state=time_network_state();
+            struct timespec monotonic; clock_gettime(CLOCK_MONOTONIC,&monotonic);
+            bool uplink=controls.power==CONTROL_AWAKE && !cellular.state.busy &&
+                (cellular.state.wifi_selected?(wifi.state.connected && !wifi.state.busy):cellular.state.phase==CELL_ONLINE);
+            if(time_auto_due(&auto_time,(uint64_t)monotonic.tv_sec*1000+monotonic.tv_nsec/1000000,uplink,network_state)) {
+                bool started=time_network_start();
+                printf("UI_TIME_AUTO started=%u uplink=%s\n",started,cellular.state.wifi_selected?"wifi":"lte");
+                network_state=time_network_state();
+            }
             if(network_state==2) {
+                (void)time_auto_due(&auto_time,(uint64_t)monotonic.tv_sec*1000+monotonic.tv_nsec/1000000,uplink,2);
                 bool attested=time_manual_ready() && web_attest_network_time_current()==0;
                 time_network_finished(attested);
                 printf("UI_TIME_NETWORK result=success rtc_os_match=%u https_trusted=%u\n",attested,attested);

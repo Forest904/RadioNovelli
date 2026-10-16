@@ -13,7 +13,7 @@ int main(int argc,char **argv)
         assert(seconds()-start<2.5); io.close(io.context); return 0;
     }
     assert(io.read(io.context,&s,&cancel) && s.available && s.count==2);
-    assert(!strcmp(s.devices[0].name,"01:02:03:04:05:06"));
+    assert(!strcmp(s.devices[0].name,"Dispositivo senza nome"));
     const char *path="/org/bluez/hci0/dev_01_02_03_04_05_06";
     assert(!s.devices[0].sink && !s.devices[0].resolved);
     double start=seconds(); assert(!io.call(io.context,path,"Hang",100,&cancel)); assert(seconds()-start<0.8);
@@ -22,9 +22,11 @@ int main(int argc,char **argv)
     atomic_store(&cancel,false);
     assert(io.call(io.context,"/org/bluez/hci0","StartDiscovery",1000,&cancel));
     memset(&s,0,sizeof(s)); assert(io.read(io.context,&s,&cancel) && s.discovering);
+    assert(!strcmp(s.devices[0].name,"Cuffie studio"));
     assert(io.call(io.context,"/org/bluez/hci0","StopDiscovery",1000,&cancel));
     assert(io.call(io.context,path,"Pair",3000,&cancel));
     memset(&s,0,sizeof(s)); assert(io.read(io.context,&s,&cancel));
+    assert(!strcmp(s.devices[0].name,"Alias personale"));
     assert(s.devices[0].paired && s.devices[0].resolved && s.devices[0].sink && !s.devices[0].pcm);
     assert(io.call(io.context,path,"ConnectProfile",1000,&cancel));
     memset(&s,0,sizeof(s)); assert(io.read(io.context,&s,&cancel) && s.devices[0].pcm);

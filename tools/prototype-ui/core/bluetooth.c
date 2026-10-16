@@ -22,7 +22,7 @@ void bt_upsert(bt_state_t *s,const bt_device_t *d)
     if(i<0) for(unsigned j=0;j<s->count;j++) if(d->address[0] && !strcmp(s->devices[j].address,d->address)) { i=(int)j; break; }
     if(i<0) { if(s->count==BT_MAX_DEVICES) { s->truncated=true; return; } i=(int)s->count++; }
     s->devices[i]=*d;
-    if(!d->name[0]) snprintf(s->devices[i].name,sizeof(d->name),"%s",d->address[0]?d->address:"Dispositivo senza nome");
+    if(!d->name[0]) snprintf(s->devices[i].name,sizeof(d->name),"Dispositivo senza nome");
     for(char *p=s->devices[i].name;*p;p++) if((unsigned char)*p<32 || *p==127) *p=' ';
     /* snprintf may cut a valid D-Bus UTF-8 name within its final code point. */
     char *name=s->devices[i].name;

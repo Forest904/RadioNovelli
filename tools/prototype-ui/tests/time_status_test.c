@@ -3,6 +3,18 @@
 #include <string.h>
 int main(void)
 {
+    time_auto_t automatic={0};
+    assert(!time_auto_due(&automatic,1000,false,0));
+    assert(time_auto_due(&automatic,1000,true,0));
+    assert(!time_auto_due(&automatic,2000,true,1));
+    assert(!time_auto_due(&automatic,60000,true,-1));
+    assert(time_auto_due(&automatic,61000,true,-1));
+    assert(!time_auto_due(&automatic,180999,true,-1));
+    assert(time_auto_due(&automatic,181000,true,-1));
+    assert(!time_auto_due(&automatic,182000,true,2));
+    assert(!time_auto_due(&automatic,183000,false,0));
+    assert(!time_auto_due(&automatic,184000,true,0));
+    assert(time_auto_due(&automatic,182000+12ULL*3600*1000,true,0));
     long long epoch=0;
     assert(time_parse_utc("2026-10-07 12:34",&epoch));
     assert(epoch==1791376440LL);

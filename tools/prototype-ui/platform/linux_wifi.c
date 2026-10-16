@@ -347,14 +347,11 @@ bool linux_wifi_autoconnect(linux_wifi_t *w)
     const radio_wifi_network_t *entry=&saved.networks[saved.preferred];
     wifi_network_t network={.supported=true};
     snprintf(network.hex,sizeof(network.hex),"%s",entry->ssid_hex);
+    char encoded[129]={0};
     size_t n=strlen(entry->ssid_hex)/2;
-    for(size_t i=0;i<n;++i) {
-        unsigned byte;
-        if(sscanf(entry->ssid_hex+2*i,"%2x",&byte)!=1 || byte<32 || byte>126) {
-            wipe(&saved,sizeof(saved)); return false;
-        }
-        network.ssid[i]=(char)byte;
-    }
+    if(!n || n>32) { wipe(&saved,sizeof(saved)); return false; }
+    for(size_t i=0;i<n;++i) snprintf(encoded+4*i,5,"\\x%c%c",entry->ssid_hex[2*i],entry->ssid_hex[2*i+1]);
+    if(!wifi_decode_ssid(encoded,&network)) { wipe(&saved,sizeof(saved)); return false; }
     bool started=request(w,WIFI_CONNECT,&network,entry->password);
     wipe(&saved,sizeof(saved));
     return started;

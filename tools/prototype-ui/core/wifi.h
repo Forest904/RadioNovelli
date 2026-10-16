@@ -4,7 +4,7 @@
 #include <stddef.h>
 enum { WIFI_MAX_NETWORKS=48 };
 typedef struct {
-    char ssid[33], hex[65];
+    char ssid[33], hex[65], bssid[18];
     int signal;
     bool supported;
 } wifi_network_t;

@@ -125,7 +125,55 @@ in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
 
 ### Candidata integrata v1 per la nuova radio
 
-Preparata offline `p4-eba1163e404863c6`, in
+La candidata corrente e **`p4-466a92d53729acdc`**, directory locale
+`firmware/ui-prototype/v1-names-time-r6-ready/`, sviluppo della r5 descritta
+sotto. Non installata e non collaudata live; r5 conservata integra.
+Nell'initramfs rispetto a r5 cambiano solo `radio4g-ui` e il percorso bundle
+in `radio4g-boot`; kernel, DTB, configurazione e gli altri entry sono identici.
+Identita p4 e fix LTE/Microfono/cleanup della r5 restano inclusi.
+
+- Bluetooth: alias leggibile, altrimenti `Name`, senza dipendere dall'ordine
+  delle proprieta D-Bus. Alias uguale al MAC (anche con trattini) non oscura
+  il nome remoto. In assenza di entrambi: `Dispositivo senza nome`, con MAC
+  separato per distinguere le righe. I nomi tardivi seguono il polling gia
+  presente durante la discovery; nessun pairing/collegamento automatico
+  introdotto per ottenere un nome. Riferimento: [Device1 BlueZ](https://bluez.readthedocs.io/en/latest/device-api/).
+- Wi-Fi: ripristino delle reti salvate UTF-8 attraverso lo stesso decoder
+  della scansione, eliminando il precedente rifiuto dei byte non ASCII.
+  SSID assente/non decodificabile: `Rete nascosta`/`Nome rete non leggibile`
+  con BSSID distinto, selezione disabilitata; SSID reali e chiavi esadecimali
+  non vengono rinominati. Il parser precedente gia usava SSID, non BSSID:
+  la causa precisa delle reti segnalate con nome simile a MAC resta incerta.
+- Ora: al primo uplink Wi-Fi con IP o LTE online avvia il worker NTP esistente,
+  anche da Home. Il link consente il tentativo, non attesta Internet:
+  solo risposte NTP valide e concordi consentono aggiornamento RTC/Linux e
+  successiva attestazione HTTPS. Nessun requisito HTTPS per interrogare NTP.
+  Retry monotoni a 1, 2, 4, 8, poi 15 minuti; dopo successo rinnovo a 12 ore.
+  Nessun nuovo tentativo senza uplink o in standby, nessun worker duplicato;
+  ritorno rete rispetta il backoff. Comando manuale conservato, regolazione
+  manuale serializzata rispetto al worker. Un tentativo gia attivo puo
+  terminare dopo perdita rete/ingresso standby. SNTP resta non autenticato.
+
+Verifiche r6: build host/ARM, 51/51 CTest e 8/8 test mirati rieseguiti,
+test parser/Wi-Fi, D-Bus privato con nome
+ritardato e alias-MAC/personalizzato, scheduler offline/retry/rinnovo,
+identita dei tre binari ARM eseguita in QEMU, quattro test staging e
+manifesti r5/r6 verificati. Log locali `firmware/ui-prototype/v1-r6-*.log`,
+confronto entry in `v1-r6-comparison.json`. Nessuna prova hardware nuova.
+
+Prossimo test discriminante aggiuntivo: boot temporaneo r6, Wi-Fi salvato
+con IP e Home aperta; osservare `UI_TIME_AUTO` e `UI_TIME_NETWORK`, RTC/Linux
+concordi e Web HTTPS senza aprire Data e ora. Provare poi rete locale senza
+Internet/NTP e ripristino, retry senza raffiche; LTE resta un gate separato.
+Scansionare Bluetooth con almeno un secondo dispositivo dal nome noto,
+aspettare fine discovery e confrontare `Name`/`Alias` con UI; Beats e bond
+restano una regressione. Confrontare SSID grezzo/UI per una rete segnalata,
+una accentata e una nascosta, poi reconnect dopo POR. Nomi non trasmessi
+non sono ricostruibili dal MAC. Restano obbligatori i gate p4 e cleanup sotto.
+Per questa candidata usare `boot-temporary.txt`/`boot-rollback.txt` del
+bundle r6; il rollback resta verso la v15 installata, non verso r5.
+
+Baseline precedente r5, preparata offline `p4-eba1163e404863c6`, in
 `firmware/ui-prototype/v1-fixes-r5/`; non installata e non collaudata live.
 Sostituisce come candidata `v1-cellular-r4` (`p4-c42ae8ff13c07609`), conservata
 integra. Corregge i difetti riprodotti in `v1-review-verification/`:

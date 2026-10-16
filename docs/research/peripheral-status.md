@@ -20,12 +20,15 @@ e WAV nelle tabelle seguenti appartengono alla radio precedente. Identita,
 stato e prossimo test della nuova unita sono in
 [sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
-Candidata integrata `p4-eba1163e404863c6` (`v1-fixes-r5`) verificata offline:
+Candidata integrata `p4-466a92d53729acdc` (`v1-names-time-r6-ready`),
+continuazione offline della r5: nomi Bluetooth/Wi-Fi leggibili e NTP
+automatico su uplink Wi-Fi/LTE, con retry e rinnovo. R5 conservata.
+Include i fix gia verificati offline:
 identita p4 coerente, stato Bluetooth, bias FM/DAB e cleanup aggiornati.
 Non installata; nessun nuovo risultato live. [Verifiche e gate](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
 Include fix Microfono da temporanei residui, selezione Wi-Fi a modem spento,
 avvio PPP con ownership atomica e diagnostica volatile senza segreti.
-51/51 CTest; nessuna nuova qualifica live. La precedente r4 resta conservata.
+51/51 CTest; nessuna nuova qualifica live. Le precedenti r4/r5 restano conservate.
 
 ## Sistema, display e controlli
 

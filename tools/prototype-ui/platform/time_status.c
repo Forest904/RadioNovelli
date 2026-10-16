@@ -16,13 +16,23 @@
 #include <time.h>
 #include <unistd.h>
 
-static bool manual_valid;
-static bool manual_attested;
+static atomic_bool manual_valid;
+static atomic_bool manual_attested;
 static atomic_bool network_valid;
 static atomic_int network_state;
 static char last_error[128];
 static bool boot_rtc_checked, boot_rtc_valid;
 static unsigned selected_timezone;
+bool time_auto_due(time_auto_t *s,uint64_t now_ms,bool online,int state)
+{
+    if(state==2) { s->next_ms=now_ms+12ULL*3600*1000; s->failures=0; return false; }
+    if(!online || state==1 || now_ms<s->next_ms) return false;
+    unsigned delay=60U << (s->failures<4?s->failures:4);
+    if(delay>900) delay=900;
+    s->next_ms=now_ms+(uint64_t)delay*1000;
+    if(s->failures<4) s->failures++;
+    return true;
+}
 void time_set_timezone(unsigned zone) { if(zone<=1) selected_timezone=zone; }
 unsigned time_get_timezone(void) { return selected_timezone; }
 static const char *marker_origin(void)
@@ -174,6 +184,7 @@ static bool time_set_epoch(long long epoch,time_status_t *s)
 }
 bool time_set_manual(const char *input,time_status_t *s)
 {
+    if(time_network_state()==1 || time_network_state()==2) { time_status_read(s); return false; }
     long long epoch;
     if(!time_parse_utc(input,&epoch)) {
         snprintf(last_error,sizeof(last_error),"Data/ora UTC non valida. Usa AAAA-MM-GG HH:MM.");
@@ -183,6 +194,7 @@ bool time_set_manual(const char *input,time_status_t *s)
 }
 bool time_set_local(const char *input,time_status_t *s)
 {
+    if(time_network_state()==1 || time_network_state()==2) { time_status_read(s); return false; }
     long long epoch;
     if(!(selected_timezone?time_parse_utc(input,&epoch):time_parse_italy(input,&epoch))) {
         snprintf(last_error,sizeof(last_error),"Ora locale non valida o ambigua nel cambio d'ora.");
@@ -192,6 +204,7 @@ bool time_set_local(const char *input,time_status_t *s)
 }
 bool time_manual_ready(void)
 {
+    if(time_network_state()==1) return false;
     if(!manual_valid && !atomic_load(&network_valid)) return false;
     int fd=open("/dev/rtc0",O_RDONLY|O_CLOEXEC);
     if(fd<0) return false;
@@ -206,6 +219,7 @@ bool time_manual_ready(void)
 }
 void time_manual_attested(bool success)
 {
+    if(time_network_state()==1 || time_network_state()==2) return;
     manual_attested=success;
     snprintf(last_error,sizeof(last_error),"%s",success?"":"Attestazione fallita: rileggi RTC e ora Linux.");
 }
@@ -285,7 +299,7 @@ static void *network_worker(void *unused)
 }
 bool time_network_start(void)
 {
-    if(atomic_load(&network_state)==1) return false;
+    if(atomic_load(&network_state)==1 || atomic_load(&network_state)==2) return false;
     atomic_store(&network_state,1); last_error[0]=0;
     pthread_t worker;
     if(pthread_create(&worker,NULL,network_worker,NULL)) {

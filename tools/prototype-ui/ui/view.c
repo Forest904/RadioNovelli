@@ -735,7 +735,8 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         lv_obj_set_scroll_dir(list,LV_DIR_VER);
         lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_ON);
         for(unsigned i=0;i<w->count;++i) {
-            char row[140]; snprintf(row,sizeof(row),"%s   %d dBm   %s",w->networks[i].ssid,
+            char row[140]; snprintf(row,sizeof(row),"%s%s%s   %d dBm   %s",w->networks[i].ssid,
+                w->networks[i].hex[0]?"":"  ",w->networks[i].hex[0]?"":w->networks[i].bssid,
                 w->networks[i].signal,w->networks[i].supported?"WPA2":"Non supportata");
             lv_obj_t *b=ui_button(list,row,0,(int)i*58,952,52,false,on_action,WIFI_NET_BASE+i);
             if(w->busy || w->connected || w->fault || !w->networks[i].supported) lv_obj_add_state(b,LV_STATE_DISABLED);
