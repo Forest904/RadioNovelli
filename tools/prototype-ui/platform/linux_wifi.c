@@ -1,13 +1,16 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "platform/linux_wifi.h"
 #include "platform/persistent_state.h"
+#include "platform/wifi_profiles.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/rtc.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -137,6 +140,7 @@ static bool cleanup(linux_wifi_t *w)
     }
     wipe(w->password,sizeof(w->password));
     w->result.connected=false; w->result.address[0]=0; w->result.connected_ssid[0]=0;
+    w->result.negotiated[0]=0;
     if(!ok) w->cleanup_failed=true;
     return ok;
 }
@@ -210,18 +214,82 @@ static bool address(const char *status,char *out,size_t size)
     if(!len || len>=size || (len==7 && !strncmp(p,"0.0.0.0",7))) return false;
     memcpy(out,p,len); out[len]=0; return true;
 }
+static void negotiated(linux_wifi_t *w,const char *status)
+{
+    const char *p=strstr(status,"\nkey_mgmt=");
+    if(p) p+=10; else if(!strncmp(status,"key_mgmt=",9)) p=status+9;
+    if(!p) { w->result.negotiated[0]=0; return; }
+    size_t len=strcspn(p,"\r\n");
+    /* Status is protocol data, never copy uncontrolled control characters. */
+    if(len>40) len=40;
+    for(size_t i=0;i<len;++i) if((unsigned char)p[i]<32 || (unsigned char)p[i]>126) return;
+    snprintf(w->result.negotiated,sizeof(w->result.negotiated),"Autenticazione: %.*s",(int)len,p);
+}
+static bool credentials_files(const wifi_network_t *n)
+{
+    if(!wifi_is_enterprise(n)) return true;
+    char path[200]; struct stat st;
+    snprintf(path,sizeof(path),"/persist/radio4g-data/wifi-certificates/%s",n->certificate);
+    if(lstat(path,&st) || !S_ISDIR(st.st_mode) || st.st_uid!=geteuid() || (st.st_mode&077)) return false;
+    const char *names[]={"ca.pem","client.pem","key.pem"};
+    for(unsigned i=0;i<(n->eap==WIFI_TLS?3u:1u);++i) {
+        snprintf(path,sizeof(path),"/persist/radio4g-data/wifi-certificates/%s/%s",n->certificate,names[i]);
+        if(lstat(path,&st) || !S_ISREG(st.st_mode) || st.st_uid!=geteuid() || (st.st_mode&077) ||
+           st.st_size<=0 || st.st_size>65536) return false;
+    }
+    return true;
+}
+static bool enterprise_clock_ready(void)
+{
+    time_t now=time(NULL);
+    if(now<1767225600) return false;
+    int fd=open("/dev/rtc0",O_RDONLY|O_CLOEXEC); if(fd<0) return false;
+    struct rtc_time rtc; unsigned voltage=0;
+    bool ok=ioctl(fd,RTC_RD_TIME,&rtc)==0;
+    if(ioctl(fd,RTC_VL_READ,&voltage)==0 && voltage) ok=false;
+    close(fd); if(!ok) return false;
+    struct tm value={.tm_year=rtc.tm_year,.tm_mon=rtc.tm_mon,.tm_mday=rtc.tm_mday,
+        .tm_hour=rtc.tm_hour,.tm_min=rtc.tm_min,.tm_sec=rtc.tm_sec};
+    long long delta=(long long)now-(long long)timegm(&value);
+    return delta>=-5 && delta<=5;
+}
+static bool capability(linux_wifi_t *w,const char *kind,const char *required)
+{
+    char out[2048];
+    if(run(w,(char *const[]){"wpa_cli","-p/run/radio4g-wifi/ctrl","-iwlan0","get_capability",(char *)kind,NULL},
+        out,sizeof(out),2000,true)!=0) return false;
+    char *save=NULL;
+    for(char *p=strtok_r(out," \r\n\t",&save);p;p=strtok_r(NULL," \r\n\t",&save))
+        if(!strcmp(p,required)) return true;
+    return false;
+}
+static bool method_available(linux_wifi_t *w)
+{
+    const wifi_network_t *n=&w->network;
+    /* Preserve the qualified WPA2 path. New methods require runtime evidence. */
+    if(n->security==WIFI_WPA2 && !n->tkip) return true;
+    if(!w->supplicant && !start_supplicant(w,"ctrl_interface=/run/radio4g-wifi/ctrl\nupdate_config=0\n")) return false;
+    const char *akm=n->security==WIFI_SAE?"SAE":n->security==WIFI_TRANSITION?"WPA-PSK":
+        n->security==WIFI_OWE?"OWE":n->security==WIFI_EAP?"WPA-EAP":n->security==WIFI_EAP3?"WPA-EAP-SHA256":
+        n->security==WIFI_WPA || n->security==WIFI_WPA2?"WPA-PSK":"NONE";
+    if(!capability(w,"key_mgmt",akm)) return false;
+    if(wifi_is_enterprise(n) && !capability(w,"eap",n->eap==WIFI_TLS?"TLS":n->eap==WIFI_PEAP?"PEAP":"TTLS")) return false;
+    if(n->security==WIFI_WEP && !capability(w,"group",strlen(w->password)==5 || strlen(w->password)==10?"WEP40":"WEP104")) return false;
+    if((n->security==WIFI_WPA || n->tkip) && !capability(w,"pairwise","TKIP")) return false;
+    return true;
+}
 static void *worker(void *context)
 {
     linux_wifi_t *w=context; const char *error=NULL; char out[16384];
     if(w->action==WIFI_FORGET) {
         bool removed=false;
         if(cleanup(w)) {
-            radio_wifi_secret_t saved={0};
-            if(radio_wifi_secret_load("/persist/radio4g-data/v1",&saved) &&
-               radio_wifi_secret_remove(&saved,w->network.hex) && radio_persist_begin()) {
-                removed=radio_wifi_secret_save("/persist/radio4g-data/v1",&saved);
+            wifi_profiles_t saved={0};
+            if(wifi_profiles_load("/persist/radio4g-data/v1",&saved) && radio_persist_begin()) {
+                removed=wifi_profiles_forget("/persist/radio4g-data/v1",&saved,w->network.hex);
                 if(!radio_persist_end()) removed=false;
             }
+            wipe(&saved,sizeof(saved));
             snprintf(w->result.message,sizeof(w->result.message),"%s",removed?
                 "Disconnesso. Rete dimenticata.":"Disconnesso; salvataggio Dimentica non confermato.");
         }
@@ -230,6 +298,7 @@ static void *worker(void *context)
         if(!cli(w,"status",out,sizeof(out)) || !strstr(out,"wpa_state=COMPLETED") ||
            !address(out,w->result.address,sizeof(w->result.address)))
             error="Connessione persa. Seleziona la rete per riprovare.";
+        else negotiated(w,out);
     } else {
         if(!prepare(w)) { printf("WIFI_STAGE failed=prepare\n"); error="Wi-Fi non disponibile o gia in uso."; }
         else if(w->action==WIFI_SCAN) {
@@ -240,20 +309,25 @@ static void *worker(void *context)
             else {
                 wifi_parse_scan(out,&w->result);
                 snprintf(w->result.message,sizeof(w->result.message),w->result.count?
-                         "Seleziona una rete WPA2. %u reti trovate.":"Nessuna rete trovata. Riprova.",w->result.count);
+                         "Seleziona una rete. %u reti trovate.":"Nessuna rete trovata. Riprova.",w->result.count);
             }
         } else if(w->action==WIFI_CONNECT) {
-            char config[512];
-            if(!wifi_config(config,sizeof(config),&w->network,w->password)) error="Password WPA2: da 8 a 63 caratteri ASCII.";
+            char config[WIFI_CONFIG_SIZE];
+            if(wifi_is_enterprise(&w->network) && !enterprise_clock_ready()) error="Ora non valida: regola Data e ora prima di Enterprise.";
+            else if(!credentials_files(&w->network)) error="Certificati assenti o non validi. Importali da PC.";
+            else if(!wifi_config(config,sizeof(config),&w->network,w->password)) error="Profilo Wi-Fi incompleto o credenziali non valide.";
+            else if(!method_available(w)) error="Metodo di sicurezza non disponibile nel driver/supplicant corrente.";
             else if(!start_supplicant(w,config)) { printf("WIFI_STAGE failed=supplicant\n"); error="Avvio connessione non riuscito."; }
             wipe(config,sizeof(config));
             bool associated=false;
             if(!error) for(unsigned i=0;i<30;++i) {
                 if(!cli(w,"status",out,sizeof(out))) break;
-                if(strstr(out,"wpa_state=COMPLETED")) { associated=true; break; }
+                if(strstr(out,"wpa_state=COMPLETED")) { negotiated(w,out); associated=true; break; }
                 if(!delay(w,1000)) break;
             }
-            if(!error && !associated) { printf("WIFI_STAGE failed=association\n"); error="Connessione fallita: controlla password e presenza rete."; }
+            if(!error && !associated) { printf("WIFI_STAGE failed=association\n"); error=wifi_is_enterprise(&w->network)?
+                "Enterprise fallita: verifica identita, CA, dominio, certificati e ora.":
+                "Autenticazione fallita: verifica credenziali, AP e compatibilita Wi-Fi."; }
             if(!error && !save_resolver(w)) error="Impossibile preparare la configurazione DNS.";
             if(!error) {
                 /* Remain alive to renew leases; own and reap this exact process. */
@@ -273,17 +347,18 @@ static void *worker(void *context)
                     snprintf(w->result.message,sizeof(w->result.message),dns==0?
                         "Connesso. IP e DNS verificati.":"Connesso alla rete locale. DNS non verificato.");
                     printf("WIFI_CONNECTED ip=%s dns=%u\n",w->result.address,dns==0);
-                    if(dns==0) {
-                        radio_wifi_secret_t saved={0};
-                        (void)radio_wifi_secret_load("/persist/radio4g-data/v1",&saved);
+                    if(!atomic_load(&w->cancel)) {
+                        wifi_profiles_t saved={0};
+                        bool loaded=wifi_profiles_load("/persist/radio4g-data/v1",&saved);
                         bool committed=false;
-                        if(radio_wifi_secret_put(&saved,w->network.hex,w->password) && radio_persist_begin()) {
-                            committed=radio_wifi_secret_save("/persist/radio4g-data/v1",&saved);
+                        if(loaded && wifi_profiles_put(&saved,&w->network,w->password) && radio_persist_begin()) {
+                            committed=wifi_profiles_save("/persist/radio4g-data/v1",&saved);
                             if(!radio_persist_end()) committed=false;
                         }
                         printf("WIFI_PERSIST committed=%u\n",committed);
-                        if(!committed) snprintf(w->result.message,sizeof(w->result.message),
-                            "Connesso. IP e DNS verificati. Salvataggio rete non riuscito.");
+                        if(!committed) snprintf(w->result.message,sizeof(w->result.message),"%s",dns==0?
+                            "Connesso. IP e DNS verificati. Salvataggio rete non riuscito.":
+                            "Connesso alla rete locale. DNS non verificato. Profilo non salvato.");
                         wipe(&saved,sizeof(saved));
                     }
                 }
@@ -302,21 +377,24 @@ static void *worker(void *context)
 static bool request(void *context,wifi_action_t action,const wifi_network_t *network,const char *password)
 {
     linux_wifi_t *w=context;
-    char remembered[64]={0};
+    char remembered[WIFI_SECRET_SIZE]={0}; wifi_network_t restored={0};
     if(action==WIFI_CONNECT && network && !password) {
-        radio_wifi_secret_t saved={0};
-        if(radio_wifi_secret_load("/persist/radio4g-data/v1",&saved))
-            for(uint32_t i=0;i<saved.count;++i)
-                if(!strcmp(saved.networks[i].ssid_hex,network->hex)) {
-                    snprintf(remembered,sizeof(remembered),"%s",saved.networks[i].password);
+        wifi_profiles_t saved={0};
+        if(wifi_profiles_load("/persist/radio4g-data/v1",&saved))
+            for(unsigned i=0;i<saved.count;++i)
+                if(!strcmp(saved.entries[i].network.hex,network->hex) &&
+                    saved.entries[i].network.security==network->security && saved.entries[i].network.tkip==network->tkip) {
+                    restored=saved.entries[i].network; network=&restored;
+                    snprintf(remembered,sizeof(remembered),"%s",saved.entries[i].password);
                     password=remembered; break;
                 }
         wipe(&saved,sizeof(saved));
+        if(!password && (network->security==WIFI_OPEN || network->security==WIFI_OWE)) password="";
     }
     if(action==WIFI_FORGET && w->running) { atomic_store(&w->cancel,true); return true; }
     if(w->running || w->cleanup_failed) { wipe(remembered,sizeof(remembered)); return false; }
-    if(action==WIFI_CONNECT && (!network || !network->supported || !wifi_password_valid(password))) {
-        if(password) snprintf(w->state.message,sizeof(w->state.message),"Password WPA2: da 8 a 63 caratteri ASCII.");
+    if(action==WIFI_CONNECT && !wifi_credentials_valid(network,password)) {
+        if(password) snprintf(w->state.message,sizeof(w->state.message),"Profilo o credenziali non validi per questa sicurezza.");
         wipe(remembered,sizeof(remembered)); return false;
     }
     /* Replace a connection only after explicit Forget, avoiding stale DHCP state. */
@@ -342,17 +420,10 @@ void linux_wifi_init(linux_wifi_t *w)
 }
 bool linux_wifi_autoconnect(linux_wifi_t *w)
 {
-    radio_wifi_secret_t saved={0};
-    if(!radio_wifi_secret_load("/persist/radio4g-data/v1",&saved) || !saved.count) return false;
-    const radio_wifi_network_t *entry=&saved.networks[saved.preferred];
-    wifi_network_t network={.supported=true};
-    snprintf(network.hex,sizeof(network.hex),"%s",entry->ssid_hex);
-    char encoded[129]={0};
-    size_t n=strlen(entry->ssid_hex)/2;
-    if(!n || n>32) { wipe(&saved,sizeof(saved)); return false; }
-    for(size_t i=0;i<n;++i) snprintf(encoded+4*i,5,"\\x%c%c",entry->ssid_hex[2*i],entry->ssid_hex[2*i+1]);
-    if(!wifi_decode_ssid(encoded,&network)) { wipe(&saved,sizeof(saved)); return false; }
-    bool started=request(w,WIFI_CONNECT,&network,entry->password);
+    wifi_profiles_t saved={0};
+    if(!wifi_profiles_load("/persist/radio4g-data/v1",&saved) || !saved.count) { wipe(&saved,sizeof(saved)); return false; }
+    const wifi_profile_t *entry=&saved.entries[saved.preferred];
+    bool started=request(w,WIFI_CONNECT,&entry->network,entry->password);
     wipe(&saved,sizeof(saved));
     return started;
 }

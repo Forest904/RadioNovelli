@@ -84,8 +84,10 @@ int __wrap_posix_spawnp(pid_t *pid,const char *file,const posix_spawn_file_actio
         if(!strcmp(cmd,"ping")) reply="PONG\n";
         else if(!strcmp(cmd,"scan")) reply="OK\n";
         else if(!strcmp(cmd,"scan_results")) reply="00:11:22:33:44:55\t2412\t-45\t[WPA2-PSK-CCMP][ESS]\tTest\n";
+        else if(!strcmp(cmd,"get_capability")) reply=scenario==6?"WPA-PSK SAE OWE NONE\n":"\n";
         else if(!strcmp(cmd,"status")) reply=scenario==1?"wpa_state=SCANNING\n":
-            scenario==2?"wpa_state=COMPLETED\n":"wpa_state=COMPLETED\nip_address=192.0.2.123\n";
+            scenario==2?"wpa_state=COMPLETED\n":scenario==6?"wpa_state=COMPLETED\nkey_mgmt=SAE\nip_address=192.0.2.123\n":
+            "wpa_state=COMPLETED\nip_address=192.0.2.123\n";
     } else if(!strcmp(file,"nslookup") && scenario==3) cli_status=1;
     if(output_fd>=0 && *reply) assert(write(output_fd,reply,strlen(reply))==(ssize_t)strlen(reply));
     output_fd=-1;
@@ -149,6 +151,17 @@ int main(void)
     assert(!linux_wifi_close(&w) && w.owned && w.cleanup_failed);
     assert(!linux_wifi_close(&w) && !w.owned && down_attempts==before+2);
     clean_files(); /* retry cleaned resources, but the original fault remains visible */
+    for(scenario=5;scenario<=6;++scenario) {
+        linux_wifi_init(&w); p=linux_wifi_port(&w); network.security=WIFI_SAE;
+        assert(p.request(&w,WIFI_CONNECT,&network,"s3cret")); finish(&w);
+        if(scenario==5) assert(!w.state.connected && strstr(w.state.message,"Metodo di sicurezza non disponibile"));
+        else assert(w.state.connected && strstr(w.state.negotiated,"SAE"));
+        for(unsigned i=0;i<sizeof(w.password);++i) assert(!w.password[i]);
+        assert(linux_wifi_close(&w)); clean_files();
+    }
+    scenario=6; linux_wifi_init(&w); p=linux_wifi_port(&w); network.security=WIFI_OPEN;
+    assert(p.request(&w,WIFI_CONNECT,&network,NULL)); finish(&w); assert(w.state.connected);
+    assert(linux_wifi_close(&w)); clean_files();
     assert(rmdir(root)==0);
     puts("Wi-Fi async contract: success, auth timeout, DHCP timeout, DNS failure, external owner, cancel and cleanup passed");
 }

@@ -125,7 +125,20 @@ in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
 
 ### Candidata integrata v1 per la nuova radio
 
-La candidata corrente e **`p4-466a92d53729acdc`**, directory locale
+La candidata corrente e **r7 `p4-f18f3d3cd80c5b95`**, directory locale
+`firmware/ui-prototype/v1-wifi-r7/`. Estende r6 con WPA/WPA2/WPA3
+Personal, Open/OWE, Enterprise e WEP legacy, profili v2 e importatore
+certificati. [Contenuto, verifiche e limiti Wi-Fi](wifi-network-validated.md#candidata-r7-costruita-offline).
+52/52 CTest, build host/ARM, configurazioni supplicant e importatore ARM,
+identita/API, hash, confronto completo con r6 e pacchetto riprodotto
+byte-identico. Nessun nuovo handshake AP/RADIUS o risultato hardware.
+Camera/Microfono, kernel/DTB/firmware e librerie sono identici a r6.
+Usare `boot-temporary.txt`, `boot-rollback.txt`, `recovery-ram.txt` e
+`stage-p10.sh` di r7; rollback verso la v15 installata. R6 resta conservata.
+Prima discriminante Wi-Fi: WPA2 poi SAE-only con PMF in RAM senza mount
+eMMC; i gate p4/POR/cleanup restano necessari per il sistema persistente.
+
+Baseline precedente **r6 `p4-466a92d53729acdc`**, directory locale
 `firmware/ui-prototype/v1-names-time-r6-ready/`, sviluppo della r5 descritta
 sotto. Non installata e non collaudata live; r5 conservata integra.
 Nell'initramfs rispetto a r5 cambiano solo `radio4g-ui` e il percorso bundle

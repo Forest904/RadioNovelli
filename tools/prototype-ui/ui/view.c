@@ -11,7 +11,9 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        STOP, WAKE, EDIT_PASSWORD, FM_DOWN, FM_UP, FM_PLAY, FM_SEEK_DOWN, FM_SEEK_UP,
        FM_RESCAN,
        TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
-       WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_NET_BASE=100,
+       WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_ADD, WIFI_SECURITY,
+       WIFI_EAP_METHOD, WIFI_EDIT_SSID, WIFI_IDENTITY, WIFI_ANONYMOUS, WIFI_DOMAIN,
+       WIFI_CERTIFICATE, WIFI_SUBMIT, WIFI_EDIT_BACK, WIFI_WEP_AUTH, WIFI_WEP_INDEX, WIFI_CIPHER, WIFI_NET_BASE=100,
        WEB_ITALIA=200, WEB_ROMA, WEB_PREV, WEB_NEXT, WEB_PLAY, WEB_ROW_BASE=300,
        CD_PAUSE=WEB_ROW_BASE+WEB_PAGE_SIZE, CD_RESUME, CD_PREVIOUS,
        CD_NEXT, CD_SEEK_BACK, CD_SEEK_FORWARD, CD_REPEAT, CD_SHUFFLE,
@@ -66,12 +68,37 @@ static void password_result(void *context, const char *value)
 {
     radio_view_t *v=context;
     if(v->wifi) {
-        (void)v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,value);
+        bool ok=v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,value);
+        snprintf(v->wifi_notice,sizeof(v->wifi_notice),"%s",ok?"":"Credenziali non valide o Wi-Fi occupato. Riprova.");
+        if(ok) v->wifi_edit=false;
         v->dirty=true;
         return;
     }
     (void)value; /* U08 validates input only; no connection or credential storage. */
     v->password_tested=true;
+    v->dirty=true;
+}
+static void wifi_field_result(void *context,const char *value)
+{
+    radio_view_t *v=context; wifi_network_t *n=&v->wifi_selected;
+    char *dst=NULL; size_t cap=0;
+    switch(v->wifi_field) {
+        case WIFI_EDIT_SSID: {
+            size_t len=strlen(value); char encoded[129]={0};
+            if(len>32) { snprintf(v->wifi_notice,sizeof(v->wifi_notice),"SSID: massimo 32 byte."); break; }
+            for(size_t i=0;i<len;++i) snprintf(encoded+4*i,5,"\\x%02x",(unsigned char)value[i]);
+            if(!wifi_decode_ssid(encoded,n)) snprintf(v->wifi_notice,sizeof(v->wifi_notice),"Nome rete non valido.");
+            break;
+        }
+        case WIFI_IDENTITY: dst=n->identity; cap=sizeof(n->identity); break;
+        case WIFI_ANONYMOUS: dst=n->anonymous; cap=sizeof(n->anonymous); break;
+        case WIFI_DOMAIN: dst=n->domain; cap=sizeof(n->domain); break;
+        case WIFI_CERTIFICATE: dst=n->certificate; cap=sizeof(n->certificate); break;
+    }
+    if(dst) {
+        if(strlen(value)>=cap) snprintf(v->wifi_notice,sizeof(v->wifi_notice),"Valore troppo lungo.");
+        else snprintf(dst,cap,"%s",!strcmp(value,"-")?"":value);
+    }
     v->dirty=true;
 }
 static void time_result(void *context,const char *value)
@@ -125,9 +152,13 @@ static void on_action(lv_event_t *event)
         if(index<v->wifi->count && !v->wifi->busy && !v->wifi->connected && !v->wifi->fault &&
            v->wifi->networks[index].supported) {
             v->wifi_selected=v->wifi->networks[index];
+            v->wifi_notice[0]=0; v->wifi_manual=false;
             char title[96]; snprintf(title,sizeof(title),"Password Wi-Fi: %s",v->wifi_selected.ssid);
-            if(!v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,NULL))
-                ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
+            if(!v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,NULL)) {
+                if(wifi_is_enterprise(&v->wifi_selected) || v->wifi_selected.security==WIFI_WEP) v->wifi_edit=true;
+                else if(v->wifi_selected.security!=WIFI_OPEN && v->wifi_selected.security!=WIFI_OWE)
+                    ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
+            }
         }
     } else if(action == DETAIL_BASE+7) {
         v->page=PAGE_MICROPHONE;
@@ -256,6 +287,36 @@ static void on_action(lv_event_t *event)
             break;
         case TIME_NETWORK:
             if(v->time_network) (void)v->time_network(v->time_context,&v->time_status);
+            break;
+        case WIFI_ADD:
+            if(v->wifi && !v->wifi->busy && !v->wifi->connected && !v->wifi->fault) {
+                v->wifi_selected=(wifi_network_t){.supported=true,.hidden=true};
+                v->wifi_edit=true; v->wifi_manual=true; v->wifi_notice[0]=0;
+            }
+            break;
+        case WIFI_SECURITY:
+            v->wifi_selected.tkip=false;
+            if(v->wifi_manual) v->wifi_selected.security=(v->wifi_selected.security+1)%WIFI_UNSUPPORTED;
+            else if(wifi_is_enterprise(&v->wifi_selected))
+                v->wifi_selected.security=v->wifi_selected.security==WIFI_EAP?WIFI_EAP3:WIFI_EAP;
+            break;
+        case WIFI_EAP_METHOD: v->wifi_selected.eap=(v->wifi_selected.eap+1)%4; break;
+        case WIFI_WEP_AUTH: v->wifi_selected.wep_shared=!v->wifi_selected.wep_shared; break;
+        case WIFI_WEP_INDEX: v->wifi_selected.wep_index=(v->wifi_selected.wep_index+1)%4; break;
+        case WIFI_CIPHER: v->wifi_selected.tkip=!v->wifi_selected.tkip; break;
+        case WIFI_EDIT_SSID: case WIFI_IDENTITY: case WIFI_ANONYMOUS: case WIFI_DOMAIN: case WIFI_CERTIFICATE: {
+            v->wifi_field=(unsigned)action; v->wifi_notice[0]=0;
+            const char *title=action==WIFI_EDIT_SSID?"Nome rete nascosta (SSID)":action==WIFI_IDENTITY?"Identita Enterprise":
+                action==WIFI_ANONYMOUS?"Identita anonima (- per nessuna)":action==WIFI_DOMAIN?"Dominio del server RADIUS":"ID certificati importati da PC";
+            ui_form_open(&v->form,FORM_NAME,title,wifi_field_result,v); break;
+        }
+        case WIFI_EDIT_BACK: v->wifi_edit=false; memset(&v->wifi_selected,0,sizeof(v->wifi_selected)); break;
+        case WIFI_SUBMIT:
+            if(v->wifi_selected.security==WIFI_OPEN || v->wifi_selected.security==WIFI_OWE ||
+               (wifi_is_enterprise(&v->wifi_selected) && v->wifi_selected.eap==WIFI_TLS)) {
+                password_result(v,"");
+            } else ui_form_open(&v->form,FORM_PASSWORD,v->wifi_selected.security==WIFI_WEP?
+                "Chiave WEP: 5/13 ASCII o 10/26 hex":"Password Wi-Fi",password_result,v);
             break;
         case WIFI_SEARCH:
             if(v->wifi) (void)v->wifi_port.request(v->wifi_port.context,WIFI_SCAN,NULL,NULL);
@@ -716,10 +777,38 @@ static void settings(radio_view_t *v, lv_obj_t *body)
     }
     if(v->page==PAGE_DETAIL && v->detail==3 && v->wifi) {
         const wifi_state_t *w=v->wifi;
+        if(v->wifi_edit) {
+            wifi_network_t *n=&v->wifi_selected; char label[180];
+            ui_text(body,"Configura rete",0,0,450,&radio_font_28,UI_INK);
+            btn(body,"Indietro",752,0,224,44,false,WIFI_EDIT_BACK);
+            snprintf(label,sizeof(label),"Rete: %s",n->ssid[0]?n->ssid:"inserisci SSID");
+            btn(body,label,0,55,476,48,false,WIFI_EDIT_SSID);
+            snprintf(label,sizeof(label),"Sicurezza: %s",wifi_security_name(n->security));
+            btn(body,label,492,55,484,48,false,WIFI_SECURITY);
+            if(wifi_is_enterprise(n)) {
+                static const char *const methods[]={"PEAP / MSCHAPv2","TTLS / PAP","TTLS / MSCHAPv2","TLS / certificato"};
+                btn(body,methods[n->eap],0,110,476,48,false,WIFI_EAP_METHOD);
+                snprintf(label,sizeof(label),"Identita: %s",n->identity); btn(body,label,492,110,484,48,false,WIFI_IDENTITY);
+                snprintf(label,sizeof(label),"Anonima: %s",n->anonymous[0]?n->anonymous:"nessuna"); btn(body,label,0,165,476,48,false,WIFI_ANONYMOUS);
+                snprintf(label,sizeof(label),"Server: %s",n->domain); btn(body,label,492,165,484,48,false,WIFI_DOMAIN);
+                snprintf(label,sizeof(label),"Certificati: %s",n->certificate); btn(body,label,0,220,476,48,false,WIFI_CERTIFICATE);
+                ui_text(body,"CA e dominio obbligatori. Verifica Data e ora.",492,224,484,&radio_font_18,UI_MUTED);
+            } else if(n->security==WIFI_WEP) {
+                btn(body,n->wep_shared?"Autenticazione: Shared Key":"Autenticazione: Open System",0,110,476,48,false,WIFI_WEP_AUTH);
+                snprintf(label,sizeof(label),"Indice chiave: %u",n->wep_index+1); btn(body,label,492,110,484,48,false,WIFI_WEP_INDEX);
+                ui_text(body,"WEP e obsoleto. Usare solo per compatibilita.",0,180,976,&radio_font_18,UI_MUTED);
+            } else if(n->security==WIFI_WPA2 && v->wifi_manual) {
+                btn(body,n->tkip?"AES + TKIP (legacy)":"AES / CCMP",0,110,476,48,false,WIFI_CIPHER);
+            }
+            ui_text(body,v->wifi_notice,0,278,976,&radio_font_18,UI_INK);
+            btn(body,"Connetti",0,316,300,48,false,WIFI_SUBMIT);
+            return;
+        }
         ui_text(body,"Wi-Fi",0,0,200,&radio_font_28,UI_INK);
         char info[256]; snprintf(info,sizeof(info),"%s%s%s%s%s",w->connected_ssid,
             w->connected_ssid[0]?": ":"",w->message,w->address[0]?"  IP ":"",w->address);
         ui_text(body,info,0,48,976,&radio_font_18,UI_INK);
+        btn(body,"Rete nascosta",220,0,280,44,false,WIFI_ADD);
         if(v->wifi_forget_confirm) {
             ui_text(body,"Disconnettere e dimenticare la rete?",0,120,950,&radio_font_21,UI_INK);
             btn(body,"Dimentica",0,190,300,56,false,WIFI_CONFIRM);
@@ -737,11 +826,12 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         for(unsigned i=0;i<w->count;++i) {
             char row[140]; snprintf(row,sizeof(row),"%s%s%s   %d dBm   %s",w->networks[i].ssid,
                 w->networks[i].hex[0]?"":"  ",w->networks[i].hex[0]?"":w->networks[i].bssid,
-                w->networks[i].signal,w->networks[i].supported?"WPA2":"Non supportata");
+                w->networks[i].signal,wifi_security_name(w->networks[i].security));
             lv_obj_t *b=ui_button(list,row,0,(int)i*58,952,52,false,on_action,WIFI_NET_BASE+i);
             if(w->busy || w->connected || w->fault || !w->networks[i].supported) lv_obj_add_state(b,LV_STATE_DISABLED);
         }
-        ui_text(body,"Scorri per altre reti. Password valida solo fino alla chiusura dell'app.",0,286,976,&radio_font_18,UI_MUTED);
+        ui_text(body,v->wifi_notice[0]?v->wifi_notice:"Reti salvate sulla radio. Accessi con login web esclusi.",0,286,976,&radio_font_18,UI_MUTED);
+        if(w->negotiated[0]) ui_text(body,w->negotiated,0,318,976,&radio_font_18,UI_MUTED);
         return;
     }
     if(v->page==PAGE_SETTINGS) {

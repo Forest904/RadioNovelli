@@ -51,6 +51,8 @@ def main():
                         help='Local JSON: cid, p4_uuid, previous_boot, previous_app_sha256, previous_system hashes')
     parser.add_argument('--cellular-apks', type=Path, default=Path.home() / 'radionovelli-6.18/downloads/cellular/apks')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--wifi-prefix', type=Path, help='Verified static r7 Wi-Fi install prefix')
+    parser.add_argument('--predecessor', type=Path, help='Preserved r6 bundle for complete entry comparison')
     args = parser.parse_args()
     target = json.loads(args.target.read_text())
     assert re.fullmatch('[0-9a-f]{32}', target['cid'])
@@ -127,6 +129,23 @@ def main():
             data = data[:start] + 'cellular_set() {\n    cellular-control "$1" "$2" || return 1\n    sleep 1\n}\n' + data[end:]
         put('usr/bin/' + name, data.encode())
     put('usr/bin/radio4g-cellular', (SOURCE / 'persistent/cellular.sh').read_text().encode())
+    if args.wifi_prefix:
+        assert args.predecessor, 'r7 requires the preserved r6 predecessor'
+        for root, manifest in ((args.wifi_prefix, 'SHA256SUMS'), (args.predecessor, 'SHA256SUMS')):
+            for line in (root / manifest).read_text().splitlines():
+                expected, name = line.split('  ', 1)
+                assert sha((root / name).read_bytes()) == expected, name
+        for program in ('wpa_supplicant', 'wpa_cli'):
+            data = (args.wifi_prefix / 'bin' / program).read_bytes()
+            assert data[:4] == b'\x7fELF' and data[18:20] == b'\x28\x00'
+            put('usr/bin/' + program, data)
+        put('usr/bin/radio4g-wifi-certificates', (args.app_build / 'radio4g-wifi-certificates').read_bytes())
+        for name in ('usr/share/radio4g-wifi', 'usr/share/radio4g-wifi/licenses'):
+            entries[name] = (stat.S_IFDIR | 0o755, b'', 0, 0)
+        for path in sorted((args.wifi_prefix / 'licenses').iterdir()):
+            entries['usr/share/radio4g-wifi/licenses/' + path.name] = (stat.S_IFREG | 0o644, path.read_bytes(), 0, 0)
+        entries['usr/share/radio4g-wifi/build.config'] = (stat.S_IFREG | 0o644,
+            (args.wifi_prefix / 'wpa_supplicant.config').read_bytes(), 0, 0)
     # Derive content ID before the generated boot script refers to that ID.
     digest = hashlib.sha256(json.dumps(target, sort_keys=True).encode())
     for name, record in sorted(entries.items()):
@@ -222,6 +241,27 @@ def main():
                   'bytes': len(files['system/' + n]), 'crc32': f'{zlib.crc32(files["system/" + n]):08x}'}
                   for n in ('zImage', 'board.dtb', 'initramfs.cpio.gz')}}
     files['preservation.json'] = (json.dumps(report, sort_keys=True, indent=2) + '\n').encode()
+    if args.wifi_prefix:
+        predecessor = cpio.entries(args.predecessor / 'system/initramfs.cpio.gz')
+        difference = sorted(k for k in entries.keys() | predecessor.keys() if entries.get(k) != predecessor.get(k))
+        allowed = {'usr/bin/radio4g-ui', 'usr/bin/radio4g-boot', 'usr/bin/wpa_supplicant',
+                   'usr/bin/wpa_cli', 'usr/bin/radio4g-wifi-certificates'}
+        assert all(k in allowed or k.startswith('usr/share/radio4g-wifi') for k in difference), difference
+        for name in ('zImage', 'board.dtb', 'kernel.config'):
+            assert files['system/' + name] == (args.predecessor / 'system' / name).read_bytes(), name
+        report['development_predecessor'] = 'r6 / p4-466a92d53729acdc (not installed)'
+        report['r6_changed_entries'] = difference
+        report['offline_changes'].append('r7 Wi-Fi Personal/Enterprise/Open/OWE/legacy, private certificate import and versioned profiles')
+        report['remaining_live'].insert(0, 'All added Wi-Fi security modes including SAE/PMF, OWE, EAP and legacy; no hardware qualification inferred')
+        files['preservation.json'] = (json.dumps(report, sort_keys=True, indent=2) + '\n').encode()
+        capabilities = {'release': 'r7', 'supplicant': '2.12', 'tls': 'OpenSSL 3.5.8 (static)',
+            'configured': ['WPA2-PSK/CCMP', 'WPA-PSK/TKIP', 'SAE', 'PSK+SAE', 'OPEN', 'OWE',
+                'WPA2-EAP', 'WPA3-EAP-SHA256', 'PEAP/MSCHAPv2', 'TTLS/PAP', 'TTLS/MSCHAPv2', 'EAP-TLS', 'WEP'],
+            'excluded': ['captive portal login', 'Suite-B-192', 'EAP-SIM/AKA', 'WPS', 'DPP', 'Passpoint'],
+            'live_validated': False, 'profiles': 'wifi.v2; legacy U27 imported only if v2 absent',
+            'firmware_kernel_dtb': 'unchanged from r6', 'binary_sha256': {
+                n: sha(entries['usr/bin/' + n][1]) for n in ('wpa_supplicant', 'wpa_cli', 'radio4g-wifi-certificates')}}
+        files['wifi-capabilities.json'] = (json.dumps(capabilities, indent=2) + '\n').encode()
     files['SHA256SUMS'] = ''.join(f'{sha(data)}  {name}\n' for name, data in sorted(files.items())).encode()
     args.output.mkdir(parents=True, exist_ok=False)
     for name, data in files.items():

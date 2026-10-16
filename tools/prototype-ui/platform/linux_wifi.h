@@ -7,7 +7,7 @@
 typedef struct {
     wifi_state_t state,result;
     wifi_network_t network;
-    char password[64];
+    char password[WIFI_SECRET_SIZE];
     pthread_t thread;
     atomic_bool cancel,done;
     bool running,owned,cleanup_failed,resolver_saved,resolver_existed;

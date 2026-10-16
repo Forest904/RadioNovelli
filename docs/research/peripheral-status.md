@@ -20,15 +20,16 @@ e WAV nelle tabelle seguenti appartengono alla radio precedente. Identita,
 stato e prossimo test della nuova unita sono in
 [sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
-Candidata integrata `p4-466a92d53729acdc` (`v1-names-time-r6-ready`),
-continuazione offline della r5: nomi Bluetooth/Wi-Fi leggibili e NTP
+Candidata integrata r7 `p4-f18f3d3cd80c5b95` (`v1-wifi-r7`),
+continuazione offline della r6 con sicurezza Wi-Fi estesa; nomi Bluetooth/Wi-Fi leggibili e NTP
 automatico su uplink Wi-Fi/LTE, con retry e rinnovo. R5 conservata.
 Include i fix gia verificati offline:
 identita p4 coerente, stato Bluetooth, bias FM/DAB e cleanup aggiornati.
 Non installata; nessun nuovo risultato live. [Verifiche e gate](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
 Include fix Microfono da temporanei residui, selezione Wi-Fi a modem spento,
 avvio PPP con ownership atomica e diagnostica volatile senza segreti.
-51/51 CTest; nessuna nuova qualifica live. Le precedenti r4/r5 restano conservate.
+52/52 CTest, configurazioni Wi-Fi/importatore ARM e riproduzione del bundle verificati;
+nessuna nuova qualifica live. Le precedenti r4/r5/r6 restano conservate.
 
 ## Sistema, display e controlli
 
@@ -84,7 +85,7 @@ alle coppie FM/DAB->BT, il cui routing resta da verificare.
 
 | Periferica | Risultato live | Limite residuo |
 | --- | --- | --- |
-| Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | RF/throughput, enterprise, WPA3-only, captive portal non qualificati |
+| Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | R7 Personal/Enterprise/Open/OWE/legacy costruita e verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | Bluetooth/BLE | UART3 PIO RTS/CTS 3 Mbit/s, HCI BR/EDR+LE; ram13q A2DP stereo, reconnect, Wi-Fi simultaneo e regressione FM | Solo A2DP Source/Beats Fit Pro; altri profili e RF non qualificati |
 | Pairing UI U21 | Discovery, pairing, link, disconnessione/reconnect, perdita, Dimentica e nuova associazione | Cancel/rifiuto durante Pair, secondo bond e helper indisponibile; POR/bond qualificati separatamente in U27 |
 | microSD J7 | USB2244 0424:2240 su hub U13 porta 4, `/dev/sdN`; exFAT RO, doppio hash/export e cleanup | Non prova indice/player UI; mai confondere con eMMC |

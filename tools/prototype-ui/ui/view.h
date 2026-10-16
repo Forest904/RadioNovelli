@@ -58,6 +58,9 @@ typedef struct {
     const wifi_state_t *wifi;
     wifi_network_t wifi_selected;
     bool wifi_forget_confirm;
+    bool wifi_edit,wifi_manual;
+    unsigned wifi_field;
+    char wifi_notice[160];
     lv_obj_t *wifi_list;
     bt_port_t bluetooth_port;
     const bt_state_t *bluetooth;

@@ -21,8 +21,8 @@ persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
 ## Lavoro aperto
 
 **Prima attivita alla connessione:** candidata integrata
-`p4-466a92d53729acdc` (`v1-names-time-r6-ready`) pronta offline,
-continuazione della r5 con nomi rete/dispositivi e NTP automatico, identita coerente,
+`p4-f18f3d3cd80c5b95` (`v1-wifi-r7`) pronta offline,
+continuazione della r6 con sicurezza Wi-Fi estesa, nomi rete/dispositivi e NTP automatico, identita coerente,
 fix Bluetooth/bias/cleanup, recupero Microfono, ownership PPP atomica e log
 diagnostici volatili. [Contenuto, verifiche e recupero](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
 Rileggere CID/UUID/geometria/hash, predisporre recupero seriale (p6 non ha
@@ -32,6 +32,7 @@ attuale; nessuna formattazione. Le prove offline non chiudono i gate sotto.
 
 | Area | Risultato necessario | Prossimo controllo discriminante |
 | --- | --- | --- |
+| Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF in RAM; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | microSD U18-U20 | Indice e ascolto WAV/MP3 sulla radio; oggi verificati solo offline | Identificare USB2244 `0424:2240` nel sistema persistente, poi lettura RO e un WAV |
 | Camera | V15 installata e avviata da POR; un bind, anteprima, record 27/28 scena e 29 barre salvati/verificati, nuova foto vista; 29 record validi alla scansione dopo POR | Riaprire visivamente un nuovo record dopo POR; audit CSI finale ancora non disponibile |
 | Storage p4 | 26 foto originali conservate, v15 attivata; tre nuove foto e nuovo WAV con hash/sidecar, p4/p10 smontate clean dopo la prova | Riapertura nuova foto/WAV dopo POR, quote, fault volume/identita e rollback v15->v14 conservativo |

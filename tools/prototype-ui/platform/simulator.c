@@ -126,13 +126,14 @@ static void key(simulator_t *sim, SDL_Keycode code, bool down)
     pump(sim,30);
 }
 
-typedef struct { unsigned calls; wifi_action_t action; char password[64]; wifi_network_t network; } wifi_fixture_t;
+typedef struct { unsigned calls; wifi_action_t action; char password[WIFI_SECRET_SIZE]; wifi_network_t network; } wifi_fixture_t;
 typedef struct { unsigned calls; bt_action_t action; char path[128]; } bt_fixture_t;
 static bool bt_request_fixture(void *context,bt_action_t action,const char *path)
 { bt_fixture_t *f=context; f->calls++; f->action=action; snprintf(f->path,sizeof(f->path),"%s",path?path:""); return true; }
 static bool wifi_request_fixture(void *context,wifi_action_t action,const wifi_network_t *network,const char *password)
 {
-    if(action==WIFI_CONNECT && !password) return false; /* No saved credentials in the simulator. */
+    if(action==WIFI_CONNECT && !password && network &&
+       network->security!=WIFI_OPEN && network->security!=WIFI_OWE) return false;
     wifi_fixture_t *f=context; ++f->calls; f->action=action;
     if(network) f->network=*network;
     if(password) snprintf(f->password,sizeof(f->password),"%s",password);
@@ -436,6 +437,24 @@ static int self_test(simulator_t *s, const char *directory)
     s->view.dirty=true; pump(s,40);
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u13-wifi-connected"));
     CHECK(s->player.status==PLAYER_PLAYING);
+    wifi.connected=false; s->view.dirty=true; pump(s,40);
+    click(s,350,102); CHECK(s->view.wifi_edit && s->view.wifi_manual);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"r7-hidden-network"));
+    click(s,250,156); CHECK(s->view.form.root);
+    lv_textarea_set_text(s->view.form.field,"Rete nascosta");
+    lv_obj_send_event(lv_obj_get_child(s->view.form.root,-1),LV_EVENT_READY,NULL); pump(s,40);
+    CHECK(!strcmp(s->view.wifi_selected.ssid,"Rete nascosta") && s->view.wifi_selected.hidden);
+    s->view.wifi_selected.security=WIFI_EAP; s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"r7-enterprise"));
+    click(s,250,210); CHECK(s->view.wifi_selected.eap==WIFI_TTLS_PAP);
+    click(s,750,210); CHECK(s->view.form.root);
+    lv_textarea_set_text(s->view.form.field,"user@example.test");
+    lv_obj_send_event(lv_obj_get_child(s->view.form.root,-1),LV_EVENT_READY,NULL); pump(s,40);
+    CHECK(!strcmp(s->view.wifi_selected.identity,"user@example.test"));
+    s->view.wifi_selected.security=WIFI_WEP; s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"r7-wep"));
+    click(s,750,210); CHECK(s->view.wifi_selected.wep_index==1);
+    click(s,870,102); CHECK(!s->view.wifi_edit);
     s->view.wifi=NULL; s->view.dirty=true; pump(s,40);
     bt_state_t bt={.available=true,.count=2}; bt_fixture_t bf={0};
     snprintf(bt.devices[0].path,128,"/org/bluez/hci0/dev_01_02_03_04_05_06");

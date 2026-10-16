@@ -145,3 +145,47 @@ App e Camera conservano al riavvio gli ultimi 64 KiB della sessione precedente.
 L'esportazione include fase, errno, PID, tempi monotoni, timeout e cleanup;
 esclude risposte AT/PPP grezze, PIN, APN e password. Il log corrente completo
 di app/Camera mantiene il comportamento precedente e non ha rotazione live.
+
+## Bundle r7: sicurezza Wi-Fi
+
+La nuova build Wi-Fi e separata dal builder RAM congelato:
+
+```sh
+bash tools/prototype-ui/wifi/build.sh
+RADIO_UI_BUILD_DIR="$HOME/radionovelli-6.18/firmware/ui-prototype/build-v1-wifi-r7-arm" \
+  bash tools/prototype-ui/build-linux.sh \
+  -DRADIO_DEVICE_CID=150100384753443452137d1358903400 \
+  -DRADIO_MEDIA_UUID=436b6660-170a-4ad0-b345-cf950b83b59f
+```
+
+`package-v1.py` richiede `--wifi-prefix <wifi-r7/install>` e
+`--predecessor <bundle r6>` per includere i nuovi strumenti. Verifica i
+manifesti, confronta tutti gli entry con r6 e rifiuta modifiche esterne alla
+lista Wi-Fi/UI/boot consentita. Camera/Microfono, kernel, DTB, firmware e
+librerie LTE restano identici a r6. Usare una nuova directory `--output`;
+target e rollback descrivono la v15 installata, non la r6 offline.
+
+Le reti usano `wifi.v2` su p10; in assenza di v2 si importa U27 come WPA2.
+Un v2 corrotto non recupera password da v1. La release precedente ignora v2:
+vede solo le vecchie reti v1, eccetto quelle dimenticate da r7. Nuove reti e
+modifiche alle password in r7 non vengono replicate nel formato precedente.
+Il salvataggio segue associazione/IP anche quando il DNS non e disponibile.
+
+Enterprise richiede CA, dominio RADIUS e identita. Per TLS importare anche
+certificato client e chiave PEM non cifrata (archivio privato 0700/0600,
+non cifratura della eMMC). CA/intermedie possono essere raccolte in `ca.pem`.
+Preparare sul PC con `wifi/prepare-certificates.py --help`: produce un tar
+privato e comandi seriali sotto `firmware/`, senza trasferire o installare.
+`radio4g-wifi-certificates --import ID /run/radio4g-wifi-import/ID` valida
+CA/validita/coppia chiave-certificato e pubblica un ID immutabile con
+transazione p10. Per rinnovo usare un nuovo ID. Dimentica rimuove anche i
+certificati del profilo non condivisi con altre reti. Un errore di cleanup
+va risolto prima di dichiarare eliminate le credenziali; un POR durante la
+rimozione puo lasciare file certificato orfani, senza ripristinare il profilo.
+
+`wifi/verify-runtime.py` esercita il binario ARM con driver `none`, in un
+namespace di rete isolato, e l'importatore in modalita `--check`. I fixture
+sono generati da `wifi-test <directory>`. Serve root solo nel namespace per
+il socket PF_PACKET; non usare il driver nl80211 del PC. Queste prove non
+sono handshake WPA/EAP con un AP e non qualificano la WL1837.
+Procedura e gate hardware nel [documento Wi-Fi](../../docs/research/ram-test-6.18/wifi-network-validated.md).
