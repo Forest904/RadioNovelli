@@ -1,0 +1,45 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Radio4G: simulatore (compila e avvia)",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/prototype-ui/simulator.ps1", "-Action", "Run"],
+            "linux": {
+                "command": "bash",
+                "args": ["${workspaceFolder}/tools/prototype-ui/simulator-task.sh", "${workspaceFolder}", "Run"]
+            },
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "dedicated" },
+            "runOptions": { "instanceLimit": 1 }
+        },
+        {
+            "label": "Radio4G: simulatore (compila e testa)",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/prototype-ui/simulator.ps1", "-Action", "Test"],
+            "linux": {
+                "command": "bash",
+                "args": ["${workspaceFolder}/tools/prototype-ui/simulator-task.sh", "${workspaceFolder}", "Test"]
+            },
+            "problemMatcher": [],
+            "group": "test",
+            "presentation": { "reveal": "always", "panel": "dedicated" },
+            "runOptions": { "instanceLimit": 1 }
+        },
+        {
+            "label": "Radio4G: prepara IntelliSense (WSL)",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/prototype-ui/editor.ps1"],
+            "linux": {
+                "command": "python3",
+                "args": ["${workspaceFolder}/tools/prototype-ui/prepare-editor.py", "--check"]
+            },
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "dedicated" },
+            "runOptions": { "instanceLimit": 1 }
+        }
+    ]
+}

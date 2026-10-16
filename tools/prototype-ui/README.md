@@ -16,6 +16,57 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 
 ## Comandi principali
 
+Per modificare C/C++ usare **WSL: Reopen Folder in WSL** dalla palette
+(`Ctrl+Shift+P`), scegliendo Ubuntu-24.04. I sorgenti restano nella stessa
+cartella Windows; compilatori, header Linux e IntelliSense lavorano in WSL.
+Installare le estensioni consigliate WSL e C/C++ (quest'ultima anche in WSL).
+La sola finestra Windows non puo usare direttamente i compilatori Linux.
+
+La Task **Radio4G: prepara IntelliSense (WSL)** configura CMake in directory
+dedicate, compila SDL per i suoi header generati e verifica la sintassi di tutti i sorgenti
+C/C++ sotto `tools/`. Non compila/installa un firmware e non esegue helper hardware.
+Eseguirla dopo modifiche a CMake, dipendenze, aggiunta/rimozione di sorgenti o
+spostamento del checkout; non serve per ogni modifica al contenuto di un file.
+Richiede anche le dipendenze ARM e TinyALSA gia usate da `build-linux.sh`.
+
+Con **C/C++: Select a Configuration** scegliere **Radio4G - Simulatore (WSL)**
+oppure **Radio4G - Radio ARM (WSL)**. Include, macro e standard dei file CMake
+provengono da `compile_commands.json`, non da una lista ricorsiva di tutte le
+directory. Nei file condivisi vince il profilo scelto; file esclusivi hardware
+conservano ARM, test e simulatore esclusivi conservano il profilo host.
+Gli helper RAM esterni a CMake ricevono un profilo di analisi ARM separato,
+con header Linux/TinyALSA e verifica sintattica; i loro builder restano canonici.
+Sono inclusi anche `boot-exchange.c` (ARM) e il decoder precedente
+`web_decode.c` (analisi host con curl/minimp3 locali), senza inserirli nei target
+app correnti. Le dipendenze di quest'ultimo restano necessarie per l'indice completo.
+Un nuovo sorgente dell'app fuori dai target CMake viene segnalato, non nascosto.
+
+Database e rapporto di copertura sono in `firmware/ui-prototype/editor/`,
+fuori Git; le configurazioni riproducibili VS Code sono versionate. Le build
+editor usano `build-editor-*-host/arm` sul filesystem Linux e non modificano
+le build del simulatore in uso. Sono configurazioni di analisi, non release
+per la radio: l'identita di un bundle resta governata dalla procedura dedicata.
+I sorgenti vendor/kernel sotto `firmware/` non sono indicizzati in massa:
+richiedono il database della rispettiva build. Le diagnostiche reali restano attive.
+
+Da VS Code su Windows: **Terminale -> Esegui attivita** e selezionare
+**Radio4G: simulatore (compila e avvia)**. La Task compila i sorgenti correnti,
+esegue CTest e apre la finestra tramite WSLg solo se i test passano.
+**Radio4G: simulatore (compila e testa)** esegue gli stessi controlli senza GUI.
+Chiudere la finestra per terminare. Mouse = touch, frecce sinistra/destra =
+manopola navigazione, su/giu = volume, M = mute, spazio = pulsante power.
+
+Richiede WSL Ubuntu-24.04 con WSLg, CMake/Ninja/compilatore e le dipendenze
+locali predisposte (`prepare.ps1`, `build-web-media.sh host`,
+`build-bluetooth-client.sh host`). La Task non installa dipendenze automaticamente.
+Per un'altra distribuzione usare `simulator.ps1 -Distribution NOME`.
+Le build sono isolate per percorso del workspace sotto il filesystem Linux,
+in `~/radionovelli-6.18/firmware/ui-prototype/build-vscode-*` (o sotto
+`RADIONOVELLI_BUILD_ROOT`); una seconda Task sullo stesso workspace viene rifiutata
+finche la prima e attiva. Non usa la seriale e non distribuisce nulla sulla radio.
+Il simulatore verifica UI e comportamenti modellati, non kernel/DTB o periferiche
+reali; Camera/Microfono hanno copertura simulata parziale.
+
 Da Linux/WSL con dipendenze predisposte:
 
 ```sh

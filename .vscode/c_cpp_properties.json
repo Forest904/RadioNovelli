@@ -1,0 +1,25 @@
+{
+    "version": 4,
+    "configurations": [
+        {
+            "name": "Radio4G - Simulatore (WSL)",
+            "compilerPath": "/usr/bin/gcc",
+            "intelliSenseMode": "linux-gcc-x64",
+            "cStandard": "c11",
+            "cppStandard": "c++17",
+            "compileCommands": "${workspaceFolder}/firmware/ui-prototype/editor/compile_commands-host.json",
+            "includePath": ["${workspaceFolder}/tools/prototype-ui"],
+            "browse": { "path": ["${workspaceFolder}/tools"], "limitSymbolsToIncludedHeaders": true }
+        },
+        {
+            "name": "Radio4G - Radio ARM (WSL)",
+            "compilerPath": "/usr/bin/arm-linux-gnueabihf-gcc",
+            "intelliSenseMode": "linux-gcc-arm",
+            "cStandard": "c11",
+            "cppStandard": "c++17",
+            "compileCommands": "${workspaceFolder}/firmware/ui-prototype/editor/compile_commands-arm.json",
+            "includePath": ["${workspaceFolder}/tools/prototype-ui"],
+            "browse": { "path": ["${workspaceFolder}/tools"], "limitSymbolsToIncludedHeaders": true }
+        }
+    ]
+}

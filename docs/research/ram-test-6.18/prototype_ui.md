@@ -666,6 +666,15 @@ Bluetooth mantiene una verifica dedicata e non si chiude con il polishing.
 
 ## Architettura e build
 
+Su Windows, le Task VS Code `Radio4G: simulatore (compila e avvia)` e
+`Radio4G: simulatore (compila e testa)` usano Ubuntu-24.04/WSL e una build
+host dedicata per workspace. L'avvio GUI segue il superamento di CTest;
+comandi e prerequisiti nel [README app](../../../tools/prototype-ui/README.md).
+Questo accesso al simulatore non estende la copertura hardware o i gate live.
+L'editing C/C++ usa VS Code in WSL con profili host/ARM e database CMake
+generati dalla Task `Radio4G: prepara IntelliSense (WSL)`. Include e macro
+restano distinti per target; la verifica sintattica offline non promuove hardware.
+
 Thread LVGL senza attese hardware: richieste asincrone identificate,
 stato osservato separato da quello desiderato e un solo proprietario audio.
 Stop prioritario; cleanup non confermato blocca una nuova attivazione.

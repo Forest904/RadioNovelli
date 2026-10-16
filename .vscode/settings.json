@@ -1,0 +1,12 @@
+{
+    "cmake.sourceDirectory": "${workspaceFolder}/tools/prototype-ui",
+    "cmake.autoDetectSourceDirectory": false,
+    "cmake.configureOnOpen": false,
+    "C_Cpp.default.configurationProvider": "",
+    "C_Cpp.intelliSenseCachePath": "${workspaceFolder}/firmware/ui-prototype/editor/intellisense",
+    "files.watcherExclude": {
+        "**/firmware/evidence/**": true,
+        "**/firmware/ui-prototype/deps/**": true,
+        "**/.git/objects/**": true
+    }
+}

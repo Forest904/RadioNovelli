@@ -5,6 +5,12 @@ Risultati delle prove gia svolte, non una nuova verifica della radio.
 in un bundle non promuovono una funzione. I dettagli tecnici e le catture
 sono nei documenti di modulo collegati sotto.
 
+Il simulatore PC e accessibile da Windows tramite Task VS Code/WSL:
+[avvio e test](../../tools/prototype-ui/README.md#comandi-principali).
+La disponibilita del launcher non aggiunge qualifiche live alla matrice.
+L'ambiente editor WSL dispone di profili C/C++ host/ARM; anche questi sono
+strumenti offline e non cambiano i risultati delle periferiche.
+
 **Unita corrente dal 15 ottobre 2026:** CID eMMC
 `150100384753443452137d1358903400`. Linux 6.18/v15 e Home avviano
 automaticamente da p10; l'utente ha confermato il display. Anteprima Camera
