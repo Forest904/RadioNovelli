@@ -60,6 +60,12 @@ start)
         echo 'U27_BLUETOOTH_START failed=1; UI continues without reconnect' >/dev/console 2>/dev/null || :
     fi
     rm -f /run/radio4g-app.clean
+    # Keep a bounded tail of the preceding session for post-restart diagnosis.
+    if [ -f /run/radio4g-ui.log ] && [ ! -L /run/radio4g-ui.log ]; then
+        if tail -c 65536 /run/radio4g-ui.log > /run/radio4g-ui.previous.log; then
+            chmod 600 /run/radio4g-ui.previous.log || :
+        fi
+    fi
     # A separate shell owns wait(), exit status, and the cleanup receipt.
     (
         set +e

@@ -11,6 +11,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 struct mic_service {
     pthread_mutex_t mutex; pthread_t thread; bool joinable;
@@ -64,13 +65,16 @@ static bool write_text(const char *path,const char *text)
 static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
 {
     bool mounted=false,ok=false;
-    if(s->persistent) { if(!radio_media_begin()) { errno=ENODEV; return false; } mounted=true; }
+    const char *stage="media-begin"; unsigned id=0,partial=0;
+    if(s->persistent) { if(!radio_media_begin()) { errno=ENODEV; goto done; } mounted=true; }
+    stage="directories";
     if(s->persistent) {
         if((mkdir("/data/radio4g",0700) && errno!=EEXIST) ||
            (mkdir("/data/radio4g/v1",0700) && errno!=EEXIST)) goto done;
     }
     if(mkdir(m->root,0700) && errno!=EEXIST) goto done;
     struct stat st; if(lstat(m->root,&st) || !S_ISDIR(st.st_mode)) goto done;
+    stage="space";
     struct statvfs fs;
     if(statvfs(m->root,&fs)) goto done;
     uint64_t free_bytes=(uint64_t)fs.f_bavail*fs.f_frsize;
@@ -80,6 +84,13 @@ static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
     uint64_t used=0; DIR *listing=opendir(m->root); if(!listing) goto done;
     struct dirent *entry;
     while((entry=readdir(listing))) {
+        /* Reserve IDs from final files AND sidecars/temporary transactions.
+         * Preserve interrupted evidence; never retry an O_EXCL name forever. */
+        unsigned reserved=0; int consumed=0;
+        if(sscanf(entry->d_name,"m%6u-%n",&reserved,&consumed)==1 && consumed==8 && reserved>id)
+            id=reserved;
+        size_t length=strlen(entry->d_name);
+        if(length>=4 && !strcmp(entry->d_name+length-4,".tmp")) ++partial;
         char item[400]; struct stat item_stat;
         if(snprintf(item,sizeof(item),"%s/%s",m->root,entry->d_name)>=(int)sizeof(item) ||
            lstat(item,&item_stat)) { used=UINT64_MAX; break; }
@@ -89,15 +100,19 @@ static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
     if(s->persistent && used>256u*1024u*1024u-(44u+MIC_RATE*MIC_SECONDS*4u+2048u)) {
         errno=ENOSPC; goto done;
     }
-    if(!scan(m,s) || s->count>=MIC_MAX || s->rejected) goto done;
-    unsigned id=s->count?s->records[s->count-1].id+1:1;
-    if(id>999999) goto done;
+    stage="archive-scan";
+    if(!scan(m,s)) goto done;
+    if(s->count>=MIC_MAX) { errno=ENOSPC; goto done; }
+    if(s->rejected) { errno=EILSEQ; goto done; }
+    if(++id>999999) { errno=ENOSPC; goto done; }
     char path[384],hashpath[400],reportpath[400],temporary[420],report[1600];
     snprintf(path,sizeof(path),"%s/m%06u-s%u-g%u-f%u.wav",m->root,id,m->source,m->boost,m->filter);
     snprintf(hashpath,sizeof(hashpath),"%s.sha256",path); snprintf(reportpath,sizeof(reportpath),"%s.txt",path);
     /* WAV without the final hash sidecar is never admitted to the archive. */
     snprintf(temporary,sizeof(temporary),"%s.tmp",path);
+    stage="wav-write";
     if(!mic_wav_write(temporary,data,MIC_SECONDS*MIC_RATE)) goto done;
+    stage="wav-verify";
     mic_record_t r={0}; if(!mic_wav_read(temporary,&r,NULL)) goto done;
     snprintf(report,sizeof(report),"source=%s\nsource_index=%u\nboost_raw=%u\npga_raw=20\nfilter=%s\n"
         "format=S16_LE stereo 48000\nframes=%u\nrecognizable_voice=UNVERIFIED\n"
@@ -109,17 +124,24 @@ static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
     char report_tmp[420],hash_tmp[420];
     snprintf(report_tmp,sizeof(report_tmp),"%s.tmp",reportpath);
     snprintf(hash_tmp,sizeof(hash_tmp),"%s.tmp",hashpath);
+    stage="report-write";
     if(!write_text(report_tmp,report)) goto done;
     char hash[66]; snprintf(hash,sizeof(hash),"%s\n",r.hash);
+    stage="hash-write";
     if(!write_text(hash_tmp,hash)) goto done;
+    stage="publish";
     if(rename(report_tmp,reportpath) || rename(hash_tmp,hashpath) || rename(temporary,path)) goto done;
+    stage="directory-sync";
     int dir=open(m->root,O_DIRECTORY|O_RDONLY|O_CLOEXEC);
     if(dir<0) goto done;
     ok=fsync(dir)==0; close(dir);
-    fprintf(stderr,"MIC_SAVED path=%s sha256=%s voice=unverified\n",path,r.hash);
+    if(ok) fprintf(stderr,"MIC_SAVED path=%s sha256=%s voice=unverified\n",path,r.hash);
 done:;
-    int failure_errno=errno;
-    if(mounted && !radio_media_end()) { ok=false; s->safe=false; failure_errno=EIO; }
+    int failure_errno=ok?0:errno;
+    if(mounted && !radio_media_end()) { ok=false; s->safe=false; failure_errno=EIO; stage="media-end"; }
+    struct timespec timestamp; clock_gettime(CLOCK_MONOTONIC,&timestamp);
+    fprintf(stderr,"MIC_SAVE_RESULT mono_s=%lld stage=%s ok=%u errno=%d id=%u partial_preserved=%u safe=%u\n",
+        (long long)timestamp.tv_sec,stage,ok,failure_errno,id,partial,s->safe);
     if(!ok) errno=failure_errno;
     return ok;
 }

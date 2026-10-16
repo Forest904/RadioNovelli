@@ -39,7 +39,7 @@ Prossimo test del bug residuo: connettere e scollegare le cuffie con
 Impostazioni aperte, confrontando testo UI e stato reale senza riaprire
 la pagina. La continuita audio resta parte della regressione integrata v1.
 
-La candidata integrata `p4-c42ae8ff13c07609` corregge offline la riga
+La candidata integrata `p4-eba1163e404863c6` conserva il fix offline della riga
 Impostazioni e Diagnostica usando lo stato osservato e aggiornando la pagina
 al polling; distingue cuffie pronte da connessione audio in attesa.
 Il reconnect richiede anche `Connected: yes`. Test PC/ARM passati, verifica

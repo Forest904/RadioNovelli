@@ -50,6 +50,18 @@ int main(void)
     assert(played_source==2 && played_boost==1 && played_filter==0);
     assert(mic_command(m,MIC_RECORD,1,0,0,0)); mic_cancel(m); assert(wait_done(m).count==1);
     assert(mic_close(m));
+    /* An interrupted transaction reserves its ID, even after service restart.
+     * Keep all evidence and skip the ID, regardless of capture parameters. */
+    char interrupted[]="/tmp/radio-mic-interrupted-XXXXXX"; assert(mkdtemp(interrupted));
+    assert(!setenv("RADIO_MIC_TEST_ROOT",interrupted,1));
+    snprintf(path,sizeof(path),"%s/m000001-s2-g1-f0.wav.tmp",interrupted);
+    FILE *partial=fopen(path,"w"); assert(partial); fputs("interrupted",partial); fclose(partial);
+    m=mic_start(false); assert(wait_done(m).count==0); assert(mic_close(m));
+    m=mic_start(false); assert(wait_done(m).count==0);
+    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(s.state==MIC_IDLE && s.count==1 && s.records[0].id==2);
+    assert(access(path,F_OK)==0); assert(mic_close(m));
+    assert(!setenv("RADIO_MIC_TEST_ROOT",root,1));
     m=mic_start(false); s=wait_done(m); assert(s.count==1); /* Reopen the same archive. */
     snprintf(path,sizeof(path),"%s/%s",root,s.records[0].name); fd=open(path,O_WRONLY);
     assert(fd>=0 && pwrite(fd,"X",1,100)==1); close(fd);

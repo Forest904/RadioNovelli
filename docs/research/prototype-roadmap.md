@@ -21,8 +21,9 @@ persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
 ## Lavoro aperto
 
 **Prima attivita alla connessione:** candidata integrata
-`p4-c42ae8ff13c07609` pronta offline, con identita coerente nei tre programmi,
-fix stato Bluetooth, bias FM/DAB e cleanup. [Contenuto, verifiche e recupero](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+`p4-eba1163e404863c6` (`v1-fixes-r5`) pronta offline, con identita coerente,
+fix Bluetooth/bias/cleanup, recupero Microfono, ownership PPP atomica e log
+diagnostici volatili. [Contenuto, verifiche e recupero](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
 Rileggere CID/UUID/geometria/hash, predisporre recupero seriale (p6 non ha
 rescue Linux), staging p10 e boot temporaneo; poi foto/WAV p4, hash,
 riapertura dopo POR e arresto sicuro. Conservare Android p4/p5 e il boot

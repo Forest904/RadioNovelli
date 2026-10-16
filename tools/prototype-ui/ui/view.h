@@ -50,6 +50,7 @@ typedef struct {
     void *time_context;
     time_status_t time_status;
     bool cellular_requested;
+    char cellular_notice[160];
     cellular_action_t cellular_action;
     cellular_port_t cellular_port;
     const cellular_state_t *cellular;

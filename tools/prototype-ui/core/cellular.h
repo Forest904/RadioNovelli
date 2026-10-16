@@ -17,4 +17,5 @@ typedef struct {
 } cellular_port_t;
 bool cellular_apn_valid(const char *s);
 bool cellular_pin_valid(const char *s);
+bool cellular_action_available(const cellular_state_t *,cellular_action_t);
 #endif

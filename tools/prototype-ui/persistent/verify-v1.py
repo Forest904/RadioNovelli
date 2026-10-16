@@ -61,7 +61,7 @@ ppp = subprocess.check_output(['qemu-arm', '-L', str((a.output/'runtime').resolv
     '--library-path', str(lib), str(a.output/'runtime/usr/sbin/pppd'), '--version'], stderr=subprocess.STDOUT, text=True,
     env=dict(os.environ, OPENSSL_MODULES=str((lib/'ossl-modules').resolve())))
 assert '2.5.2' in ppp, ppp
-for program in ('cellular-at', 'cellular-status', 'cellular-control', 'radio4g-boardctl'):
+for program in ('cellular-at', 'cellular-status', 'cellular-control', 'cellular-ppp', 'radio4g-boardctl'):
     name = 'boardctl' if program == 'radio4g-boardctl' else program
     binary = a.output/program; binary.write_bytes(entries['usr/bin/'+name][1]); binary.chmod(0o755)
     result = subprocess.run(['qemu-arm', str(binary)] if program != 'cellular-status' else ['qemu-arm', str(binary), '--invalid-offline-argument'], capture_output=True)

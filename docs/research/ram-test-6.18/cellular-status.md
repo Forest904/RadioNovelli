@@ -44,6 +44,13 @@ INA226/LTC2944 restano aperte, escluse da questo intervento.
   rifiuta PID estranei, conserva ownership e contesto PDP da ripristinare
   in caso di errore e blocca il passaggio a Wi-Fi/arresto confermato.
   Ripristina DNS, richiede PWRMON spento e scomparsa USB prima di concludere.
+  Nella candidata `v1-fixes-r5`, `cellular-ppp` pubblica PID/tempo in un solo
+  record atomico prima di autorizzare l'exec: se il lanciatore viene interrotto,
+  la pipe chiusa impedisce un bearer senza ownership. Il test offline copre
+  interruzioni prima/durante/dopo la pubblicazione, errore di scrittura,
+  ownership preesistente ed exec fallito; il percorso connect/status/off usa
+  rete simulata. `Spegni modem` conserva Wi-Fi se gia selezionato; la UI
+  disabilita le azioni non applicabili prima di fermare l'ascolto.
 - Kernel/DTB v15 invariati: ACM/option/NCM/PPP e pinmux cellulari gia presenti.
   `boardctl` ricompilato aggiunge i quattro controlli spenti; un helper
   verifica il livello GPIO osservato dopo ogni richiesta FIFO.
@@ -59,6 +66,12 @@ Test sintetici coprono esclusione rete, APN/PIN, cancellazione, roaming,
 perdita collegamento, ownership e fallimenti cleanup; test shell verificano
 anche PIN non esposto e ripristino DNS. Runtime PPP e helper ARM eseguiti in
 QEMU senza periferiche. Restano da provare transizioni e temporizzazioni reali.
+
+Log diagnostici volatili: `/run/cellular/events.log` con una generazione
+precedente e rotazione a 64 KiB; azione, fase, PID, tempo monotono e risultato,
+senza PIN/APN o risposte AT/PPP grezze. `radio4g-debug` esporta una selezione
+limitata su console, inclusi errori p4/Camera/Microfono. Acquisire prima del
+POR: nessuna nuova persistenza eMMC dei log e nessun recupero dopo power loss.
 
 Prova live sulla nuova unita: SIM J9 a radio disalimentata; prima PWRMON/USB,
 poi AT/identita/SIM/registrazione. Dopo questi gate: APN, PPP e unica route

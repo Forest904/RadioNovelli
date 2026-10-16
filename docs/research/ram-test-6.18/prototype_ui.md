@@ -125,8 +125,30 @@ in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
 
 ### Candidata integrata v1 per la nuova radio
 
-Preparata offline `p4-c42ae8ff13c07609`, in
-`firmware/ui-prototype/v1-cellular-r4/`; non installata e non collaudata live.
+Preparata offline `p4-eba1163e404863c6`, in
+`firmware/ui-prototype/v1-fixes-r5/`; non installata e non collaudata live.
+Sostituisce come candidata `v1-cellular-r4` (`p4-c42ae8ff13c07609`), conservata
+integra. Corregge i difetti riprodotti in `v1-review-verification/`:
+
+- Microfono: gli ID di WAV, sidecar e transazioni incomplete sono riservati;
+  il servizio supera un `.wav.tmp` residuo anche dopo restart, senza cancellarlo.
+- `Spegni modem` conserva la selezione Wi-Fi quando gia attiva. La UI
+  disabilita le azioni non applicabili prima di fermare l'ascolto e mostra
+  eventuali rifiuti del backend.
+- PPP: un helper pubblica atomicamente PID/tempo d'avvio prima di autorizzare
+  l'exec del figlio. La morte del lanciatore chiude la pipe e impedisce
+  l'avvio senza ownership; il cleanup conserva il rifiuto dei PID estranei.
+
+Log aggiunti: fase, PID, tempi monotoni, errno, risultato e timeout LTE;
+controllo p4 fallito (CID/geometria/UUID/clean/mount) e fase di salvataggio
+Camera/Microfono. `radio4g-debug` esporta su console una selezione limitata,
+senza PIN/APN/password o risposte AT/PPP grezze. Eventi LTE in
+`/run/cellular/events.log`, rotazione a 64 KiB con una generazione precedente;
+app e Camera conservano 64 KiB della sessione precedente al restart.
+Il log corrente completo app/Camera non ha nuova rotazione live.
+Tutto resta volatile in `/run`: acquisire prima del POR, nessuna scrittura
+eMMC automatica per i log. Il cleanup fallito resta un fault, non viene ignorato.
+
 Kernel/DTB v15 invariati. UI, Camera e Microfono sono ricompilati da un solo
 profilo CID/UUID p4, senza patch binarie. Il gestore verifica API e identita
 dei tre programmi rispetto al marker immutabile dell'initramfs prima di
@@ -148,20 +170,23 @@ timeout di cleanup Wi-Fi estesi e ownership conservata per ritentare dopo
 un errore. Un fault resta segnalato e `tainted` non viene aggirato. La causa
 del warning/recovery SDIO precedente non e dimostrata risolta.
 
-Verifiche offline: 49/49 CTest; 11 test del gestore persistente (incluso
+Verifiche offline: 51/51 CTest; 11 test del gestore persistente (incluso
 rifiuto di identita incompatibile) e 4 test staging (copia interrotta, hash/
 CID errati, conservazione boot precedente). Identita/API ARM eseguite in
-QEMU, 17 script analizzati dal BusyBox target, manifesti e due payload
+QEMU, 18 script analizzati dal BusyBox target, manifesti e due payload
 identici byte per byte. Runtime PPP 2.5.2 avviato in QEMU, provider OpenSSL
 legacy incluso; test SIM/PIN/APN/roaming/ownership/cleanup e catena manopola->PCM
-Bluetooth, pagina Dati mobili e PIN mascherato nel simulatore. Log `v1-cellular-tests.log`,
-`v1-cellular-verification.log` e dettagli `v1-cellular-r4-validation/` sotto
-`firmware/ui-prototype/`. Questi risultati non chiudono i gate hardware.
+Bluetooth, pagina Dati mobili e PIN mascherato nel simulatore. Aggiunti test
+di recupero Microfono, stato Wi-Fi, connect/status/off simulato, interruzioni
+reali del lanciatore PPP con processo fittizio, export limitato e assenza di
+segreti nei nuovi log. Dopo l'ultima rifinitura rieseguiti i test cellulari.
+Log e verifiche in `firmware/ui-prototype/v1-fixes-r5-validation/`.
+Questi risultati non chiudono i gate hardware.
 
 `stage-p10.sh` verifica CID/geometria/UUID/hash vecchi e nuovi/spazio,
 ferma l'app, copia in staging, verifica, sync, rename e ritorno RO; conserva
 il trio attuale e non scrive p4/p6 o l'ambiente U-Boot. Selezione temporanea
-`/bundles/p4-c42ae8ff13c07609/boot`; il percorso precedente resta
+`/bundles/p4-eba1163e404863c6/boot`; il percorso precedente resta
 `/bundles/p4-e49c0872ee18733a/boot`. `boot-temporary.txt`,
 `boot-rollback.txt` e `recovery-ram.txt` nel bundle contengono i comandi:
 nessun `saveenv`. Il recupero RAM omette `radio4g.uuid` e quindi non monta

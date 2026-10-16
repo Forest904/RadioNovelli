@@ -457,7 +457,10 @@ int main(int argc, char **argv)
             if(controls.power!=CONTROL_AWAKE) view.cellular_requested=false;
             else if(!player.owned && player.status!=PLAYER_STARTING && player.status!=PLAYER_STOPPING && player.status!=PLAYER_FAULT) {
                 cellular_port_t cp=cellular_linux_port(&cellular);
-                (void)cp.request(cp.context,view.cellular_action,NULL);
+                if(!cp.request(cp.context,view.cellular_action,NULL)) {
+                    snprintf(view.cellular_notice,sizeof(view.cellular_notice),"%s",cellular.state.message);
+                    fprintf(stderr,"UI_CELLULAR_REJECT action=%u reason=backend\n",(unsigned)view.cellular_action);
+                }
                 view.cellular_requested=false; view.dirty=true;
             }
         }

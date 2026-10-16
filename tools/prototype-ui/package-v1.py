@@ -95,6 +95,7 @@ def main():
         'radio4g-media-mount': 'persistent/media-mount.sh',
         'radio4g-inventory-p4': 'persistent/inventory-p4.sh',
         'radio4g-v1-check': 'persistent/check-v1.sh',
+        'radio4g-debug': 'persistent/debug.sh',
     }.items():
         data = (SOURCE / source).read_text().replace(OLD_CID, target['cid']).replace(OLD_UUID, target['p4_uuid'])
         put('usr/bin/' + name, data.encode())
@@ -114,7 +115,8 @@ def main():
     entries['usr/lib/ossl-modules'] = (stat.S_IFDIR | 0o755, b'', 0, 0)
     put('usr/lib/ossl-modules/legacy.so', legacy)
     for name, program in (('boardctl', 'radio4g-boardctl'), ('cellular-at', 'cellular-at'),
-                          ('cellular-status', 'cellular-status'), ('cellular-control', 'cellular-control')):
+                          ('cellular-status', 'cellular-status'), ('cellular-control', 'cellular-control'),
+                          ('cellular-ppp', 'cellular-ppp')):
         put('usr/bin/' + name, (args.app_build / program).read_bytes())
     cellular_source = REPO / 'tools/ram-test-6.18/cellular'
     for name in ('cellular-common.sh', 'cellular-power.sh', 'cellular-chat.sh'):
@@ -183,6 +185,14 @@ def main():
     source_files['tools/ram-test-6.18/common/boardctl.c'] = (REPO / 'tools/ram-test-6.18/common/boardctl.c').read_bytes()
     files['sources.tar.gz'] = tar_bytes(source_files)
     report = {'bundle_id': bundle_id, 'identity': identity, 'live_validated': False,
+              'offline_changes': ['Microphone reserves IDs of incomplete WAV/sidecar transactions',
+                  'Disabling an already-off modem preserves Wi-Fi selection',
+                  'LTE UI rejects unavailable actions before stopping playback',
+                  'PPP ownership published atomically before child exec; pipe EOF aborts unowned launch',
+                  'Structured volatile LTE, media identity and Camera/Microphone save diagnostics'],
+              'diagnostics': {'command': 'radio4g-debug', 'storage': 'volatile /run, export before POR',
+                  'cellular_rotation_bytes': 65536, 'previous_session_tail_bytes': 65536,
+                  'secrets': 'No PIN/APN/password or raw AT/PPP responses in new diagnostics'},
               'baseline': str(base.relative_to(REPO)).replace('\\', '/'),
               'changed_entries': sorted(k for k in before if entries[k] != before[k]),
               'added_entries': sorted(entries.keys() - before.keys()),

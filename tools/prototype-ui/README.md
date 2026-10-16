@@ -129,3 +129,19 @@ libcrypto3 (provider legacy richiesto). Test `cellular-contract` e
 `cellular-shell-contract`; qualifica hardware ancora aperta.
 Volume Bluetooth: attenuazione PCM comandata dalla manopola destra,
 backend SOFTVOL esplicito e guadagno locale normalizzato ad ogni apertura.
+
+La candidata `v1-fixes-r5` aggiunge recupero Microfono dagli ID di transazioni
+incomplete, selezione Wi-Fi conservata a modem gia spento, pulsanti LTE
+vincolati allo stato e lanciatore PPP con pubblicazione atomica dell'ownership
+prima dell'exec. `cellular-ppp-ownership` induce interruzioni reali del lanciatore
+su processi fittizi; `cellular-shell-contract` esercita connect/status/off con
+AT/rete simulati. Nessuno dei due test accede al modem.
+
+Diagnostica dalla console della radio: `radio4g-debug` esporta su stdout una
+selezione limitata dei log; tenerla nella cattura seriale prima di un POR.
+I log sono volatili in `/run`, senza scritture eMMC automatiche. Eventi LTE:
+`/run/cellular/events.log` e `events.previous.log` (rotazione a 64 KiB).
+App e Camera conservano al riavvio gli ultimi 64 KiB della sessione precedente.
+L'esportazione include fase, errno, PID, tempi monotoni, timeout e cleanup;
+esclude risposte AT/PPP grezze, PIN, APN e password. Il log corrente completo
+di app/Camera mantiene il comportamento precedente e non ha rotazione live.

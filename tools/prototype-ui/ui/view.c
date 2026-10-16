@@ -83,12 +83,14 @@ static void time_result(void *context,const char *value)
 static void cellular_apn_result(void *context,const char *value)
 {
     radio_view_t *v=context;
+    v->cellular_notice[0]=0;
     if(v->cellular_port.request) v->cellular_port.request(v->cellular_port.context,CELL_SET_APN,value);
     v->dirty=true;
 }
 static void cellular_pin_result(void *context,const char *value)
 {
     radio_view_t *v=context;
+    v->cellular_notice[0]=0;
     if(v->cellular_port.request) v->cellular_port.request(v->cellular_port.context,CELL_SUBMIT_PIN,value);
     v->dirty=true;
 }
@@ -156,6 +158,14 @@ static void on_action(lv_event_t *event)
         case CELL_PIN_EDIT: ui_form_open(&v->form,FORM_PIN,"PIN SIM - un solo tentativo",cellular_pin_result,v); break;
         case CELL_ON: case CELL_DATA: case CELL_OFF_ACTION: case CELL_WIFI_ACTION: case CELL_ABORT:
             if(v->cellular_port.request) {
+                cellular_action_t requested=action==CELL_ON?CELL_ENABLE:action==CELL_DATA?CELL_CONNECT:
+                    action==CELL_WIFI_ACTION?CELL_USE_WIFI:action==CELL_ABORT?CELL_CANCEL:CELL_DISABLE;
+                if(!cellular_action_available(v->cellular,requested)) {
+                    snprintf(v->cellular_notice,sizeof(v->cellular_notice),"Operazione non disponibile nello stato attuale.");
+                    fprintf(stderr,"UI_CELLULAR_REJECT action=%u reason=not-applicable audio=unchanged\n",(unsigned)requested);
+                    v->dirty=true; break;
+                }
+                v->cellular_notice[0]=0;
                 player_stop(v->player,lv_tick_get());
                 if(action==CELL_ABORT) v->cellular_port.request(v->cellular_port.context,CELL_CANCEL,NULL);
                 else {
@@ -634,23 +644,30 @@ static lv_obj_t *bluetooth_button(lv_obj_t *parent,const char *text,int x,int y,
     lv_obj_set_style_opa(button,LV_OPA_40,LV_STATE_DISABLED);
     return button;
 }
+static void cellular_button(radio_view_t *v,lv_obj_t *body,const char *text,int x,int y,int w,
+    intptr_t action,cellular_action_t request)
+{
+    lv_obj_t *button=ui_button(body,text,x,y,w,52,false,on_action,action);
+    lv_obj_set_style_opa(button,LV_OPA_40,LV_STATE_DISABLED);
+    if(!cellular_action_available(v->cellular,request)) lv_obj_add_state(button,LV_STATE_DISABLED);
+}
 static void settings(radio_view_t *v, lv_obj_t *body)
 {
     if(v->page==PAGE_DETAIL && v->detail==8) {
         const cellular_state_t *c=v->cellular;
         ui_text(body,"Dati mobili",0,8,976,&radio_font_28,UI_INK);
-        ui_text(body,c?c->message:"Modem non disponibile nel simulatore",0,60,976,&radio_font_21,UI_INK);
+        ui_text(body,v->cellular_notice[0]?v->cellular_notice:c?c->message:"Modem non disponibile nel simulatore",0,60,976,&radio_font_21,UI_INK);
         if(!c) return;
         if(v->cellular_requested) { ui_text(body,"Arresto ascolto prima del cambio rete",0,190,976,&radio_font_21,UI_INK); return; }
         ui_text(body,c->operator_name,0,102,976,&radio_font_18,UI_MUTED);
         ui_text(body,c->apn_set?"APN impostato per questa sessione":"APN da impostare",0,138,976,&radio_font_18,UI_INK);
         if(c->busy) { btn(body,"Annulla e spegni",0,190,400,52,false,CELL_ABORT); return; }
-        btn(body,"Attiva modem",0,190,300,52,false,CELL_ON);
-        btn(body,"Imposta APN",320,190,300,52,false,CELL_APN_EDIT);
+        cellular_button(v,body,"Attiva modem",0,190,300,CELL_ON,CELL_ENABLE);
+        cellular_button(v,body,"Imposta APN",320,190,300,CELL_APN_EDIT,CELL_SET_APN);
         if(c->phase==CELL_PIN) btn(body,"Inserisci PIN",640,190,300,52,false,CELL_PIN_EDIT);
-        btn(body,"Connetti dati",0,258,300,52,false,CELL_DATA);
-        btn(body,"Spegni modem",320,258,300,52,false,CELL_OFF_ACTION);
-        btn(body,"Usa Wi-Fi",640,258,300,52,false,CELL_WIFI_ACTION);
+        cellular_button(v,body,"Connetti dati",0,258,300,CELL_DATA,CELL_CONNECT);
+        cellular_button(v,body,"Spegni modem",320,258,300,CELL_OFF_ACTION,CELL_DISABLE);
+        cellular_button(v,body,"Usa Wi-Fi",640,258,300,CELL_WIFI_ACTION,CELL_USE_WIFI);
         ui_text(body,"Roaming disabilitato. La connessione usa il traffico della SIM.",0,318,976,&radio_font_18,UI_MUTED);
         ui_text(body,"Cambio rete: ascolto fermato. Alla riaccensione il modem resta spento.",0,344,976,&radio_font_18,UI_MUTED);
         return;

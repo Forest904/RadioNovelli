@@ -9,6 +9,7 @@ class CellularShell(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
         for d in ('bin','run','etc','proc'): (self.root/d).mkdir()
+        (self.root/'proc/uptime').write_text('100.00 90.00\n')
         self.env=dict(os.environ,PATH=str(self.root/'bin')+':'+os.environ['PATH'],SIM='READY',REG='1',POWER='off')
         code=SOURCE.read_text()
         for d in ('/run/','/etc/','/proc/'):
@@ -65,8 +66,57 @@ esac
         result=self.run_helper('off'); self.assertEqual(result.returncode,0,result.stderr)
         self.assertFalse((r/'owned').exists()); self.assertEqual((self.root/'etc/resolv.conf').read_text(),'original DNS')
     def test_foreign_pid_not_signalled(self):
-        r=self.root/'run/cellular'; (r/'owned').touch(); (r/'pppd.pid').write_text('123'); (r/'pppd.start').write_text('42')
+        r=self.root/'run/cellular'; (r/'owned').touch(); (r/'pppd.owner').write_text('123 42\n')
         proc=self.root/'proc/123'; proc.mkdir(); (proc/'stat').write_text('not a PPP process'); (proc/'comm').write_text('other')
         self.assertNotEqual(self.run_helper('off').returncode,0)
-        self.assertTrue((r/'owned').exists() and (r/'pppd.pid').exists())
+        self.assertTrue((r/'owned').exists() and (r/'pppd.owner').exists())
+    def test_interrupted_unpublished_owner_cleanup(self):
+        r=self.root/'run/cellular'; (r/'owned').touch(); (r/'pppd.owner.new').write_text('123')
+        result=self.run_helper('off'); self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse((r/'pppd.owner.new').exists())
+        self.assertFalse((r/'owned').exists())
+    def test_connect_and_cleanup(self):
+        r=self.root/'run/cellular'; (r/'owned').touch()
+        (self.root/'etc/ppp').mkdir(); (self.root/'etc/resolv.conf').write_text('original DNS')
+        self.env['ROOT']=str(self.root)
+        self.put('cellular-common.sh', '''
+cellular_at_port() { echo /dev/ttyACM0; }
+cellular_data_port() { echo /dev/ttyACM3; }
+cellular_list_ports() { [ ! -e "$ROOT/run/cellular/owned" ] || echo 'parent 00 /dev/ttyACM0 0036'; }
+cellular_list_netdevs() { :; }
+cellular_wait_status() { return 0; }
+cellular_set() { echo "$*" >> "$TRACE"; }
+''')
+        self.put('route', '[ ! -e "$ROOT/proc/123/comm" ] || echo "0.0.0.0 0 0 0 0 0 0 ppp0"')
+        self.put('ifconfig', '[ -e "$ROOT/proc/123/comm" ] || exit 1; echo "inet addr:192.0.2.2"')
+        self.put('cellular-ppp', '''
+mkdir -p "$ROOT/proc/123"
+echo pppd > "$ROOT/proc/123/comm"
+echo '123 (pppd) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 42' > "$ROOT/proc/123/stat"
+echo '123 42' > "$ROOT/run/cellular/pppd.owner"
+echo 'nameserver 192.0.2.1' > "$ROOT/etc/ppp/resolv.conf"
+''')
+        result=self.run_helper('connect'); self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('192.0.2.1',(self.root/'etc/resolv.conf').read_text())
+        self.assertEqual(self.run_helper('status').returncode,0)
+        # Simulate PPP's completed exit; no real PID is ever signalled.
+        for p in (self.root/'proc/123').iterdir(): p.unlink()
+        (self.root/'proc/123').rmdir()
+        self.put('cellular-common.sh',(self.root/'bin/cellular-common.sh').read_text().replace(
+            '[ ! -e "$ROOT/run/cellular/owned" ] || echo', '[ ! -e "$ROOT/run/cellular/owned" ] || false && echo'))
+        result=self.run_helper('off'); self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual((self.root/'etc/resolv.conf').read_text(),'original DNS')
+        self.assertFalse((r/'owned').exists() or (r/'pppd.owner').exists())
+        events=(r/'events.log').read_text()
+        self.assertIn('action=connect step=ppp-link result=0',events)
+        self.assertIn('action=off step=usb-release result=0',events)
+        self.assertNotIn('test.apn',events)
+    def test_logs_bounded_and_no_secrets(self):
+        r=self.root/'run/cellular'; (r/'events.log').write_text('x'*65536)
+        self.env['SIM']='SIM PIN'; self.run_helper('pin','1234\n')
+        self.assertTrue((r/'events.previous.log').exists())
+        data=(r/'events.log').read_text()
+        self.assertLess(len(data),2048)
+        self.assertNotIn('1234',data); self.assertNotIn('test.apn',data)
+        self.assertIn('action=pin step=pin-once result=0',data)
 if __name__=='__main__': unittest.main()

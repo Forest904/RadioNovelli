@@ -11,6 +11,7 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define DATA_DIR "/persist/radio4g-data/v1"
@@ -213,21 +214,31 @@ bool radio_persist_end(void)
     pthread_mutex_unlock(&commit_mutex);
     return good;
 }
+static bool media_failure(const char *check,int error)
+{
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
+    fprintf(stderr,"MEDIA_ERROR mono_s=%lld check=%s errno=%d\n",(long long)t.tv_sec,check,error);
+    errno=error; return false;
+}
 static bool media_identity(bool readonly)
 {
-    if(!file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID) ||
-       !file_equals("/sys/class/block/mmcblk2p4/start","3997696") ||
-       !file_equals("/sys/class/block/mmcblk2p4/size","10883072")) return false;
+    if(!file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID)) return media_failure("cid",ENODEV);
+    if(!file_equals("/sys/class/block/mmcblk2p4/start","3997696") ||
+       !file_equals("/sys/class/block/mmcblk2p4/size","10883072")) return media_failure("geometry",ENODEV);
     static const unsigned char uuid[16]={RADIO_MEDIA_UUID_BYTES};
     unsigned char observed[16],state[2]; int block=open("/dev/mmcblk2p4",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-    bool same=block>=0 && pread(block,observed,sizeof(observed),1024+104)==(ssize_t)sizeof(observed) &&
-        !memcmp(observed,uuid,sizeof(uuid)) &&
-        (!readonly || (pread(block,state,sizeof(state),1024+58)==(ssize_t)sizeof(state) &&
-                       state[0]==1 && state[1]==0));
-    if(block>=0) close(block);
-    if(!same) return false;
+    if(block<0) return media_failure("block-open",errno);
+    const char *failed=NULL; int failure=ENODEV;
+    if(pread(block,observed,sizeof(observed),1024+104)!=(ssize_t)sizeof(observed)) { failed="uuid-read"; failure=EIO; }
+    else if(memcmp(observed,uuid,sizeof(uuid))) failed="uuid";
+    else if(readonly) {
+        if(pread(block,state,sizeof(state),1024+58)!=(ssize_t)sizeof(state)) { failed="state-read"; failure=EIO; }
+        else if(state[0]!=1 || state[1]!=0) { failed="filesystem-dirty"; failure=EUCLEAN; }
+    }
+    close(block);
+    if(failed) return media_failure(failed,failure);
     FILE *f=fopen("/proc/mounts","r");
-    if(!f) return false;
+    if(!f) return media_failure("mounts-open",errno);
     char source[80],mountpoint[80],kind[20],options[160]; bool found=false;
     while(fscanf(f,"%79s %79s %19s %159s %*d %*d",source,mountpoint,kind,options)==4) {
         if(strcmp(mountpoint,"/data")) continue;
@@ -235,7 +246,7 @@ static bool media_identity(bool readonly)
             !strncmp(options,readonly?"ro,":"rw,",3) && strstr(options,"nosuid") && strstr(options,"nodev");
         break;
     }
-    fclose(f); return found;
+    fclose(f); return found || media_failure(readonly?"mount-readonly":"mount-writable",ENODEV);
 }
 bool radio_media_ready(void) { return media_identity(true); }
 bool radio_media_begin(void)
@@ -244,8 +255,9 @@ bool radio_media_begin(void)
     int fd=open("/run/radio4g-media.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
     if(fd<0 || flock(fd,LOCK_EX) || !media_identity(true) ||
        mount(NULL,"/data",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)) {
+        int failure=errno;
         if(fd>=0) { flock(fd,LOCK_UN); close(fd); }
-        pthread_mutex_unlock(&media_mutex); return false;
+        pthread_mutex_unlock(&media_mutex); return media_failure("transaction-begin",failure);
     }
     media_lock=fd;
     if(!media_identity(false)) { radio_media_end(); return false; }
@@ -256,7 +268,8 @@ bool radio_media_end(void)
     sync();
     bool good=mount(NULL,"/data",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)==0 &&
         media_identity(true);
+    int failure=errno;
     if(media_lock>=0) { flock(media_lock,LOCK_UN); close(media_lock); media_lock=-1; }
     pthread_mutex_unlock(&media_mutex);
-    return good;
+    return good || media_failure("transaction-end",failure);
 }

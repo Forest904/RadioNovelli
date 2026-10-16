@@ -48,16 +48,20 @@ static int run(const char *op,const char *secret,unsigned seconds)
         ssize_t bytes; do { bytes=write(input[1],payload,(size_t)n); } while(bytes<0 && errno==EINTR);
         sent=bytes==n; wipe(payload,sizeof(payload));
     }
-    close(input[1]); if(error) return 127;
-    unsigned long long deadline=now_ms()+seconds*1000u;
+    close(input[1]);
+    if(error) { fprintf(stderr,"CELLULAR_OPERATION action=%s spawn_error=%d\n",op,error); return 127; }
+    unsigned long long started=now_ms(),deadline=started+seconds*1000u;
     for(;;) {
         int status; pid_t done=waitpid(pid,&status,WNOHANG);
         if(done==pid) {
             int rc=sent && WIFEXITED(status)?WEXITSTATUS(status):125;
-            fprintf(stderr,"CELLULAR_OPERATION action=%s result=%d\n",op,rc); return rc;
+            if(rc || strcmp(op,"status")) fprintf(stderr,"CELLULAR_OPERATION mono_ms=%llu pid=%ld action=%s result=%d signal=%d elapsed_ms=%llu\n",
+                now_ms(),(long)pid,op,rc,WIFSIGNALED(status)?WTERMSIG(status):0,now_ms()-started);
+            return rc;
         }
         if(done<0 && errno!=EINTR) return 125;
         if(now_ms()>=deadline) {
+            fprintf(stderr,"CELLULAR_OPERATION mono_ms=%llu action=%s timeout_s=%u pid=%ld\n",now_ms(),op,seconds,(long)pid);
             kill(-pid,SIGKILL);
             /* A stuck kernel call must not make the UI report successful cleanup. */
             for(unsigned i=0;i<100;++i) {
@@ -89,7 +93,7 @@ static void *worker(void *context)
     }
     if(c->action==CELL_USE_WIFI || c->action==CELL_DISABLE || c->action==CELL_CANCEL) {
         if(cleanup(c)) {
-            c->result.wifi_selected=c->action==CELL_USE_WIFI;
+            c->result.wifi_selected=c->result.wifi_selected || c->action==CELL_USE_WIFI;
             phase(c,c->result.wifi_selected?CELL_WIFI:CELL_OFF);
         }
         goto done;
@@ -144,26 +148,35 @@ done:
     c->result.busy=false;
     atomic_store(&c->done,true); return NULL;
 }
+static bool rejected(cellular_linux_t *c,cellular_action_t a,const char *reason)
+{
+    fprintf(stderr,"CELLULAR_REJECT mono_ms=%llu action=%u phase=%u busy=%u reason=%s\n",
+        now_ms(),(unsigned)a,(unsigned)c->state.phase,c->running,reason);
+    snprintf(c->state.message,sizeof(c->state.message),"Operazione non disponibile nello stato attuale; verificare modem, rete e APN.");
+    return false;
+}
 static bool request(void *context,cellular_action_t a,const char *value)
 {
     cellular_linux_t *c=context;
     if(a==CELL_CANCEL && c->running) { atomic_store(&c->cancel,true); return true; }
-    if(c->running || (c->fault && a!=CELL_DISABLE && a!=CELL_USE_WIFI)) return false;
+    if(c->running || (c->fault && a!=CELL_DISABLE && a!=CELL_USE_WIFI)) return rejected(c,a,"busy-or-fault");
     if(a==CELL_SET_APN) {
-        if(c->owned && c->state.phase==CELL_ONLINE) return false;
-        if(!cellular_apn_valid(value)) return false;
+        if(c->owned && c->state.phase==CELL_ONLINE) return rejected(c,a,"online");
+        if(!cellular_apn_valid(value)) return rejected(c,a,"invalid-apn");
         snprintf(c->apn,sizeof(c->apn),"%s",value); c->state.apn_set=true; return true;
     }
-    if(a==CELL_ENABLE && c->owned) return false;
-    if(a==CELL_CONNECT && (!c->owned || !c->state.apn_set || c->state.phase==CELL_ONLINE)) return false;
+    if(a==CELL_ENABLE && c->owned) return rejected(c,a,"already-owned");
+    if(a==CELL_CONNECT && (!c->owned || !c->state.apn_set || c->state.phase!=CELL_REGISTERED)) return rejected(c,a,"not-ready");
+    if(a==CELL_REFRESH && (!c->owned || c->state.phase!=CELL_ONLINE)) return rejected(c,a,"not-online");
     if(a==CELL_SUBMIT_PIN) {
-        if(!c->owned || c->state.phase!=CELL_PIN || c->pin_attempted || !cellular_pin_valid(value)) return false;
+        if(!c->owned || c->state.phase!=CELL_PIN || c->pin_attempted || !cellular_pin_valid(value)) return rejected(c,a,"pin-not-allowed");
         snprintf(c->pin,sizeof(c->pin),"%s",value);
     }
     c->action=a; c->result=c->state; c->result.message[0]=0;
     atomic_store(&c->cancel,false); atomic_store(&c->done,false);
     atomic_store(&c->progress,a==CELL_REFRESH?CELL_ONLINE:a==CELL_DISABLE||a==CELL_USE_WIFI||a==CELL_CANCEL?CELL_STOPPING:CELL_STARTING);
-    if(pthread_create(&c->thread,NULL,worker,c)) { wipe(c->pin,sizeof(c->pin)); return false; }
+    int error=pthread_create(&c->thread,NULL,worker,c);
+    if(error) { wipe(c->pin,sizeof(c->pin)); fprintf(stderr,"CELLULAR_WORKER errno=%d\n",error); return rejected(c,a,"worker-start"); }
     c->running=true; c->state.busy=true; return true;
 }
 static bool wifi_request(void *context,wifi_action_t a,const wifi_network_t *n,const char *p)
