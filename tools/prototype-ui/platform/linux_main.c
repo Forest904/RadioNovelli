@@ -205,6 +205,7 @@ int main(int argc, char **argv)
     }
     if(argc==2 && !strcmp(argv[1],"--camera-api")) { puts("radio4g-camera-v1"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--microphone-api")) { puts("radio4g-microphone-v1"); return 0; }
+    if(argc==2 && !strcmp(argv[1],"--browser-api")) { puts("radio4g-browser-v1"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--time-status")) {
         time_status_t status; time_status_read(&status);
         printf("UI_TIME_STATUS os=%s rtc=%s source=%s validity=%s error=%s https_trusted=%u\n",
@@ -524,7 +525,8 @@ int main(int argc, char **argv)
             }
         }
         if(scanning) {
-            if(controls.power!=CONTROL_AWAKE || view.camera_request || camera_client_busy(view.camera) || microphone_view_blocks(&view)) fm_scan_cancel(&scan);
+            bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.client.active;
+            if(controls.power!=CONTROL_AWAKE || browser_open || view.camera_request || camera_client_busy(view.camera) || microphone_view_blocks(&view)) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
             if(view.scan_requested) {
                 fm_scan_cancel(&scan);
@@ -536,7 +538,7 @@ int main(int argc, char **argv)
                 }
             }
             if(controls.power==CONTROL_AWAKE && !view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
-               !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
+               !browser_open && !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
                !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
                 (void)fm_scan_start(&scan);
@@ -633,7 +635,12 @@ int main(int argc, char **argv)
                 view.reception_rendered=*view.reception; view.dirty=true;
             }
         }
-        if(!probing) radio_view_refresh(&view);
+        if(!probing) {
+            view.browser_resources_safe=(!scanning || (!scan.running && atomic_load(&scan.released))) &&
+                !camera_client_busy(view.camera) && (!view.camera || view.camera->status.safe) &&
+                !microphone_view_blocks(&view);
+            radio_view_refresh(&view);
+        }
         if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
            tick()-shutdown_notice_at>=2000) {
             printf("UI_SHUTDOWN_DISPLAY message=Arresto_in_corso\n");
@@ -651,6 +658,18 @@ int main(int argc, char **argv)
         nanosleep(&delay,NULL);
     }
     player_stop(&player,tick());
+    bool browser_failed=false;
+    if(!probing) {
+        browser_view_stop(&view.browser,tick());
+        uint32_t browser_stop_at=tick();
+        while(view.browser.client.active && tick()-browser_stop_at<8000) {
+            browser_view_poll(&view.browser,tick(),false);
+            const struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
+        }
+        browser_failed=!browser_view_cleanup(&view.browser);
+        if(view.page==PAGE_BROWSER) view.page=PAGE_SETTINGS;
+        printf("UI_BROWSER_CLEANUP confirmed=%u\n",!browser_failed);
+    }
     bool camera_failed=false;
     bool camera_final=!getenv("RADIO_CAMERA_C2") || controls.power==CONTROL_SHUTDOWN_PREVIEW;
     if(!probing) mic_cancel(view.microphone);
@@ -694,7 +713,7 @@ int main(int argc, char **argv)
     }
     bool microphone_safe=mic_close(view.microphone); view.microphone=NULL;
     printf("UI_MICROPHONE_CLEANUP confirmed=%u\n",microphone_safe);
-    bool audio_failed=!microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
+    bool audio_failed=browser_failed || !microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
                       player.status==PLAYER_FAULT || (scanning && scan.running);
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
     if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;

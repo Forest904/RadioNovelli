@@ -1,0 +1,25 @@
+# Browser sandbox and bounded process ownership. No peripheral driver changes.
+CONFIG_NAMESPACES=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+CONFIG_UTS_NS=y
+CONFIG_SYSVIPC=y
+CONFIG_IPC_NS=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_FREEZER=y
+# Separate compressed read-only runtime: never enlarge the boot initramfs
+# across the existing RAM load addresses and never unpack onto eMMC.
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_MISC_FILESYSTEMS=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+CONFIG_SQUASHFS_ZLIB=n
+CONFIG_SQUASHFS_LZO=n
+CONFIG_SQUASHFS_LZ4=n
+CONFIG_SQUASHFS_ZSTD=n
+CONFIG_SQUASHFS_XATTR=n

@@ -32,6 +32,7 @@ attuale; nessuna formattazione. Le prove offline non chiudono i gate sotto.
 
 | Area | Risultato necessario | Prossimo controllo discriminante |
 | --- | --- | --- |
+| Browser r8 | Chromium corrente ARM da sorgente, sandbox e UI implementate; compilazione/confezionamento finali aperti, prove PC senza qualifica hardware | Prima boot esclusivamente RAM per kernel/namespace/driver senza browser; l'immagine browser separata richiede un trasferimento in RAM o staging futuro verificato. Poi sandbox, Back/riapertura, memoria, TLS/ora e regressioni legacy. [Stato](ram-test-6.18/prototype_ui.md#r8-browser-in-sviluppo-offline) |
 | Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF in RAM; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | microSD U18-U20 | Indice e ascolto WAV/MP3 sulla radio; oggi verificati solo offline | Identificare USB2244 `0424:2240` nel sistema persistente, poi lettura RO e un WAV |
 | Camera | V15 installata e avviata da POR; un bind, anteprima, record 27/28 scena e 29 barre salvati/verificati, nuova foto vista; 29 record validi alla scansione dopo POR | Riaprire visivamente un nuovo record dopo POR; audit CSI finale ancora non disponibile |

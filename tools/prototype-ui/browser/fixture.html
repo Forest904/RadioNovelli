@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><title>Prova locale Radio4G</title>
+<style>body{font:24px sans-serif;padding:16px;color:#25322b;background:#f7faf8}input,button{font:24px sans-serif;padding:12px;margin:8px 0}input{width:70%}h1{font-size:32px}output{display:block;padding:16px;background:#deebdf}</style>
+<h1>Pagina di prova locale</h1>
+<p>Prova touch, tastiera e scorrimento. Nessuna connessione alla radio.</p>
+<form><label>Testo <input id="entry" name="entry" autocomplete="off"></label><br>
+<label>Password <input type="password" autocomplete="off"></label><br>
+<button>Conferma</button></form><output>In attesa</output>
+<p style="margin-top:300px">Fine pagina: il pulsante Back dell'app resta sempre disponibile.</p>
+<script>document.querySelector('form').onsubmit=e=>{e.preventDefault();document.querySelector('output').textContent='Ricevuto: '+document.querySelector('#entry').value};</script></html>

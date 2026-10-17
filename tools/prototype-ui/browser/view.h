@@ -1,0 +1,18 @@
+#ifndef RADIO_BROWSER_VIEW_H
+#define RADIO_BROWSER_VIEW_H
+#include "browser/client.h"
+#include "lvgl.h"
+typedef struct {
+    browser_client_t client;
+    lv_obj_t *root,*image,*status,*address,*keyboard;
+    lv_image_dsc_t frame;
+    unsigned rendered;
+    uint32_t opened_at;
+    bool close_requested, keyboard_page, address_editing;
+} browser_view_t;
+void browser_view_init(browser_view_t *view);
+void browser_view_open(browser_view_t *view,lv_obj_t *screen);
+void browser_view_poll(browser_view_t *view,uint32_t now,bool audio_safe);
+void browser_view_stop(browser_view_t *view,uint32_t now);
+bool browser_view_cleanup(browser_view_t *view);
+#endif

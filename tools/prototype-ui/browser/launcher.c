@@ -1,0 +1,172 @@
+/* Privileged outer supervisor; Chromium itself always runs as uid/gid 490.
+ * Built into the initramfs, never setuid. No command-line supplied paths.
+ * A separate PID namespace kills even setsid descendants if its init dies.
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/statvfs.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#ifndef ROOT
+#define ROOT "/opt/radio4g-browser"
+#endif
+#define UID 490
+static volatile sig_atomic_t interrupted;
+static void stop(int signum) { (void)signum; interrupted=1; }
+static void fail(void) { _exit(125); }
+static void require(int result) { if(result<0) fail(); }
+static void write_value(const char *path,const char *value)
+{
+    int fd=open(path,O_WRONLY|O_CLOEXEC|O_NOFOLLOW);
+    require(fd);
+    size_t length=strlen(value);
+    if(write(fd,value,length)!=(ssize_t)length) fail();
+    require(close(fd));
+}
+static void limit(int resource,rlim_t size)
+{
+    struct rlimit value={size,size}; require(setrlimit(resource,&value));
+}
+static void bind_readonly(const char *source,const char *target)
+{
+    require(mount(source,target,NULL,MS_BIND,NULL));
+    require(mount(NULL,target,NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL));
+}
+static void init_process(void)
+{
+    /* Parent supervisor death, including SIGKILL/OOM, destroys this namespace. */
+    pid_t parent=getppid();
+    require(prctl(PR_SET_PDEATHSIG,SIGKILL));
+    if(getppid()!=parent || parent==1) fail();
+    require(mount("proc",ROOT "/proc","proc",MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL));
+    /* Overmount the namespace root before chroot: a plain chroot is rejected
+     * by create_user_ns(current_chrooted), including Chromium's sandbox.
+     * Unlike pivot_root this also works with an initramfs rootfs. The mount
+     * namespace is private; the outer supervisor and application keep theirs.
+     */
+    require(unshare(CLONE_NEWNS));
+    require(chdir(ROOT));
+    require(mount(".","/",NULL,MS_MOVE,NULL));
+    require(chroot(".")); require(chdir("/"));
+    pid_t worker=fork(); require(worker);
+    if(!worker) {
+        require(setgroups(0,NULL)); require(setgid(UID)); require(setuid(UID));
+        require(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0));
+        require(setpriority(PRIO_PROCESS,0,10));
+        limit(RLIMIT_CORE,0); limit(RLIMIT_NOFILE,1024);
+        umask(077);
+        clearenv();
+        require(setenv("PATH","/usr/bin:/bin",1));
+        require(setenv("HOME","/run/browser",1));
+        require(setenv("TMPDIR","/run/tmp",1));
+        require(setenv("LANG","C.UTF-8",1));
+        require(setenv("PYTHONDONTWRITEBYTECODE","1",1));
+#ifdef BROWSER_TESTING
+        require(setenv("RADIO_BROWSER_TEST_DIAGNOSTICS","1",1));
+#endif
+        execl("/usr/bin/python3","python3","/opt/bridge/bridge.py",
+              "--executable","/opt/chromium/chrome","--runtime","/run/browser",(char *)NULL);
+        fail();
+    }
+    close(0); close(1); close(2);
+    int status=0;
+    for(;;) {
+        pid_t child=waitpid(-1,&status,0);
+        if(child==worker) _exit(WIFEXITED(status)?WEXITSTATUS(status):126);
+        if(child<0 && errno!=EINTR) fail();
+    }
+}
+int main(int argc,char **argv)
+{
+    if(geteuid()!=0) return 125;
+    int lock=open("/run/radio4g-browser.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
+    require(lock); require(flock(lock,LOCK_EX|LOCK_NB));
+    if(argc==2 && !strcmp(argv[1],"--idle")) return 0;
+    if(argc!=1) return 125;
+    pid_t parent=getppid();
+    require(prctl(PR_SET_PDEATHSIG,SIGKILL));
+    if(getppid()!=parent || parent==1) return 125;
+    require(unshare(CLONE_NEWNS));
+    require(mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+    /* ROOT must already be the verified read-only squashfs, mounted by boot. */
+    struct stat st;
+    require(stat(ROOT "/opt/chromium/chrome",&st));
+    if(st.st_uid!=0 || (st.st_mode&022)) return 125;
+    struct statvfs filesystem; require(statvfs(ROOT,&filesystem));
+    if(!(filesystem.f_flag&ST_RDONLY)) return 125;
+    require(mount("tmpfs",ROOT "/run","tmpfs",MS_NOSUID|MS_NODEV,"size=268435456,mode=0755"));
+    int empty_resolver=open(ROOT "/run/resolv.conf",O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0444);
+    require(empty_resolver); require(close(empty_resolver));
+    int resolver_available=access("/etc/resolv.conf",R_OK)==0;
+#ifdef BROWSER_TESTING
+    if(getenv("RADIO_BROWSER_TEST_EMPTY_RESOLVER")) resolver_available=0;
+#endif
+    bind_readonly(resolver_available?"/etc/resolv.conf":ROOT "/run/resolv.conf",ROOT "/etc/resolv.conf");
+    require(mkdir(ROOT "/run/browser",0700)); require(chown(ROOT "/run/browser",UID,UID));
+    require(mkdir(ROOT "/run/tmp",0700)); require(chown(ROOT "/run/tmp",UID,UID));
+    require(mount("tmpfs",ROOT "/dev/shm","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"size=67108864,mode=1777"));
+    /* Only these character devices exist in the browser image. */
+    const char *devices[]={"null","zero","random","urandom"};
+    for(unsigned i=0;i<4;i++) {
+        char source[40],target[sizeof(ROOT)+24];
+        snprintf(source,sizeof(source),"/dev/%s",devices[i]);
+        snprintf(target,sizeof(target),ROOT "/dev/%s",devices[i]);
+        require(mount(source,target,NULL,MS_BIND,NULL));
+    }
+    require(mkdir(ROOT "/run/cgroup",0700));
+    require(mount("cgroup2",ROOT "/run/cgroup","cgroup2",MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL));
+    write_value(ROOT "/run/cgroup/cgroup.subtree_control","+memory +pids");
+    const char *group=ROOT "/run/cgroup/radio4g-browser";
+    if(access(group,F_OK)==0) {
+        write_value(ROOT "/run/cgroup/radio4g-browser/cgroup.kill","1");
+        require(rmdir(group));
+    }
+    require(mkdir(group,0700));
+    write_value(ROOT "/run/cgroup/radio4g-browser/memory.max","805306368");
+    if(access(ROOT "/run/cgroup/radio4g-browser/memory.swap.max",F_OK)==0)
+        write_value(ROOT "/run/cgroup/radio4g-browser/memory.swap.max","0");
+    else if(access("/proc/swaps",F_OK)==0) fail(); /* Candidate has CONFIG_SWAP=n. */
+    write_value(ROOT "/run/cgroup/radio4g-browser/memory.oom.group","1");
+    write_value(ROOT "/run/cgroup/radio4g-browser/pids.max","256");
+    require(unshare(CLONE_NEWPID|CLONE_NEWIPC|CLONE_NEWUTS));
+    int gate[2]; require(pipe2(gate,O_CLOEXEC));
+    pid_t child=fork(); require(child);
+    if(!child) {
+        close(gate[1]); char byte;
+        require(prctl(PR_SET_PDEATHSIG,SIGKILL));
+        if(read(gate[0],&byte,1)!=1) fail();
+        close(gate[0]);
+        init_process(); fail();
+    }
+    close(gate[0]);
+    char pid[32]; snprintf(pid,sizeof(pid),"%ld",(long)child);
+    write_value(ROOT "/run/cgroup/radio4g-browser/cgroup.procs",pid);
+    if(write(gate[1],"x",1)!=1) fail();
+    close(gate[1]);
+    close(0); close(1);
+    struct sigaction sa={.sa_handler=stop}; sigemptyset(&sa.sa_mask);
+    require(sigaction(SIGTERM,&sa,NULL)); require(sigaction(SIGINT,&sa,NULL));
+    int status=0;
+    while(waitpid(child,&status,0)<0) {
+        if(errno!=EINTR) fail();
+        if(interrupted) kill(child,SIGKILL);
+    }
+    /* A PID-namespace init exit synchronously kills all contained processes. */
+    write_value(ROOT "/run/cgroup/radio4g-browser/cgroup.kill","1");
+    require(rmdir(group));
+    return WIFEXITED(status)?WEXITSTATUS(status):126;
+}

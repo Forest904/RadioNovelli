@@ -8,6 +8,7 @@
 #include "lvgl.h"
 #include <SDL.h>
 #include <stdatomic.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -769,6 +770,49 @@ static int microphone_test(simulator_t *s,const char *directory)
     printf("MIC_UI_PASS simulated_states_only=1 navigation=1 source_lock=1 archive_selection=1\n");
     return 0;
 }
+static int browser_test(simulator_t *s,const char *directory)
+{
+    if(!getenv("RADIO_BROWSER_EXECUTABLE")) return 2;
+    for(unsigned cycle=0;cycle<2;cycle++) {
+        s->view.browser_resources_safe=false;
+        s->view.page=PAGE_SETTINGS; s->view.settings_focus=9; s->view.dirty=true; pump(s,100);
+        click(s,350,400);
+        if(s->view.page!=PAGE_BROWSER) return 2;
+        pump(s,150);
+        if(s->view.browser.client.active) return 2;
+        s->view.browser_resources_safe=true;
+        uint32_t started=SDL_GetTicks();
+        while(!s->view.browser.client.frame && SDL_GetTicks()-started<20000) pump(s,25);
+        if(!s->view.browser.client.frame || s->view.browser.client.failed) return 2;
+        if(strcmp(lv_textarea_get_text(s->view.browser.address),"")) return 2;
+        const char *fixture=getenv("RADIO_BROWSER_TEST_URL");
+        if(fixture) {
+            click(s,200,80); pump(s,200);
+            lv_textarea_set_text(s->view.browser.address,fixture);
+            click(s,960,88); pump(s,1500);
+        }
+        if(!capture(s,directory,cycle?"browser-reopen":"browser-open")) return 2;
+        if(fixture) click(s,220,cycle?386:315);
+        click(s,410,32);
+        started=SDL_GetTicks();
+        while(s->view.browser.client.frame_height!=216 && SDL_GetTicks()-started<8000) pump(s,25);
+        if(s->view.browser.client.frame_height!=216) return 2;
+        click(s,140,373); pump(s,700);
+        if(!capture(s,directory,cycle?"browser-password":"browser-keyboard")) return 2;
+        if(cycle) {
+            kill(s->view.browser.client.pid,SIGKILL);
+            started=SDL_GetTicks();
+            while(s->view.browser.client.active && SDL_GetTicks()-started<8000) pump(s,25);
+            if(s->view.browser.client.active || !s->view.browser.client.failed) return 2;
+        }
+        click(s,48,32);
+        started=SDL_GetTicks();
+        while(s->view.page!=PAGE_SETTINGS && SDL_GetTicks()-started<8000) pump(s,25);
+        if(s->view.page!=PAGE_SETTINGS || s->view.browser.client.active || s->player.owned) return 2;
+    }
+    puts("BROWSER_UI_PASS host_only=1 open=2 keyboard=1 back=2 worker_crash=1 audio_stopped=1 resource_gate=1");
+    return 0;
+}
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
@@ -778,7 +822,8 @@ int main(int argc, char **argv)
     bool bt_testing=argc==3 && strcmp(argv[1],"--bt-test")==0;
     bool camera_testing=argc==3 && strcmp(argv[1],"--camera-test")==0;
     bool microphone_testing=argc==3 && strcmp(argv[1],"--microphone-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing) {
+    bool browser_testing=argc==3 && strcmp(argv[1],"--browser-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -818,8 +863,16 @@ int main(int argc, char **argv)
     else if(bt_testing) result=bluetooth_test(&sim,argv[2]);
     else if(camera_testing) result=camera_test(&sim,argv[2]);
     else if(microphone_testing) result=microphone_test(&sim,argv[2]);
+    else if(browser_testing) result=browser_test(&sim,argv[2]);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
+    browser_view_stop(&sim.view.browser,lv_tick_get());
+    uint32_t browser_stop_at=lv_tick_get();
+    while(sim.view.browser.client.active && lv_tick_get()-browser_stop_at<8000) {
+        browser_view_poll(&sim.view.browser,lv_tick_get(),false); SDL_Delay(5);
+    }
+    if(!browser_view_cleanup(&sim.view.browser)) result=1;
+    if(sim.view.page==PAGE_BROWSER) sim.view.page=PAGE_SETTINGS;
     SDL_SetEventFilter(NULL,NULL);
     lv_indev_enable(mouse,false);
     while(sim.player.status==PLAYER_STOPPING) {

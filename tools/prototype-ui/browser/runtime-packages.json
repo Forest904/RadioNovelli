@@ -1,0 +1,758 @@
+[
+  {
+    "Architecture": "all",
+    "Package": "at-spi2-common",
+    "Version": "2.56.2-1+deb13u2",
+    "archive": "at-spi2-common_2.56.2-1+deb13u2_all.deb",
+    "sha256": "a2a7b53c9925ec33a471d56dd60f5effe35cece109ec4296cc8d98a1250213b4"
+  },
+  {
+    "Architecture": "all",
+    "Package": "ca-certificates",
+    "Version": "20250419",
+    "archive": "ca-certificates_20250419_all.deb",
+    "sha256": "ef590f89563aa4b46c8260d49d1cea0fc1b181d19e8df3782694706adf05c184"
+  },
+  {
+    "Architecture": "all",
+    "Package": "debconf",
+    "Version": "1.5.91",
+    "archive": "debconf_1.5.91_all.deb",
+    "sha256": "1ddc7e6c5925f748eefb7ca811d98e049f18c158bb21fbc7e122262ce6011e49"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "dpkg",
+    "Version": "1.22.22",
+    "archive": "dpkg_1.22.22_armhf.deb",
+    "sha256": "871eb4a1b9f739303ee0fc93cba048e1fb865d5b98a5e700bcc65fcfa7a4e430"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "fontconfig-config",
+    "Version": "2.15.0-2.3",
+    "archive": "fontconfig-config_2.15.0-2.3_armhf.deb",
+    "sha256": "7bddbe10c203be96b3d4c901ee91c1a2460ce2a0b09be2f9ee42b6b14559bd72"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "fontconfig",
+    "Version": "2.15.0-2.3",
+    "archive": "fontconfig_2.15.0-2.3_armhf.deb",
+    "sha256": "600633bc3b1476177e6383b5355f6c9d99929fee9b18072af840c72912ac6c52"
+  },
+  {
+    "Architecture": "all",
+    "Package": "fonts-dejavu-core",
+    "Version": "2.37-8",
+    "archive": "fonts-dejavu-core_2.37-8_all.deb",
+    "sha256": "86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12"
+  },
+  {
+    "Architecture": "all",
+    "Package": "fonts-dejavu-mono",
+    "Version": "2.37-8",
+    "archive": "fonts-dejavu-mono_2.37-8_all.deb",
+    "sha256": "3003e98a5debfdeadc7040a7f715fe9fe6fb67f68deacf6049b54e30f07fc014"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "gcc-14-base",
+    "Version": "14.2.0-19",
+    "archive": "gcc-14-base_14.2.0-19_armhf.deb",
+    "sha256": "0f702fdd5e5471efda9fece892e09ce73e3447968083e1f8c341f8b66b1fb340"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libacl1",
+    "Version": "2.3.2-2+b1",
+    "archive": "libacl1_2.3.2-2+b1_armhf.deb",
+    "sha256": "8c4e89f40315151f0fce03cc6fcbc9ed0e21c71d8e485cd8a4c65e8a89f783f6"
+  },
+  {
+    "Architecture": "all",
+    "Package": "libasound2-data",
+    "Version": "1.2.14-1+deb13u1",
+    "archive": "libasound2-data_1.2.14-1+deb13u1_all.deb",
+    "sha256": "04688afdff3769c0f685541daed7b2f6f0cb946799ddf1d5847ddf11fe245559"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libasound2t64",
+    "Version": "1.2.14-1+deb13u1",
+    "archive": "libasound2t64_1.2.14-1+deb13u1_armhf.deb",
+    "sha256": "7216334fad7b64dc619a3aba8910c3ae36ffe0737c9bf94a558caffcaaa7ef80"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libatk-bridge2.0-0t64",
+    "Version": "2.56.2-1+deb13u2",
+    "archive": "libatk-bridge2.0-0t64_2.56.2-1+deb13u2_armhf.deb",
+    "sha256": "9714c27c87aec4a7282e1114a77809620e49deb94ccc893cd6205c2d166d7efa"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libatk1.0-0t64",
+    "Version": "2.56.2-1+deb13u2",
+    "archive": "libatk1.0-0t64_2.56.2-1+deb13u2_armhf.deb",
+    "sha256": "ad222a81611c855e941a0735e4db13d0c277c01688574a1f4e8942e110d1c02c"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libatomic1",
+    "Version": "14.2.0-19",
+    "archive": "libatomic1_14.2.0-19_armhf.deb",
+    "sha256": "e4a4dc17913ded43f2a8571f9c8c214d05534632fc5a41705d6b39acd8d5f4a4"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libatspi2.0-0t64",
+    "Version": "2.56.2-1+deb13u2",
+    "archive": "libatspi2.0-0t64_2.56.2-1+deb13u2_armhf.deb",
+    "sha256": "82f6d527920a339694789e2b2888b21aa5504fe3fc10624d0ac4f3625ba8b820"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libblkid1",
+    "Version": "2.41.5-0+deb13u1",
+    "archive": "libblkid1_2.41.5-0+deb13u1_armhf.deb",
+    "sha256": "6372515565c97d522eed8e732e70b58501e27ca626b29fcdbcccc9ac0fbb6142"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libbrotli1",
+    "Version": "1.1.0-2+b7",
+    "archive": "libbrotli1_1.1.0-2+b7_armhf.deb",
+    "sha256": "edf61079f84af123801453706e14de8aa0e3a2f160d5f9975ac6053bd3f7638c"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libbsd0",
+    "Version": "0.12.2-2",
+    "archive": "libbsd0_0.12.2-2_armhf.deb",
+    "sha256": "9c0d043ee895b508ea8aad3c08501be6e05343a3a2148139d0569020f0fd06b8"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libbz2-1.0",
+    "Version": "1.0.8-6",
+    "archive": "libbz2-1.0_1.0.8-6_armhf.deb",
+    "sha256": "26f1ff3f79069f1f9bbbf2f6fb6d61694560500d9eb803cf31669a678d3b5212"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libc6",
+    "Version": "2.41-12+deb13u4",
+    "archive": "libc6_2.41-12+deb13u4_armhf.deb",
+    "sha256": "4fc6fed8d77d01c0dacb5fda8b880a8c8a669575936de5761b693077a6f6c2ec"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libcairo2",
+    "Version": "1.18.4-1+b1",
+    "archive": "libcairo2_1.18.4-1+b1_armhf.deb",
+    "sha256": "6f9a37878b11b4fe703992b340bab40f4898c61b393c6bb889089d241c835ccd"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libcap2",
+    "Version": "1:2.75-10+deb13u1+b3",
+    "archive": "libcap2_1%3a2.75-10+deb13u1+b3_armhf.deb",
+    "sha256": "657d0b1d0f43bac7143f6166bd1efd9e13619c9d0c68a2d98bf5bbc15a9a09b0"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libdatrie1",
+    "Version": "0.2.13-3+b1",
+    "archive": "libdatrie1_0.2.13-3+b1_armhf.deb",
+    "sha256": "1104e32cd90bc8722b02085c5ab6b3c29b27895ac8a064c89002eb1d7eeafef0"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libdb5.3t64",
+    "Version": "5.3.28+dfsg2-9",
+    "archive": "libdb5.3t64_5.3.28+dfsg2-9_armhf.deb",
+    "sha256": "804cb8e64f904841c10d8d0c1b04ed8889d69c9f6c77885cc07736a5964c5f9a"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libdbus-1-3",
+    "Version": "1.16.2-2",
+    "archive": "libdbus-1-3_1.16.2-2_armhf.deb",
+    "sha256": "e76db629fa838da33c96f42285df2b60b78fa5f916e841d59ed4efb014145a3b"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libdrm-amdgpu1",
+    "Version": "2.4.124-2",
+    "archive": "libdrm-amdgpu1_2.4.124-2_armhf.deb",
+    "sha256": "614f672e6d778184d6ec35c0fd2e6d4be87a72b04ea12072f06f77c2e21ffcb7"
+  },
+  {
+    "Architecture": "all",
+    "Package": "libdrm-common",
+    "Version": "2.4.124-2",
+    "archive": "libdrm-common_2.4.124-2_all.deb",
+    "sha256": "9a8a6c65c165e9964f106fb4ac710959b5d33e0790227e3ab6b27c4742d1254a"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libdrm2",
+    "Version": "2.4.124-2",
+    "archive": "libdrm2_2.4.124-2_armhf.deb",
+    "sha256": "27a8de17eb84a453b43689754c0bb0d71598011746f802785aaa1573c95fa0ee"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libedit2",
+    "Version": "3.1-20250104-1",
+    "archive": "libedit2_3.1-20250104-1_armhf.deb",
+    "sha256": "29416c61566c343b60df86a71169b7811d33b63f963398fff77dab5a8bcd67bd"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libelf1t64",
+    "Version": "0.192-4",
+    "archive": "libelf1t64_0.192-4_armhf.deb",
+    "sha256": "ae66ec42d7be7cedabac94657ce2ec60afc35808e2d9387df0b61827501c148b"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libexpat1",
+    "Version": "2.9.0-1~deb13u1",
+    "archive": "libexpat1_2.9.0-1~deb13u1_armhf.deb",
+    "sha256": "8203553985d03a1b0d766808e189a60d7632bc369f9540cdfdb9c4de222b4e49"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libffi8",
+    "Version": "3.4.8-2",
+    "archive": "libffi8_3.4.8-2_armhf.deb",
+    "sha256": "502d2edefd34dfb2a2010b5c131dee6ee0b4709facb55b9a336493747695645a"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libfontconfig1",
+    "Version": "2.15.0-2.3",
+    "archive": "libfontconfig1_2.15.0-2.3_armhf.deb",
+    "sha256": "4412d91a1804bc237850ad56824e3233e867ebb9626b52a86d9a71105c21aee9"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libfreetype6",
+    "Version": "2.13.3+dfsg-1+deb13u1",
+    "archive": "libfreetype6_2.13.3+dfsg-1+deb13u1_armhf.deb",
+    "sha256": "013ed9ed6760400b100dfc54008d779b02075b42bddc0cf0a11172ec8c28dbd9"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libfribidi0",
+    "Version": "1.0.16-1",
+    "archive": "libfribidi0_1.0.16-1_armhf.deb",
+    "sha256": "15bf4cd5825cc86885d9321db18fb551a525a388f5a10d7e88eb132f689e4689"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libgbm1",
+    "Version": "25.0.7-2+deb13u1",
+    "archive": "libgbm1_25.0.7-2+deb13u1_armhf.deb",
+    "sha256": "97e69a6b5fc1a7d3e1d0c1fc4b877b124572a5c314f5c6dd219e8804eeee625f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libgcc-s1",
+    "Version": "14.2.0-19",
+    "archive": "libgcc-s1_14.2.0-19_armhf.deb",
+    "sha256": "25910c3a0bce3985e388de445244578b7922dc670c9bba1c8673779b89447873"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libglib2.0-0t64",
+    "Version": "2.84.4-3~deb13u5",
+    "archive": "libglib2.0-0t64_2.84.4-3~deb13u5_armhf.deb",
+    "sha256": "1f525dd2c41279a62b273affca6018a6f89b2d1e9831884eeec531dc17b8af4f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libgraphite2-3",
+    "Version": "1.3.14-2+deb13u1",
+    "archive": "libgraphite2-3_1.3.14-2+deb13u1_armhf.deb",
+    "sha256": "4be03dfee3dc1552977b9a053437641f029fe36ba069dd930ea2c121722df46f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libharfbuzz0b",
+    "Version": "10.2.0-1+deb13u1",
+    "archive": "libharfbuzz0b_10.2.0-1+deb13u1_armhf.deb",
+    "sha256": "f3fb46b3053bd7d0f4dccab3dab5658761e1fa33290a5778e622791d4ce321f5"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libllvm19",
+    "Version": "1:19.1.7-3+b1",
+    "archive": "libllvm19_1%3a19.1.7-3+b1_armhf.deb",
+    "sha256": "e008a53fdfde6b7d2a8e7eae78d793e6d1e1a888c5bccbc9ee48ecea202f1c88"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "liblzma5",
+    "Version": "5.8.1-1+deb13u2",
+    "archive": "liblzma5_5.8.1-1+deb13u2_armhf.deb",
+    "sha256": "81ca3fde1077592c8f278662af7f8edebd74967ba0ef58fb1642ee39db98b552"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libmd0",
+    "Version": "1.1.0-2+b1",
+    "archive": "libmd0_1.1.0-2+b1_armhf.deb",
+    "sha256": "b0defe39166ab5308b9d234f81fc5b473ee562003413506549d2b96037182827"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libmount1",
+    "Version": "2.41.5-0+deb13u1",
+    "archive": "libmount1_2.41.5-0+deb13u1_armhf.deb",
+    "sha256": "bdf34cbc99cf1bb07f1b64e70ddd1c9d6d80e399415eba7864b89f117eba726d"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libncursesw6",
+    "Version": "6.5+20250216-2",
+    "archive": "libncursesw6_6.5+20250216-2_armhf.deb",
+    "sha256": "efe9fd563836d9bb46b2e3985e66b9ea8c65a93b960f1203f26dc4e0476a8f2f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libnspr4",
+    "Version": "2:4.36-1",
+    "archive": "libnspr4_2%3a4.36-1_armhf.deb",
+    "sha256": "0c137e0fe017c5e0beaab592e6cf9d25181ed7363101b6d0ecb7b1f2384e913b"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libnss3",
+    "Version": "2:3.110-1+deb13u4",
+    "archive": "libnss3_2%3a3.110-1+deb13u4_armhf.deb",
+    "sha256": "b885665fdd796320df2ae5fa9b2a2432a4f9734d76baef16739a60624abff67b"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpango-1.0-0",
+    "Version": "1.56.3-1",
+    "archive": "libpango-1.0-0_1.56.3-1_armhf.deb",
+    "sha256": "3692faf0b166eebe6a64238338d9be5f58416ec4c08f9abedde06c1a40885b6a"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpangocairo-1.0-0",
+    "Version": "1.56.3-1",
+    "archive": "libpangocairo-1.0-0_1.56.3-1_armhf.deb",
+    "sha256": "41f39b38e73b3422a8fab4105eb3d0414c06448e0f4a2176fcd906ebc693b60e"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpangoft2-1.0-0",
+    "Version": "1.56.3-1",
+    "archive": "libpangoft2-1.0-0_1.56.3-1_armhf.deb",
+    "sha256": "afaa365190892673a7437a9e8aef0347eb8c7502cb5b2418aadab1f994e66ac6"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpci3",
+    "Version": "1:3.13.0-2",
+    "archive": "libpci3_1%3a3.13.0-2_armhf.deb",
+    "sha256": "afe85cf46267c2c28ea76f21759fddf99396f6828efcdbc5fbd478ef40c2f90f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpcre2-8-0",
+    "Version": "10.46-1~deb13u3",
+    "archive": "libpcre2-8-0_10.46-1~deb13u3_armhf.deb",
+    "sha256": "4bba1651d061cb205552b987a82915ed3d0d4cacfe14f7eea1ef925be9aec094"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpixman-1-0",
+    "Version": "0.44.0-3",
+    "archive": "libpixman-1-0_0.44.0-3_armhf.deb",
+    "sha256": "e1f0da1b865cb0944136c782dd6e2a19eb2d0976235a07f18ae8156dc51d3289"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpng16-16t64",
+    "Version": "1.6.48-1+deb13u6",
+    "archive": "libpng16-16t64_1.6.48-1+deb13u6_armhf.deb",
+    "sha256": "e86c75e5c5c8ec8c999228407ba200f480ab3465a7c97fffaafca9bedb0dbae5"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpython3-stdlib",
+    "Version": "3.13.5-1",
+    "archive": "libpython3-stdlib_3.13.5-1_armhf.deb",
+    "sha256": "7c66dc75b4870cdda7163b662023c7b3d9013c1460f62df4170f8adfb51c0c4e"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpython3.13-minimal",
+    "Version": "3.13.5-2+deb13u5",
+    "archive": "libpython3.13-minimal_3.13.5-2+deb13u5_armhf.deb",
+    "sha256": "7c0dd912eecd89f43106b0783873cbfde17567205aaec70cace16dacd12921ee"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libpython3.13-stdlib",
+    "Version": "3.13.5-2+deb13u5",
+    "archive": "libpython3.13-stdlib_3.13.5-2+deb13u5_armhf.deb",
+    "sha256": "70ee5d3a88277e3015293a01ee4df31ee1edc36910b026f8f98d480717f1f8b5"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libreadline8t64",
+    "Version": "8.2-6",
+    "archive": "libreadline8t64_8.2-6_armhf.deb",
+    "sha256": "36fc38fd7d2120f4ac4f40174a731fcef112a07d21f7b71a511031c2078c8396"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libselinux1",
+    "Version": "3.8.1-1",
+    "archive": "libselinux1_3.8.1-1_armhf.deb",
+    "sha256": "9b58d1e5608466c90d3cf948b0dce2b1436d8f1b0f585937e9665b3227f2175a"
+  },
+  {
+    "Architecture": "all",
+    "Package": "libsensors-config",
+    "Version": "1:3.6.2-2",
+    "archive": "libsensors-config_1%3a3.6.2-2_all.deb",
+    "sha256": "3056da80c7d963af795dab480ab6f6f4b154ad4ac39f522dc52d17c834fea253"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libsensors5",
+    "Version": "1:3.6.2-2",
+    "archive": "libsensors5_1%3a3.6.2-2_armhf.deb",
+    "sha256": "d53d015d30f3aa9dd63ad36b887c6c7b318b14ee2f09ba663270e1ddcfff80d7"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libsqlite3-0",
+    "Version": "3.46.1-7+deb13u2",
+    "archive": "libsqlite3-0_3.46.1-7+deb13u2_armhf.deb",
+    "sha256": "15d6a91264010e8ee439d0b3e95782dd87e31fea71aee379deca53fbb99ea957"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libssl3t64",
+    "Version": "3.5.7-1~deb13u3",
+    "archive": "libssl3t64_3.5.7-1~deb13u3_armhf.deb",
+    "sha256": "be99a741119db2fcec44ac2cead4e9f6143ffa1a37e0c667cec99b425641f223"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libstdc++6",
+    "Version": "14.2.0-19",
+    "archive": "libstdc++6_14.2.0-19_armhf.deb",
+    "sha256": "9c82eecc30961a3da3e062c0dba8ce076736059f4b8e7794c803985e75aea48b"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libsystemd0",
+    "Version": "257.13-1~deb13u1",
+    "archive": "libsystemd0_257.13-1~deb13u1_armhf.deb",
+    "sha256": "4f16f1d40fc759cd7bf40295a3515d5ea11273aac10ab1da96701b0e36adf645"
+  },
+  {
+    "Architecture": "all",
+    "Package": "libthai-data",
+    "Version": "0.1.29-2",
+    "archive": "libthai-data_0.1.29-2_all.deb",
+    "sha256": "fd38d40602834d510a29140bd27fd48485105e834f03dccab1c02e2edaa794dd"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libthai0",
+    "Version": "0.1.29-2+b1",
+    "archive": "libthai0_0.1.29-2+b1_armhf.deb",
+    "sha256": "5f139cabbf31c1a9f6f229836b1c8648c721c45af41f495955a0d3ffa98b1b5f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libtinfo6",
+    "Version": "6.5+20250216-2",
+    "archive": "libtinfo6_6.5+20250216-2_armhf.deb",
+    "sha256": "d8965ad5782c6e1c69383dbedc722c561c662b0930586a26e937a23a19776e06"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libudev1",
+    "Version": "257.13-1~deb13u1",
+    "archive": "libudev1_257.13-1~deb13u1_armhf.deb",
+    "sha256": "11dfc3d8f63cecba13e526d4d129a5435a15d6aba5a9aa9f5f8a6d877ec866cf"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libuuid1",
+    "Version": "2.41.5-0+deb13u1",
+    "archive": "libuuid1_2.41.5-0+deb13u1_armhf.deb",
+    "sha256": "a33526c90db21b85b700d72a979dac8c515449fe0f621b0bf76ed112aa60a397"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libwayland-server0",
+    "Version": "1.23.1-3",
+    "archive": "libwayland-server0_1.23.1-3_armhf.deb",
+    "sha256": "6c9b4363cb89833bd9828e94c1021ebbb5b3a16aeb8b55165ef017888755a5d1"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libx11-6",
+    "Version": "2:1.8.12-1",
+    "archive": "libx11-6_2%3a1.8.12-1_armhf.deb",
+    "sha256": "089be6f36bc43a1d37c3f9f02a16e71bfb874269cb1928cb4febb396c4917170"
+  },
+  {
+    "Architecture": "all",
+    "Package": "libx11-data",
+    "Version": "2:1.8.12-1",
+    "archive": "libx11-data_2%3a1.8.12-1_all.deb",
+    "sha256": "c54f87069888f80ba4da586da6147d74c7598ccdd8b90906dbc4271fa414c738"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libx11-xcb1",
+    "Version": "2:1.8.12-1",
+    "archive": "libx11-xcb1_2%3a1.8.12-1_armhf.deb",
+    "sha256": "30a53e8d2502d91592143650ce19877c96c1065e5a995072c501e7fcc0b5509c"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxau6",
+    "Version": "1:1.0.11-1",
+    "archive": "libxau6_1%3a1.0.11-1_armhf.deb",
+    "sha256": "1737feac1d2c51e0900006f5e74788ec6f30b96959b90b35f63c01d7a22cd4ba"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-dri3-0",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-dri3-0_1.17.0-2+b1_armhf.deb",
+    "sha256": "0472e1adbbf1af39e91c86dc5f0bd4c19d75ea6db2269e2bab6b46b0516a318f"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-present0",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-present0_1.17.0-2+b1_armhf.deb",
+    "sha256": "4e67e7bb534dcda21252bddcc34175722c74b15d8d40373acc8e78b71de7e33d"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-randr0",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-randr0_1.17.0-2+b1_armhf.deb",
+    "sha256": "453b335e060144df975fbce190425def24ac48dade2d23495f4c3b2771df462d"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-render0",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-render0_1.17.0-2+b1_armhf.deb",
+    "sha256": "709c1685423e28f16a19c4cff4fcf3720ea0966b192651e810258acc3e691840"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-shm0",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-shm0_1.17.0-2+b1_armhf.deb",
+    "sha256": "bffae60442256cb2bab198933ff53643a0b27beb7b9f8f567ab8fd6842bd57b0"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-sync1",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-sync1_1.17.0-2+b1_armhf.deb",
+    "sha256": "327e00349173137277ebc987bfac659e81c9526b75fe1b54061b31a6c83272f3"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb-xfixes0",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb-xfixes0_1.17.0-2+b1_armhf.deb",
+    "sha256": "3ecdb97c4a05515e46bb4c44a8b9cd9a01907db863f5b49f1d1477e451b5ba88"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxcb1",
+    "Version": "1.17.0-2+b1",
+    "archive": "libxcb1_1.17.0-2+b1_armhf.deb",
+    "sha256": "2b82ee239a1429ceca8a6442fdda9739ee1e423fbcfcf74682a62ffd90a8e985"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxdmcp6",
+    "Version": "1:1.1.5-1",
+    "archive": "libxdmcp6_1%3a1.1.5-1_armhf.deb",
+    "sha256": "e801eb04b7eecd257096a612985646588b578e715012cdc929b6c955ccc40836"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxext6",
+    "Version": "2:1.3.4-1+b3",
+    "archive": "libxext6_2%3a1.3.4-1+b3_armhf.deb",
+    "sha256": "7af32ae48512aa664664ab4a1c1669d8d7ccdbb1f8416627799723c8517f43c8"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxi6",
+    "Version": "2:1.8.2-1",
+    "archive": "libxi6_2%3a1.8.2-1_armhf.deb",
+    "sha256": "05327880eb3a1b9f006e5d7e118a394c8efc3fc942a14b334ef276caf2acea09"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxkbcommon0",
+    "Version": "1.7.0-2",
+    "archive": "libxkbcommon0_1.7.0-2_armhf.deb",
+    "sha256": "201106ed6322ad28fd4d4a98e62b07443403c5811abc23b8d384605749b45764"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxml2",
+    "Version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3",
+    "archive": "libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_armhf.deb",
+    "sha256": "8da45a233e98f3b2332b04c85d89fe8ad0538d597b5bc66845666fc2727876b4"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxrender1",
+    "Version": "1:0.9.12-1",
+    "archive": "libxrender1_1%3a0.9.12-1_armhf.deb",
+    "sha256": "350cd7a3b856324787ffc7cb0038220d2dc3f2375fb704df70fb9e8adeaad36b"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libxshmfence1",
+    "Version": "1.3.3-1",
+    "archive": "libxshmfence1_1.3.3-1_armhf.deb",
+    "sha256": "5739f173642d711fed94aa313c1b093cf60a922c3f3c0464006b154d271b8f80"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libz3-4",
+    "Version": "4.13.3-1",
+    "archive": "libz3-4_4.13.3-1_armhf.deb",
+    "sha256": "427c161df4faf5977647c32ce75437313ccc3d3efe193c63e87e8a607ed0ffb6"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "libzstd1",
+    "Version": "1.5.7+dfsg-1",
+    "archive": "libzstd1_1.5.7+dfsg-1_armhf.deb",
+    "sha256": "da5238dd84fc51f782f39d435821bff556409b3dbc82d232e4e81f427fb1ca65"
+  },
+  {
+    "Architecture": "all",
+    "Package": "media-types",
+    "Version": "13.0.0",
+    "archive": "media-types_13.0.0_all.deb",
+    "sha256": "0788e4b0b72db1bcf74a19cb24c3511e7770ad0b341f0f30e361701c3072f53e"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "mesa-libgallium",
+    "Version": "25.0.7-2+deb13u1",
+    "archive": "mesa-libgallium_25.0.7-2+deb13u1_armhf.deb",
+    "sha256": "daada4124c0942cf2dd254e84bcc0f5c415db465cac58af3f8267a91b3b8377e"
+  },
+  {
+    "Architecture": "all",
+    "Package": "netbase",
+    "Version": "6.5",
+    "archive": "netbase_6.5_all.deb",
+    "sha256": "76bafa92947ebd37b0a6f9ec6570412041f56edebc1c66d323731216d318471e"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "openssl-provider-legacy",
+    "Version": "3.5.7-1~deb13u3",
+    "archive": "openssl-provider-legacy_3.5.7-1~deb13u3_armhf.deb",
+    "sha256": "4dfd45ef1125d9aad8a78a23b9ab73ec8ba1ee103ef55c9c56befe3bca39787e"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "openssl",
+    "Version": "3.5.7-1~deb13u3",
+    "archive": "openssl_3.5.7-1~deb13u3_armhf.deb",
+    "sha256": "211949dab0389fc5c373a1736095d373f3bac850828a18589ce8fe915c7048ca"
+  },
+  {
+    "Architecture": "all",
+    "Package": "pci.ids",
+    "Version": "0.0~2025.06.09-1",
+    "archive": "pci.ids_0.0~2025.06.09-1_all.deb",
+    "sha256": "132bc7520473e53939e277cbf4512261b8d73ae244d77c277f674ecaf174598c"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "python3-minimal",
+    "Version": "3.13.5-1",
+    "archive": "python3-minimal_3.13.5-1_armhf.deb",
+    "sha256": "4ec8d0de35a6eff11cc7ba44be50c91c36923c83de2e647c84927d6e0d22b8f7"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "python3.13-minimal",
+    "Version": "3.13.5-2+deb13u5",
+    "archive": "python3.13-minimal_3.13.5-2+deb13u5_armhf.deb",
+    "sha256": "8b8d7a8e322f91f07bbfae106b06f0b705254735b97596b07a2f580f564211cf"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "python3.13",
+    "Version": "3.13.5-2+deb13u5",
+    "archive": "python3.13_3.13.5-2+deb13u5_armhf.deb",
+    "sha256": "238be1c9e7d9496db315c05feba934eb7f1607fb4f60e9671b62492a131b59de"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "python3",
+    "Version": "3.13.5-1",
+    "archive": "python3_3.13.5-1_armhf.deb",
+    "sha256": "7cef8d81c09e607bb20592a9346b9121dc91c0c39967c54a8060a1f677be9a34"
+  },
+  {
+    "Architecture": "all",
+    "Package": "readline-common",
+    "Version": "8.2-6",
+    "archive": "readline-common_8.2-6_all.deb",
+    "sha256": "f77e8aa0bf0de618f11cb0b21658a4ed60f177d63b3cf26d7fc3706b6d0eaaa9"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "tar",
+    "Version": "1.35+dfsg-3.1",
+    "archive": "tar_1.35+dfsg-3.1_armhf.deb",
+    "sha256": "d32aed8471cdc6196f2d27d04f917e282a7b2524f745e0a289e8350ac391cab2"
+  },
+  {
+    "Architecture": "all",
+    "Package": "tzdata",
+    "Version": "2026c-0+deb13u1",
+    "archive": "tzdata_2026c-0+deb13u1_all.deb",
+    "sha256": "813b9bbbe14ccda2b24617b8bade0ade4d745957e75921766c153d249886bd4c"
+  },
+  {
+    "Architecture": "all",
+    "Package": "xkb-data",
+    "Version": "2.42-1",
+    "archive": "xkb-data_2.42-1_all.deb",
+    "sha256": "196ff18533382f64e057ea49df2bb486bd4275a4cc0917361edb560b8756dada"
+  },
+  {
+    "Architecture": "armhf",
+    "Package": "zlib1g",
+    "Version": "1:1.3.dfsg+really1.3.1-1+b1",
+    "archive": "zlib1g_1%3a1.3.dfsg+really1.3.1-1+b1_armhf.deb",
+    "sha256": "81c55a59e1570477ecef6a449bf6dce44dad67ba4ce9e04760451d4cfe200534"
+  }
+]

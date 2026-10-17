@@ -16,12 +16,15 @@
 #include "services/fm_rds.h"
 #include "camera/client.h"
 #include "microphone/microphone.h"
+#include "browser/view.h"
 typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
-    PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE } ui_page_t;
+    PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE, PAGE_BROWSER } ui_page_t;
 typedef struct {
     player_t *player;
+    browser_view_t browser;
+    bool browser_resources_safe;
     controls_t *controls;
     const radio_catalog_t *catalog;
     lv_obj_t *screen;

@@ -233,6 +233,12 @@ Descrivono componenti e possibilita, non una prova sulla nostra unita.
 
 ## Candidata r7 costruita offline
 
+Il [browser r8](prototype_ui.md#r8-browser-in-sviluppo-offline) usa una
+connessione gia disponibile e conserva questa pipeline Wi-Fi. Non aggiunge
+captive portal, login Wi-Fi o nuovi metodi di autenticazione. Le sue CA HTTPS
+sono distinte dai certificati Enterprise importati dal supplicant; il nuovo
+kernel deve ancora superare la regressione Wi-Fi sulla radio.
+
 Bundle `p4-f18f3d3cd80c5b95`, in
 `firmware/ui-prototype/v1-wifi-r7/`. Non installato. R6 conservata in
 `v1-names-time-r6-ready/`; il rollback generato resta verso la v15 installata.

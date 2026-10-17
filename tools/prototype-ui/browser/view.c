@@ -1,0 +1,181 @@
+#include "browser/view.h"
+#include "ui/theme.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,UP,DOWN };
+
+static void keyboard(browser_view_t *v,bool show)
+{
+    browser_client_send(&v->client,show?"{\"command\":\"keyboard\",\"visible\":true}\n":
+                                       "{\"command\":\"keyboard\",\"visible\":false}\n");
+    if(show) {
+        lv_obj_remove_flag(v->keyboard,LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(v->keyboard,LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void action(lv_event_t *e)
+{
+    browser_view_t *v=lv_obj_get_user_data(lv_obj_get_parent(lv_event_get_target_obj(e)));
+    intptr_t id=(intptr_t)lv_event_get_user_data(e);
+    if(!v) return;
+    if(id==BACK) { v->close_requested=true; browser_client_stop(&v->client,lv_tick_get()); }
+    else if(id==PREVIOUS) browser_client_send(&v->client,"{\"command\":\"previous\"}\n");
+    else if(id==RELOAD) browser_client_send(&v->client,"{\"command\":\"reload\"}\n");
+    else if(id==GO) {
+        v->address_editing=false;
+        browser_client_text(&v->client,"navigate",lv_textarea_get_text(v->address)); keyboard(v,false);
+    } else if(id==KEYBOARD) {
+        v->address_editing=false;
+        v->keyboard_page=true;
+        lv_keyboard_set_textarea(v->keyboard,NULL); keyboard(v,true);
+    } else if(id==UP || id==DOWN) {
+        browser_client_send(&v->client,id==UP?"{\"command\":\"scroll\",\"delta\":-240}\n":"{\"command\":\"scroll\",\"delta\":240}\n");
+    }
+}
+
+static void address_focus(lv_event_t *e)
+{
+    browser_view_t *v=lv_event_get_user_data(e);
+    v->keyboard_page=false;
+    v->address_editing=true;
+    lv_keyboard_set_textarea(v->keyboard,v->address); keyboard(v,true);
+}
+
+static void keyboard_event(lv_event_t *e)
+{
+    browser_view_t *v=lv_event_get_user_data(e);
+    if(lv_event_get_code(e)==LV_EVENT_VALUE_CHANGED && v->keyboard_page) {
+        uint32_t selected=lv_buttonmatrix_get_selected_button(v->keyboard);
+        const char *key=lv_buttonmatrix_get_button_text(v->keyboard,selected);
+        if(!key) return;
+        if(!strcmp(key,LV_SYMBOL_BACKSPACE)) browser_client_text(&v->client,"key","Backspace");
+        else if(!strcmp(key,LV_SYMBOL_NEW_LINE)) browser_client_text(&v->client,"key","Enter");
+        else if(!strcmp(key,LV_SYMBOL_LEFT)) browser_client_text(&v->client,"key","ArrowLeft");
+        else if(!strcmp(key,LV_SYMBOL_RIGHT)) browser_client_text(&v->client,"key","ArrowRight");
+        else if(!strcmp(key,LV_SYMBOL_OK) || !strcmp(key,LV_SYMBOL_KEYBOARD)) keyboard(v,false);
+        else if(strcmp(key,"ABC") && strcmp(key,"abc") && strcmp(key,"1#") && strcmp(key,"+/-"))
+            browser_client_text(&v->client,"text",key);
+        return;
+    }
+    if(lv_event_get_code(e)==LV_EVENT_CANCEL) { v->address_editing=false; keyboard(v,false); return; }
+    if(lv_event_get_code(e)==LV_EVENT_READY) {
+        v->address_editing=false;
+        if(!v->keyboard_page) browser_client_text(&v->client,"navigate",lv_textarea_get_text(v->address));
+        keyboard(v,false);
+    }
+}
+
+static void page_touch(lv_event_t *e)
+{
+    browser_view_t *v=lv_event_get_user_data(e);
+    lv_indev_t *indev=lv_indev_active();
+    if(!indev) return;
+    lv_point_t point; lv_indev_get_point(indev,&point);
+    if(point.y<120 || point.y>=600) return;
+    char command[100];
+    snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",(int)point.x,(int)point.y-120);
+    browser_client_send(&v->client,command);
+}
+
+void browser_view_init(browser_view_t *v)
+{
+    memset(v,0,sizeof(*v)); browser_client_init(&v->client);
+}
+
+void browser_view_open(browser_view_t *v,lv_obj_t *screen)
+{
+    if(v->root || v->client.active) return;
+    v->close_requested=false; v->rendered=0;
+    v->opened_at=lv_tick_get();
+    v->root=ui_panel(screen,0,0,1024,600,UI_PAPER);
+    lv_obj_set_user_data(v->root,v);
+    ui_button(v->root,"Back",8,8,88,48,false,action,BACK);
+    ui_button(v->root,"Pagina <",104,8,126,48,false,action,PREVIOUS);
+    ui_button(v->root,"Ricarica",238,8,116,48,false,action,RELOAD);
+    ui_button(v->root,"Tastiera",362,8,120,48,false,action,KEYBOARD);
+    ui_button(v->root,"Su",490,8,64,48,false,action,UP);
+    ui_button(v->root,"Giu",562,8,64,48,false,action,DOWN);
+    v->status=ui_text(v->root,"Attendo arresto audio...",640,12,376,&radio_font_18,UI_MUTED);
+    lv_obj_set_height(v->status,44); lv_label_set_long_mode(v->status,LV_LABEL_LONG_DOT);
+    v->address=lv_textarea_create(v->root);
+    lv_obj_set_pos(v->address,8,64); lv_obj_set_size(v->address,896,48);
+    lv_textarea_set_one_line(v->address,true); lv_textarea_set_max_length(v->address,2048);
+    lv_textarea_set_placeholder_text(v->address,"Indirizzo o ricerca");
+    lv_obj_set_style_text_font(v->address,&radio_font_21,0);
+    lv_obj_add_event_cb(v->address,address_focus,LV_EVENT_CLICKED,v);
+    ui_button(v->root,"Vai",912,64,104,48,false,action,GO);
+    v->image=lv_image_create(v->root);
+    lv_obj_set_pos(v->image,0,120); lv_obj_set_size(v->image,1024,480);
+    lv_obj_add_flag(v->image,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(v->image,page_touch,LV_EVENT_CLICKED,v);
+    v->keyboard=lv_keyboard_create(v->root);
+    lv_obj_set_align(v->keyboard,LV_ALIGN_TOP_LEFT);
+    lv_obj_set_pos(v->keyboard,0,336); lv_obj_set_size(v->keyboard,1024,264);
+    static lv_font_t keyboard_font;
+    keyboard_font=radio_font_21; keyboard_font.fallback=LV_FONT_DEFAULT;
+    lv_obj_set_style_text_font(v->keyboard,&keyboard_font,LV_PART_ITEMS);
+    lv_obj_set_style_text_color(v->keyboard,lv_color_hex(UI_INK),LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(v->keyboard,lv_color_hex(UI_SURFACE),LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(v->keyboard,lv_color_hex(UI_ACCENT),LV_PART_ITEMS|LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(v->keyboard,lv_color_hex(UI_ACCENT),LV_PART_ITEMS|LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(v->keyboard,lv_color_hex(UI_INK),LV_PART_ITEMS|LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(v->keyboard,lv_color_hex(UI_INK),LV_PART_ITEMS|LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(v->keyboard,LV_OPA_COVER,LV_PART_ITEMS);
+    lv_obj_set_style_border_width(v->keyboard,1,LV_PART_ITEMS);
+    lv_obj_set_style_border_color(v->keyboard,lv_color_hex(UI_LINE),LV_PART_ITEMS);
+    lv_obj_set_style_pad_all(v->keyboard,6,0);
+    lv_obj_add_event_cb(v->keyboard,keyboard_event,LV_EVENT_READY,v);
+    lv_obj_add_event_cb(v->keyboard,keyboard_event,LV_EVENT_CANCEL,v);
+    lv_obj_add_event_cb(v->keyboard,keyboard_event,LV_EVENT_VALUE_CHANGED,v);
+    keyboard(v,false);
+}
+
+void browser_view_stop(browser_view_t *v,uint32_t now)
+{
+    v->close_requested=true; browser_client_stop(&v->client,now);
+}
+
+void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
+{
+    if(v->root && !audio_safe && !v->close_requested && !v->client.active &&
+       !v->client.revision && now-v->opened_at>=15000) {
+        v->client.failed=true;
+        snprintf(v->client.status,sizeof(v->client.status),"Risorse audio non rilasciate. Torna con Back e riprova.");
+        ++v->client.revision;
+    }
+    if(v->root && audio_safe && !v->close_requested && !v->client.active && !v->client.failed && !v->client.revision)
+        browser_client_start(&v->client);
+    browser_client_poll(&v->client,now);
+    /* Retain decoded pixels between frames. Release old source bytes only after
+     * invalidating the cache, avoiding repeated PNG decode on every UI tick. */
+    if(v->client.retired_frame) {
+        lv_image_cache_drop(&v->frame);
+        free(v->client.retired_frame); v->client.retired_frame=NULL;
+    }
+    if(!v->root) return;
+    if(v->client.revision!=v->rendered) {
+        lv_label_set_text(v->status,v->client.status);
+        const char *shown_url=!strcmp(v->client.url,"about:blank")?"":v->client.url;
+        if(!v->address_editing && v->client.url[0] && strcmp(lv_textarea_get_text(v->address),shown_url))
+            lv_textarea_set_text(v->address,shown_url);
+        if(v->client.frame) {
+            v->frame=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RAW,
+                .w=1024,.h=v->client.frame_height},.data_size=(uint32_t)v->client.frame_size,.data=v->client.frame};
+            lv_obj_set_height(v->image,(int32_t)v->client.frame_height);
+            lv_image_set_src(v->image,&v->frame); lv_obj_invalidate(v->image);
+        }
+        v->rendered=v->client.revision;
+    }
+}
+
+bool browser_view_cleanup(browser_view_t *v)
+{
+    if(v->client.active) return false;
+    if(v->frame.data) lv_image_cache_drop(&v->frame);
+    if(v->root) lv_obj_delete(v->root);
+    browser_client_destroy(&v->client); browser_view_init(v); return true;
+}

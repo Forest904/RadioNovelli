@@ -125,6 +125,143 @@ in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
 
 ### Candidata integrata v1 per la nuova radio
 
+#### R8 browser in sviluppo offline
+
+R8 non e ancora un bundle qualificato o installabile. R7 resta la candidata
+confezionata; la baseline installata e il rollback rimangono v15. Nessuna
+connessione alla radio o modifica eMMC/U-Boot durante questo sviluppo.
+
+La scelta richiesta e Chromium mantenuto: sorgente **155.0.8059.84**, archivio
+ufficiale SHA-256 `e2073b7171d9b8b05f4d024ad84f8ae65c568e7514b3cb7a5e80fb824d761104`.
+I pacchetti ARMv7 esaminati erano precedenti alla release corrente; non sono
+stati adottati. Il binario target e `headless_shell` del medesimo sorgente
+Chromium, non un motore diverso: la UI LVGL fornisce tutti i controlli e
+non occorre la finestra desktop di `chrome`. La build completa di `chrome`
+ha inoltre superato la memoria WSL disponibile; il target ridotto
+`headless_shell` conserva il protocollo DevTools e ha superato sul PC
+TLS, UI e sandbox/cleanup con eseguibile ufficiale della stessa versione.
+La compilazione ARM hard-float da sorgente e in corso, GN
+ha accettato la configurazione. Questo non dimostra ancora eseguibilita,
+prestazioni, consumo RAM o sostenibilita sul Cortex-A9 della radio.
+[Release Linux upstream del 15 ottobre 2026](https://chromereleases.googleblog.com/2026/10/stable-channel-update-for-desktop_01886704284.html),
+[requisiti di build](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/build_instructions.md).
+
+Integrazione implementata offline: LVGL conserva framebuffer e touch; Chromium headless
+restituisce frame tramite DevTools pipe privata, senza porta TCP. Barra dell'app
+sempre accessibile con Back distinto da Pagina precedente, indirizzo/ricerca e
+tastiera touch. Le ricerche senza URL usano Bing: nella prova PC headless
+ha restituito risultati, mentre Google e DuckDuckGo hanno mostrato verifiche
+anti-bot. Un URL esplicito HTTP/HTTPS resta libero; la risposta del motore
+sulla rete della radio non e ancora nota. Audio legacy arrestato prima
+dell'avvio, browser muto, nessuna
+ripresa automatica. Wi-Fi r7 e servizi di rete restano responsabili dell'uplink;
+captive portal esclusi. Il rendering e software: nessuna dipendenza da un
+compositor, X11, Wayland o accelerazione Vivante non qualificata. I frame PNG
+1024x480 sono richiesti al massimo due volte al secondo; con tastiera aperta
+il viewport scende a 1024x216 e il campo attivo viene portato in vista.
+Questo compromesso privilegia il mantenimento della UI; fluidita, video e
+pagine pesanti restano limiti da misurare. Back e sempre nella UI LVGL,
+separato dal processo browser e dalla cronologia delle pagine.
+
+Il target osservato e i.MX6DL rev. 1.3, Cortex-A9 ARMv7 con NEON, ABI
+hard-float, 792 MHz e 2 GiB di DRAM. Il boot storico riporta 1917644 KiB
+disponibili su 2097152 KiB, con CMA 128 MiB: non e una misura del
+`MemAvailable` durante l'app attuale. Display RGB565 1024x600 e touch
+FT5x06 evdev restano di proprieta LVGL. Il nuovo userspace dinamico Debian
+13 armhf (glibc 2.41) e confinato nel runtime browser: non sostituisce
+libc o librerie dei servizi legacy. Le 108 dipendenze sono fissate per
+versione e SHA-256 in `tools/prototype-ui/browser/runtime-packages.json`.
+
+Il launcher root nell'initramfs avvia il worker con UID/GID 490, root
+read-only, namespace mount/PID/IPC/UTS e `no_new_privs`; Chromium deve
+creare la propria sandbox userns/seccomp. Non sono previsti `--no-sandbox`,
+helper setuid o eccezioni TLS. Sono esposti soltanto null/zero/random/urandom,
+senza framebuffer, input, ALSA o archivi dell'app. La rete disponibile e
+condivisa; il resolver viene associato all'apertura (riaprire Browser se una
+riconnessione cambia il file DNS). Quando `/etc/resolv.conf` non esiste,
+il launcher monta un file vuoto nel proprio namespace: la pagina iniziale
+rimane disponibile anche offline e i nomi Internet falliscono senza bloccare
+la UI. Camera/Microfono occupati impediscono
+l'apertura; FM/DAB/Web/CD/SD vengono fermati prima di avviare Chromium.
+Wi-Fi, PPP e gestione dell'ora continuano a funzionare; il browser non
+avvia o riconfigura tali servizi. Nessuna ripresa automatica dell'audio.
+Il servizio di aggiornamento app r8 richiede che `--browser-api` restituisca
+`radio4g-browser-v1`:
+un eseguibile UI precedente non puo sostituire da solo la UI r8 lasciando
+attivo un runtime browser incompatibile.
+
+Limiti per sessione: cgroup 768 MiB, niente swap, 256 task; `/run` tmpfs
+256 MiB e `/dev/shm` tmpfs 64 MiB. Profilo/cache/font cache sono volatili
+sotto `/run/browser`, temporanei sotto `/run/tmp`; cache disco 16 MiB,
+cache media 8 MiB. Download, selezione file, nuove finestre e permessi
+camera/microfono/geolocalizzazione sono negati. Il runtime squashfs viene
+verificato SHA-256 e montato RO con loop/nosuid/nodev; BusyBox r7 non dispone
+di `mount -o loop`, percio un helper ARM statico collega l'immagine a un
+dispositivo loop con `LO_FLAGS_AUTOCLEAR`. Non si salva cronologia
+o profilo su eMMC. Chiusura/EOF distruggono il profilo; morte del supervisor
+distrugge il namespace PID e i discendenti. Riapertura riparte da una
+sessione vuota. Il bundle deve ancora superare dimensioni e confezionamento
+finali; nessun ridimensionamento o uso aggiuntivo di p4/p6 e implicito.
+
+Il kernel baseline manca dei requisiti sandbox: preparato output separato con
+namespace, seccomp e cgroup, oltre a loop e squashfs/xz per il runtime RO.
+La ricompilazione di controllo del kernel originale riproduce esattamente
+lo SHA r7 `eb11745e6b52d87773d2589e029b608a4ad1c133dd9f6ba0a34200facb8773bb`.
+Il kernel candidato e stato ricompilato in due output indipendenti:
+zImage `fd190c302155314b4bc0bd10fca71d27578adbbce4653c1abd8032b92999104a`,
+config `1ca0999f7534d0f4bc05292974e9f9191a9a017e37226cd70372800e643517c0`.
+Il confronto configurazione ammette 35 differenze esplicite e conserva
+time32, driver, DTB e baseline UART5 PIO/TinyALSA.
+Non e una verifica delle periferiche con il nuovo kernel.
+
+Verifiche gia eseguite offline: 55/55 CTest, inclusi staging simulato con
+runtime, identita errata, corruzione, spazio insufficiente e copia fallita;
+Chrome for Testing PC della stessa
+versione con pipe privata, pagina HTTP locale, input UTF-8, campo password,
+tastiera touch, ridimensionamento, Back/riapertura e crash del worker;
+rete disabilitata simulata, pagina irraggiungibile e recupero; HTTPS pubblico
+accettato e certificato locale autofirmato rifiutato. Nel test del launcher
+su Linux PC, due SIGKILL/riaperture lasciano il cgroup vuoto; renderer
+con UID 490, user namespace distinto, seccomp mode 2 e `no_new_privs`.
+Lo stesso test passa anche simulando l'assenza di `/etc/resolv.conf`. Un test
+separato sul PC monta e smonta l'immagine squashfs RO tramite il nuovo helper,
+verificando il distacco automatico del loop; il mount sul kernel radio rimane
+da provare.
+Python ARM 3.13.5 in qemu-user esegue importazioni, ctypes e thread e carica
+121 CA pubbliche Mozilla del 25 settembre 2026 con OpenSSL 3.5.7. Questi test non qualificano il kernel
+target, l'avvio del browser ARM o le prestazioni della radio.
+
+Chromium usa il proprio Chrome Root Store, fissato dalla release sorgente;
+il bundle PEM Mozilla del 25 settembre 2026 viene acquisito da
+[curl CA Extract](https://curl.se/docs/caextract.html), bloccato per SHA-256
+e corredato di licenza MPL 2.0. Viene attivato senza maintainer script,
+al posto della raccolta piu vecchia inclusa nel pacchetto Debian.
+Sostituire il PEM dell'audio Web non
+aggiorna automaticamente le radici del browser. Data/ora errate devono
+produrre errore TLS, mai bypass: regolare/sincronizzare l'ora nell'app.
+La policy RO include `SSLErrorOverrideAllowed=false`, gestore password
+disabilitato, `DownloadRestrictions=3` e
+`AllowFileSelectionDialogs=false`
+([policy download](https://chromeenterprise.google/policies/download-restrictions/)).
+`headless_shell` potrebbe non caricare le policy Chrome desktop: non si
+assume che le applichi. Il bridge non offre bypass dei certificati e
+rifiuta download, permessi e selezione file; il profilo e soltanto RAM.
+Il test PC della variante headless ha rifiutato il certificato autofirmato
+e accettato una CA pubblica con impostazioni TLS normali.
+L'aggiornamento di Chromium, radici e dipendenze richiede una nuova release
+offline verificata; aggiornamenti automatici del browser sono disabilitati.
+[Politica upstream delle radici](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md).
+Restano aperti eseguibile ARM, dipendenze ELF finali, budget p10/RAM e
+confezionamento riproducibile. Il primo test discriminante futuro e il boot
+del nuovo kernel/initramfs interamente in RAM, senza `radio4g.uuid` e senza
+mount eMMC: dalla console verificare namespace, seccomp, cgroup, loop,
+squashfs e regressioni minime dei dispositivi. Questo test **non** avvia
+Chromium: il runtime e un'immagine separata e richiede un trasferimento
+in RAM o un successivo staging verificato. Solo con quel runtime disponibile
+si potra provare pagina iniziale, sandbox, Back/riapertura, RAM, cleanup,
+poi URL/ricerca e TLS su una connessione gia disponibile. Nessuna prova
+eseguita ora.
+
 La candidata corrente e **r7 `p4-f18f3d3cd80c5b95`**, directory locale
 `firmware/ui-prototype/v1-wifi-r7/`. Estende r6 con WPA/WPA2/WPA3
 Personal, Open/OWE, Enterprise e WEP legacy, profili v2 e importatore

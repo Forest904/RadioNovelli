@@ -1,0 +1,6 @@
+{
+  "SSLErrorOverrideAllowed": false,
+  "PasswordManagerEnabled": false,
+  "DownloadRestrictions": 3,
+  "AllowFileSelectionDialogs": false
+}

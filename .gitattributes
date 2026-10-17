@@ -1,5 +1,6 @@
 * text=auto
 tools/prototype-ui/simulator-task.sh text eol=lf
+tools/prototype-ui/browser/** text eol=lf
 
 # Engineering documents and CAD/manufacturing files use Git LFS.
 *.[pP][dD][fF] filter=lfs diff=lfs merge=lfs -text

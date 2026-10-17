@@ -160,6 +160,10 @@ static void on_action(lv_event_t *event)
                     ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
             }
         }
+    } else if(action == DETAIL_BASE+9) {
+        if(v->camera_request || camera_client_busy(v->camera) || microphone_view_blocks(v)) return;
+        player_stop(v->player,lv_tick_get());
+        v->page=PAGE_BROWSER;
     } else if(action == DETAIL_BASE+7) {
         v->page=PAGE_MICROPHONE;
     } else if(action == DETAIL_BASE+6) {
@@ -848,6 +852,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         btn(v->settings_list,"Camera - Scatta e galleria",0,360,960,52,v->settings_focus==6,DETAIL_BASE+6);
         btn(v->settings_list,"Microfono - Registra e ascolta",0,420,960,52,v->settings_focus==7,DETAIL_BASE+7);
         btn(v->settings_list,"Dati mobili - SIM e connessione",0,480,960,52,v->settings_focus==8,CELL_PAGE);
+        btn(v->settings_list,"Browser - Internet e ricerca",0,540,960,52,v->settings_focus==9,DETAIL_BASE+9);
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
@@ -922,6 +927,8 @@ static void settings(radio_view_t *v, lv_obj_t *body)
 void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, const radio_catalog_t *catalog)
 {
     memset(v,0,sizeof(*v));
+    browser_view_init(&v->browser);
+    v->browser_resources_safe=true;
     v->player=player;
     v->controls=controls;
     v->catalog=catalog;
@@ -959,7 +966,7 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=9; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=10; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);
@@ -997,6 +1004,17 @@ static void overlays(radio_view_t *v)
 }
 void radio_view_refresh(radio_view_t *v)
 {
+    if(v->page==PAGE_BROWSER || v->browser.root || v->browser.client.active) {
+        if(v->controls->power!=CONTROL_AWAKE) browser_view_stop(&v->browser,lv_tick_get());
+        if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested)
+            browser_view_open(&v->browser,v->screen);
+        browser_view_poll(&v->browser,lv_tick_get(),
+            v->browser_resources_safe && !v->scan_running &&
+            v->player->status==PLAYER_STOPPED && !v->player->owned && !v->player->queued);
+        if(v->browser.close_requested && browser_view_cleanup(&v->browser)) {
+            v->page=PAGE_SETTINGS; v->dirty=true;
+        } else return;
+    }
     if(v->camera && camera_client_poll(v->camera)) v->dirty=true;
     if(v->sd_catalog && lv_tick_get()-v->sd_render_at>=250) {
         sd_snapshot_t next=sd_catalog_snapshot(v->sd_catalog);

@@ -10,6 +10,7 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 | `services/` | Protocolli, cataloghi, decoder e backend simulati |
 | `platform/` | Integrazione Linux/SDL, audio, rete e persistenza |
 | `camera/`, `microphone/` | Acquisizione, archivi, servizi e bundle dedicati |
+| `browser/` | R8 in sviluppo: sorgenti Chromium fissati, kernel sandbox separato, pipe privata e vista LVGL; non ancora un bundle installabile |
 | `persistent/` | Boot, aggiornamento, dati, installazione e recupero |
 | `tests/` | Verifiche applicative e contratti hardware simulati |
 | `cmake/`, `font-tools/` | Configurazione build e strumenti font |
@@ -145,6 +146,105 @@ App e Camera conservano al riavvio gli ultimi 64 KiB della sessione precedente.
 L'esportazione include fase, errno, PID, tempi monotoni, timeout e cleanup;
 esclude risposte AT/PPP grezze, PIN, APN e password. Il log corrente completo
 di app/Camera mantiene il comportamento precedente e non ha rotazione live.
+
+## Browser r8: build e verifiche offline
+
+Stato, architettura, risorse e limiti sono nel
+[documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#r8-browser-in-sviluppo-offline).
+R8 usa un packager separato e conserva `v1-wifi-r7`; la baseline installata
+e il rollback restano v15. Non eseguire i comandi di staging/boot durante
+questa fase offline. La compilazione Chromium deve terminare prima del
+confezionamento: una build PC o il solo `gn gen` non sono una qualifica ARM.
+
+In WSL Ubuntu 24.04, con toolchain ARM, dipendenze app gia preparate,
+Python 3, OpenSSL, squashfs-tools, qemu-user e debian-archive-keyring:
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+B="$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype"
+S="$PWD/tools/prototype-ui/browser"
+bash "$S/prepare-chromium.sh"
+bash "$S/prepare-toolchain.sh"
+bash "$S/configure-chromium.sh"
+JOBS=3 bash "$S/build-chromium.sh"
+bash "$S/prepare-runtime.sh"
+python3 "$S/assemble-runtime.py" --packages "$B/browser-r8-runtime" --output "$B/browser-r8-root-release"
+```
+
+Il sorgente Chromium e fissato a 155.0.8059.84 e hash verificato. I tool
+clang/rust/sysroot seguono le revisioni fissate nel sorgente; sul PC servono
+anche loader/librerie i386 (`libc6-i386`, `lib32gcc-s1`, `lib32stdc++6`).
+Prevedere almeno 150 GB liberi reali sul disco che ospita WSL, non soltanto
+lo spazio virtuale indicato da `df`. La build richiede ore e molta RAM;
+`JOBS=3` e la configurazione usata con WSL limitato a 16 GiB. Aumentarlo
+solo dopo aver misurato la memoria di picco. Non abilitare Qt/X11/Wayland
+o disabilitare sandbox per superare un errore.
+La build r8 produce `headless_shell` dal sorgente Chromium, con UI LVGL e
+DevTools pipe privata; non e un browser di un altro motore. Il binario
+desktop `chrome` completo non e richiesto dal bundle. Il test PC usa
+`chrome-headless-shell` ufficiale della stessa versione. La sandbox
+resta obbligatoria e TLS non ha alcun flag di bypass.
+Un cambio della UI C richiede la sola build incrementale dell'app; un cambio
+del bridge Python o del packager richiede solo la rigenerazione del runtime e
+del bundle. Cambi kernel richiedono una build kernel separata. Versione,
+configurazione o sorgenti Chromium modificati richiedono invece una nuova
+compilazione del motore, con riuso degli oggetti compatibili; gli aggiornamenti
+di sicurezza e del Chrome Root Store incorporato non si ottengono cambiando
+soltanto il PEM Mozilla.
+
+`runtime-packages.json` fissa 108 archivi Debian per versione, architettura
+e SHA-256; `trust-assets.json` fissa CA Mozilla e licenza. La preparazione
+riusa gli archivi verificati; un nuovo download usa metadata APT firmati
+e fallisce se le versioni fissate non sono piu disponibili. Conservare la
+cache `browser-r8-runtime`, metadata APT, sorgente Chromium e toolchain
+insieme alla release. Non sostituire silenziosamente un pacchetto.
+
+Il kernel viene configurato in un output nuovo con `configure-kernel.sh`
+e compilato con `build-kernel.sh`; `RADIO_BROWSER_KERNEL_BUILD` seleziona
+l'output. `audit-baseline.py` verifica r7, identita e lista delle sole
+opzioni kernel consentite. Per l'app usare `build-linux.sh` con il profilo
+CID/UUID della nuova radio, come per r7, in due directory indipendenti.
+I target `radio4g-browser-launch` e `radio4g-browser-loop` vengono compilati
+staticamente con l'app. Il secondo e necessario perche BusyBox r7 non ha
+`CONFIG_FEATURE_MOUNT_LOOP`; monta il runtime verificato RO e stacca il loop
+automaticamente allo smontaggio.
+
+```sh
+for name in browser-r8-kernel-runtime-v2 browser-r8-kernel-repro; do
+  RADIO_BROWSER_KERNEL_BUILD="$B/$name" bash "$S/configure-kernel.sh"
+  RADIO_BROWSER_KERNEL_BUILD="$B/$name" JOBS=8 bash "$S/build-kernel.sh"
+done
+for name in browser-r8-arm browser-r8-arm-repro; do
+  RADIO_UI_BUILD_DIR="$B/$name" bash tools/prototype-ui/build-linux.sh \
+    -DRADIO_DEVICE_CID=150100384753443452137d1358903400 \
+    -DRADIO_MEDIA_UUID=436b6660-170a-4ad0-b345-cf950b83b59f
+done
+```
+
+`--browser-api` dell'eseguibile r8 deve restituire
+`radio4g-browser-v1`: l'aggiornamento della sola app rifiuta UI precedenti.
+
+```sh
+# Richiede kernel/app completati e riprodotti negli output attesi dallo script.
+RADIO_BROWSER_RUNTIME_ROOT="$B/browser-r8-root-release" bash "$S/finish-release.sh"
+```
+
+`finish-release.sh` verifica due build di kernel/moduli/app, chiude le
+dipendenze ELF ARM hard-float incluse quelle dinamiche Python, esegue il
+controllo versione Chromium con qemu Cortex-A9, include licenze e genera
+due squashfs e due bundle identici. Non ricompila Chromium due volte:
+la riproducibilita dell'intera compilazione Chromium resta una verifica
+distinta dal confezionamento deterministico.
+
+Le prove browser reali sul PC sono `test_chromium.py`, `test_tls.py`,
+`test_bridge.py` e il simulatore `--browser-test`; richiedono un Chromium
+host della stessa versione e utente non root. `test-isolation.sh` usa root
+soltanto sul PC, in un mount namespace privato, per verificare il launcher
+con sandbox attiva e cleanup SIGKILL. `test_runtime_python.py` usa Python
+ARM sotto qemu-user. `test-loop-mount.sh` prova su Linux PC, in un namespace
+mount privato, il mount squashfs RO e il distacco automatico. I normali CTest
+includono URL/ricerca e pipe/errori.
+Nessuna di queste prove dimostra compatibilita hardware o prestazioni live.
 
 ## Bundle r7: sicurezza Wi-Fi
 
