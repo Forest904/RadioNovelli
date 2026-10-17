@@ -4,6 +4,8 @@ Requires the completed ARM browser runtime and all release checks separately.
 Never mounts, stages, selects a boot path or communicates with the radio.
 """
 import argparse
+import gzip
+import io
 import hashlib
 import importlib.util
 import json
@@ -11,6 +13,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import tarfile
 import tempfile
 import uuid
 import zlib
@@ -241,7 +244,18 @@ def main():
         path = args.output / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    transport = oldpack.tar_bytes(files)
+        if name == 'app/radio4g-ui' or name.endswith('.sh'):
+            path.chmod(0o755)
+    # The generic legacy tar helper marks only *.sh executable. The r8 UI
+    # is also executed after extraction, including on native ext4.
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode='w', format=tarfile.USTAR_FORMAT) as archive:
+        for name, data in sorted(files.items()):
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            entry.mode = 0o755 if name.endswith('.sh') or name == 'app/radio4g-ui' else 0o644
+            archive.addfile(entry, io.BytesIO(data))
+    transport = gzip.compress(buffer.getvalue(), mtime=0)
     (args.output / 'payload.tar.gz').write_bytes(transport)
     (args.output / 'TRANSFER-SHA256SUMS').write_text(f'{sha(transport)}  payload.tar.gz\n')
     print(json.dumps(report, indent=2))

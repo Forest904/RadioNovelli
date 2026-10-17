@@ -79,6 +79,8 @@ if (root / 'system/board.dtb').read_bytes() != (args.baseline / 'system/board.dt
     raise ValueError('DTB differs')
 if (root / 'app/radio4g-ui').read_bytes() != after['usr/bin/radio4g-ui'][1]:
     raise ValueError('External app/initramfs UI differ')
+if not (root / 'app/radio4g-ui').stat().st_mode & 0o111:
+    raise ValueError('External UI is not executable')
 loop = after['usr/bin/radio4g-browser-loop'][1]
 if (loop[:5] != b'\x7fELF\x01' or loop[18:20] != b'\x28\0' or
         not int.from_bytes(loop[36:40], 'little') & 0x400):
@@ -135,6 +137,8 @@ with tempfile.TemporaryDirectory() as temporary:
         if {m.name for m in members} != expected or len(members) != len(expected):
             raise ValueError('Payload member list mismatch')
         for member in members:
+            if member.name == 'app/radio4g-ui' and not member.mode & 0o111:
+                raise ValueError('Payload UI is not executable')
             if not member.isfile() or archive.extractfile(member).read() != (root / member.name).read_bytes():
                 raise ValueError('Payload content mismatch: ' + member.name)
 print(json.dumps({'result': 'PASS', 'bundle_id': report['bundle_id'], 'hashed_files': len(files),

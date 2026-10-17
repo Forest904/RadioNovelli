@@ -125,11 +125,13 @@ in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
 
 ### Candidata integrata v1 per la nuova radio
 
-#### R8 browser in sviluppo offline
+#### R8 browser confezionato offline
 
-R8 non e ancora un bundle qualificato o installabile. R7 resta la candidata
-confezionata; la baseline installata e il rollback rimangono v15. Nessuna
-connessione alla radio o modifica eMMC/U-Boot durante questo sviluppo.
+R8 e confezionato offline come `p4-a32950a9df488be5` in
+`firmware/ui-prototype/v1-browser-r8/`; non e installato ne qualificato
+sulla radio. R7 `p4-f18f3d3cd80c5b95` resta conservata come candidata
+precedente; la baseline installata e il rollback rimangono v15. Nessuna
+connessione alla radio o modifica eMMC/U-Boot durante questo lavoro.
 
 La scelta richiesta e Chromium mantenuto: sorgente **155.0.8059.84**, archivio
 ufficiale SHA-256 `e2073b7171d9b8b05f4d024ad84f8ae65c568e7514b3cb7a5e80fb824d761104`.
@@ -140,9 +142,9 @@ non occorre la finestra desktop di `chrome`. La build completa di `chrome`
 ha inoltre superato la memoria WSL disponibile; il target ridotto
 `headless_shell` conserva il protocollo DevTools e ha superato sul PC
 TLS, UI e sandbox/cleanup con eseguibile ufficiale della stessa versione.
-La compilazione ARM hard-float da sorgente e in corso, GN
-ha accettato la configurazione. Questo non dimostra ancora eseguibilita,
-prestazioni, consumo RAM o sostenibilita sul Cortex-A9 della radio.
+La compilazione ARM hard-float da sorgente e terminata. Il binario risponde
+a `--version` sotto QEMU Cortex-A9; questo non dimostra avvio completo,
+prestazioni, consumo RAM o sostenibilita sulla radio.
 [Release Linux upstream del 15 ottobre 2026](https://chromereleases.googleblog.com/2026/10/stable-channel-update-for-desktop_01886704284.html),
 [requisiti di build](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/build_instructions.md).
 
@@ -200,8 +202,10 @@ di `mount -o loop`, percio un helper ARM statico collega l'immagine a un
 dispositivo loop con `LO_FLAGS_AUTOCLEAR`. Non si salva cronologia
 o profilo su eMMC. Chiusura/EOF distruggono il profilo; morte del supervisor
 distrugge il namespace PID e i discendenti. Riapertura riparte da una
-sessione vuota. Il bundle deve ancora superare dimensioni e confezionamento
-finali; nessun ridimensionamento o uso aggiuntivo di p4/p6 e implicito.
+sessione vuota. Il runtime squashfs occupa circa 186 MiB. Il budget geometrico
+p10 del bundle passa conservando v15 e il trasferimento precedente, ma lo
+spazio libero effettivo della nuova radio non e stato misurato. Nessun
+ridimensionamento o uso aggiuntivo di p4/p6 e implicito.
 
 Il kernel baseline manca dei requisiti sandbox: preparato output separato con
 namespace, seccomp e cgroup, oltre a loop e squashfs/xz per il runtime RO.
@@ -251,8 +255,14 @@ e accettato una CA pubblica con impostazioni TLS normali.
 L'aggiornamento di Chromium, radici e dipendenze richiede una nuova release
 offline verificata; aggiornamenti automatici del browser sono disabilitati.
 [Politica upstream delle radici](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md).
-Restano aperti eseguibile ARM, dipendenze ELF finali, budget p10/RAM e
-confezionamento riproducibile. Il primo test discriminante futuro e il boot
+L'eseguibile ARM, la chiusura delle dipendenze ELF, il budget geometrico p10
+e il confezionamento riproducibile sono verificati offline. Due build di
+kernel e app, due squashfs e due payload coincidono byte per byte;
+`verify-r8.py` e `verify-v1.py` passano. Il bundle contiene 17 file
+verificati per hash e conserva la pipeline Wi-Fi r7, Camera, Microfono,
+DTB e init. Restano aperti spazio libero reale p10, RAM e prestazioni,
+sandbox e periferiche sul nuovo kernel, TLS/ora e rollback live.
+Il primo test discriminante futuro e il boot
 del nuovo kernel/initramfs interamente in RAM, senza `radio4g.uuid` e senza
 mount eMMC: dalla console verificare namespace, seccomp, cgroup, loop,
 squashfs e regressioni minime dei dispositivi. Questo test **non** avvia
@@ -262,7 +272,7 @@ si potra provare pagina iniziale, sandbox, Back/riapertura, RAM, cleanup,
 poi URL/ricerca e TLS su una connessione gia disponibile. Nessuna prova
 eseguita ora.
 
-La candidata corrente e **r7 `p4-f18f3d3cd80c5b95`**, directory locale
+La candidata precedente e **r7 `p4-f18f3d3cd80c5b95`**, directory locale
 `firmware/ui-prototype/v1-wifi-r7/`. Estende r6 con WPA/WPA2/WPA3
 Personal, Open/OWE, Enterprise e WEP legacy, profili v2 e importatore
 certificati. [Contenuto, verifiche e limiti Wi-Fi](wifi-network-validated.md#candidata-r7-costruita-offline).

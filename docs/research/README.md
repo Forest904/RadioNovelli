@@ -8,8 +8,8 @@ Il prototipo v1 non e ancora qualificato nel suo insieme.
 Dal 15 ottobre 2026 il target e una nuova radio: autoboot Linux/UI da p10
 verificato; scatto Camera e registrazione Microfono bloccati dalla verifica
 p4. [Identita e ripresa](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
-Il [browser r8](ram-test-6.18/prototype_ui.md#r8-browser-in-sviluppo-offline)
-e in realizzazione e verifica esclusivamente offline da r7; nessuna nuova
+Il [browser r8](ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline)
+e confezionato e verificato offline da r7; nessuna nuova
 funzione o modifica kernel e qualificata sulla radio.
 
 | Documento | Contenuto |

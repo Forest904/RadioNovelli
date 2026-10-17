@@ -233,7 +233,7 @@ Descrivono componenti e possibilita, non una prova sulla nostra unita.
 
 ## Candidata r7 costruita offline
 
-Il [browser r8](prototype_ui.md#r8-browser-in-sviluppo-offline) usa una
+Il [browser r8](prototype_ui.md#r8-browser-confezionato-offline) usa una
 connessione gia disponibile e conserva questa pipeline Wi-Fi. Non aggiunge
 captive portal, login Wi-Fi o nuovi metodi di autenticazione. Le sue CA HTTPS
 sono distinte dai certificati Enterprise importati dal supplicant; il nuovo

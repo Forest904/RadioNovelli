@@ -13,8 +13,8 @@ Clean engineering baseline for rebuilding the Radio4G software stack on Linux wh
 Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/ram-test-6.18/audio-fm-validated.md`](docs/research/ram-test-6.18/audio-fm-validated.md).
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
-The Chromium r8 candidate is being developed and tested offline; the installed
-baseline remains v15. See [browser scope and qualification gates](docs/research/ram-test-6.18/prototype_ui.md#r8-browser-in-sviluppo-offline).
+The Chromium r8 bundle is built and verified offline; the installed
+baseline remains v15. See [browser scope and qualification gates](docs/research/ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline).
 Hardware baseline builders are indexed in [`tools/ram-test-6.18/README.md`](tools/ram-test-6.18/README.md);
 `tools/serial/` contains the serial recorder and transfer utilities.
 

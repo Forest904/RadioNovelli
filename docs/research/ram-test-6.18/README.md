@@ -12,7 +12,7 @@ Indice operativo delle baseline avviate interamente in RAM. Le procedure e le ev
 - [DAB: stato e gate di ripresa](dab-status.md)
 
 Sistema e app: [UI, persistenza e recupero](prototype_ui.md).
-La candidata [browser r8](prototype_ui.md#r8-browser-in-sviluppo-offline)
+La candidata [browser r8](prototype_ui.md#r8-browser-confezionato-offline)
 prevede un kernel separato con sandbox e runtime RO; non appartiene alle
 baseline RAM qualificate nella tabella seguente.
 U26/U28a e U27 sono collaudate; lo stato delle funzioni e nella

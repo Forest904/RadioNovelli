@@ -10,7 +10,7 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 | `services/` | Protocolli, cataloghi, decoder e backend simulati |
 | `platform/` | Integrazione Linux/SDL, audio, rete e persistenza |
 | `camera/`, `microphone/` | Acquisizione, archivi, servizi e bundle dedicati |
-| `browser/` | R8 in sviluppo: sorgenti Chromium fissati, kernel sandbox separato, pipe privata e vista LVGL; non ancora un bundle installabile |
+| `browser/` | R8 `p4-a32950a9df488be5` confezionata offline: Chromium ARM, kernel sandbox separato, pipe privata e vista LVGL; non installata/qualificata live |
 | `persistent/` | Boot, aggiornamento, dati, installazione e recupero |
 | `tests/` | Verifiche applicative e contratti hardware simulati |
 | `cmake/`, `font-tools/` | Configurazione build e strumenti font |
@@ -150,7 +150,11 @@ di app/Camera mantiene il comportamento precedente e non ha rotazione live.
 ## Browser r8: build e verifiche offline
 
 Stato, architettura, risorse e limiti sono nel
-[documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#r8-browser-in-sviluppo-offline).
+[documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline).
+Bundle locale prodotto: `firmware/ui-prototype/v1-browser-r8/`, ID
+`p4-a32950a9df488be5`. Chromium ARM e il packaging hanno superato i gate
+offline; nessuna prova live e stata eseguita.
+
 R8 usa un packager separato e conserva `v1-wifi-r7`; la baseline installata
 e il rollback restano v15. Non eseguire i comandi di staging/boot durante
 questa fase offline. La compilazione Chromium deve terminare prima del
@@ -173,7 +177,7 @@ python3 "$S/assemble-runtime.py" --packages "$B/browser-r8-runtime" --output "$B
 
 Il sorgente Chromium e fissato a 155.0.8059.84 e hash verificato. I tool
 clang/rust/sysroot seguono le revisioni fissate nel sorgente; sul PC servono
-anche loader/librerie i386 (`libc6-i386`, `lib32gcc-s1`, `lib32stdc++6`).
+anche loader/librerie i386 (`libc6-i386`, `lib32gcc-s1`, `lib32stdc++6`, `libglib2.0-0t64:i386`, `libexpat1:i386`): il generatore host dello snapshot V8 e un eseguibile a 32 bit. Verificare con `ldd out/radio4g-arm/clang_x86_v8_arm/v8_context_snapshot_generator` che non compaia `not found`.
 Prevedere almeno 150 GB liberi reali sul disco che ospita WSL, non soltanto
 lo spazio virtuale indicato da `df`. La build richiede ore e molta RAM;
 `JOBS=3` e la configurazione usata con WSL limitato a 16 GiB. Aumentarlo

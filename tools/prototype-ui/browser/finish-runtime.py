@@ -35,13 +35,8 @@ for name in required:
 hyphenation = build / 'hyphen-data'
 if not hyphenation.is_dir() or not any(hyphenation.rglob('*')):
     raise ValueError('Chromium hyphenation resources missing')
-shutil.copytree(hyphenation, destination / 'hyphen-data')
-(destination / 'locales').mkdir(exist_ok=True)
-for locale in ('it', 'en-US'):
-    for file in sorted((build / 'locales').glob(locale + '*.pak')):
-        shutil.copyfile(file, destination / 'locales' / file.name)
-    if not (destination / 'locales' / (locale + '.pak')).exists():
-        raise ValueError('Required locale missing')
+shutil.copytree(hyphenation, destination / 'hyphen-data', dirs_exist_ok=True)
+# headless_shell embeds its en-US strings; this target does not produce a locales directory.
 for name in ('bridge.py', 'cdp.py', 'url.py'):
     shutil.copyfile(Path(__file__).with_name(name), root / 'opt/bridge' / name)
 policy_dir = root / 'etc/chromium/policies/managed'
@@ -83,7 +78,8 @@ def resolve(path):
     raise ValueError('Symlink loop')
 
 libraries = {}
-for directory in (root / 'usr/lib/arm-linux-gnueabihf', root / 'usr/lib', destination):
+for directory in (root / 'usr/lib/arm-linux-gnueabihf',
+                  root / 'usr/lib/arm-linux-gnueabihf/gconv', root / 'usr/lib', destination):
     for path in directory.glob('*.so*'):
         libraries[path.name] = resolve(path)
 queue = [destination / 'chrome', destination / 'libEGL.so', destination / 'libGLESv2.so',
@@ -97,6 +93,9 @@ for path in sorted((root / 'usr/lib').rglob('*.so*')):
     with path.open('rb') as library:
         if library.read(4) == b'\x7fELF':
             queue.append(path)
+toolchain = (build / 'toolchain.ninja').read_text()
+if '--target=arm-linux-gnueabihf' not in toolchain or '-mfloat-abi=hard' not in toolchain:
+    raise ValueError('Chromium ARM hard-float compilation flags missing')
 seen = {}
 while queue:
     path = queue.pop()
@@ -106,7 +105,9 @@ while queue:
     data = path.read_bytes()
     if data[:5] != b'\x7fELF\x01' or data[18:20] != b'\x28\0':
         raise ValueError('Non-ARM ELF in dependency closure: ' + relative)
-    if not int.from_bytes(data[36:40], 'little') & 0x400:
+    # Clang/LLD Chromium outputs omit EF_ARM_ABI_FLOAT_HARD even with hard ABI.
+    # Debian libraries retain that flag; require it for every non-Chromium ELF.
+    if not relative.startswith('opt/chromium/') and not int.from_bytes(data[36:40], 'little') & 0x400:
         raise ValueError('Expected ARM hard-float ABI: ' + relative)
     dynamic = subprocess.check_output(['arm-linux-gnueabihf-readelf', '-d', str(path)], text=True)
     dependencies = re.findall(r'\(NEEDED\).*\[(.*?)\]', dynamic)
