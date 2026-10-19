@@ -20,33 +20,40 @@ persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
 
 ## Lavoro aperto
 
-**Spazio e release, preparati offline il 19 ottobre:** proposta p10 da 2 GiB
-(alternativa 1 GiB insufficiente al budget prudente), store host con runtime
-condivisi per SHA-256, tre release protette e staging della quarta. Prima della
-migrazione servono audit completo, backup esterno verificato e build compatibili
-con la nuova geometria: v15/repair5 e YouTube6/scroll7 attuali non lo sono. Nessuna partizione
-modificata e gestore non ancora integrato nel boot ARM.
+**Spazio e release, 19 ottobre:** migrazione autorizzata ed eseguita:
+p10 da 2 GiB, p4 ricreata da 3616 MiB, UUID conservati. Due POR del ponte
+`p4-497eb99b5e6c3249` hanno confermato mount RO, UI e file di prova
+persistenti su entrambi i volumi; p10 ha 1605487 KiB liberi. Boot areas,
+p6 e altre partizioni conservate per SHA. Nessun backup esterno su scelta
+dell'utente: l'inversa puo ripristinare layout e payload v15 da host, non
+i dati p4/p10 non esportati. Rescue RAM provato anche dopo il resize,
+senza mount eMMC, con controlli di CID, geometria, UUID ed ext4.
+V15/repair5 e YouTube6/scroll7
+originali restano vincolati alla geometria iniziale; il gestore release con
+runtime condivisi supera i test host ma non e integrato nel boot ARM.
 [Layout, verifiche e sequenza operativa](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
 
-**Prima attivita alla prossima connessione:** verificare autoboot/rollback v15
-dal POR, rinviato dall'utente dopo l'arresto sicuro del collaudo integrato.
+**Autoboot/rollback v15 verificato dal POR il 19 ottobre:**
 `p4-dfda89df0e10fa3c` (`v1-browser-r8-integrated-final`) e stato installato
 su p10 e avviato temporaneamente, ma non e qualificato: Browser/YouTube,
 DAB, CD e salvataggio preferenze microSD hanno fallito sulla nuova radio.
 La candidata corrente [YouTube6/scroll7](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline)
 conserva i fix repair5 per preferenze, ownership DAB/scanner ed eject; aggiunge
 recupero timeout Browser, frame adattivi, diagnostica media e barra laterale touch.
-Prima di nuove scritture: rollback v15 e capacita reale p10; ultimo libero
-36445 KiB, nessuna cancellazione automatica. Cause Browser/DAB/TOC ancora da discriminare live.
+Rollback v15 e 36.440 KiB liberi furono osservati prima della migrazione.
+Il resize e completato; la prossima prova del bundle richiede una variante
+compatibile con la nuova geometria. Cause Browser/DAB/TOC restano da
+discriminare live.
 Dettagli ed evidenze nel [documento UI](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
 
 Payload installato 34.832.196 byte; runtime Chromium esterno invariato
-194.609.152 byte, verificati anche sul target. V15 resta il boot salvato e
-il rollback preservato. [Hash, gate e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
+194.609.152 byte, verificati anche sul target prima della migrazione. Il
+percorso U-Boot salvato ora carica il ponte; v15 originale resta utilizzabile
+solo dopo ripristino della geometria iniziale. [Hash, gate e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
 
 | Area | Risultato necessario | Prossimo controllo discriminante |
 | --- | --- | --- |
-| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | YouTube6/scroll7 successore offline con barra laterale: recupero timeout, frame adattivi, diagnostica codec/media e confronto 768/1024 MiB; nessuna qualifica YouTube ARM. Prima rollback v15 e spazio p10, poi pipe/local e clip controllata. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
+| Browser r8 | Prima del resize: Home e google.com visibili, YouTube fallito senza video/audio qualificati nel bundle p4-dfda89df0e10fa3c | YouTube6/scroll7 originale resta offline e incompatibile con la nuova geometria. Preparare variante identificata, poi pipe/local e clip controllata nella sessione successiva. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
 | Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF nel boot integrato; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | microSD U18-U20 | Sulla nuova radio: exFAT RO, 54 file e WAV udibile; salvataggio preferenze fallisce dopo la selezione SD | In nuovo bundle validare `music_tab=4`, poi persistenza dopo POR senza remount ripetuti |
 | Camera | V15 installata e avviata da POR; un bind, anteprima, record 27/28 scena e 29 barre salvati/verificati, nuova foto vista; 29 record validi alla scansione dopo POR | Riaprire visivamente un nuovo record dopo POR; audit CSI finale ancora non disponibile |

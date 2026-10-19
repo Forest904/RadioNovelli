@@ -56,8 +56,8 @@ int main(void)
     directory("/sys/class/block/mmcblk2/device"); directory("/sys/class/block/mmcblk2p4");
     directory("/dev"); directory("/run"); directory("/proc");
     put("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID,32);
-    put("/sys/class/block/mmcblk2p4/start","3997696",7);
-    put("/sys/class/block/mmcblk2p4/size","10883072",8);
+    put("/sys/class/block/mmcblk2p4/start",RADIO_P4_START,strlen(RADIO_P4_START));
+    put("/sys/class/block/mmcblk2p4/size",RADIO_P4_SECTORS,strlen(RADIO_P4_SECTORS));
     unsigned char block[2048]={0},uuid[16]={RADIO_MEDIA_UUID_BYTES};
     memcpy(block+1128,uuid,16); block[1082]=1;
     put("/dev/mmcblk2p4",block,sizeof(block)); mounts(true);

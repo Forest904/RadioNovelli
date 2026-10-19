@@ -196,9 +196,9 @@ bool radio_persist_begin(void)
             !strncmp(options,"ro,",3); break; }
     fclose(f);
     if(!found || !file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID) ||
-       !file_equals("/sys/class/block/mmcblk2p10/start","3272704") ||
-       !file_equals("/sys/class/block/mmcblk2p10/size","716800") ||
-       !file_equals("/persist/radio4g-layout","radio4g-u28a-v1") ||
+       !file_equals("/sys/class/block/mmcblk2p10/start",RADIO_P10_START) ||
+       !file_equals("/sys/class/block/mmcblk2p10/size",RADIO_P10_SECTORS) ||
+       !file_equals("/persist/radio4g-layout",RADIO_LAYOUT_MARKER) ||
        mount(NULL,"/persist",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV,NULL)) {
         flock(fd,LOCK_UN); close(fd); pthread_mutex_unlock(&commit_mutex); return false;
     }
@@ -223,8 +223,8 @@ static bool media_failure(const char *check,int error)
 static bool media_identity(bool readonly)
 {
     if(!file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID)) return media_failure("cid",ENODEV);
-    if(!file_equals("/sys/class/block/mmcblk2p4/start","3997696") ||
-       !file_equals("/sys/class/block/mmcblk2p4/size","10883072")) return media_failure("geometry",ENODEV);
+    if(!file_equals("/sys/class/block/mmcblk2p4/start",RADIO_P4_START) ||
+       !file_equals("/sys/class/block/mmcblk2p4/size",RADIO_P4_SECTORS)) return media_failure("geometry",ENODEV);
     static const unsigned char uuid[16]={RADIO_MEDIA_UUID_BYTES};
     unsigned char observed[16],state[2]; int block=open("/dev/mmcblk2p4",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
     if(block<0) return media_failure("block-open",errno);

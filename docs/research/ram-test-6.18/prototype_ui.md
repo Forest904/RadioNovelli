@@ -383,12 +383,293 @@ ancora la verifica visiva e il boot integrato.
 
 ### Spazio p10 e gestore delle release: preparazione offline
 
-Il 19 ottobre e stata richiesta la preparazione offline di ampliamento p10
-e gestione di almeno tre release. Nessun collegamento, POR, trasferimento,
-mount o scrittura sulla radio eseguito. Artefatti revisionabili in
+**Audit live del 19 ottobre, parziale e senza scritture:** cattura POR su COM8
+115200 8N1 in `firmware/evidence/serial/2026-10-19-resize-audit/` e console
+successiva in `2026-10-19-resize-audit-console/`. U-Boot ha riportato POR e
+avviato Linux da p10; il processo UI attivo era
+`/persist/bundles/p4-e49c0872ee18733a/app/current/radio4g-ui`, quindi il
+rollback effettivo a v15 dopo POR e osservato. CID
+`150100384753443452137d1358903400`, 15.269.888 settori da 512 byte,
+tabella DOS/MBR: p3 estesa 81920..3997695, p10 3272704..3989503 e p4
+3997696..14880767. P10 e p4 mantengono gli UUID attesi; sono montate RO
+dal boot (`/data` con `norecovery`). `df -k` riporta p10 36.440 KiB
+disponibili e p4 4.823.412 KiB. P4 contiene directory Android e
+`dalvik-cache` (~96 MiB): non e vuota; `/data/radio4g` non contiene file.
+`tainted=0`, GPIO audio iniziali sicuri. Nessun mount aggiuntivo, fsck,
+resize o trasferimento eseguito. Lo script di audit non e sul target; letture
+manuali hanno confermato tutti gli start/size di p1..p10; in quel momento
+EBR raw, feature/minimo ext4 e variabili U-Boot erano ancora da raccogliere.
+Nell'initramfs corrente non
+sono presenti `sfdisk`, `dumpe2fs`, `e2fsck` o `resize2fs`; serve un ambiente
+RAM di manutenzione appropriato. La proposta 2 GiB richiede anche di
+estendere p3 e spostare p4.
+I sette settori MBR/EBR sono stati letti e trasferiti in un file locale di
+3584 byte, SHA-256 `586d293650ec2b921626ec2caad5989f19b0e5b5a672292de7d89e8d64defcab`;
+la catena EBR e a 81920, 2181120, 3231744, 3250176, 3264512 e 3270656.
+Solo la voce p10 dell'ultimo EBR e il link verso esso dell'EBR precedente
+interessano il nuovo limite, oltre alle voci p3/p4 nel MBR. La sessione e
+terminata con `radio4g-app shutdown`, p4/p10 smontate, `tainted=0` e
+`System halted`; nessuna funzione del bundle YouTube6/scroll7 e stata provata.
+
+L'utente ha poi revocato il requisito di backup esterni: considera
+sacrificabili i contenuti p4 e ricostruibili quelli p10. Questo consente
+di progettare una ricreazione dei filesystem, ma **non autorizza ancora la
+prima scrittura**. Il recupero precedente non potra promettere i dati
+attuali; servono comunque una prova su immagine locale, artefatti di boot e
+recupero coerenti, comandi e settori revisionati e approvazione esplicita
+prima di modificare tabella o filesystem. Bootloader, ambiente, p6 e altre
+aree restano da preservare.
+Un secondo POR con cattura `2026-10-19-resize-uboot/` ha fermato il countdown
+e letto solo le variabili necessarie: `bootcmd=run bootcmd_radio4g`,
+`radio4g_path=/bundles/p4-e49c0872ee18733a/boot`; `bootcmd_radio4g`
+carica zImage/initramfs/DTB da `mmc 1:a` e passa l'UUID p10 al kernel.
+`bootcmd_rescue` non e definito. Nessun `saveenv`. Il percorso salvato e
+stato poi eseguito, con `radio4g-ui: OK` seriale; Home non riconfermata
+visivamente in questo POR. All'arresto, un reconnect
+Bluetooth ancora attivo ha trattenuto p10 RO per circa due minuti;
+terminato il processo, p10 e stata smontata, `tainted=0`, `System halted`.
+Il boot RAM indipendente da p10 e stato poi eseguito con l'immagine di
+manutenzione nuova. I tre CRC U-Boot di kernel, initramfs e DTB coincidono;
+Linux non ha montato alcuna partizione eMMC, `tainted=0`. La cattura e in
+`firmware/evidence/serial/2026-10-19-resize-ram-recovery/`. L'audit RAM
+ha riconfermato CID e 15.269.888 settori, i tre settori MBR/EBR interessati
+con SHA-256 identici alla copia host, UUID p4/p10 e filesystem ext4 clean.
+`/usr/bin/e2fsck -fn` ha restituito RC0 per entrambe: p10 usa blocchi da
+1024 byte, 358400 blocchi, 299944 occupati; p4 usa blocchi da 4096 byte,
+1360384 blocchi, 82416 occupati. P10 ha 58456 blocchi liberi, di cui
+17920 riservati; p4 ne ha 1277968 liberi. `resize2fs -P` su p10 indica
+358400 blocchi come minimo stimato, quindi non sostiene una riduzione in
+sede; la migrazione proposta e una crescita. La shell RAM dispone delle
+quattro utility ARM statiche e di `radio4g-rx` per trasferimenti XMODEM.
+
+La proposta DOS/MBR e stata applicata **solo a un'immagine locale**: i sette
+settori catturati sono in
+`firmware/ui-prototype/release-layout-offline/table-2gib-v2/` (prima SHA-256
+`586d293650ec2b921626ec2caad5989f19b0e5b5a672292de7d89e8d64defcab`,
+dopo `e60fd89c9b45887cde9b0f8077bd6875b1157a6e597b450a7b8b96c72bfe9457`).
+Solo tre settori cambiano: MBR LBA 0 (p3 e p4), EBR LBA 3264512
+(link p10), EBR LBA 3270656 (dimensione p10). La simulazione `sfdisk`
+riconosce tutte le dieci partizioni e la tabella inversa torna identica
+al catturato. Una seconda simulazione su loop ext4 sintetico ha preservato
+un file p10 dopo la crescita, ricreato p4 e riportato p10/table alla
+geometria iniziale; i dati p4 precedenti non sono recuperati. Una prova
+piu severa con p10 sintetico da 350 MiB occupato per 250 MiB ha confermato
+la crescita a 2 GiB e la lettura dei file vecchi; dopo aggiunta e rimozione
+di altri 26 MiB, `resize2fs` ha rifiutato il ritorno a 350 MiB (minimo
+415591 blocchi). La procedura inversa non puo dunque promettere una
+riduzione in sede di p10: deve prevedere ricreazione e reinstallazione
+dei payload host, con perdita dei dati p10 privi di backup. La ricreazione
+locale a 350 MiB con payload v15 host, UUID originale, hash ed `e2fsck`
+ha passato; su ext4 da 2 GiB anche staging del ponte, symlink, scambio
+atomico ARM delle due directory boot, hash dopo lo scambio ed `e2fsck`
+hanno passato. Sono simulazioni host/QEMU, non boot ARM live.
+
+| Voce | Prima: start / settori / fine inclusa | Dopo proposto: start / settori / fine inclusa |
+| --- | --- | --- |
+| p3 estesa | `81920 / 3915776 / 3997695` | `81920 / 7393280 / 7475199` |
+| p10 ext4 | `3272704 / 716800 / 3989503` (350 MiB) | `3272704 / 4194304 / 7467007` (2048 MiB) |
+| intervallo p10-p4 | `3989504..3997695` (4 MiB) | `7467008..7475199` (4 MiB) |
+| p4 ext4 | `3997696 / 10883072 / 14880767` (5314 MiB) | `7475200 / 7405568 / 14880767` (3616 MiB) |
+
+P10 conserva l'inizio e il filesystem va **ampliato** dopo la nuova tabella;
+p4 cambia inizio e deve essere **ricreata** nella nuova posizione. Cambiare
+solo la voce MBR non sposterebbe il filesystem p4. P1, p2 e p5..p9 mantengono
+start/size; la fine p4 e il disco restano invariati. Prima di scritture live
+sono stati completati il controllo ext4 a filesystem smontati e il boot RAM
+di manutenzione. L'utente ha rinunciato ai backup esterni e accetta la perdita
+dei contenuti p4: la simulazione inversa ripristina la geometria e non i dati
+p4. P10 verra conservata per crescita in loco, ma senza immagine esterna non
+esiste una garanzia di recupero dei dati in caso di guasto o interruzione.
+
+Sono pronti offline quattro strumenti ARM statici e2fsprogs 1.47.4
+(`e2fsck`, `mke2fs`, `resize2fs`, `dumpe2fs`), provati in QEMU ARM su un ext4
+sintetico. L'immagine RAM di manutenzione conserva kernel/DTB v15 e aggiunge
+solo questi strumenti; avviata senza `radio4g.uuid` non monta p10. La build
+host del profilo `proposed-2gib` ha superato i due test mirati di identita
+p4 e persistenza; non sostituiscono il boot ARM con la nuova tabella. La build
+di avvio compatibile `p4-497eb99b5e6c3249`, in
+`firmware/ui-prototype/storage-maintenance/bridge-bundle-v3/`, deriva da
+una copia del sorgente v15 (commit `d5063b4`), aggiorna CID/UUID e i
+controlli esatti p10/p4, marker `radio4g-u28a-v2-2gib`, UI, Camera e
+Microfono. Il suo initramfs SHA-256 e
+`d895d03ce10fa781f97c87717088f4c76651c86185a3cc63bcd14337492ea91e`;
+il tar seriale da 26.164.601 byte ha SHA-256
+`31b4a7efb7edb14a02daf2e51ff9c0ed3aa3e2f6be74cfde82ebf00324ea3e7f`.
+Non e installato ne qualificato live. L'ultimo bundle YouTube6/scroll7
+originale resta invariato e non viene collaudato in questa fase. V15
+originale non e un rollback avviabile sulla geometria proposta: resta
+necessaria la procedura inversa con tabella, p10 ridotta e p4 ricreata.
+
+**Piano di scrittura approvato ed eseguito.** La sorgente
+`table-2gib-v2/after.bin` ha 7 settori nello stesso ordine della copia
+`before.bin`: LBA 0, 81920, 2181120, 3231744, 3250176, 3264512,
+3270656. Solo gli indici 0, 5, 6 differiscono. L'archivio host dei sette
+settori, esterno alla radio, ha SHA-256
+`586d293650ec2b921626ec2caad5989f19b0e5b5a672292de7d89e8d64defcab`;
+la proposta ha SHA-256
+`e60fd89c9b45887cde9b0f8077bd6875b1157a6e597b450a7b8b96c72bfe9457`.
+L'utente ha rinunciato al backup esterno della user-area e di p4/p10.
+Nessun dato p4 e nessuna preferenza p10 senza copia potra essere promesso
+nel recupero; boot areas, p6 e settori non elencati restano intatti.
+Letture SHA-256 RAM prima delle scritture, da ripetere a fine lavoro:
+boot0/boot1 ciascuna
+`f9c8b35f7002924d7b5cf21abbf0031d34404a5670717749403ec4b31bf17d16`,
+p6 `860330c93bb15cc00311f049370c76260371b9753467cd6658383a8258046f54`;
+p1 `2d212eb975e61f04dd0b432f6980b732c3aef4e2938f493dd8220c142ecda239`,
+p2 `1b28cd03070e68fcc759e0da098786c0fff2754b4839ceb2193cda21812ac434`,
+p5 `68a3e63aa857fa740c84b8caf271c37b47a30ebe95800b88d3ca77dc266144f8`,
+p7 `9f16935399805cd8516218e4c4b1d95205b9193878a967f091b7fb5813bc4eaa`,
+p8 `b69dae56a14d1a8314ed40664c4033ea0a550eea2673e04df42a66ac6b9faf2c`,
+p9 `5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee`.
+
+1. In RAM, con cattura COM8 continua, nessun mount e alimentazione stabile,
+   ripetere CID, dimensione disco, tutti gli start/size, UUID, `e2fsck -fn`
+   e hash dei tre settori prima. Controllare che i boot file v15 nel percorso
+   U-Boot salvato corrispondano agli hash attesi. Fermarsi a ogni differenza.
+2. Ricevere `after.bin` in `/tmp` via XMODEM e verificarne lunghezza e SHA.
+   Scrivere con `dd bs=512 count=1 conv=notrunc` soltanto indice 6 a LBA
+   3270656, indice 5 a LBA 3264512 e indice 0 a LBA 0, un comando per volta,
+   con `sync` e hash del settore dopo ogni comando. Se una verifica fallisce,
+   non procedere automaticamente con altre scritture. Fare `partprobe` e
+   controllare p3, p4 e p10 contro la tabella sopra.
+
+   ```sh
+   dd if=/tmp/table-after.bin of=/dev/mmcblk2 bs=512 skip=6 seek=3270656 count=1 conv=notrunc
+   sync
+   dd if=/tmp/table-after.bin of=/dev/mmcblk2 bs=512 skip=5 seek=3264512 count=1 conv=notrunc
+   sync
+   dd if=/tmp/table-after.bin of=/dev/mmcblk2 bs=512 skip=0 seek=0 count=1 conv=notrunc
+   sync
+   ```
+
+   Ogni riga `dd` e subordinata alla verifica SHA del settore della riga
+   precedente; il blocco non va incollato intero nella console.
+3. Con p10 e p4 smontate, eseguire `/usr/bin/e2fsck -fn` su p10, poi
+   `/usr/bin/e2fsck -f -p /dev/mmcblk2p10` (fermarsi se segnala riparazioni
+   inattese o RC maggiore di 1), quindi
+   `/usr/bin/resize2fs /dev/mmcblk2p10`; verificare UUID e 2097152 blocchi
+   da 1 KiB con `dumpe2fs`/`e2fsck -fn`. Ricreare soltanto la nuova p4 con
+   `/usr/bin/mke2fs -F -q -t ext4 -b 4096 -I 256 -m 5 -L data -U
+   436b6660-170a-4ad0-b345-cf950b83b59f -O ^64bit,^metadata_csum
+   -E lazy_itable_init=0,lazy_journal_init=0 /dev/mmcblk2p4` e controllare
+   UUID, 925696 blocchi da 4 KiB ed `e2fsck -fn`. L'inizio p4 cambia:
+   nessuna copia sovrapposta e nessuna lettura dei vecchi dati dopo questa
+   fase.
+4. Ricevere in RAM `bridge-bundle-v3.tar.gz` (26.164.601 byte, SHA-256
+   `31b4a7efb7edb14a02daf2e51ff9c0ed3aa3e2f6be74cfde82ebf00324ea3e7f`),
+   estrarre e verificare tutti i file con `SHA256SUMS`. Montare p10 RW in
+   manutenzione; conservare ogni directory preesistente. Preparare
+   `/persist/bundles/p4-497eb99b5e6c3249/{boot,app}` con trio e release UI
+   `9e4791b1460f7a551f6bac5d712d801db4a713d11006c06502fc95df296050bd`,
+   link `current`/`previous`, verificando copie e spazio prima di pubblicare
+   la directory. Pubblicare `radio4g-u28a-v2-2gib` come marker soltanto dopo
+   lo staging completo. Su p4 creare `/radio4g/v1/camera` e
+   `/radio4g/v1/microphone` vuote, con permessi coerenti.
+5. Scambiare atomicamente le directory `boot` fra il percorso U-Boot salvato
+   `p4-e49c0872ee18733a` e la candidata con il `boot-exchange` ARM verificato
+   per hash; il vecchio trio resta nel bundle candidato. Controllare hash
+   post-scambio, `sync`, smontare, `e2fsck -fn`, arrestare e fare POR. Il
+   primo boot deve riportare nuova geometria, UUID, mount p10/p4, app ponte,
+   Camera/Microfono e persistenza senza eseguire YouTube o acquisizioni non
+   concordate. Qualsiasi anomalia ferma la qualifica e fa usare il rescue RAM.
+
+**Inversa distinta:** avviare di nuovo i tre file RAM indipendenti da p10,
+controllare CID/tabella e smontare p4/p10. Se p10 e ancora leggibile,
+ripristinare il trio v15 al percorso U-Boot salvato e il marker precedente;
+non affidarsi comunque a una riduzione in sede. Ricreare sul dispositivo
+ancora grande un filesystem p10 di **358400 blocchi da 1 KiB**, con UUID
+originale (`/usr/bin/mke2fs -F -q -t ext4 -b 1024 -I 256 -m 5 -L
+uppylite -U 0d52e73e-cf1f-43d0-a574-ae29aab6fb90 /dev/mmcblk2p10
+358400`), e reinstallare da host il payload v15 verificato nel
+percorso `p4-e49c0872ee18733a`, quindi ripristinare i tre settori `before`
+in ordine inverso, con `sync`, hash e `partprobe` a ogni passo. Ricreare p4
+alla posizione/dimensione precedente con UUID originale e directory dati
+vuote, controllare filesystem e boot v15 da POR. La prova locale di
+ricreazione p10 a 350 MiB ha passato hash payload e `e2fsck`; non prova il
+boot ARM finale e non recupera i dati rinunciati. Se il percorso v15 richiede
+altri file p10 non presenti nel payload host, il gate di boot deve restare
+aperto fino alla loro identificazione.
+
+**Esecuzione autorizzata del 19 ottobre, prima del POR di qualifica:** l'utente
+ha approvato il piano. Nel Linux di manutenzione RAM, CID, dimensione,
+filesystem smontati, `e2fsck -fn` RC0 e hash originali dei tre settori
+coincidevano. `after.bin` e `before.bin` sono stati trasferiti e verificati
+in RAM. I soli LBA 3270656, 3264512 e 0 sono stati scritti uno alla volta,
+con `sync` e SHA-256 atteso dopo ciascuno; `partprobe` ha riconosciuto p10
+`3272704/4194304`, p4 `7475200/7405568` e le altre partizioni invariate.
+Il primo `resize2fs` non ha scritto: l'orologio RAM era al 1970 e l'ultimo
+`e2fsck` registrato dal filesystem al 2018. Dopo avere impostato solo l'ora
+volatile al 19 ottobre 2026, `e2fsck -f` RC0 ha aggiornato la data e
+`resize2fs` RC0 ha portato p10 a 2097152 blocchi da 1 KiB, UUID invariato.
+P4 e stata ricreata a 925696 blocchi da 4 KiB con UUID originale e directory
+`/radio4g/v1/{camera,microphone}` vuote; entrambi gli ext4 passano
+`e2fsck -fn` RC0.
+
+Il trasferimento seriale del ponte e stato riavviato a 460800 dopo aver
+scartato in RAM un tentativo incompleto a 115200. Archivio completo SHA-256
+`31b4a7efb7edb14a02daf2e51ff9c0ed3aa3e2f6be74cfde82ebf00324ea3e7f`.
+BusyBox `tar` non supporta `-z`; l'estrazione RAM e riuscita con
+`gzip -dc | tar -xf -`. Per `sha256sum -c` e servita una copia RAM del
+manifesto con CRLF normalizzati: tutti e sette i file sono `OK`. Lo staging
+mirato ha pubblicato `p4-497eb99b5e6c3249`, marker
+`radio4g-u28a-v2-2gib`, link `current/previous` e catalogo DAB conservato;
+`STAGE_RC=0`. Lo scambio atomico delle due directory boot ha restituito RC0:
+il percorso U-Boot salvato contiene initramfs ponte SHA-256
+`d895d03ce10fa781f97c87717088f4c76651c86185a3cc63bcd14337492ea91e`,
+la candidata conserva quello v15 originale
+`0ee67f251c887ac6896389acbf6649847d275dd83b21d82728a3c2043ee911ce`.
+P10 dopo staging: 1605488 KiB disponibili. P4/p10 smontate e pulite,
+hash di boot0/boot1 e p1/p2/p5..p9 invariati, tre settori modificati con
+hash proposti. `sync; halt -f` ha prodotto `System halted`. Catture e
+manifesti SHA-256 sotto `firmware/evidence/serial/2026-10-19-resize-ram-recovery{,-fast,-460800}/`.
+Il primo POR di qualifica ha caricato il trio dal percorso U-Boot salvato,
+Linux ha riportato `U28A_STORAGE /dev/mmcblk2p10 read-only`,
+`RADIO4G_MEDIA_P4 readonly`, `radio4g-ui: OK`, Camera `safe=1` senza scatti;
+processo UI dalla release ponte. CID, start/size, UUID, marker e mount RO
+coincidono; `tainted=0`. `df -k`: p10 1605488 KiB disponibili, p4
+3369404 KiB. Due file dedicati di prova, uno per volume, sono stati scritti
+con remount RW mirato, hash verificato, `sync` e ritorno RO. Lo shutdown
+ha inizialmente trovato p10 RO occupata da un helper Bluetooth della UI;
+terminato il processo, p10 e p4 sono state smontate, `tainted=0`, e
+`sync; halt -f` ha prodotto `System halted`. Il secondo POR ha di nuovo
+caricato il ponte, montato p10/p4 RO e avviato UI e servizio Camera.
+La rilettura ha confermato SHA-256 dei file di prova: p10
+`fbe6f2a67aa18a1423d002b1989ead75553247ae0fe9ebb71ca448a24e2c04d2`,
+p4 `897cd0b574e0c56df7d59e4b4df8debb47ea6bc5658618e46bd0a51eabed026b`.
+Spazio dopo POR: 1605487 KiB p10, 3369400 KiB p4; UUID, marker,
+geometria e `tainted=0` invariati. I due file di prova rimangono come
+evidenza identificata, senza sostituire o cancellare dati preesistenti.
+La vista fisica di Home non e stata riconfermata.
+Nessun playback YouTube, scatto o WAV; Camera e Microfono non ricevono una
+qualifica funzionale da questa prova. Il gestore release host non e stato
+integrato nel boot ARM. Il rescue RAM indipendente da p10 e stato provato
+anche **dopo** la migrazione: da U-Boot a 115200 8N1, kernel, initramfs e
+DTB sono stati caricati in RAM e verificati con CRC32 rispettivamente
+`ffde9e30`, `ca8a42e6`, `aa56399d`. U-Boot ha rifiutato
+`setenv baudrate 460800` come non supportato; nessun `saveenv`. Il boot
+`rdinit=/init` senza UUID persistente ha mostrato `U28A_RESCUE no persistent
+UUID requested`. CID `150100384753443452137d1358903400`, disco
+`15269888` settori, p10 `3272704/4194304`, p4 `7475200/7405568` e p6
+`2183168/1048576` letti dal sysfs. `blkid` ha confermato gli UUID p10/p4;
+`/proc/mounts` conteneva solo rootfs, proc, sysfs, devtmpfs, devpts e
+debugfs, nessun volume eMMC. `e2fsck -fn` ha completato senza errori su
+entrambi gli ext4; `tainted=0`. `sync; halt -f` ha arrestato il rescue.
+La prova non ha modificato p6 o montato i filesystem eMMC.
+Il POR fisico successivo ha ripreso l'autoboot dal percorso U-Boot salvato:
+kernel, initramfs ponte e DTB caricati da eMMC; `U28A_STORAGE` e
+`RADIO4G_MEDIA_P4 readonly`, `radio4g-ui: OK`, Camera `safe=1`. In shell,
+CID, start/size e marker `radio4g-u28a-v2-2gib` coincidono. P10 e p4 sono
+montate `ro`, rispettivamente `/persist` e `/data`; disponibili 1605487
+e 3369400 KiB, `tainted=0`. La radio e rimasta avviata nel ponte; la
+vista fisica di Home non e stata riconfermata. Cattura finale e manifesti
+SHA-256 in `firmware/evidence/serial/2026-10-19-resize-bridge-boot-retry/`.
+
+Nella prima fase offline del 19 ottobre sono stati preparati ampliamento p10
+e gestione di almeno tre release, prima dei POR di audit riportati sopra.
+Artefatti revisionabili in
 `firmware/ui-prototype/release-layout-offline/final/`; sorgenti in
 `tools/prototype-ui/persistent/releases/`. Repair5 e i suoi manifesti restano
-immutati. L'audit live precede la scelta definitiva e ogni ridimensionamento.
+immutati. L'audit live ha preceduto la scelta definitiva e il ridimensionamento.
 
 **Dimensionamento corretto: raccomandati 2 GiB; 1 GiB resta alternativa.**
 La prima stima da 1 GiB contava tre release complete ma non tutto il picco

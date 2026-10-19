@@ -28,7 +28,8 @@ nessun OOM/PID limit); DAB mostra errore; CD audio non legge TOC ed eject
 fallisce. Dopo microSD, salvataggio preferenze fallisce e ritenta ogni 2 s
 con remount p10 RW/RO: bundle non qualificato, UI fermata e radio arrestata
 in stato sicuro. Fix del limite `music_tab` preparato solo offline. Camera e
-Microfono non provati su p4; rollback v15 effettivo rinviato dall'utente.
+Microfono non provati su p4; rollback v15 effettivo osservato nel POR del
+19 ottobre.
 [Comandi, misure e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
 
 Candidata integrata r7 `p4-f18f3d3cd80c5b95` (`v1-wifi-r7`),
@@ -53,12 +54,19 @@ resta da collaudare sulla radio. [Hash e gate](ram-test-6.18/prototype_ui.md#you
 
 ## Sistema, display e controlli
 
-**Storage/release, 19 ottobre, solo offline:** proposta p10 2 GiB e gestore
-host verificati con 14 test e importazione hash del bundle repair5 reale.
-Runtime condivisi, slot active/previous/candidate e conservazione minima di
-tre release; nessuna qualifica ARM o modifica disco. Audit, backup e adeguamento
-dei controlli di geometria precedono qualsiasi migrazione; v15/repair5 restano
-vincolati al layout attuale. [Piano e limiti](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
+**Storage/release, 19 ottobre:** la nuova radio ha ora p10 ext4 da 2 GiB
+e p4 ext4 ricreata da 3616 MiB, con UUID conservati. Dopo due POR il boot
+ponte `p4-497eb99b5e6c3249` ha montato entrambi i volumi RO e avviato
+UI/Camera; i file di prova su p10/p4 conservano gli SHA dopo spegnimento.
+P10 ha 1605487 KiB liberi, p4 3369400 KiB; `tainted=0`. Boot areas, p6
+e partizioni non coinvolte hanno SHA invariati. I contenuti p4 precedenti
+sono stati sacrificati con l'autorizzazione dell'utente, senza backup esterni;
+l'inversa puo ricreare la geometria ma non i dati non esportati. Il rescue
+RAM indipendente da p10 e stato provato anche dopo il resize: boot senza
+mount eMMC, CID/geometria/UUID corretti, `e2fsck -fn` p4/p10 puliti.
+Qualifica funzionale Camera/Microfono ancora aperta. Gestore release con
+14 test host, non integrato nel boot ARM.
+[Piano e limiti](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
 
 SSH e aggiornamenti remoti sono una [feature pianificata per v2](prototype-roadmap.md#prototipo-v2-manutenzione-e-aggiornamenti-remoti):
 non implementata, nessuna prova live e nessuna modifica al bundle v1 corrente.
@@ -67,7 +75,7 @@ non implementata, nessuna prova live e nessuna modifica al bundle v1 corrente.
 | --- | --- | --- |
 | Console J62/UART4 | U-Boot/Linux, `ttymxc3`, 115200 8N1 | Nessuno nel percorso provato |
 | Boot RAM | YMODEM, CRC, Linux/initramfs/DTB senza mount eMMC | Conservare il contratto RAM |
-| eMMC U26/U28a | Autoboot Linux/UI da p10, app update/rollback anche dopo POR; p6 rescue e bootloader conservati | Base di sviluppo, non qualifica integrata v1 |
+| eMMC U26/U28a | Vecchia radio: update/rollback app; nuova radio: p10 2 GiB, p4 3616 MiB, boot ponte e dati di prova riletti dopo POR; recupero RAM provato dopo resize | P6 non contiene rescue Linux; v15 originale richiede geometria precedente |
 | Dati U27 | Preferenze/reti/bond integri dopo POR; Wi-Fi IP/DNS e reconnect Beats, Home silenziosa; dati assenti/corrotti e rollback U25 | Password errata, Dimentica e fault eMMC non indotti live; Italia fissa v1 |
 | Display LVDS | 1024x600 RGB565 e barre stabili da POR | Altri profili non qualificati |
 | Backlight/U23 | Quattro livelli percepibili; timeout conserva FM, standby sicuro, primo touch consumato e wake senza autoplay | Zero resta acceso al minimo; Web/CD/BT non riascoltati su U23 |
@@ -96,7 +104,7 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con bundle finale: `Errore DAB` | Nessun ascolto DAB qualificato sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Speaker: MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS; volume/mute/Stop, errori URL/TLS e perdita rete | HE-AAC con campioni finiti; singolo HLS intermittente; in taglio rete cleanup Wi-Fi non confermato, audio sicuro |
-| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | YouTube6 successore offline: recupero timeout, frame adattivi, diagnostica codec/media e confronto 768/1024 MiB; nessuna qualifica YouTube ARM. Prima rollback v15 e spazio p10, poi pipe/local e clip controllata. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
+| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | YouTube6 successore offline: nessuna qualifica YouTube ARM. Prima completare resize e build compatibile, poi pipe/local e clip controllata in una sessione successiva. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
 | CD U16/U17 | Percorso precedente collaudato; sulla nuova radio con CD audio inserito: nessun TOC ed eject fallito | `CD_STATE state=7`, `CD_EJECT ok=0 errno=0`; prova discriminante dal prossimo boot |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 
