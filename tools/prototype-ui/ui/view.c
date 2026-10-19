@@ -1008,10 +1008,43 @@ void radio_view_refresh(radio_view_t *v)
         if(v->controls->power!=CONTROL_AWAKE) browser_view_stop(&v->browser,lv_tick_get());
         if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested)
             browser_view_open(&v->browser,v->screen);
-        browser_view_poll(&v->browser,lv_tick_get(),
-            v->browser_resources_safe && !v->scan_running &&
-            v->player->status==PLAYER_STOPPED && !v->player->owned && !v->player->queued);
-        if(v->browser.close_requested && browser_view_cleanup(&v->browser)) {
+        bool resources=v->browser_resources_safe && !v->scan_running;
+        if(v->browser_audio_enabled && !v->browser.close_requested) {
+            if(!v->browser_audio_requested && resources && v->player->status==PLAYER_STOPPED &&
+               !v->player->owned && !v->player->queued) {
+                v->browser_audio_requested=true;
+                player_request(v->player,RADIO_BROWSER,0,lv_tick_get());
+            }
+            if(v->browser_audio_requested &&
+               (v->player->source!=RADIO_BROWSER || v->player->status==PLAYER_ERROR ||
+                v->player->status==PLAYER_FAULT || v->player->status==PLAYER_STOPPED ||
+                v->player->status==PLAYER_STOPPING)) browser_view_stop(&v->browser,lv_tick_get());
+        }
+        bool audio_ready=v->browser_audio_enabled?
+            (v->player->source==RADIO_BROWSER && v->player->status==PLAYER_PLAYING && v->player->owned):
+            (v->player->status==PLAYER_STOPPED && !v->player->owned && !v->player->queued);
+        browser_view_poll(&v->browser,lv_tick_get(),resources && audio_ready);
+        if(v->browser.root) {
+            const char *output=v->browser.output?
+                (v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"Audio: BT":
+                 v->output_state==AUDIO_OUTPUT_BT_ERROR?"BT: errore":"BT: attesa"):"Audio: speaker";
+            lv_obj_t *label=lv_obj_get_child(v->browser.output_button,0);
+            if(strcmp(lv_label_get_text(label),output)) lv_label_set_text(label,output);
+            if(v->controls->volume_visible) {
+                char volume[48];
+                snprintf(volume,sizeof(volume),"Volume %u%%%s",v->controls->volume,v->controls->muted?" - Muto":"");
+                if(strcmp(lv_label_get_text(v->browser.status),volume)) lv_label_set_text(v->browser.status,volume);
+            } else if(v->browser.rendered==v->browser.client.revision &&
+                      strcmp(lv_label_get_text(v->browser.status),v->browser.client.status))
+                lv_label_set_text(v->browser.status,v->browser.client.status);
+        }
+        if(v->browser_audio_enabled && v->browser.client.failed && !v->browser.client.active)
+            browser_view_stop(&v->browser,lv_tick_get());
+        if(v->browser_audio_enabled && v->browser.close_requested && !v->browser.client.active &&
+           v->player->source==RADIO_BROWSER && v->player->owned) player_stop(v->player,lv_tick_get());
+        if(v->browser.close_requested && (!v->browser_audio_enabled || !v->player->owned) &&
+           browser_view_cleanup(&v->browser)) {
+            v->browser_audio_requested=false;
             v->page=PAGE_SETTINGS; v->dirty=true;
         } else return;
     }

@@ -31,7 +31,15 @@ class Chromium:
         self.sequence = 0
         self.responses = queue.Queue(maxsize=64)
         self.events = queue.Queue(maxsize=128)
+        # Screencast pixels must not fill the control-event queue. Chromium
+        # limits outstanding frames until ACK; retain just the newest image.
+        self.frame_lock = threading.Lock()
+        self.latest_frame = None
+        self.frame_acks = []
         self.failure = None
+        self.failure_kind = None
+        self.call_phase = 'idle'
+        self.diagnostics = os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1'
         # Move all pipe endpoints above reserved Chromium descriptors 3 and 4.
         endpoints = []
         for _ in range(2):
@@ -43,7 +51,9 @@ class Chromium:
         argv = [str(executable), '--headless', '--remote-debugging-pipe', '--lang=it',
                 '--user-data-dir=' + str(profile), '--no-first-run', '--no-default-browser-check',
                 '--disable-background-networking', '--disable-sync', '--disable-extensions',
-                '--disable-component-update', '--mute-audio', '--disable-gpu',
+                '--disable-component-update', '--disable-gpu',
+                *(['--alsa-output-device=radio', '--audio-buffer-size=1024']
+                  if os.environ.get('RADIO_BROWSER_AUDIO') == '1' else ['--mute-audio']),
                 '--disk-cache-size=16777216', '--media-cache-size=8388608',
                 '--window-size=1024,480', *extra, 'about:blank']
         actions = [(os.POSIX_SPAWN_DUP2, child_read, 3), (os.POSIX_SPAWN_DUP2, child_write, 4)]
@@ -71,6 +81,7 @@ class Chromium:
             while not self.closed:
                 data = os.read(self.read_fd, 65536)
                 if not data:
+                    self.failure_kind = 'pipe_eof'
                     raise ProtocolError('Chromium pipe closed')
                 buffer.extend(data)
                 while 0 in buffer:
@@ -81,17 +92,60 @@ class Chromium:
                     del buffer[:end + 1]
                     if not isinstance(message, dict):
                         raise ProtocolError('Invalid Chromium message')
+                    if message.get('method') == 'Page.screencastFrame':
+                        with self.frame_lock:
+                            self.latest_frame = message
+                            self.frame_acks.append((message.get('sessionId'),
+                                message.get('params', {}).get('sessionId')))
+                            if len(self.frame_acks) > 16:
+                                raise ProtocolError('Too many outstanding frames')
+                        continue
                     target = self.responses if 'id' in message else self.events
                     try:
                         target.put_nowait(message)
                     except queue.Full:
+                        self.failure_kind = 'queue_full'
                         raise ProtocolError('Chromium event queue exceeds limit')
                 if len(buffer) > MAX_MESSAGE:
                     raise ProtocolError('Chromium message exceeds limit')
         except (OSError, ValueError, ProtocolError) as exc:
+            if self.failure_kind is None:
+                self.failure_kind = 'transport_or_protocol'
             self.failure = exc
 
+    def take_frame(self):
+        with self.frame_lock:
+            frame, acknowledgements = self.latest_frame, self.frame_acks
+            self.latest_frame, self.frame_acks = None, []
+        return frame, acknowledgements
+
     def call(self, method, params=None, session=None, timeout=10):
+        started = time.monotonic()
+        outcome = 'ok'
+        try:
+            return self._call(method, params, session, timeout)
+        except ProtocolError:
+            outcome = self.failure_kind or ('timeout' if time.monotonic() - started >= timeout else 'protocol_error')
+            raise
+        finally:
+            if self.diagnostics:
+                # A fixed vocabulary prevents caller/page strings entering logs.
+                name = method if method in ('Page.captureScreenshot', 'Page.navigate',
+                    'Runtime.evaluate', 'Input.dispatchTouchEvent', 'Input.insertText',
+                    'Input.dispatchKeyEvent', 'Browser.getVersion', 'Page.stopLoading',
+                    'Target.createTarget', 'Target.attachToTarget', 'Target.closeTarget',
+                    'Target.setDiscoverTargets', 'Browser.setDownloadBehavior', 'Browser.setPermission',
+                    'Page.enable', 'Inspector.enable', 'Page.getFrameTree',
+                    'Page.setInterceptFileChooserDialog', 'Emulation.setDeviceMetricsOverride',
+                    'Emulation.setTouchEmulationEnabled', 'Page.setDocumentContent',
+                    'Page.startScreencast', 'Page.screencastFrameAck', 'Page.reload',
+                    'Page.getNavigationHistory', 'Page.navigateToHistoryEntry',
+                    'Input.dispatchMouseEvent', 'Page.handleJavaScriptDialog') else 'other'
+                print('BROWSER_CDP method=%s elapsed_ms=%d outcome=%s phase=%s scope=%s' %
+                      (name, (time.monotonic() - started) * 1000, outcome, self.call_phase,
+                       'renderer' if session else 'browser'), file=sys.stderr, flush=True)
+
+    def _call(self, method, params=None, session=None, timeout=10):
         """Single caller only; bounded writes and reply wait, no UI thread blocking."""
         self.sequence += 1
         message = {'id': self.sequence, 'method': method, 'params': params or {}}
@@ -99,6 +153,7 @@ class Chromium:
             message['sessionId'] = session
         data = memoryview(json.dumps(message, ensure_ascii=True).encode() + b'\0')
         deadline = time.monotonic() + timeout
+        self.call_phase = 'write'
         while data:
             remaining = deadline - time.monotonic()
             if remaining <= 0 or self.closed or self.failure:
@@ -108,6 +163,7 @@ class Chromium:
                     data = data[os.write(self.write_fd, data):]
                 except BlockingIOError:
                     pass
+        self.call_phase = 'reply'
         while time.monotonic() < deadline:
             if self.closed or self.failure:
                 raise ProtocolError('Chromium stopped') from self.failure
@@ -122,9 +178,21 @@ class Chromium:
             return result.get('result', {})
         raise ProtocolError('Chromium command timed out')
 
+    def exit_status(self):
+        """Observe without reaping: keep the PID reserved until group cleanup."""
+        result = os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if result is None:
+            return None
+        return {'code': result.si_code, 'status': result.si_status}
+
     def close(self):
         if self.closed:
             return
+        if self.diagnostics:
+            status = self.exit_status()
+            # Numeric wait status only; never print argv, CDP payloads or errors.
+            print('BROWSER_EXIT_BEFORE_CLEANUP ' + json.dumps({'exit': status,
+                  'namespace_pid': self.pid, 'transport': self.failure_kind}), file=sys.stderr, flush=True)
         self.closed = True
         # Kill the owned process group even when the browser parent has died.
         # Target launcher additionally owns the complete session in a cgroup.
@@ -136,7 +204,9 @@ class Chromium:
             if sig == signal.SIGTERM:
                 time.sleep(.2)
         try:
-            os.waitpid(self.pid, 0)
+            _, status = os.waitpid(self.pid, 0)
+            if self.diagnostics:
+                print('BROWSER_EXIT_AFTER_CLEANUP status=' + str(status), file=sys.stderr, flush=True)
         except ChildProcessError:
             pass
         os.close(self.write_fd)

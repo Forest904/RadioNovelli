@@ -92,3 +92,14 @@ o soglie arbitrarie. Riferimenti di protocollo locali:
 `firmware/reference/keystone/demo-source/Module1.vb`. Prova discriminante:
 Radio1 udibile, letture ripetute, variazione ricezione e Stop/cambio servizio
 senza dati della stazione precedente. [UI](prototype_ui.md#fm-e-rds).
+
+## Nuova radio: difetto integrato e fix offline repair5
+
+Le qualifiche Radio1 sopra appartengono alla radio precedente. Il 18 ottobre
+sulla nuova unita Play DAB riceve NAK fe dopo Reset/Ready/versione/stereo/volume
+confermati; Stop riceve ACK. Nessun ascolto qualificato. Il catalogo p10 da 57
+nomi non prova il database interno corrente. Repair5 attende rilascio sicuro
+dello scanner FM anche per DAB; test host passato, causa live del NAK non
+dimostrata. Antenna condivisa, ownership UART e stato T4B sono distinti.
+Prossimo gate: inspect database senza scansione, indice presente, poi confronto
+avvio da silenzio e FM->DAB. Nessun ClearDB. [Piano](prototype_ui.md#bundle-integrato-repair5-offline).

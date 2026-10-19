@@ -273,6 +273,20 @@ int main(void)
     for(uint32_t now=55000;now<60000 && player.status==PLAYER_STOPPING;++now) player_poll(&player,now);
     CHECK(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER] &&
           !levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_UNMUTE]);
+    /* DAB cannot acquire the UART before scan cleanup is confirmed. */
+    fm_scan_t scan; fm_scan_init(&scan); scan.running=true;
+    linux_audio_set_scan(&adapter,&scan);
+    unsigned prior_tunes=tune_count;
+    CHECK(player_request(&player,RADIO_DAB,1,60000));
+    for(uint32_t now=60000;now<61000;++now) player_poll(&player,now);
+    CHECK(atomic_load(&scan.cancel) && adapter.deferred && tune_count==prior_tunes);
+    scan.running=false; atomic_store(&scan.released,true);
+    for(uint32_t now=61000;now<90000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_PLAYING && tune_count==prior_tunes+1 && tuned_dab);
+    player_stop(&player,90000);
+    for(uint32_t now=90000;now<95000;++now) player_poll(&player,now);
+    atomic_store(&scan.released,false);
+    CHECK(!player_request(&player,RADIO_DAB,1,95000));
     puts("PASS FM integration: tune/verify, RDS valid/unstable/NAK, release before Web, early stop, GPIO fault");
     return 0;
 }

@@ -90,7 +90,7 @@ void player_poll(player_t *p, uint32_t now)
 }
 const char *radio_source_name(radio_source_t source)
 {
-    static const char *const names[]={"FM","DAB","Web","CD","microSD"};
+    static const char *const names[]={"FM","DAB","Web","CD","microSD","Browser"};
     return source>=RADIO_FM && source<RADIO_SOURCE_COUNT?names[source]:"";
 }
 const char *player_status_text(const player_t *p)

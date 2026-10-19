@@ -16,7 +16,7 @@ live, conferme dell'utente e verifiche solo offline.
 | Wi-Fi U13 | Ricerca, lista touch, WPA2, DHCP/DNS e POR | Errori password/DNS non indotti live nella qualifica U13 |
 | Web U14/U15 | Catalogo Italia/Roma e MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS | Catalogo non garantisce stream attivo; singolo HLS con timeout intermittenti |
 | CD U16/U17 | TOC, tracce, pausa/ripresa, seek, repeat/shuffle, eject e disco assente | Parte della chiusura deriva da conferma utente di prove in altra chat |
-| microSD U18-U20 | Scanner, WAV e MP3 implementati/testati offline | Nessun ascolto UI sulla radio; reader assente nel preflight persistente |
+| microSD U18-U20 | Nuova radio: exFAT RO, 54 file e WAV 48 kHz udibile nel collaudo integrato | MP3 e persistenza preferenze dopo POR ancora aperti |
 | Bluetooth U21/U22 | Pairing e Web/CD nelle Beats Fit Pro nelle prove precedenti | Intermittenze audio chiuse sulla conferma utente del 15 ottobre; stato Impostazioni non aggiornato, casi di errore e switch CD ancora aperti |
 | Display U23 | Quattro livelli, timeout che conserva FM, standby e wake in Home | Zero PWM resta acceso al minimo |
 | Arresto U24 | FM fermata, cleanup, sync, smontaggio e halt | Spegnimento elettrico non dimostrato; Web/CD/BT da riprovare |
@@ -26,8 +26,8 @@ live, conferme dell'utente e verifiche solo offline.
 | Microfoni | Vecchia unita: J18/J19 e duale in RAM, WAV p4 v15 | Nuova unita: registrazione bloccata dalla verifica p4; bias dopo FM/DAB aperto |
 
 L'Italia e il perimetro del catalogo Web preparato sul PC: 1617 voci Italia,
-2 nella selezione Roma iniziale, non esaustiva. Nessun editor di URL sulla
-radio. Multilingua, temi aggiuntivi, directory Web consultate dalla radio,
+2 nella selezione Roma iniziale, non esaustiva. Nessun editor di URL nel catalogo Web radio (il Browser ha la propria barra
+indirizzo). Multilingua, temi aggiuntivi, directory Web consultate dalla radio,
 preferiti/preset/coda modificabile e Bluetooth ricevente non sono impegni v1.
 
 ## Matrice audio
@@ -38,7 +38,8 @@ preferiti/preset/coda modificabile e Bluetooth ricevente non sono impegni v1.
 | DAB | Radio1 verificata in RAM e app persistente | Non qualificata dalla UI | Non qualificata |
 | Web | Verificato | Coppie non abilitate | Beats Fit Pro, anche collegamento durante Play |
 | CD | Verificato | Coppie non abilitate | Beats Fit Pro, link prima di Play; switch durante Play aperto |
-| microSD WAV/MP3 | Solo test offline | Non abilitate | Non abilitata |
+| microSD WAV/MP3 | WAV udibile sulla nuova radio; MP3 non qualificato | Non abilitate | Non abilitata |
+| Browser | Implementato offline, non ascoltato sulla nuova radio | Non abilitate | Selezione e cleanup offline; ascolto/reconnect live aperti |
 
 Web/CD danno priorita al Bluetooth connesso; perdita link senza fallback
 automatico agli speaker. CD 44,1 kHz S16 stereo viene convertito a 48 kHz
@@ -127,11 +128,14 @@ in `firmware/ui-prototype/initial-v15-new-radio/`, fuori Git.
 
 #### R8 browser confezionato offline
 
-R8 e confezionato offline come `p4-a32950a9df488be5` in
-`firmware/ui-prototype/v1-browser-r8/`; non e installato ne qualificato
-sulla radio. R7 `p4-f18f3d3cd80c5b95` resta conservata come candidata
-precedente; la baseline installata e il rollback rimangono v15. Nessuna
-connessione alla radio o modifica eMMC/U-Boot durante questo lavoro.
+Per il prossimo collaudo vedere la [candidata repair5](#bundle-integrato-repair5-offline). Il bundle integrato precedente resta conservato come evidenza del collaudo fallito.
+La sezione seguente conserva configurazione originale e osservazioni live precedenti.
+
+R8 originale e confezionato offline come `p4-a32950a9df488be5` in
+`firmware/ui-prototype/v1-browser-r8/`; le prove live sotto hanno richiesto
+una candidata corretta. R7 `p4-f18f3d3cd80c5b95` resta conservata come
+candidata precedente; la baseline installata e il rollback rimangono v15.
+Nessuna modifica eMMC/U-Boot e stata eseguita nel collaudo RAM.
 
 La scelta richiesta e Chromium mantenuto: sorgente **155.0.8059.84**, archivio
 ufficiale SHA-256 `e2073b7171d9b8b05f4d024ad84f8ae65c568e7514b3cb7a5e80fb824d761104`.
@@ -148,7 +152,7 @@ prestazioni, consumo RAM o sostenibilita sulla radio.
 [Release Linux upstream del 15 ottobre 2026](https://chromereleases.googleblog.com/2026/10/stable-channel-update-for-desktop_01886704284.html),
 [requisiti di build](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/build_instructions.md).
 
-Integrazione implementata offline: LVGL conserva framebuffer e touch; Chromium headless
+Integrazione originale r8 (precedente ai fix/audio finali): LVGL conserva framebuffer e touch; Chromium headless
 restituisce frame tramite DevTools pipe privata, senza porta TCP. Barra dell'app
 sempre accessibile con Back distinto da Pagina precedente, indirizzo/ricerca e
 tastiera touch. Le ricerche senza URL usano Bing: nella prova PC headless
@@ -260,17 +264,574 @@ e il confezionamento riproducibile sono verificati offline. Due build di
 kernel e app, due squashfs e due payload coincidono byte per byte;
 `verify-r8.py` e `verify-v1.py` passano. Il bundle contiene 17 file
 verificati per hash e conserva la pipeline Wi-Fi r7, Camera, Microfono,
-DTB e init. Restano aperti spazio libero reale p10, RAM e prestazioni,
-sandbox e periferiche sul nuovo kernel, TLS/ora e rollback live.
-Il primo test discriminante futuro e il boot
-del nuovo kernel/initramfs interamente in RAM, senza `radio4g.uuid` e senza
-mount eMMC: dalla console verificare namespace, seccomp, cgroup, loop,
-squashfs e regressioni minime dei dispositivi. Questo test **non** avvia
-Chromium: il runtime e un'immagine separata e richiede un trasferimento
-in RAM o un successivo staging verificato. Solo con quel runtime disponibile
-si potra provare pagina iniziale, sandbox, Back/riapertura, RAM, cleanup,
-poi URL/ricerca e TLS su una connessione gia disponibile. Nessuna prova
-eseguita ora.
+DTB e init. Queste erano verifiche offline: il boot kernel/initramfs senza
+`radio4g.uuid` e senza mount eMMC, le primitive di isolamento e il browser
+con runtime separato sono descritti nei gate live seguenti. Restano aperti
+il boot della candidata integrata, Back/touch, periferiche legacy e rollback.
+
+**Gate live sulla nuova radio.** In autoboot U-Boot ha usato
+`radio4g_path=/bundles/p4-e49c0872ee18733a/boot`; CID, geometria p10/p4,
+UUID e hash v15 di kernel, initramfs, DTB e app coincidono con `target.json`
+di r8. P10 aveva 262.070 KiB liberi, p4 e p10 erano RO, `tainted=0`.
+L'arresto iniziale non ha smontato p10 per un tentativo di reconnect Bluetooth
+ancora attivo; dopo il suo arresto mirato, `radio4g-app shutdown` ha dato
+`U24_STORAGE_UNMOUNTED`, quindi `halt -f` ha dato `System halted`.
+Nessuna scrittura eMMC o `saveenv` in questo gate.
+
+Il trio **originale** `p4-a32950a9df488be5` e stato trasferito con YMODEM
+e verificato da U-Boot con CRC `50d436c2` (zImage), `545a9480` (initramfs),
+`aa56399d` (DTB). Boot RAM con
+`console=ttymxc3,115200n8 earlycon rdinit=/init`, senza `radio4g.uuid`:
+nessuna eMMC montata, `tainted=0`, console, framebuffer, video0, CD e reader
+microSD presenti. Su ARM sono riusciti namespace mount/IPC/UTS/net/PID/user,
+`no_new_privs` e filtro seccomp; cgroup v2 ha accettato controller memory/pids
+e `pids.max=16`. Il mount squashfs RO con `losetup -r` e riuscito, ma
+`radio4g-browser-loop` originale ha fallito RC 125 con
+`/dev/loop0: Can't open blockdev`: **r8 originale non va installato**.
+Il discriminante ARM ha isolato il descrittore loop lasciato aperto durante
+`mount()`. Chiudendolo prima del mount e impostando `AUTOCLEAR` dopo, mount,
+lettura, smontaggio e distacco automatico sono riusciti senza loop residui;
+il helper corretto compilato per il bundle ha confermato lo stesso risultato
+live (`1af0e46b0947afd41b67a38053a990d8345022e45c6123cd3cc520ebd02f1e1a`).
+
+La prima correzione offline e conservata in
+`firmware/ui-prototype/v1-browser-r8-loopfix/`, ID `p4-385cdb2d726bc5fa`,
+ma non va installata: con il runtime completo trasferito in RAM, Chromium
+ha impiegato circa 15 s al primo frame, oltre il timeout iniziale di 10 s.
+Il Browser ha quindi terminato senza frame. Il trasferimento XMODEM del
+runtime originale (194.609.152 byte, SHA-256
+`7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`)
+a 460800 8N1 ha richiesto 1 h 17 min 43 s; 5.245.792 byte hanno richiesto
+2 min 6 s contro 7 min 56 s con YMODEM a 115200 in U-Boot.
+
+Con timeout iniziale di 30 s applicato solo in RAM, la pagina iniziale e
+comparsa dopo 11-15 s, ma la navigazione manuale verso `google.com` ha
+terminato il Browser. La sonda ARM ha riprodotto `Page.navigate timed out`
+al limite di 5 s. Con timeout di 30 s per i comandi pagina in RAM, HTTPS
+pubblico ha raggiunto lo stato `Pronto` dopo circa 28,5 s, ha continuato a
+produrre frame per 45 s e si e chiuso senza processi residui. Picco cgroup
+121.663.488 byte; `oom=0`, `oom_kill=0`, `tainted=0`. Dopo la disconnessione
+Wi-Fi, la stessa sonda ha ottenuto `net::ERR_INTERNET_DISCONNECTED` e lo
+stato `Pagina non raggiungibile`, rimanendo attiva per 45 s e chiudendosi
+regolarmente. Il browser e stato lanciato come UID 490 senza `--no-sandbox`
+o bypass TLS. Queste prove hanno usato bind temporanei dei file bridge in
+RAM; **l'immagine squashfs finale non e ancora stata trasferita sulla radio**.
+
+La candidata aggiornata e
+`firmware/ui-prototype/v1-browser-r8-livefix2/`, ID
+`p4-2873f923b4491ea8`, runtime SHA-256
+`7591b59686932b00981212033309a7c7e21a62672fca9fb7c32a6893a3fe4ff7`.
+Il nuovo initramfs, che include il fix loop, ha SHA-256
+`457be83819c1017b1febff4c62e281c4a6d1eccbdd9ccf2a77159822b902845b`;
+kernel, DTB, UI e identita non cambiano. Due build ARM del helper, due
+immagini runtime e due payload sono byte-identici; `verify-r8.py` e
+`verify-v1.py` passano offline. Il suo boot completo e il suo staging
+restano da autorizzare e verificare live. La cattura e in
+`firmware/evidence/serial/r8-new-radio-live-20261017*`.
+
+Con la UI RAM sul display, `google.com` e comparso; dopo la navigazione
+verso il form di accesso il Browser ha mostrato `Browser terminato: chiudi
+e riapri`. Riducendo temporaneamente la frequenza dei frame da 0,5 a 2 s,
+la stessa sequenza e rimasta aperta e l'utente ha riferito tocchi piu fluidi.
+Google ha poi respinto l'accesso dichiarando il browser non supportato:
+l'utente aveva inserito il nome utente, ma la prova si e fermata davanti
+al rifiuto e nessun login e qualificato. Su `youtube.com` il rendering e
+stato lento, a pezzi, e una sessione ha terminato il Browser. Durante il
+rendering a 2 s, il lavoro massimo del ciclo UI e stato circa 1,3 s per
+frame. Il bridge a 2 s e soltanto in bind RAM e non e incluso nella
+candidata `livefix2`. Dopo la terminazione non sono rimasti processi
+Chromium/bridge, ne errori OOM o kernel osservati. La sonda seguente
+ha distinto il primo timeout dalla successiva uscita di Chromium.
+
+La sonda ARM diretta ha poi riprodotto la terminazione YouTube senza usare
+la UI: primo frame a 11,7 s, navigazione HTTPS con frame parziali a 23-27 s,
+`BrowserDiag Page.captureScreenshot timeout` a 59,2 s e uscita a 71,7 s.
+Una patch sperimentale RAM salta un frame scaduto e riprova dopo 5 s, con
+massimo tre timeout consecutivi. Ha mantenuto il Browser attivo dopo il
+primo timeout e prodotto un altro frame a 96,3 s, ma Chromium ha chiuso la
+pipe a circa 107-109 s. Una ripetizione diagnostica ha confermato
+`BrowserDiag Chromium stopped` a 107,4 s. Il client ha ripulito launcher,
+bridge e processi Chromium; `tainted=0`, nessun OOM nel log kernel,
+`MemAvailable` oltre 1,7 GiB dopo la prova. Il limite cgroup
+`memory.events`/`pids.events` non e stato campionato prima dell'uscita:
+non attribuire la morte a memoria, limiti task o crash renderer senza
+quel discriminante. La patch di retry e nel sorgente `bridge.py`, ma non
+in un bundle e **non qualifica YouTube**. Nessun video e stato riprodotto.
+
+Stato finale della sessione: nessun processo Browser/UI attivo; bind RAM
+di bridge/CDP, mount cgroup diagnostico e squashfs `/dev/loop0` smontati,
+nessun loop residuo, nessuna eMMC montata, `tainted=0`. Dopo `sync`,
+`halt -f` ha prodotto `reboot: System halted`. Catture COM8 a 115200 e
+460800 chiuse e manifesti SHA-256 verificati senza errori in
+`firmware/evidence/serial/r8-new-radio-live-20261017{,-fastserial}/SHA256SUMS`.
+P4/p10, U-Boot e ambiente salvato sono rimasti intatti. Alla prossima
+sessione ripartire dalla v15 in POR, ricontrollare identita/spazio/hash e
+misurare `memory.events`, `pids.events` e stato del processo Chromium
+durante la stessa sonda YouTube; se questi restano normali, acquisire il
+codice di uscita del browser senza registrare URL o dati pagina. Non
+procedere allo staging p10 finche il piano con hash, spazio reale,
+rollback v15 e comandi esatti non sia presentato e autorizzato.
+
+Nella UI avviata direttamente dall'initramfs RAM senza servizio Camera,
+il client Camera resta `safe=0` e blocca correttamente l'ingresso al Browser
+con `Risorse audio non rilasciate`. Riavviando **solo la UI RAM** con
+`RADIO_CAMERA_UNAVAILABLE=1`, il Browser parte; questo non verifica Camera
+nel boot completo. Wi-Fi si e connesso con DHCP e ora NTP attestata per
+HTTPS; il messaggio `Salvataggio rete non riuscito` e atteso perche p4 non
+e montata. La resa touch, la tastiera, Back e le regressioni legacy richiedono
+ancora la verifica visiva e il boot integrato.
+
+### Spazio p10 e gestore delle release: preparazione offline
+
+Il 19 ottobre e stata richiesta la preparazione offline di ampliamento p10
+e gestione di almeno tre release. Nessun collegamento, POR, trasferimento,
+mount o scrittura sulla radio eseguito. Artefatti revisionabili in
+`firmware/ui-prototype/release-layout-offline/final/`; sorgenti in
+`tools/prototype-ui/persistent/releases/`. Repair5 e i suoi manifesti restano
+immutati. L'audit live precede la scelta definitiva e ogni ridimensionamento.
+
+**Dimensionamento corretto: raccomandati 2 GiB; 1 GiB resta alternativa.**
+La prima stima da 1 GiB contava tre release complete ma non tutto il picco
+transazionale. Tre release da conservare piu una quarta in ingresso, con
+runtime tutti differenti, richiedono circa 886,4 MiB usando un budget di
+36 MiB per boot/app e 185,6 MiB per runtime. Con 128 MiB di riserva e 32 MiB
+per recupero esterno al gestore si arriva a circa 1046,4 MiB, prima degli
+ulteriori vincoli ext4. Quindi 1 GiB non garantisce questo caso. Con runtime
+condiviso il consumo scende molto, ma non va imposto un aggiornamento che
+elimini il rollback per fare spazio. Il gate usa spazio disponibile reale,
+non la sola dimensione nominale; la riserva non e occupabile dallo staging.
+
+Geometrie **proposte**, in settori da 512 byte, non una tabella da scrivere:
+
+| Elemento | Attuale osservato | Proposta 1 GiB | Proposta 2 GiB |
+| --- | --- | --- | --- |
+| p10 start | 3272704 | 3272704 | 3272704 |
+| p10 settori | 716800 | 2097152 | 4194304 |
+| p4 start | 3997696 | 5378048 | 7475200 |
+| p4 settori | 10883072 | 9502720 | 7405568 |
+| p4 dimensione | 5314 MiB | 4640 MiB | 3616 MiB |
+
+In entrambe le proposte restano 8192 settori (4 MiB) fra p10 e p4 e fine
+p4 esclusiva 14880768. P10 cresce di 674 o 1698 MiB. UUID p10/p4 da
+preservare, CID invariato; bootloader, p6 e altre partizioni dati fuori
+perimetro. P10 e numerata 10: se la tabella e DOS, occorre verificare e
+probabilmente estendere anche il contenitore extended e la catena EBR,
+senza cambiare le altre partizioni logiche. La sola aritmetica sopra non
+dimostra che la migrazione sia eseguibile. Ridurre ext4 alla fine di p4
+non sposta il suo inizio: non basta per liberare spazio adiacente a p10.
+
+**Contratto del gestore preparato.** `manager.py` usa uno store locale con
+`objects/<sha256>`, `releases/<id>.json` e un unico `state.json` atomico.
+Ogni manifesto vincola identita, profilo geometrico, API v2 e hash/dimensione
+di kernel, DTB, initramfs, UI e runtime. L'importatore `prepare.py` verifica
+prima i manifesti del bundle e il runtime esterno; non estrae tar arbitrari
+e non modifica la release sorgente. Oggetti gia presenti verificati e
+riusati; una nuova versione Chromium riceve un nuovo hash, senza sovrascrivere
+quella del rollback. Il numero di release e il numero di runtime sono distinti.
+
+Attiva, precedente, candidata e tutte le release pinned sono protette. Anche
+senza candidata la pulizia conserva almeno tre release registrate, se presenti;
+una quarta puo essere necessaria durante l'aggiornamento. Candidate occupata:
+staging rifiutato finche non e promossa o rifiutata esplicitamente. Promozione
+con riferimento SHA-256 a una ricevuta di qualifica fornita dall'operatore;
+non e una prova automatica di ascolto o boot. Rollback verifica tutti gli
+oggetti della precedente. Rifiutare una candidata non cancella i suoi file.
+
+Scritture sotto lock esclusivo, temporanei, fsync file/directory e rename;
+il registro cambia solo dopo oggetti e manifesto verificati. Interruzione
+prima del commit lascia release protette immutate e oggetti orfani ispezionabili.
+`gc-plan` verifica le release e produce elenco/hash da approvare; `gc` rifiuta
+un piano obsoleto, mantiene minimo tre release e pins, rimuove prima i
+riferimenti dal registro e poi gli oggetti irraggiungibili. Nessuna pulizia
+automatica o esterna allo store. V15 originale resta conservata separatamente,
+fuori dalla pulizia del gestore; non e falsamente convertita in una release API v2.
+
+**Limite esplicito:** questa e un'implementazione host POSIX/WSL collaudata su
+file, non ancora un servizio installabile sulla radio. Rifiuta percorsi
+`/persist`, `/data`, `/dev`, `/proc`, `/sys` e l'esecuzione rilevata sul target.
+`promote`/`rollback` cambiano solo il registro locale, non U-Boot. `export`
+produce un albero di revisione marcato `OFFLINE-NOT-BOOTABLE`. L'adattatore
+target (identita/geometria osservata, servizi fermi, mount transazionale RO/RW,
+boot temporaneo e qualificazione prima della selezione persistente) resta
+subordinato all'audit. Non dipendere dal Python interno al sandbox Chromium
+per il recupero del sistema. Lo store importato reale e marcato `legacy-350m`:
+non si rende repair5 compatibile con la nuova geometria cambiando un'etichetta.
+
+Verifiche offline: 14 test host con release distinte, riuso runtime, minimo
+tre versioni, pin, rollback, identita/geometria/API errate, sorgente corrotta,
+spazio insufficiente, lock/symlink, piano GC obsoleto e fault prima del commit,
+dopo oggetti/manifesto e durante GC. Sono fault software, non tagli di
+alimentazione o guasti eMMC. Importazione del vero repair5 e verifica dei
+suoi cinque componenti riuscite; nessuna promozione del candidato reale.
+`layout.py` controlla aritmetica e budget; `audit_plan.py` verifica una
+trascrizione JSON dell'audit, collisioni, capacita e contenitore DOS, e
+restituisce sempre un piano non eseguibile. Non certifica da solo la
+completezza della trascrizione o la dimensione minima del filesystem.
+
+Comandi host riproducibili, da WSL nella root repository:
+
+```sh
+python3 tools/prototype-ui/persistent/releases/test_releases.py
+python3 tools/prototype-ui/persistent/releases/layout.py --mib 2048
+python3 tools/prototype-ui/persistent/releases/manager.py \
+  --root firmware/ui-prototype/release-layout-offline/final/store verify
+python3 tools/prototype-ui/persistent/releases/manager.py \
+  --root firmware/ui-prototype/release-layout-offline/final/store gc-plan
+```
+
+**Piano live successivo, da revisionare dopo l'audit:**
+
+1. Cattura seriale e POR per confermare v15 salvata. Inventario read-only con
+   `audit-disk.sh`: identita, tutti gli start/size, tipo tabella, fdisk/sfdisk,
+   UUID, feature ext4, mount e spazio. Nessun mount aggiunto dallo script.
+   Registrare separatamente in U-Boot solo le variabili necessarie
+   (`radio4g_path`, `bootcmd`, `bootcmd_radio4g`), senza saveenv. Tool mancanti
+   o tabella incompleta sono informazioni da acquisire, non permesso di procedere.
+2. Conservare raw MBR e tutti gli EBR oppure header/array GPT, boot areas e
+   ambiente nelle loro posizioni accertate. Backup esterni verificati di
+   p10 e p4 con tutti i contenuti Android e archivi; preferibile immagine
+   completa user-area prima delle modifiche. Trasporto e tempi da scegliere
+   in base all'audit: RAM eMMC stessa non sono backup indipendenti. Verificare
+   hash, metadati/file e una prova di ripristino su immagine locale; annotare
+   settori e hash delle aree da preservare, compresa p6.
+3. Da RAM con filesystem coinvolti smontati: verificare filesystem, minimo
+   riducibile e feature, spazio del backup e stabilita dell'alimentazione.
+   Scegliere piano concreto fra spostamento verificato e ricostruzione/ripristino
+   p4; non eseguire una copia sovrapposta improvvisata. Presentare esattamente
+   tabella prima/dopo, modifiche al contenitore e procedura inversa prima
+   della prima scrittura. Nessun comando distruttivo e generato dai tool offline.
+4. **Prima della migrazione** preparare e verificare una build che accetti la
+   geometria scelta in UI, Camera, Microfono e script di mount/staging/check.
+   `geometry-contracts.json` elenca 40 riferimenti correnti, inclusi builder
+   e test storici: non sostituirli tutti indiscriminatamente. Le baseline
+   RAM e i bundle conservati restano congelati. V15 originale e repair5
+   controllano start/size vecchi: un boot Home non prova persistenza/p4 dopo
+   resize. V15 byte-identica rimane rollback del disco originale, tramite
+   ripristino della geometria e dei backup; serve un recupero separato e
+   qualificato per la geometria nuova. Non allentare i controlli d'identita.
+5. Solo con piano confermato e recupero pronto: migrazione, verifica tabella,
+   filesystem e hash delle aree preservate; boot temporaneo senza saveenv.
+   Collaudare tre release, aggiornamento/rifiuto/rollback, runtime condiviso
+   e differente, preferenze, foto/WAV e riapertura dopo POR. Arresto con sync,
+   smontaggi e stato sicuro. Il nuovo layout non promuove Browser/DAB/CD.
+
+Confidenza alta sui test dello store e sui calcoli; fattibilita/tempi della
+migrazione dipendono da tabella completa, contenuto attuale p4 e recupero.
+Primo discriminante minimo: audit read-only del disco reale, senza ridimensionare.
+
+### Bundle integrato repair5 offline
+
+Candidata **`p4-6b8315382b3a1006`**, verificata offline in `firmware/ui-prototype/v1-browser-r8-repair5/`,
+con seconda confezione indipendente `v1-browser-r8-repair5-repro/` e verifiche
+locali in `v1-browser-r8-repair5-work/`. Nessun accesso alla radio in questa
+fase, nessun POR, trasferimento, modifica U-Boot o scrittura eMMC.
+V15 resta il boot salvato; rollback effettivo ancora da osservare al prossimo POR.
+
+| Artefatto repair5 | Byte / SHA-256 |
+| --- | --- |
+| Payload | 34.836.802 byte; `c721ac5eea4bb3df443d96bb28d27aae7a067aaa80cc4eeff8584e4314e8ca22` |
+| UI ARM | `e24bc448dc264d0c9977d0a15e5cfb3869ec999830df94a086cef21a1fd222e7` |
+| Initramfs | `04b36079e726ce78c2b017ac8ee3d0919a080ff8928e709330fe6d5de5ea89d9` |
+| Kernel | `fd190c302155314b4bc0bd10fca71d27578adbbce4653c1abd8032b92999104a` |
+| Runtime esterno invariato | 194.609.152 byte; `7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56` |
+
+Verifiche: 57/57 CTest; 11 test staging con device simulati, incluso riuso
+hard link e rifiuto runtime corrotto prima del remount. Due output ARM/kernel
+indipendenti, 14 artefatti identici inclusi tutti i quattro moduli; due
+pacchetti prodotti dai rispettivi output, 20 file verificati identici.
+Identita UI/Camera/Microfono, API v2 sotto QEMU, shell target, preservazione
+baseline e sorgenti archiviati confrontati con il workspace. Runtime originale
+verificato e mai ricompilato/modificato in questa fase.
+
+Chromium host reale: renderer occupato con browser heartbeat disponibile,
+scarto risposta tardiva e recupero; caricamento locale di 33 s con avviso e
+completamento; frame/consumer lento, PCM e TLS autofirmato rifiutato.
+Sandbox host UID490: video sintetico VP8/Opus, PCM non silenzioso e cleanup.
+Il primo test lento ha rilevato un evento della pagina precedente che azzerava
+il timer: fix al commit del nuovo documento e test ripetuto passato.
+Le confezioni intermedie `*-pre-timer` sono conservate solo come evidenze;
+non sono release da proporre. Nessuna misura PC qualifica ARM o ascolto live.
+
+Fix circoscritti:
+
+- Browser: il superamento dei 30 s mostra `Pagina lenta` senza interrompere
+  automaticamente il caricamento. Diagnostica con metodo CDP esatto,
+  scope browser/renderer e fase write/reply; dopo timeout health vengono
+  sospese le sonde JS ripetute. Sandbox, UID490, TLS, API v2, player audio
+  e runtime Chromium originale restano invariati.
+- DAB: attesa esplicita della cancellazione e del rilascio sicuro della
+  scansione FM prima di acquisire UART/T4B; rifiuto se cleanup non confermato.
+  Reset/Ready, attese, volume T4B 2, routing e sequenza speaker invariati.
+  Nessun ClearDB o AutoSearch automatico aggiunto.
+- CD: Eject riapre e alimenta il dispositivo anche dopo TOC fallito, senza
+  richiedere un TOC valido; errori distinti per apertura, drive/disc status,
+  header ed entry. La causa del TOC live non e ancora identificata.
+- Preferenze: conservato `music_tab<=4`; test di rilettura microSD anche in
+  un nuovo processo, rifiuto di 5 senza alterare il record e recupero della
+  generazione precedente in caso di corruzione. Non equivale a un POR reale.
+
+Le catture con manifesto (60 file verificati, inclusa la precedente verifica
+offline) mostrano in DAB ACK Reset/Ready/versione/stereo/volume, NAK `fe`
+su Play `1/0`, poi Stop ACK. Il catalogo da 57 nomi caricato da p10 non prova
+il database del tuner di questa unita. Il rischio di concorrenza della
+scansione e reale nel codice, ma non e dimostrato come causa di quel NAK.
+L'antenna FM/Band III e un percorso fisico condiviso: non e un lock software.
+Confidenza alta sui difetti software riprodotti; causa RF/database DAB e
+causa originaria dei timeout Browser ancora aperte. `oom_kill=0` e picco
+211427328 byte non supportano l'attribuzione del fallimento osservato a OOM.
+
+**Piano della prossima sessione, non eseguito:**
+
+1. Cattura prima del POR; lasciare avviare v15 salvata e verificare Home,
+   CID `150100384753443452137d1358903400`, UUID p4/p10, boot/app hash e mount RO.
+   Questo e il primo gate di rollback, ancora aperto. Nessun rescue Linux p6.
+2. Inventario p10 RO con `df -k`, dimensioni bundle e hash runtime installato.
+   Staging repair5 supporta hard link del solo runtime verificato in
+   `/persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs`; non altera
+   il vecchio file, boot o app. Budget: nuova app+boot+metadati e 16384 KiB
+   di riserva. `du` offline system/app/browser = 31516/4160/128 KiB,
+   soglia 52188 KiB, superiore di 15743 KiB agli ultimi 36445 KiB liberi.
+   Non e una misura del filesystem target dopo estrazione: rileggere `du`/`df`.
+   A parita di spazio osservato il gate rifiutera lo staging:
+   se il controllo fallisce, fermarsi senza remount/cancellazioni. Qualunque
+   liberazione di spazio richiede inventario, conservazione verificata e
+   piano separato autorizzato; mai toccare v15, p4, p6 o ridimensionare.
+3. Solo dopo revisione e autorizzazione del piano con spazio reale: payload
+   in RAM, SHA256SUMS, staging transazionale p10, sync/RO e halt; boot
+   temporaneo dai comandi del nuovo pacchetto, senza saveenv.
+4. Browser, UI/audio fermi: `radio4g-browser-probe pipe` per pagina locale
+   senza screencast/LVGL/rete; poi `local` con screencast e pixel scartati.
+   Confrontare Browser.getVersion e Runtime.evaluate, fase timeout, exit e
+   cgroup. Solo dopo `light`, quindi UI e YouTube/Play esplicito 144p/240p.
+   Confronto normale/diagnostico; audio speaker/BT, volume/mute, perdita BT
+   senza fallback, Back e cleanup. Non chiamare rete un timeout renderer.
+5. DAB da stato sicuro: verificare scanner rilasciato, Reset/Ready/versione,
+   interrogare database tuner senza scansione e confrontarlo col catalogo.
+   Play di un indice realmente presente, poi FM->DAB con cleanup osservato.
+   Se NAK persiste, conservare prima risposta/stato; nessun retry mutante
+   automatico, ClearDB o ricostruzione database implicita.
+6. CD: inserito da boot, Refresh e log della prima fase fallita; Eject dopo
+   errore senza fd, reinserimento/TOC, ascolto e Stop. Regressione FM/Web/SD,
+   Wi-Fi e Web->BT. Camera/scatto e Microfono/WAV richiedono il gate separato
+   di scrittura p4, record/sidecar/hash, ascolto e riapertura dopo POR.
+7. Selezionare microSD, osservare un commit preferenze riuscito e assenza di
+   remount periodici; halt sicuro/POR e rilettura. Verificare cleanup audio,
+   MIC Bias, processi, sync/smontaggio e tainted=0; ritorno v15 effettivo.
+
+### Bundle integrato finale offline
+
+**Collaudo persistente sulla nuova radio, 18 ottobre 2026:** dopo autorizzazione
+esplicita, COM8 460800 ha trasferito in RAM runtime e payload, entrambi verificati
+per SHA-256. `du -sk system app browser` = 31516+4160+190180 KiB;
+`df -k /persist` = 262070 KiB disponibili, soglia staging 242240 KiB,
+margine 19830 KiB. `stage-p10.sh` RC0 ha verificato copie e rollback v15,
+pubblicato `p4-dfda89df0e10fa3c`, restituito p10 RO; 36445 KiB liberi dopo
+staging. `sync; halt -f` ha mostrato `System halted`. Al POR, boot temporaneo
+senza `saveenv` dal nuovo bundle: CID, UUID p4/p10, hash boot/runtime,
+identita UI/Camera/Microfono e API `radio4g-browser-v2` coincidenti; p4/p10
+RO e `tainted=0`. La selezione persistente U-Boot resta v15. Rollback
+effettivo rinviato dall'utente al prossimo POR; radio ora arrestata.
+
+Browser: Home e `google.com` visibili dopo una prima chiusura spontanea.
+YouTube ha mostrato `Caricamento interrotto` e chiuso Browser, senza video
+o ascolto qualificati. Riavvio diagnostico `radio4g-app stop` /
+`RADIO_BROWSER_DIAGNOSTICS=1 radio4g-app start` RC0: pagina leggera navigata,
+`BROWSER_LOAD load_ms=30084.8`, presentazioni iniziali 400-600 ms e poi
+129-198 ms (sonde attive). In seguito piu `Runtime.evaluate` scaduti a
+circa 2 s, comando CDP `other` scaduto a 30052 ms, worker exit status 1,
+`BROWSER_NAMESPACE_EXIT status=256`; picco cgroup 211427328 byte,
+`oom_kill=0`, `pids.events max=0`. Nessun processo Browser orfano dopo cleanup.
+La causa a monte dei timeout renderer/CDP resta aperta: prossimo test minimo,
+stessa navigazione con sonda CDP leggera e codice d'uscita, senza YouTube.
+
+Regressioni sulla stessa radio: FM e Web radio udibili secondo l'utente;
+Web MP3 ha prodotto 1163393 frame PCM e cleanup `safe=1`. microSD exFAT RO,
+54 file indicizzati, WAV PCM 48 kHz udibile, Stop `SD_AUDIO_CLEANUP safe=1`.
+Web verso cuffie Bluetooth udibile. DAB mostra `Errore DAB`; non eseguito
+ClearDB. CD audio inserito: nessun TOC, `CD_STATE state=7`, eject fallito
+(`CD_EJECT ok=0 errno=0`, worker senza fd aperto). Camera/Microfono non
+collaudati né autorizzati a salvare su p4; SAE/OWE/Enterprise/PPP non provati.
+P10 ha mostrato ripetuti remount RW/RO dopo la selezione microSD, con
+`U27_PREFERENCES_SAVE committed=0` ogni circa 2 s. Discriminante nel sorgente:
+`RADIO_SD=4` ma `preferences_valid()` accettava `music_tab<=3` (confidenza
+alta). UI fermata con `radio4g-app stop` RC0; p4/p10 RO, audio sicuro,
+`tainted=0`, quindi `sync; halt -f` e `System halted`. Correzione minima
+`music_tab<=4` preparata solo nei sorgenti, test host persistente superato;
+il bundle installato resta invariato e non e qualificato. Evidenze sotto
+`firmware/evidence/serial/r8-new-radio-integrated-{live-20261018,live-20261018-fastserial,boot-20261018}/`.
+
+**Bundle precedente gia collaudato con difetti: `p4-dfda89df0e10fa3c`,
+`firmware/ui-prototype/v1-browser-r8-integrated-final/`.** Confezionato due
+volte byte-identico il 18 ottobre; finale offline, non promosso live.
+Sostituisce offline3 e la confezione intermedia integrated4
+`p4-fe7a3e4c52d78ba9`, non destinata al trasferimento. V15 resta installata.
+
+| Artefatto | Byte / SHA-256 |
+| --- | --- |
+| `payload.tar.gz` | 34.832.196 byte; `76a5aacc1e4def25ecafa4a52434cac695b098ced62da665c4fda870c4ac22d4` |
+| UI ARM | `67ce7ae2d1e1aec091df6515135dcd536fba7793b42f5555c20b20689e2aeaef` |
+| initramfs | `ccbbe259f8ba369fe29c2545c51a93989fd7a3278de38eda5fb7b00f2d7bae3e` |
+| runtime esterno invariato | 194.609.152 byte; `7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56` |
+
+Kernel/initramfs, UI, fix identita Camera/Microfono, Wi-Fi r7 e percorsi
+legacy sono integrati. Restano invariati DTB, firmware, servizi Camera e
+Microfono e init rispetto alla candidata r7 gia preparata per questa radio.
+`target.json`, `preservation.json`, `SHA256SUMS` e `TRANSFER-SHA256SUMS`
+sono le autorita del pacchetto. Il runtime originale non e duplicato nel
+payload: usare quello in `v1-browser-r8/browser/runtime.squashfs`, verificato
+contro `browser/runtime-reference.json`. Il runtime e stato poi installato e verificato su p10 nel collaudo del 18 ottobre.
+Repair5 ne prevede il riuso verificato, senza duplicarne i 195 MB.
+
+Il Browser ora usa JPEG qualita 75 a 1024 pixel e ACK dopo il refresh LVGL,
+con obiettivo 200 ms e nessuna coda di immagini vecchie. La UI conserva
+refresh configurato 16 ms: non e una misura del refresh fisico o dei FPS ARM.
+Audio acquisito come sorgente esclusiva del player; PCM S16_LE stereo 48 kHz
+via FIFO in sola scrittura per Chromium UID490, senza `/dev/snd` nel suo
+namespace. Il ricevitore e temporizzato, prebuffer 100 ms, con uscita
+esplicita speaker/BT, volume/mute e stato attesa/errore. Perdita BT senza
+fallback speaker; Back, stop del player, standby e crash rilasciano Browser,
+audio e FIFO. Uscite cablate diverse dagli speaker restano non abilitate.
+API app `radio4g-browser-v2` impedisce aggiornamenti UI incompatibili con
+ACK e proprieta audio. Sandbox e verifica TLS rimangono attive.
+
+| Gate offline | Comando | Osservazione / limite |
+| --- | --- | --- |
+| Regressioni | `integrated/verify-host.sh` nella sessione evidenze | 57/57 CTest; dopo revisione, test ownership ripetuto con caso `WEB_FAILED` prima di `AUDIO_STARTED` |
+| Flusso video | `test_frame_flow.py --executable <Chromium host>` | 212?214 ms, media 213 ms su animazione locale; UI lenta non accoda frame e continua a ricevere comandi |
+| Audio gestito | `browser-pcm-contract`, `test_audio_adapter.py`, `test_audio.py` | PCM, esclusivita, output speaker/BT simulati, perdita senza fallback, volume/mute, cleanup/fault e riapertura; Chromium host reale produce PCM non silenzioso, nessun ascolto hardware |
+| Video + sandbox | `test-isolation.sh`, variante `headless` | Video sintetico VP8/Opus 320x180 di 8 s, 120 frame decodificati, 0 dropped dichiarati dal browser, 37 immagini consegnate, PCM non silenzioso, UID490 e cleanup; non e YouTube e non e ARM |
+| UI e TLS | simulatore `--browser-test` con `RADIO_BROWSER_TEST_AUDIO_LEASE=1`; `test_tls.py --online` | Due aperture/Back, tastiera, crash e rilascio sorgente; certificato pubblico accettato e autofirmato rifiutato |
+| Riproduzione / confezione | `integrated/package.sh`, `verify-build-reproduction.py`, `verify-r8.py`, `verify-v1.py` | Due build ARM/kernel/moduli e due payload identici; identita dei tre binari, dipendenze runtime, archivio sorgenti e procedure verificati offline |
+
+I primi tentativi del test video avevano il tocco fuori dal pulsante Play:
+telemetria `paused=1,time=0,ready=4` ha discriminato un difetto della fixture,
+non una causa del precedente crash YouTube. Corrette le coordinate assolute,
+il video termina a 8,008 s. I log falliti restano conservati. Nessuna
+attribuzione nuova alla causa della morte Chromium osservata il 17 ottobre.
+
+Ricerca tecnica: [screencast CDP](https://chromedevtools.github.io/devtools-protocol/tot/Page/),
+[plugin PCM ALSA](https://www.alsa-project.org/alsa-doc/alsa-lib/pcm_plugins.html),
+[codec Chromium](https://www.chromium.org/audio-video/).
+Preparazione per YouTube senza login: Play esplicito, iniziare a 144p/240p;
+software decode, niente promessa HD/VPU/H.264/AAC. I 5 FPS dello screencast
+non equivalgono ai FPS decodificati del video. Sincronizzazione AV, qualita
+sonora, CPU/RAM e stabilita sul target restano gate live aperti.
+
+**Prossimo gate richiesto: persistente, non una nuova sessione solo RAM.**
+`persistent-gates.txt` contiene comandi esatti di inventario, hash, staging,
+arresto, boot temporaneo e rollback. Prima di qualsiasi staging, acquisire
+CID/UUID, mount RO, `df -k /persist`, hash v15 e dimensione reale da `du`.
+Il bundle installato richiede 231.025.764 byte di file; lo staging controlla
+spazio disponibile maggiore di `sum(du -sk system app browser)+16384` KiB.
+Il budget geometrico da 350 MiB non e spazio libero osservato: dopo lo staging
+precedente erano disponibili 36445 KiB; una nuova candidata richiede un nuovo gate di capacita. Presentare questi numeri live e attendere
+approvazione esplicita del piano prima della scrittura p10. Nessuna scrittura
+p4/p6, modifica persistente U-Boot o `saveenv` prevista. Boot selezionato
+inalterato dallo staging; rollback preservato `/bundles/p4-e49c0872ee18733a/boot`.
+
+`RADIO_BROWSER_DIAGNOSTICS=1 radio4g-app start` sul futuro boot integrato,
+dopo `radio4g-app stop`, seleziona la diagnostica gia inclusa: memory/pids/CPU
+ogni 0,5 s, exit prima del cleanup, tempi DNS/TLS/TTFB/DOM, IPC/renderer,
+media frames/drop/time e ritardo presentazione. Nessun URL o contenuto nei
+log. Per repair5 il primo discriminante live e pipe/local, poi sito leggero e YouTube senza login,
+confrontando avvio normale e diagnostico; se fallisce, Stop/cleanup sicuro
+prima di qualsiasi altro gate. Poi regressioni periferiche sulla nuova unita,
+persistenza autorizzata e ritorno effettivo alla v15.
+
+Evidenze e comandi in `firmware/evidence/serial/r8-new-radio-playback-20261018/integrated/`,
+con manifesto SHA-256 della sessione. Nessuna connessione seriale o scrittura
+radio in questa fase; confidenza alta sull'integrita offline, prestazioni e
+compatibilita live ancora aperte.
+
+### Candidata offline3 precedente
+
+**Candidata precedente, 18 ottobre: `p4-efb6fdbeff2a809a`.** Directory
+`firmware/ui-prototype/v1-browser-r8-offline3/`. Preparata su richiesta
+dell'utente senza nuovo collaudo radio: v15 resta installata e rollback;
+nessuno staging, mount/scrittura eMMC o comando U-Boot eseguito. COM8 e stata
+aperta in attesa del POR e poi chiusa senza inviare comandi, quando il lavoro
+e stato limitato all'offline. Nessuna nuova misura di spazio libero p10.
+
+Payload leggero **34.794.776 byte**, SHA-256
+`64d60d5b70913562336e2ecd3f2081926107d6c335a3d37d7456a35da07d7315`.
+Non duplica il runtime originale da **194.609.152 byte**, hash
+`7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`,
+conservato in `v1-browser-r8/browser/runtime.squashfs`.
+`browser/runtime-reference.json` rende questa dipendenza obbligatoria;
+il payload da solo non avvia Chromium e lo staging rifiuta runtime assente,
+corrotto o symlink prima del remount. La copia RAM del 17 ottobre non esiste
+piu dopo halt/POR: evitare una duplicazione nel pacchetto PC non evita il
+primo trasferimento sulla radio. Questo descriveva offline3 prima del collaudo: il 18 ottobre il runtime e stato installato su p10 con il bundle integrato.
+
+Bridge/CDP/URL sono ora nell'initramfs, montati RO nel namespace Browser
+sopra le copie dell'immagine invariata; motore, librerie e CA non cambiano.
+Include fix loop, timeout iniziali e screenshot retry/cadenza 2 s prima
+separati. La configurazione LVGL disabilitava la cache, contrariamente
+all'intento del codice: Browser ora abilita fino a 4 MiB solo mentre possiede
+lo schermo e non ridisegna il PNG per soli cambi di stato. Al ritorno alla UI
+ripristina la cache disabilitata. Beneficio ARM ancora da misurare.
+
+La sonda inclusa `radio4g-browser-probe light|youtube` usa un launcher
+diagnostico separato, scarta i pixel e non fa login/click automatici.
+Ogni 0,5 s campiona nel namespace proprietario memory.current/peak/events,
+pids.current/events, cpu.stat, CPU/thread/exit status per PID, NSpid e
+sandbox, spazio tmpfs profilo e `/dev/shm`; conserva un campione finale
+prima della rimozione cgroup. CDP distingue timeout, EOF e coda piena,
+evento crash renderer e wait status Chromium prima/dopo cleanup. Dopo un
+timeout screenshot, solo in diagnostica, prova IPC browser ed esecuzione
+renderer costante per massimo 2+2 s. Nessun URL, credenziale o contenuto
+pagina nei log della sonda. I processi brevi gia raccolti dal proprio padre
+possono sfuggire al campionamento: non attribuire loro un exit non osservato.
+
+| Gate offline | Comando/prova | Esito e limite |
+| --- | --- | --- |
+| Provenienza | SHA256SUMS delle due catture precedenti e livefix2 | 37+17 file coincidenti; nessuna nuova osservazione hardware |
+| Build/regressioni | `build.sh`, due `build-linux.sh`, `verify-build-reproduction.py` | 55/55 CTest; 14 artefatti kernel/moduli/app byte-identici |
+| Browser PC | `test_cdp.py`, `test_stage.py`, `test-isolation.sh`, `test_chromium.py`, `test_tls.py --online`, simulatore `--browser-test` | 5 test CDP e 9 staging; input/riapertura/Back, rete simulata, TLS pubblico/rifiuto autofirmato, UID490/seccomp/userns e cleanup SIGKILL; nessuna qualifica ARM |
+| Confezione | `finish-release.sh` con runtime riusato; `verify-r8.py --runtime ...`, `verify-v1.py` | Due payload identici, identita UI/Camera/Microfono e API ARM, preservazione r7/DTB/init/legacy e sintassi di 19 script target; runtime non ricompilato |
+
+Comandi riproducibili nel [README app](../../../tools/prototype-ui/README.md#correzioni-browser-con-runtime-esterno-invariato).
+Log, immagini PC e comando di confezionamento in
+`firmware/evidence/serial/r8-new-radio-diagnostic-20261018/offline/`, con
+manifesto della sessione. Il bundle contiene `target.json`,
+`preservation.json`, `SHA256SUMS`, `recovery-ram.txt` e `ram-gates.txt`.
+Confidenza alta su integrita/riproduzione offline; **causa della chiusura
+YouTube ancora aperta**, nessun video riprodotto. Primo discriminante:
+boot RAM di questa candidata, runtime originale verificato, sito leggero
+poi sonda YouTube, raccolta contatori ed exit prima del cleanup. Poi UI/cache
+sul display e gate legacy. Non presentare questa candidata come bundle
+finale qualificato; staging, spazio reale/margine, boot integrato e rollback
+effettivo v15 richiedono ancora piano e autorizzazione esplicita.
+
+**Passaggio intermedio, superato dal bundle integrato finale sopra:** prossima
+prova persistente su eMMC, playback YouTube senza login e uscita audio
+selezionabile tramite il gestore della radio. Questo supera il requisito
+iniziale Browser muto; non significa che l'audio sia gia collegato o
+qualificato. Prima dello staging resta necessario presentare hash finali,
+spazio p10 reale, transazione e rollback v15 e ottenere autorizzazione sul
+piano concreto. Nessuna nuova scrittura o connessione alla radio.
+
+Nei sorgenti, successivamente a offline3, il flusso immagini usa
+`Page.startScreencast` al posto delle richieste screenshot bloccanti.
+Obiettivo 200 ms (5 frame/s): conserva solo l'immagine piu recente e attende
+la conferma dopo `LV_EVENT_REFR_READY` prima di inviare la successiva.
+Una UI lenta abbassa la frequenza effettiva senza accumulare frame vecchi.
+PNG e risoluzione 1024 rimangono invariati in questo gate: costo decode ARM
+ancora aperto; JPEG e video/audio non sono qualificati da questa modifica.
+La UI mantiene `LV_DEF_REFR_PERIOD=16`, che non dimostra 60 FPS hardware.
+
+Gate performance solo PC: `test_frame_flow.py --executable <Chromium host>`
+su animazione locale misura 211–212 ms fra frame, media 212 ms; withholding
+dell'ACK per 1 s non blocca comandi e non genera coda pixel. Passano sei
+test CDP, smoke bridge, 55/55 CTest e simulatore `--browser-test`
+(tastiera, due aperture/Back, crash e cleanup). Build ARM riuscita,
+non eseguita sulla radio. Diagnostica `BROWSER_LOAD` aggiunge solo numeri
+Navigation Timing (DNS, connect/TLS, TTFB, download, DOM e load), mentre
+`BROWSER_PRESENT` misura tempo fino alla conferma UI: non sono campioni
+di rete/CPU ottenuti sulla nuova unita. Log e immagini sintetiche in
+`firmware/evidence/serial/r8-new-radio-playback-20261018/performance/`.
+Queste modifiche non sono nel payload offline3 e richiedono nuova confezione
+e riproduzione dopo completamento del percorso audio/video.
 
 La candidata precedente e **r7 `p4-f18f3d3cd80c5b95`**, directory locale
 `firmware/ui-prototype/v1-wifi-r7/`. Estende r6 con WPA/WPA2/WPA3

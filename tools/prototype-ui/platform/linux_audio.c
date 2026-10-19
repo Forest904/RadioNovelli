@@ -2,6 +2,7 @@
 #include "services/mock_catalog.h"
 #include "core/fm_request.h"
 #include <string.h>
+#include <stdio.h>
 static bool start(void *context,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
 {
     linux_audio_t *a=context;
@@ -12,7 +13,16 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     if(source!=RADIO_FM && source!=RADIO_DAB)
         return a->mock_port.start(a->mock_port.context,source,item,request,now);
     if(source==RADIO_DAB) {
-        if(!fm_linux_start_dab(&a->fm,item)) return false;
+        if(a->scan && a->scan->running) {
+            fm_scan_cancel(a->scan);
+            a->deferred=true;
+            a->deferred_frequency=item;
+            fprintf(stderr,"DAB_START deferred_scan=1 index=%u\n",item);
+        } else {
+            if(a->scan && !atomic_load(&a->scan->released)) return false;
+            fprintf(stderr,"DAB_START deferred_scan=0 index=%u\n",item);
+            if(!fm_linux_start_dab(&a->fm,item)) return false;
+        }
         a->active_source=source; a->real_fm=true; return true;
     }
     unsigned frequency; int direction;
@@ -45,9 +55,13 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
         a->deferred=false;
         if(a->stopping) {
             a->real_fm=a->stopping=false;
-            *result=(audio_result_t){a->request,AUDIO_RELEASED}; return true;
+            *result=(audio_result_t){a->request,atomic_load(&a->scan->released)?AUDIO_RELEASED:AUDIO_FAILED}; return true;
         }
-        if(a->scan->failed || !fm_linux_search(&a->fm,a->deferred_frequency,a->deferred_direction)) {
+        bool safe=atomic_load(&a->scan->released) && !a->scan->failed;
+        fprintf(stderr,"TUNER_SCAN_RELEASE source=%u safe=%u\n",a->active_source,safe);
+        if(!safe || !(a->active_source==RADIO_DAB?
+            fm_linux_start_dab(&a->fm,a->deferred_frequency):
+            fm_linux_search(&a->fm,a->deferred_frequency,a->deferred_direction))) {
             *result=(audio_result_t){a->request,AUDIO_FAILED}; return true;
         }
     }

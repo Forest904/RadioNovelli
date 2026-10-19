@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
 static unsigned levels[BOARD_CONTROL_COUNT]={0,1,0,0,0,0,0,1};
 static bool opened,fail_write,fail_cleanup;
 static unsigned writes,unmutes;
@@ -63,17 +66,35 @@ int main(int argc,char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     assert(argc==3);
     const char *mode=argv[2];
+    bool raw_case=!strcmp(mode,"browser-pcm");
+    int raw_pipe[2]={-1,-1};
+    uint64_t raw_bytes=0;
+    unsigned char raw_samples[4096]={1};
+    if(raw_case) {
+        assert(pipe(raw_pipe)==0);
+        assert(fcntl(raw_pipe[0],F_SETFL,O_NONBLOCK)==0);
+        assert(fcntl(raw_pipe[1],F_SETFL,O_NONBLOCK)==0);
+    }
     bool bt_case=!strncmp(mode,"bt-",3);
     fail_bt_open=!strcmp(mode,"bt-open-error");
     if(!strcmp(mode,"bt-before") || !strcmp(mode,"bt-loss") || fail_bt_open)
         bt_output_publish("F0:D3:1F:3D:29:F7");
     fail_write=!strcmp(mode,"pcm-error"); fail_cleanup=!strcmp(mode,"cleanup-error");
     web_linux_t w; web_linux_init(&w);
-    assert(web_linux_start(&w,argv[1]));
+    assert(raw_case?web_linux_start_pcm(&w,raw_pipe[0]):web_linux_start(&w,argv[1]));
     uint32_t start=clock_ms(),cancel_at=0;
     bool cancelled=false,heard=false,buffered=false;
     bool lost=false,returned=false,saw_bt_error=false;
     while(w.running && clock_ms()-start<16000) {
+        if(raw_case) {
+            ssize_t n=write(raw_pipe[1],raw_samples,sizeof(raw_samples));
+            if(n>0) raw_bytes+=(unsigned)n;
+            else assert(errno==EAGAIN || errno==EINTR);
+            if(clock_ms()-start>4800 && clock_ms()-start<5500) {
+                atomic_store(&w.output,1); bt_output_publish("F0:D3:1F:3D:29:F7");
+            }
+            if(clock_ms()-start>=5500) bt_output_publish(NULL);
+        }
         int phase=atomic_load(&w.phase);
         if(phase==WEB_LISTENING) heard=true;
         if(phase==WEB_BUFFERING) buffered=true;
@@ -88,7 +109,7 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-loss") && lost && !returned && clock_ms()-start>4000) {
             bt_output_publish("F0:D3:1F:3D:29:F7"); returned=true;
         }
-        bool stop=(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
+        bool stop=(raw_case && clock_ms()-start>6500) ||(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
             (!strcmp(mode,"stop-buffer") && phase==WEB_BUFFERING) ||
             ((!strcmp(mode,"stop-play") || fail_cleanup) && phase==WEB_LISTENING) ||
             (fail_bt_open && saw_bt_error) ||
@@ -114,5 +135,12 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-loss")) assert(lost && returned && bt_opens>=2 && !unmutes);
     }
     if(!cancelled) assert(w.failed);
+    if(raw_case) {
+        assert(heard && writes && bt_writes && bt_closes==bt_opens);
+        assert(raw_bytes>192000 && raw_bytes<192000*4);
+        assert(!w.failed && w.raw_fd==-1);
+        close(raw_pipe[0]); close(raw_pipe[1]);
+        printf("BROWSER_PCM_TEST bytes=%llu output_switch=1 no_fallback=1 safe=1\n",(unsigned long long)raw_bytes);
+    }
     puts("WEB_WORKER_TEST_OK"); return 0;
 }

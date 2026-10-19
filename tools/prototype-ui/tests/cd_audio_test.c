@@ -25,6 +25,7 @@ static struct mixer_ctl controls[]={
 };
 static unsigned pins[BOARD_CONTROL_COUNT], writes, pcm_opens, pcm_closes;
 static bool disc_present;
+static atomic_uint drive_opens,ejects;
 static unsigned sectors_per_track=6;
 static atomic_uint track2_first_reads;
 static atomic_bool read_fail_once;
@@ -93,7 +94,7 @@ int pcm_writei(struct pcm *p,const void *data,unsigned frames)
     ++writes; usleep(12000); return (int)frames;
 }
 int __wrap_open(const char *path,int flags,...)
-{ assert(!strcmp(path,"/dev/sr0") && (flags&O_NONBLOCK)); return 42; }
+{ assert(!strcmp(path,"/dev/sr0") && (flags&O_NONBLOCK)); atomic_fetch_add(&drive_opens,1); return 42; }
 int __wrap_ioctl(int fd,unsigned long request,...)
 {
     assert(fd==42);
@@ -125,7 +126,8 @@ int __wrap_ioctl(int fd,unsigned long request,...)
         }
         return 0;
     }
-    if(request==CDROM_LOCKDOOR || request==CDROMEJECT) return 0;
+    if(request==CDROMEJECT) { atomic_fetch_add(&ejects,1); return 0; }
+    if(request==CDROM_LOCKDOOR) return 0;
     assert(0); return -1;
 }
 static void wait_state(cd_audio_t *cd,cd_state_t state)
@@ -152,6 +154,13 @@ int main(void)
     assert(cd_audio_command(&cd,CD_CMD_REFRESH));
     wait_state(&cd,CD_ABSENT);
     assert(cd_audio_snapshot(&cd).count==0 && !writes);
+    /* Failed refresh closes the drive: eject must open it independently of TOC. */
+    usleep(50000);
+    unsigned before=atomic_load(&drive_opens);
+    send_command(&cd,CD_CMD_EJECT);
+    for(unsigned i=0;i<1000 && !atomic_load(&ejects);++i) usleep(5000);
+    assert(atomic_load(&ejects)==1 && atomic_load(&drive_opens)==before+1);
+    wait_state(&cd,CD_ABSENT);
     disc_present=true;
     assert(cd_audio_command(&cd,CD_CMD_REFRESH));
     wait_state(&cd,CD_READY);

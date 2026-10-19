@@ -40,6 +40,8 @@ void fm_sequence_poll(fm_sequence_t *s,uint32_t now)
     if(s->step==count) {
         s->status=stopping?(s->cleanup_failed?FM_SEQUENCE_FAULT:
                   s->start_failed?FM_SEQUENCE_ERROR:FM_SEQUENCE_STOPPED):FM_SEQUENCE_PLAYING;
+        fprintf(stderr,"TUNER_SEQUENCE phase=%s status=%u cleanup_failed=%u\n",
+                stopping?"shutdown":"startup",s->status,s->cleanup_failed);
         return;
     }
     const step_t *step=&steps[s->step];

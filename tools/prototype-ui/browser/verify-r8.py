@@ -35,6 +35,7 @@ def hashes(root, manifest):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('bundle', type=Path)
 parser.add_argument('--baseline', type=Path, required=True)
+parser.add_argument('--runtime', type=Path, help='Required external runtime for a split payload')
 args = parser.parse_args()
 root = args.bundle
 files = hashes(root, 'SHA256SUMS')
@@ -58,6 +59,19 @@ allowed = {'usr/bin/radio4g-ui', 'usr/bin/radio4g-boot', 'usr/bin/radio4g-app',
            'usr/bin/radio4g-browser-launch', 'usr/bin/radio4g-browser-loop',
            'usr/bin/radio4g-browser-runtime',
            'etc/radio4g-browser.sha256'} | {name for name in before if name.endswith('.ko')}
+if 'bridge_controls_sha256' in report:
+    allowed.update({'usr/share/radio4g-browser', 'usr/bin/radio4g-browser-launch-diag',
+                    'usr/bin/radio4g-browser-probe',
+                    *('usr/share/radio4g-browser/' + n for n in ('bridge.py', 'cdp.py', 'url.py', 'asound.conf'))})
+    import tarfile
+    with tarfile.open(root / 'sources.tar.gz') as source_archive:
+        for name in ('bridge.py', 'cdp.py', 'url.py', 'asound.conf'):
+            data = after['usr/share/radio4g-browser/' + name][1]
+            if (hashlib.sha256(data).hexdigest() != report['bridge_controls_sha256'][name] or
+                    data != source_archive.extractfile('tools/prototype-ui/browser/' + name).read()):
+                raise ValueError('Initramfs controls differ from recorded sources: ' + name)
+    if b'/usr/share/radio4g-browser' not in after['usr/bin/radio4g-browser-launch'][1]:
+        raise ValueError('Launcher does not select initramfs controls')
 if set(difference) - allowed:
     raise ValueError('Unexpected changes beyond browser/kernel integration')
 if report['installed_rollback'] != target['previous_boot'] or report['identity'] != {
@@ -91,12 +105,19 @@ app_service = after['usr/bin/radio4g-app'][1].decode()
 if app_service.count('--browser-api') != 2 or 'radio4g-browser-launch --idle || return 1' not in app_service:
     raise ValueError('Browser app-update compatibility or cleanup guard missing')
 if subprocess.check_output(['qemu-arm', '-cpu', 'cortex-a9', str(root / 'app/radio4g-ui'),
-                            '--browser-api'], text=True, timeout=20).strip() != 'radio4g-browser-v1':
+                            '--browser-api'], text=True, timeout=20).strip() != 'radio4g-browser-v2':
     raise ValueError('UI browser contract mismatch')
-image_hash = hashlib.sha256((root / 'browser/runtime.squashfs').read_bytes()).hexdigest()
+image = args.runtime if report.get('runtime_external') else root / 'browser/runtime.squashfs'
+if image is None:
+    raise ValueError('External runtime must be supplied for verification')
+image_hash = hashlib.sha256(image.read_bytes()).hexdigest()
+if report.get('runtime_external'):
+    reference = json.loads((root / 'browser/runtime-reference.json').read_text())
+    if (reference['sha256'] != image_hash or reference['bytes'] != image.stat().st_size or
+            reference['included_in_payload'] or 'browser/runtime.squashfs' in files):
+        raise ValueError('External runtime reference mismatch')
 if runtime['runtime_sha256'] != image_hash or after['etc/radio4g-browser.sha256'][1].decode().strip() != image_hash:
     raise ValueError('Runtime/image manifest mismatch')
-image = root / 'browser/runtime.squashfs'
 embedded = json.loads(subprocess.check_output(['unsquashfs', '-cat', str(image),
     'usr/share/radio4g-browser/runtime.json']))
 if embedded != {key: value for key, value in runtime.items() if key != 'runtime_sha256'}:

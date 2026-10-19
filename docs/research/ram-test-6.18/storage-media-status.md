@@ -317,3 +317,14 @@ scope e non qualificati:
 - `firmware/evidence/serial/2026-09-24T-module4-ram12-microsd-readonly/`:
   trasferimento seriale, WAV PC, cleanup e secondo POR interrotto in U-Boot;
   include `MANIFEST.sha256`.
+
+## Nuova radio: CD e microSD nel bundle integrato
+
+Il 18 ottobre microSD exFAT RO, 54 file e WAV 48 kHz sono stati osservati;
+ascolto confermato dall'utente. Il salvataggio preferenze falliva per music_tab=4:
+repair5 conserva il fix <=4 e verifica rilettura da processo nuovo e corruzione.
+Persistenza dopo POR ancora aperta. CD inserito: stato 7 senza TOC; Eject
+non apriva il fd chiuso dal refresh fallito, errno=0 non era un errore ioctl.
+Repair5 riapre il drive per Eject senza dipendere dal TOC e registra la fase
+precisa del fallimento TOC. Test host passato; causa TOC, eject fisico e
+ascolto richiedono prova live. [Piano](prototype_ui.md#bundle-integrato-repair5-offline).

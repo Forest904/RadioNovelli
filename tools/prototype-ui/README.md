@@ -10,7 +10,7 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 | `services/` | Protocolli, cataloghi, decoder e backend simulati |
 | `platform/` | Integrazione Linux/SDL, audio, rete e persistenza |
 | `camera/`, `microphone/` | Acquisizione, archivi, servizi e bundle dedicati |
-| `browser/` | R8 `p4-a32950a9df488be5` confezionata offline: Chromium ARM, kernel sandbox separato, pipe privata e vista LVGL; non installata/qualificata live |
+| `browser/` | Chromium ARM, kernel sandbox, pipe privata e vista LVGL; r8 originale fallita live, candidata corretta e limiti nel documento UI; baseline installata v15 |
 | `persistent/` | Boot, aggiornamento, dati, installazione e recupero |
 | `tests/` | Verifiche applicative e contratti hardware simulati |
 | `cmake/`, `font-tools/` | Configurazione build e strumenti font |
@@ -153,7 +153,9 @@ Stato, architettura, risorse e limiti sono nel
 [documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline).
 Bundle locale prodotto: `firmware/ui-prototype/v1-browser-r8/`, ID
 `p4-a32950a9df488be5`. Chromium ARM e il packaging hanno superato i gate
-offline; nessuna prova live e stata eseguita.
+offline; le prove successive in RAM hanno richiesto fix loop/timeout e
+mostrato limiti di rendering/YouTube. Non installare il bundle originale.
+Stato corrente e distinzione fra unita nel documento UI collegato sopra.
 
 R8 usa un packager separato e conserva `v1-wifi-r7`; la baseline installata
 e il rollback restano v15. Non eseguire i comandi di staging/boot durante
@@ -226,7 +228,9 @@ done
 ```
 
 `--browser-api` dell'eseguibile r8 deve restituire
-`radio4g-browser-v1`: l'aggiornamento della sola app rifiuta UI precedenti.
+`radio4g-browser-v2` nella candidata integrated-final: richiede ACK dei frame e
+proprieta esclusiva dell'audio Browser; l'aggiornamento della sola app rifiuta
+UI v1 incompatibili con il nuovo bridge. Il rollback v15 usa il proprio initramfs.
 
 ```sh
 # Richiede kernel/app completati e riprodotti negli output attesi dallo script.
@@ -249,6 +253,81 @@ ARM sotto qemu-user. `test-loop-mount.sh` prova su Linux PC, in un namespace
 mount privato, il mount squashfs RO e il distacco automatico. I normali CTest
 includono URL/ricerca e pipe/errori.
 Nessuna di queste prove dimostra compatibilita hardware o prestazioni live.
+
+### Correzioni Browser con runtime esterno invariato
+
+La nuova candidata `v1-browser-r8-integrated-final` usa screencast JPEG qualita 75
+a 1024 pixel, obiettivo 200 ms, ultima immagine e ACK dopo il refresh LVGL.
+Il decoder TJPGD evita la decodifica PNG del percorso precedente; il tempo
+ARM effettivo resta da misurare. `test_frame_flow.py --executable <host Chromium>`
+verifica animazione, cadenza e consumatore lento; `test_bridge.py` verifica
+errori rete, riapertura e cleanup. Il runtime Chromium non cambia.
+
+Browser acquisisce una sorgente esclusiva nel player dopo il rilascio delle
+risorse legacy/Camera/Microfono. Il launcher espone solo un FIFO PCM in
+scrittura a UID490; ALSA converte a S16_LE stereo 48 kHz, il ricevitore limita
+la lettura al tempo reale e usa i backend speaker/BlueALSA esistenti.
+Il pulsante Audio sceglie speaker o Bluetooth e indica attesa/errore BT;
+nessun fallback automatico agli speaker dopo perdita BT. Volume/mute sono
+quelli della radio. Back, Stop del player, standby e crash chiudono Browser
+e rilasciano audio/FIFO prima delle altre sorgenti. Uscite cablate diverse
+dagli speaker non sono abilitate senza routing qualificato.
+
+`test_audio_adapter.py` verifica esclusivita, riapertura, cleanup fallito e
+preservazione di directory preesistenti; `browser-pcm-contract` verifica il
+ricevitore con hardware simulato. `test_audio.py` usa Chromium reale e
+`test-isolation.sh` aggiunge video sintetico VP8/Opus tramite touch e FIFO,
+nel namespace reale UID490. Non sono ascolti sulla radio o test YouTube.
+YouTube va provato senza login, iniziando manualmente a 144p/240p;
+decodifica software, fluidita, sincronizzazione AV e stabilita ARM sono aperte.
+Il target di 5 frame/s dello schermo Browser non equivale al frame rate del
+video decodificato. H.264/AAC e VPU i.MX6 non sono promessi da questa build.
+
+Per il futuro collaudo integrato, `RADIO_BROWSER_DIAGNOSTICS=1` nell'ambiente
+della UI seleziona il launcher diagnostico gia incluso. `BROWSER_LOAD`
+registra tempi numerici del documento principale, `BROWSER_PRESENT` il
+ritardo fino all'ACK e `BROWSER_MEDIA` tempo/stato/frame/dropped del video;
+sonde IPC/renderer ogni 10 s, con timeout limitati, e campioni cgroup ogni
+0,5 s. Nessun URL, credenziale o contenuto nei log. I probe diagnostici
+possono influire sui tempi e vanno distinti dal normale avvio.
+Gli hash di offline3 non descrivono questi sorgenti; ricostruire entrambe
+le build ARM e confezionare integrated-final due volte con `finish-release.sh`.
+
+La candidata `v1-browser-r8-offline3` porta `bridge.py`, `cdp.py` e `url.py`
+nell'initramfs. Il launcher li monta RO nel proprio namespace sopra le copie
+del runtime: motore, librerie e CA restano quelli dell'immagine originale
+verificata. Il payload leggero non contiene `runtime.squashfs`; il riferimento
+obbligatorio con dimensione/hash e in `browser/runtime-reference.json`.
+Non e un payload autosufficiente: Browser e staging richiedono quell'immagine,
+verificata prima di qualsiasi remount p10. Un halt perde la copia RAM.
+
+La build ARM include anche `radio4g-browser-launch-diag` e
+`radio4g-browser-probe`, non selezionati dal normale avvio UI. La sonda
+`light`/`youtube` scarta i pixel e registra tempi, CPU, namespace, sandbox,
+cgroup memory/pids e tmpfs; CDP registra solo metodi ammessi ed esiti,
+mai URL, credenziali, errori grezzi o contenuti pagina. Dopo timeout screenshot,
+la sola diagnostica prova IPC browser ed esecuzione renderer (massimo 2+2 s).
+Il codice di uscita precedente al cleanup resta distinto dal processo ucciso
+dal cleanup. `ram-gates.txt` nel bundle contiene la sequenza da ispezionare
+un gate alla volta; non avvia automaticamente i collaudi legacy.
+
+Riproduzione offline, dopo le due build ARM:
+
+```sh
+export RADIO_BROWSER_REUSE_RUNTIME="$PWD/firmware/ui-prototype/v1-browser-r8/browser/runtime.squashfs"
+export RADIO_BROWSER_REUSE_REPORT="$PWD/firmware/ui-prototype/v1-browser-r8/browser/runtime-report.json"
+export RADIO_BROWSER_RELEASE_DIR="$PWD/firmware/ui-prototype/v1-browser-r8-offline3"
+export RADIO_BROWSER_RELEASE_REPRO="$HOME/radionovelli-6.18/firmware/ui-prototype/browser-r8-offline3-repro"
+export RADIO_BROWSER_VERIFICATION_DIR="$HOME/radionovelli-6.18/firmware/ui-prototype/browser-r8-offline3-verification"
+bash tools/prototype-ui/browser/finish-release.sh
+```
+
+Le directory di destinazione devono essere nuove. Il verificatore del bundle
+leggero richiede `verify-r8.py BUNDLE --baseline BASELINE --runtime IMMAGINE`;
+verifica anche i controlli nell'initramfs contro i sorgenti archiviati. Nessuna
+scrittura sulla radio fa parte di questi comandi. La cache PNG e limitata a
+4 MiB mentre Browser possiede lo schermo; viene disabilitata al ritorno alle
+Impostazioni se prima era disabilitata. Beneficio e stabilita ARM da misurare.
 
 ## Bundle r7: sicurezza Wi-Fi
 

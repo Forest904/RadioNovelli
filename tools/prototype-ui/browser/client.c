@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "browser/client.h"
+#include "browser/jpeg.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -41,9 +42,16 @@ bool browser_client_start(browser_client_t *c)
     posix_spawn_file_actions_init(&actions); posix_spawnattr_init(&attr);
     posix_spawn_file_actions_adddup2(&actions,input[1],STDIN_FILENO);
     posix_spawn_file_actions_adddup2(&actions,output[1],STDOUT_FILENO);
-    /* Browser stderr can contain visited URLs; never send it to serial logs. */
-#ifndef RADIO_UI_LINUX
+    /* Chromium stderr always goes to /dev/null inside cdp.py. The explicitly
+     * selected diagnostic supervisor emits only fixed labels/numeric data. */
+#if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
+    bool diagnostics=getenv("RADIO_BROWSER_DIAGNOSTICS") &&
+        !strcmp(getenv("RADIO_BROWSER_DIAGNOSTICS"),"1");
+    if(!diagnostics)
+#else
+#if !defined(RADIO_UI_LINUX) || defined(RADIO_BROWSER_TESTING)
     if(!getenv("RADIO_BROWSER_TEST_DIAGNOSTICS"))
+#endif
 #endif
         posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     int fds[]={input[0],input[1],output[0],output[1]};
@@ -51,7 +59,13 @@ bool browser_client_start(browser_client_t *c)
     posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP);
     posix_spawnattr_setpgroup(&attr,0);
 #ifdef RADIO_UI_LINUX
-    const char *program="/usr/bin/radio4g-browser-launch";
+#ifndef RADIO_BROWSER_LAUNCH_PATH
+#define RADIO_BROWSER_LAUNCH_PATH "/usr/bin/radio4g-browser-launch"
+#endif
+    const char *program=RADIO_BROWSER_LAUNCH_PATH;
+#ifndef RADIO_BROWSER_TESTING
+    if(diagnostics) program="/usr/bin/radio4g-browser-launch-diag";
+#endif
     char *argv[]={(char *)program,NULL};
 #else
     const char *program="/usr/bin/python3";
@@ -113,10 +127,12 @@ static void packet(browser_client_t *c)
 {
     if(c->header[0]=='F') {
         static const unsigned char magic[]={137,80,78,71,13,10,26,10};
-        unsigned height=c->length>=24?((unsigned)c->payload[20]<<24|(unsigned)c->payload[21]<<16|
+        unsigned height=browser_jpeg_height(c->payload,c->length);
+        bool jpeg=height!=0;
+        if(!jpeg) height=c->length>=24?((unsigned)c->payload[20]<<24|(unsigned)c->payload[21]<<16|
             (unsigned)c->payload[22]<<8|c->payload[23]):0;
-        if(c->length<24 || memcmp(c->payload,magic,8) ||
-           memcmp(c->payload+16,"\0\0\4\0",4) || (height!=480 && height!=216)) {
+        if(!jpeg && (c->length<24 || memcmp(c->payload,magic,8) ||
+           memcmp(c->payload+16,"\0\0\4\0",4) || (height!=480 && height!=216))) {
             c->failed=true; notice(c,"Frame browser non valido"); return;
         }
         if(c->retired_frame) { c->failed=true; return; }

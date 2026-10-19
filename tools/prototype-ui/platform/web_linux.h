@@ -13,11 +13,14 @@ typedef struct {
     atomic_uint volume;
     atomic_bool muted;
     atomic_int phase, error;
+    atomic_uint output; /* Raw Browser only: 0=speaker, 1=Bluetooth. */
+    int raw_fd; /* Owned duplicate; -1 keeps legacy network decoder path. */
     bool running, safe, failed;
     char url[2049];
 } web_linux_t;
 void web_linux_init(web_linux_t *web);
 bool web_linux_start(web_linux_t *web,const char *url);
+bool web_linux_start_pcm(web_linux_t *web,int fd);
 void web_linux_stop(web_linux_t *web);
 /* Join only after done; never waits on a running worker. */
 bool web_linux_poll(web_linux_t *web);

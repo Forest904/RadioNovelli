@@ -20,6 +20,17 @@ e WAV nelle tabelle seguenti appartengono alla radio precedente. Identita,
 stato e prossimo test della nuova unita sono in
 [sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
+**Bundle finale `p4-dfda89df0e10fa3c` sulla nuova radio, 18 ottobre:**
+trasferito, verificato e installato transazionalmente su p10; boot temporaneo
+e Home riusciti. FM, Web radio, microSD e Web->Bluetooth udibili secondo
+l'utente. Browser si chiude dopo `Caricamento interrotto` (timeout CDP,
+nessun OOM/PID limit); DAB mostra errore; CD audio non legge TOC ed eject
+fallisce. Dopo microSD, salvataggio preferenze fallisce e ritenta ogni 2 s
+con remount p10 RW/RO: bundle non qualificato, UI fermata e radio arrestata
+in stato sicuro. Fix del limite `music_tab` preparato solo offline. Camera e
+Microfono non provati su p4; rollback v15 effettivo rinviato dall'utente.
+[Comandi, misure e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
+
 Candidata integrata r7 `p4-f18f3d3cd80c5b95` (`v1-wifi-r7`),
 continuazione offline della r6 con sicurezza Wi-Fi estesa; nomi Bluetooth/Wi-Fi leggibili e NTP
 automatico su uplink Wi-Fi/LTE, con retry e rinnovo. R5 conservata.
@@ -31,7 +42,22 @@ avvio PPP con ownership atomica e diagnostica volatile senza segreti.
 52/52 CTest, configurazioni Wi-Fi/importatore ARM e riproduzione del bundle verificati;
 nessuna nuova qualifica live. Le precedenti r4/r5/r6 restano conservate.
 
+**Repair5, solo offline:** fix preferenze microSD, attesa scanner per DAB,
+riapertura CD per Eject e diagnostica Browser/CD. Nessuna nuova qualifica
+hardware. Il precedente bundle resta installato; v15 resta il boot salvato.
+Rollback/POR e capacita p10 sono i primi gate; [piano revisionabile](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline).
+
 ## Sistema, display e controlli
+
+**Storage/release, 19 ottobre, solo offline:** proposta p10 2 GiB e gestore
+host verificati con 14 test e importazione hash del bundle repair5 reale.
+Runtime condivisi, slot active/previous/candidate e conservazione minima di
+tre release; nessuna qualifica ARM o modifica disco. Audit, backup e adeguamento
+dei controlli di geometria precedono qualsiasi migrazione; v15/repair5 restano
+vincolati al layout attuale. [Piano e limiti](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
+
+SSH e aggiornamenti remoti sono una [feature pianificata per v2](prototype-roadmap.md#prototipo-v2-manutenzione-e-aggiornamenti-remoti):
+non implementata, nessuna prova live e nessuna modifica al bundle v1 corrente.
 
 | Periferica | Risultato live | Limite residuo |
 | --- | --- | --- |
@@ -63,11 +89,11 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | Microfoni | J18/EXTMIC, J19/MIC2 e duale nella UI RAM r4; v15 p4: WAV precedente riaperto dopo POR, nuovo WAV con sidecar SHA-256 e playback confermato | Lati fisici ignoti; bias dopo FM/DAB da ricontrollare; nuovo WAV non riaperto dopo POR, quote limite e fault volume/identita aperti |
 | FM U10-U12 | Sintonia, Search nei due versi U11, catalogo ordinato, volume/mute/Stop e POR U12 | Retry RDS e strength raw implementati offline; SNR non disponibile; Search non riesercitata dopo U11 |
 | RDS | Baseline same-tune 87,6 MHz; fallback UI U12 alla frequenza senza nomi inventati | Nessun nome positivo UI nelle 46 misure U12; seconda stazione e freschezza buffer aperte |
-| DAB | Controllo, ricezione fresca 3 e poi 57 servizi; Radio1 udibile dalla UI RAM/persistente, volume/mute/Stop | Qualita raw implementata offline, scala da verificare; 57 nomi non sono 57 ascolti; EMMEDAB senza audio riconoscibile, frequenze inattendibili; POR dopo installazione aperto |
+| DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con bundle finale: `Errore DAB` | Nessun ascolto DAB qualificato sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Speaker: MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS; volume/mute/Stop, errori URL/TLS e perdita rete | HE-AAC con campioni finiti; singolo HLS intermittente; in taglio rete cleanup Wi-Fi non confermato, audio sicuro |
-| Browser r8 | Nessun risultato live | R8 `p4-a32950a9df488be5` confezionata offline con Chromium 155.0.8059.84 ARM; kernel/app, squashfs e payload riprodotti byte-identici. Test PC di UI/input/TLS/errori, sandbox e cleanup superati; versione Chromium e Python/CA provati in emulazione ARM. Nessuna qualifica hardware. [Stato e limiti](ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline) |
-| CD U16/U17 | Speaker: TOC/tracce, pausa/ripresa, precedente/successiva, seek, repeat/shuffle, fine disco/eject e disco assente | Chiusura accettata anche su conferme utente di altra chat, senza relativi transcript/hash locali |
+| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | Repair5 verificata offline; prima rollback v15 e spazio p10, poi sonde pipe/local/light per separare renderer, screencast, UI e rete. YouTube/audio e prestazioni ARM ancora aperti. [Piano](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline) |
+| CD U16/U17 | Percorso precedente collaudato; sulla nuova radio con CD audio inserito: nessun TOC ed eject fallito | `CD_STATE state=7`, `CD_EJECT ok=0 errno=0`; prova discriminante dal prossimo boot |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 
 Riferimenti: [audio/FM/microfoni](ram-test-6.18/audio-fm-validated.md),
@@ -89,7 +115,7 @@ alle coppie FM/DAB->BT, il cui routing resta da verificare.
 | Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | R7 Personal/Enterprise/Open/OWE/legacy costruita e verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | Bluetooth/BLE | UART3 PIO RTS/CTS 3 Mbit/s, HCI BR/EDR+LE; ram13q A2DP stereo, reconnect, Wi-Fi simultaneo e regressione FM | Solo A2DP Source/Beats Fit Pro; altri profili e RF non qualificati |
 | Pairing UI U21 | Discovery, pairing, link, disconnessione/reconnect, perdita, Dimentica e nuova associazione | Cancel/rifiuto durante Pair, secondo bond e helper indisponibile; POR/bond qualificati separatamente in U27 |
-| microSD J7 | USB2244 0424:2240 su hub U13 porta 4, `/dev/sdN`; exFAT RO, doppio hash/export e cleanup | Non prova indice/player UI; mai confondere con eMMC |
+| microSD J7 | Nuova radio/bundle finale: exFAT RO, 54 file indicizzati, WAV PCM 48 kHz udibile, Stop con cleanup sicuro | `music_tab=4` fa fallire il salvataggio preferenze e ripete remount p10; fix offline preparato, bundle non qualificato |
 | Indice/WAV/MP3 U18-U20 | Nessun gate live chiuso; implementazione PC/ARM-QEMU e codice incluso nelle app successive | Prima enumerare reader nel persistente, poi mount RO, indice, ascolto WAV/MP3, controlli e rimozione |
 | Lettore J8 | Initio 13fd:1140, MATSHITA UJ-85JS FWR7, `/dev/sr0`; CD-DA, eject/reinserimento, WAV PC e speaker | DVD dati/video e masterizzazione non qualificati |
 | Camera OV5640 | HREF CSI corretto; v15 da POR: anteprima, tre nuovi record p4 (27/28 scena, 29 barre), hash e apertura galleria; un solo bind e finish sicuro | Audit `CSI_SENS_CONF` assente, valore finale dopo `set_dest` non attestato; scansione 29 record dopo POR, apertura visiva nuova foto ancora aperta |

@@ -8,6 +8,7 @@
 #include <grp.h>
 #include <sched.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +21,79 @@
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
 #ifndef ROOT
 #define ROOT "/opt/radio4g-browser"
 #endif
+#ifndef BRIDGE_ROOT
+#define BRIDGE_ROOT "/usr/share/radio4g-browser"
+#endif
+#ifdef BROWSER_TESTING
+#include <time.h>
+
+/* Test build only. Numeric kernel counters, never cmdline, page data or stderr
+ * from Chromium. Sample in the owning mount namespace before cgroup removal. */
+static void diagnostics(pid_t child, int final)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    fprintf(stderr,"BROWSER_RESOURCE time_ms=%lld final=%d\n",
+            (long long)now.tv_sec*1000+now.tv_nsec/1000000,final);
+    const char *names[]={"memory.current","memory.peak","memory.events",
+                         "pids.current","pids.events","cpu.stat","cgroup.procs"};
+    for(unsigned i=0;i<sizeof(names)/sizeof(names[0]);i++) {
+        char path[512],buf[2048];
+        snprintf(path,sizeof(path),ROOT "/run/cgroup/radio4g-browser/%s",names[i]);
+        int fd=open(path,O_RDONLY|O_CLOEXEC);
+        ssize_t n=fd<0?-1:read(fd,buf,sizeof(buf)-1);
+        if(fd>=0) close(fd);
+        if(n<0) { fprintf(stderr,"BROWSER_RESOURCE %s unavailable\n",names[i]); continue; }
+        buf[n]=0;
+        fprintf(stderr,"BROWSER_RESOURCE %s %s\n",names[i],buf);
+        if(!strcmp(names[i],"cgroup.procs")) {
+            char *save=NULL;
+            for(char *pid=strtok_r(buf,"\n",&save);pid;pid=strtok_r(NULL,"\n",&save)) {
+                long value=strtol(pid,NULL,10);
+                if(value<=0) continue;
+                char statpath[64],statbuf[4096];
+                snprintf(statpath,sizeof(statpath),"/proc/%ld/stat",value);
+                FILE *f=fopen(statpath,"r");
+                if(!f) continue;
+                char *line=fgets(statbuf,sizeof(statbuf),f); fclose(f);
+                char *tail=line?strrchr(statbuf,')'):NULL;
+                if(!tail) continue;
+                char *fields=NULL; unsigned field=3;
+                fprintf(stderr,"BROWSER_PROCESS pid=%ld",value);
+                for(char *v=strtok_r(tail+2," \n",&fields);v;v=strtok_r(NULL," \n",&fields),field++) {
+                    if(field==4 || field==14 || field==15 || field==20 || field==22 || field==52)
+                        fprintf(stderr," f%u=%llu",field,strtoull(v,NULL,10));
+                }
+                fputc('\n',stderr);
+                snprintf(statpath,sizeof(statpath),"/proc/%ld/status",value);
+                f=fopen(statpath,"r");
+                if(f) {
+                    while(fgets(statbuf,sizeof(statbuf),f)) {
+                        if(!strncmp(statbuf,"NSpid:",6) || !strncmp(statbuf,"Uid:",4) ||
+                           !strncmp(statbuf,"Seccomp:",8) || !strncmp(statbuf,"NoNewPrivs:",11))
+                            fprintf(stderr,"BROWSER_PROCESS_SECURITY pid=%ld %s",value,statbuf);
+                    }
+                    fclose(f);
+                }
+            }
+        }
+    }
+    const char *mounts[]={"dev/shm","run"};
+    for(unsigned i=0;i<2;i++) {
+        char path[128]; struct statvfs fs;
+        snprintf(path,sizeof(path),"/proc/%ld/root/%s",(long)child,mounts[i]);
+        if(statvfs(path,&fs)==0)
+            fprintf(stderr,"BROWSER_TMPFS index=%u bytes=%llu available=%llu\n",i,
+                (unsigned long long)fs.f_blocks*fs.f_frsize,
+                (unsigned long long)fs.f_bavail*fs.f_frsize);
+    }
+    fflush(stderr);
+}
+#endif
+
 #define UID 490
 static volatile sig_atomic_t interrupted;
 static void stop(int signum) { (void)signum; interrupted=1; }
@@ -69,23 +139,42 @@ static void init_process(void)
         require(setpriority(PRIO_PROCESS,0,10));
         limit(RLIMIT_CORE,0); limit(RLIMIT_NOFILE,1024);
         umask(077);
+#ifdef BROWSER_TESTING
+        const char *mode=getenv("RADIO_BROWSER_PROBE_MODE");
+        bool pipe_probe=mode && !strcmp(mode,"pipe");
+#endif
         clearenv();
         require(setenv("PATH","/usr/bin:/bin",1));
         require(setenv("HOME","/run/browser",1));
         require(setenv("TMPDIR","/run/tmp",1));
         require(setenv("LANG","C.UTF-8",1));
         require(setenv("PYTHONDONTWRITEBYTECODE","1",1));
+        if(access("/run/audio.pcm",F_OK)==0) {
+            require(setenv("ALSA_CONFIG_PATH","/run/asound.conf",1));
+            require(setenv("RADIO_BROWSER_AUDIO","1",1));
+        }
 #ifdef BROWSER_TESTING
         require(setenv("RADIO_BROWSER_TEST_DIAGNOSTICS","1",1));
+        if(pipe_probe) require(setenv("RADIO_BROWSER_PROBE_MODE","pipe",1));
 #endif
         execl("/usr/bin/python3","python3","/opt/bridge/bridge.py",
               "--executable","/opt/chromium/chrome","--runtime","/run/browser",(char *)NULL);
         fail();
     }
-    close(0); close(1); close(2);
+    close(0); close(1);
+#ifndef BROWSER_TESTING
+    close(2);
+#endif
     int status=0;
     for(;;) {
         pid_t child=waitpid(-1,&status,0);
+#ifdef BROWSER_TESTING
+        if(child>0) {
+            fprintf(stderr,"BROWSER_REAP namespace_pid=%ld worker=%d status=%d\n",
+                    (long)child,child==worker,status);
+            fflush(stderr);
+        }
+#endif
         if(child==worker) _exit(WIFEXITED(status)?WEXITSTATUS(status):126);
         if(child<0 && errno!=EINTR) fail();
     }
@@ -108,6 +197,17 @@ int main(int argc,char **argv)
     if(st.st_uid!=0 || (st.st_mode&022)) return 125;
     struct statvfs filesystem; require(statvfs(ROOT,&filesystem));
     if(!(filesystem.f_flag&ST_RDONLY)) return 125;
+    /* Small, versioned controls belong to the initramfs. Keep the large,
+     * hash-verified engine/runtime unchanged across bridge-only fixes. */
+    const char *controls[]={"bridge.py","cdp.py","url.py"};
+    for(unsigned i=0;i<3;i++) {
+        char source[sizeof(BRIDGE_ROOT)+32],target[sizeof(ROOT)+40];
+        snprintf(source,sizeof(source),BRIDGE_ROOT "/%s",controls[i]);
+        snprintf(target,sizeof(target),ROOT "/opt/bridge/%s",controls[i]);
+        require(lstat(source,&st));
+        if(!S_ISREG(st.st_mode) || st.st_uid!=0 || (st.st_mode&022)) return 125;
+        bind_readonly(source,target);
+    }
     require(mount("tmpfs",ROOT "/run","tmpfs",MS_NOSUID|MS_NODEV,"size=268435456,mode=0755"));
     int empty_resolver=open(ROOT "/run/resolv.conf",O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0444);
     require(empty_resolver); require(close(empty_resolver));
@@ -118,6 +218,17 @@ int main(int argc,char **argv)
     bind_readonly(resolver_available?"/etc/resolv.conf":ROOT "/run/resolv.conf",ROOT "/etc/resolv.conf");
     require(mkdir(ROOT "/run/browser",0700)); require(chown(ROOT "/run/browser",UID,UID));
     require(mkdir(ROOT "/run/tmp",0700)); require(chown(ROOT "/run/tmp",UID,UID));
+    struct stat pcm;
+    if(lstat("/run/radio4g-browser-pcm/pcm",&pcm)==0) {
+        if(!S_ISFIFO(pcm.st_mode) || pcm.st_uid!=0 || pcm.st_gid!=UID ||
+           (pcm.st_mode&0777)!=0620) { errno=EPERM; fail(); }
+        int placeholder=open(ROOT "/run/audio.pcm",O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600);
+        require(placeholder); close(placeholder);
+        require(mount("/run/radio4g-browser-pcm/pcm",ROOT "/run/audio.pcm",NULL,MS_BIND,NULL));
+        placeholder=open(ROOT "/run/asound.conf",O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0444);
+        require(placeholder); close(placeholder);
+        bind_readonly(BRIDGE_ROOT "/asound.conf",ROOT "/run/asound.conf");
+    } else if(errno!=ENOENT) fail();
     require(mount("tmpfs",ROOT "/dev/shm","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"size=67108864,mode=1777"));
     /* Only these character devices exist in the browser image. */
     const char *devices[]={"null","zero","random","urandom"};
@@ -161,10 +272,26 @@ int main(int argc,char **argv)
     struct sigaction sa={.sa_handler=stop}; sigemptyset(&sa.sa_mask);
     require(sigaction(SIGTERM,&sa,NULL)); require(sigaction(SIGINT,&sa,NULL));
     int status=0;
+#ifdef BROWSER_TESTING
+    fprintf(stderr,"BROWSER_SUPERVISOR pid=%ld namespace_init=%ld clock_ticks=%ld\n",
+            (long)getpid(),(long)child,sysconf(_SC_CLK_TCK));
+    for(;;) {
+        diagnostics(child,0);
+        pid_t result=waitpid(child,&status,WNOHANG);
+        if(result==child) break;
+        if(result<0 && errno!=EINTR) fail();
+        if(interrupted) kill(child,SIGKILL);
+        struct timespec pause={0,500000000};
+        nanosleep(&pause,NULL);
+    }
+    diagnostics(child,1);
+    fprintf(stderr,"BROWSER_NAMESPACE_EXIT status=%d interrupted=%d\n",status,(int)interrupted);
+#else
     while(waitpid(child,&status,0)<0) {
         if(errno!=EINTR) fail();
         if(interrupted) kill(child,SIGKILL);
     }
+#endif
     /* A PID-namespace init exit synchronously kills all contained processes. */
     write_value(ROOT "/run/cgroup/radio4g-browser/cgroup.kill","1");
     require(rmdir(group));

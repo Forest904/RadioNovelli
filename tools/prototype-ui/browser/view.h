@@ -4,11 +4,11 @@
 #include "lvgl.h"
 typedef struct {
     browser_client_t client;
-    lv_obj_t *root,*image,*status,*address,*keyboard;
+    lv_obj_t *root,*image,*status,*address,*keyboard,*output_button;
     lv_image_dsc_t frame;
-    unsigned rendered;
+    unsigned rendered, output;
     uint32_t opened_at;
-    bool close_requested, keyboard_page, address_editing;
+    bool close_requested, keyboard_page, address_editing, owns_image_cache, frame_ack_pending;
 } browser_view_t;
 void browser_view_init(browser_view_t *view);
 void browser_view_open(browser_view_t *view,lv_obj_t *screen);

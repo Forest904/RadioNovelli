@@ -84,35 +84,59 @@ static bool cd_pcm_open(cd_audio_t *c)
 }
 static int lba(const struct cdrom_tocentry *entry)
 { const struct cdrom_msf0 *m=&entry->cdte_addr.msf; return ((int)m->minute*60+m->second)*75+m->frame-150; }
+static bool open_drive(cd_audio_t *c)
+{
+    if(c->fd>=0) return true;
+    if(!pin(BOARD_DVD_POWER,1)) {
+        fprintf(stderr,"CD_OPEN phase=power ok=0\n"); errno=EIO; return false;
+    }
+    uint32_t began=ticks();
+    do {
+        if(atomic_load(&c->cancel)) { errno=ECANCELED; return false; }
+        c->fd=open("/dev/sr0",O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+        if(c->fd>=0) return true;
+        if(ticks()-began>=10000) break;
+        sleep_ms(100);
+    } while(true);
+    fprintf(stderr,"CD_OPEN phase=device ok=0 errno=%d\n",errno);
+    return false;
+}
 static bool toc(cd_audio_t *c)
 {
     publish(c,CD_READING);
     if(c->fd>=0) { close(c->fd); c->fd=-1; }
-    if(!pin(BOARD_DVD_POWER,1)) { publish(c,CD_ERROR); return false; }
-    uint32_t began=ticks();
-    while((c->fd=open("/dev/sr0",O_RDONLY|O_NONBLOCK|O_CLOEXEC))<0 && ticks()-began<10000) {
-        if(atomic_load(&c->cancel)) return false;
-        sleep_ms(100);
-    }
-    if(c->fd<0) { publish(c,CD_ABSENT); return false; }
+    if(!open_drive(c)) { publish(c,CD_ERROR); return false; }
     int status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     uint32_t ready_at=ticks();
     while(status==CDS_DRIVE_NOT_READY && ticks()-ready_at<10000 && !atomic_load(&c->cancel)) {
         sleep_ms(200); status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     }
     if(status!=CDS_DISC_OK) {
+        fprintf(stderr,"CD_TOC_FAILED phase=drive_status status=%d errno=%d\n",status,status<0?errno:0);
         publish(c,status==CDS_NO_DISC || status==CDS_TRAY_OPEN?CD_ABSENT:CD_ERROR);
         return false;
     }
-    if(ioctl(c->fd,CDROM_DISC_STATUS,0)!=CDS_AUDIO) { publish(c,CD_ERROR); return false; }
+    int disc=ioctl(c->fd,CDROM_DISC_STATUS,0);
+    if(disc!=CDS_AUDIO) {
+        fprintf(stderr,"CD_TOC_FAILED phase=disc_status status=%d errno=%d\n",disc,disc<0?errno:0);
+        publish(c,CD_ERROR); return false;
+    }
     struct cdrom_tochdr hdr;
-    if(ioctl(c->fd,CDROMREADTOCHDR,&hdr)<0 || hdr.cdth_trk1<hdr.cdth_trk0 ||
-       hdr.cdth_trk1-hdr.cdth_trk0+1>CD_MAX_TRACKS) { publish(c,CD_ERROR); return false; }
+    int header_rc=ioctl(c->fd,CDROMREADTOCHDR,&hdr);
+    if(header_rc<0 || hdr.cdth_trk0<1 || hdr.cdth_trk1<hdr.cdth_trk0 ||
+       hdr.cdth_trk1-hdr.cdth_trk0+1>CD_MAX_TRACKS) {
+        fprintf(stderr,"CD_TOC_FAILED phase=header rc=%d errno=%d\n",header_rc,header_rc<0?errno:0);
+        publish(c,CD_ERROR); return false;
+    }
     cd_snapshot_t next={.state=CD_READY,.safe=cd_audio_snapshot(c).safe};
     int previous=-1;
     for(unsigned track=hdr.cdth_trk0;track<=(unsigned)hdr.cdth_trk1+1;++track) {
         struct cdrom_tocentry entry={.cdte_track=track>hdr.cdth_trk1?CDROM_LEADOUT:track,.cdte_format=CDROM_MSF};
-        if(atomic_load(&c->cancel) || ioctl(c->fd,CDROMREADTOCENTRY,&entry)<0) { publish(c,CD_ERROR); return false; }
+        if(atomic_load(&c->cancel)) { publish(c,CD_ERROR); return false; }
+        if(ioctl(c->fd,CDROMREADTOCENTRY,&entry)<0) {
+            fprintf(stderr,"CD_TOC_FAILED phase=entry track=%u errno=%d\n",track,errno);
+            publish(c,CD_ERROR); return false;
+        }
         int current=lba(&entry);
         if(current<0) { publish(c,CD_ERROR); return false; }
         if(previous>=0) {
@@ -233,8 +257,9 @@ static void *worker(void *arg)
         } else if(has && command==CD_CMD_EJECT) {
             publish(c,CD_EJECTING);
             if(opened) { cleanup(c,true); opened=false; pending=0; }
-            if(c->fd>=0) (void)ioctl(c->fd,CDROM_LOCKDOOR,0);
-            if(c->fd>=0 && ioctl(c->fd,CDROMEJECT,0)==0) {
+            bool drive=open_drive(c);
+            if(drive) (void)ioctl(c->fd,CDROM_LOCKDOOR,0);
+            if(drive && ioctl(c->fd,CDROMEJECT,0)==0) {
                 fprintf(stderr,"CD_EJECT ok=1\n"); publish(c,CD_ABSENT);
             } else { fprintf(stderr,"CD_EJECT ok=0 errno=%d\n",errno); publish(c,CD_ERROR); }
         } else if(has && command==CD_CMD_PAUSE && opened && !c->pause) {

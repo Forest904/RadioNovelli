@@ -85,9 +85,38 @@ static void *run(void *context)
     unsigned old_volume=101; bool old_mute=false;
     uint64_t total=0;
     const char *stage="preflight";
-    if(!buffer || !safe_gpio() || atomic_load(&w->cancel) || !spawn_decoder(w->url,&fd,&child)) goto cleanup;
+    if(!buffer || !safe_gpio() || atomic_load(&w->cancel)) goto cleanup;
+    if(w->raw_fd>=0) {
+        fd=w->raw_fd; w->raw_fd=-1; connected=true; rate=48000;
+        if(atomic_load(&w->output)==0) {
+            opened=true;
+            if(!web_pcm_open(rate) || !web_pcm_route() ||
+               !gpio(BOARD_AMP_POWER,1) || !delay(w,2000) ||
+               !gpio(BOARD_AMP_FAULT,0) || !delay(w,1000)) goto cleanup;
+            powered=true;
+        }
+        phase(w,WEB_CONNECTED);
+    } else if(!spawn_decoder(w->url,&fd,&child)) goto cleanup;
+    const bool raw=connected;
+    uint32_t raw_clock=ms();
+    uint64_t raw_credit=0; /* Frame-milliseconds; at most 100 ms of lead. */
     while(!atomic_load(&w->cancel)) {
         char address[18]; bool linked=bt_output_target(address);
+        if(raw) {
+            bool want_bt=atomic_load(&w->output)==1;
+            if(!want_bt && bt_mode) {
+                if(bt.fd>=0 && !bt_output_close(&bt)) goto cleanup;
+                bt_output_lock_target(NULL); bt_mode=false; playing=false; head=count=0;
+                bt_output_set_state(AUDIO_OUTPUT_NONE);
+            }
+            if(!want_bt) linked=false;
+            else if(!bt_mode) {
+                if((opened || powered) && !safe_gpio()) goto cleanup;
+                if(opened && !web_pcm_close()) goto cleanup;
+                opened=powered=playing=false; bt_mode=true; head=count=0;
+                bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
+            }
+        }
         if(linked && !bt_mode) {
             /* The speaker path is closed before any Bluetooth PCM is opened. */
             if((opened || powered) && !safe_gpio()) goto cleanup;
@@ -106,7 +135,23 @@ static void *run(void *context)
         if(bt_mode && !linked) { head=count=0; }
         stage="network-or-format";
         /* One bounded packet per iteration; a full PCM ring backpressures the child. */
-        if(count<=CAPACITY-1152) {
+        if(raw) {
+            uint32_t now=ms(); raw_credit+=(uint64_t)(now-raw_clock)*48000; raw_clock=now;
+            if(raw_credit>4800000) raw_credit=4800000;
+        }
+        if(raw && count<=4800 && raw_credit>=1000) {
+            size_t allowed=(size_t)(raw_credit/1000);
+            if(allowed>1152) allowed=1152;
+            ssize_t n=read(fd,wire+used,allowed*4-used);
+            if(n>0) used+=(size_t)n;
+            else if(n<0 && errno!=EAGAIN && errno!=EINTR) goto cleanup;
+            unsigned frames=(unsigned)(used/4);
+            for(unsigned i=0;i<frames;++i)
+                memcpy(buffer+2*((head+count+i)%CAPACITY),wire+i*4,4);
+            count+=frames;
+            raw_credit-=(uint64_t)frames*1000;
+            if(frames) { last=ms(); used-=frames*4; memmove(wire,wire+frames*4,used); }
+        } else if(!raw && count<=CAPACITY-1152) {
             size_t target=sizeof(web_packet_t);
             web_packet_t packet;
             if(used>=sizeof(packet)) {
@@ -139,8 +184,8 @@ static void *run(void *context)
                 }
             }
         }
-        if(ms()-last>8000 || (!playing && !powered && !bt_mode && ms()-started>20000)) goto cleanup;
-        if(!playing && rate && count>=rate) {
+        if(!raw && (ms()-last>8000 || (!playing && !powered && !bt_mode && ms()-started>20000))) goto cleanup;
+        if(!playing && rate && count>=(raw?rate/10:rate)) {
             stage="pcm-open-route";
             if(bt_mode) {
                 if(!linked) { head=count=0; continue; }
@@ -159,7 +204,7 @@ static void *run(void *context)
                     powered=true;
                 }
                 char latest[18];
-                if(bt_output_target(latest)) {
+                if((!raw || atomic_load(&w->output)==1) && bt_output_target(latest)) {
                     if(!safe_gpio() || !web_pcm_close()) goto cleanup;
                     opened=powered=false; bt_mode=true;
                     bt_output_lock_target(latest);
@@ -225,6 +270,7 @@ cleanup:
             usage.ru_utime.tv_usec+usage.ru_stime.tv_usec);
     }
     if(fd>=0) close(fd);
+    if(w->raw_fd>=0) { close(w->raw_fd); w->raw_fd=-1; }
     free(buffer); w->failed=failed;
     if(failed || !w->safe) phase(w,WEB_FAILED);
     fprintf(stderr,"WEB_CLEANUP safe=%u failed=%u cancelled=%u pcm_frames=%llu\n",w->safe,failed,
@@ -234,7 +280,7 @@ cleanup:
 }
 void web_linux_init(web_linux_t *w)
 {
-    memset(w,0,sizeof(*w)); atomic_init(&w->cancel,false); atomic_init(&w->done,false);
+    memset(w,0,sizeof(*w)); w->raw_fd=-1; atomic_init(&w->output,0); atomic_init(&w->cancel,false); atomic_init(&w->done,false);
     atomic_init(&w->volume,33); atomic_init(&w->muted,false); atomic_init(&w->phase,WEB_CONNECTING); atomic_init(&w->error,0);
 }
 bool web_linux_start(web_linux_t *w,const char *url)
@@ -250,4 +296,18 @@ bool web_linux_poll(web_linux_t *w)
 {
     if(!w->running || !atomic_load(&w->done)) return false;
     pthread_join(w->thread,NULL); w->running=false; return true;
+}
+
+bool web_linux_start_pcm(web_linux_t *w,int fd)
+{
+    if(w->running || fd<0) return false;
+    w->raw_fd=fcntl(fd,F_DUPFD_CLOEXEC,3);
+    if(w->raw_fd<0) return false;
+    w->safe=false; w->failed=false;
+    atomic_store(&w->cancel,false); atomic_store(&w->done,false);
+    atomic_store(&w->phase,WEB_CONNECTING); atomic_store(&w->error,0);
+    if(pthread_create(&w->thread,NULL,run,w)) {
+        close(w->raw_fd); w->raw_fd=-1; w->safe=true; return false;
+    }
+    w->running=true; return true;
 }

@@ -20,25 +20,38 @@ persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
 
 ## Lavoro aperto
 
-**Prima attivita alla connessione:** candidata integrata
-`p4-f18f3d3cd80c5b95` (`v1-wifi-r7`) pronta offline,
-continuazione della r6 con sicurezza Wi-Fi estesa, nomi rete/dispositivi e NTP automatico, identita coerente,
-fix Bluetooth/bias/cleanup, recupero Microfono, ownership PPP atomica e log
-diagnostici volatili. [Contenuto, verifiche e recupero](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
-Rileggere CID/UUID/geometria/hash, predisporre recupero seriale (p6 non ha
-rescue Linux), staging p10 e boot temporaneo; poi foto/WAV p4, hash,
-riapertura dopo POR e arresto sicuro. Conservare Android p4/p5 e il boot
-attuale; nessuna formattazione. Le prove offline non chiudono i gate sotto.
+**Spazio e release, preparati offline il 19 ottobre:** proposta p10 da 2 GiB
+(alternativa 1 GiB insufficiente al budget prudente), store host con runtime
+condivisi per SHA-256, tre release protette e staging della quarta. Prima della
+migrazione servono audit completo, backup esterno verificato e build compatibili
+con la nuova geometria: v15/repair5 attuali non lo sono. Nessuna partizione
+modificata e gestore non ancora integrato nel boot ARM.
+[Layout, verifiche e sequenza operativa](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
+
+**Prima attivita alla prossima connessione:** verificare autoboot/rollback v15
+dal POR, rinviato dall'utente dopo l'arresto sicuro del collaudo integrato.
+`p4-dfda89df0e10fa3c` (`v1-browser-r8-integrated-final`) e stato installato
+su p10 e avviato temporaneamente, ma non e qualificato: Browser/YouTube,
+DAB, CD e salvataggio preferenze microSD hanno fallito sulla nuova radio.
+La candidata [repair5](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline)
+integra fix preferenze, ownership DAB/scanner, eject e diagnostica Browser/CD.
+Prima di nuove scritture: rollback v15 e capacita reale p10; ultimo libero
+36445 KiB, nessuna cancellazione automatica. Cause Browser/DAB/TOC ancora da discriminare live.
+Dettagli ed evidenze nel [documento UI](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
+
+Payload installato 34.832.196 byte; runtime Chromium esterno invariato
+194.609.152 byte, verificati anche sul target. V15 resta il boot salvato e
+il rollback preservato. [Hash, gate e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
 
 | Area | Risultato necessario | Prossimo controllo discriminante |
 | --- | --- | --- |
-| Browser r8 | R8 `p4-a32950a9df488be5` confezionata offline; Chromium ARM da sorgente, sandbox e UI implementate, prove PC senza qualifica hardware | Prima boot esclusivamente RAM per kernel/namespace/driver senza browser; l'immagine browser separata richiede un trasferimento in RAM o staging futuro verificato. Poi sandbox, Back/riapertura, memoria, TLS/ora e regressioni legacy. [Stato](ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline) |
-| Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF in RAM; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
-| microSD U18-U20 | Indice e ascolto WAV/MP3 sulla radio; oggi verificati solo offline | Identificare USB2244 `0424:2240` nel sistema persistente, poi lettura RO e un WAV |
+| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | Repair5 verificata offline; prima rollback v15 e spazio p10, poi sonde pipe/local/light per separare renderer, screencast, UI e rete. YouTube/audio e prestazioni ARM ancora aperti. [Piano](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline) |
+| Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF nel boot integrato; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
+| microSD U18-U20 | Sulla nuova radio: exFAT RO, 54 file e WAV udibile; salvataggio preferenze fallisce dopo la selezione SD | In nuovo bundle validare `music_tab=4`, poi persistenza dopo POR senza remount ripetuti |
 | Camera | V15 installata e avviata da POR; un bind, anteprima, record 27/28 scena e 29 barre salvati/verificati, nuova foto vista; 29 record validi alla scansione dopo POR | Riaprire visivamente un nuovo record dopo POR; audit CSI finale ancora non disponibile |
 | Storage p4 | 26 foto originali conservate, v15 attivata; tre nuove foto e nuovo WAV con hash/sidecar, p4/p10 smontate clean dopo la prova | Riapertura nuova foto/WAV dopo POR, quote, fault volume/identita e rollback v15->v14 conservativo |
 | Microfoni | WAV precedente riaperto dopo POR e nuovo WAV stereo 10 s salvato/riprodotto su p4, hash coincidente | Riaprire nuovo WAV dopo POR; dopo FM/DAB controllare MIC Bias senza correzione manuale; associare J18/J19 ai lati fisici |
-| DAB | POR della release persistente e qualifica degli altri multiplex | Radio1 dopo POR; ascolto EMMEDAB con stato T4B annotato |
+| DAB | Bundle finale sulla nuova radio mostra `Errore DAB` | Isolare il primo comando di startup e il servizio Radio1; nessuna ClearDB |
 | FM/RDS | Nome UI positivo same-tune e filtro di ascoltabilita | Cattura PCM riconoscibile e confronto con solo fruscio; strength/stereo non bastano |
 | Bluetooth: stato UI | Aggiornare lo stato cuffie nelle Impostazioni; intermittenze audio chiuse sulla conferma utente del 15 ottobre (ultimo ascolto fluido) | Connettere/disconnettere con Impostazioni aperte e confrontare testo UI e stato reale. [Dettagli](ram-test-6.18/bluetooth-status.md#bug-attuali-segnalati) |
 | Bluetooth: copertura | Cambio CD speaker->Beats durante Play e casi di errore UI | Confermare anche routing FM/DAB->BT, non qualificato nelle prove precedenti |
@@ -53,6 +66,32 @@ Camera: schermo intero, swipe, zoom e rotazione sono richiesti ma non
 collaudati; Elimina richiede rifinitura e prova. Un eventuale ampliamento
 dello spazio richiede inventario e migrazione conservativa delle foto, senza
 estendere implicitamente le scritture oltre p10.
+
+## Prototipo v2: manutenzione e aggiornamenti remoti
+
+Feature richiesta: accesso SSH e aggiornamento dell'app via rete. Solo
+pianificata, non implementata ne qualificata; non modifica il bundle v1
+`p4-dfda89df0e10fa3c` gia collaudato con difetti; repair5 e la nuova candidata offline.
+
+- Prima fase: server SSH ARM sulla LAN, accesso con chiavi, identita host
+  persistente e IP visibile nella UI. Trasferimento separato dall'installazione;
+  misurare velocita, carico CPU e ripresa dopo perdita rete. Conservare la
+  seriale per boot e recupero.
+- Installazione: riutilizzare i gate di identita, hash, spazio reale e
+  transazione p10, con sync, ritorno RO e rollback v15 conservato. Trasferire
+  solo componenti cambiati, riusando il runtime Browser verificato per hash.
+- Seconda fase: download HTTPS con verifica TLS e manifesto firmato,
+  verifica di compatibilita e integrita prima dell'attivazione. Progettare
+  e collaudare gestione delle interruzioni, controllo dell'avvio e rollback
+  automatico prima di considerarli disponibili.
+- Accesso fuori LAN tramite VPN; nessuna esposizione diretta di SSH su
+  Internet. Definire gestione/revoca delle chiavi e privilegi di manutenzione.
+
+Gate iniziale v2: scegliere e verificare offline il server e le dipendenze,
+poi provare autenticazione e trasferimento in LAN senza installare. Le
+scritture restano soggette al piano concreto e all'autorizzazione esplicita;
+questa pianificazione non autorizza modifiche alla radio o a U-Boot.
+Procedure persistenti di riferimento: [sistema/UI](ram-test-6.18/prototype_ui.md).
 
 ## Perimetro e limiti
 

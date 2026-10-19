@@ -2,12 +2,13 @@
 """Chromium worker for LVGL. Binary stdout; bounded JSON commands on stdin.
 
 Packet: one type byte, four little-endian length bytes, then payload.
-S=status UTF-8, F=PNG, U=current URL. No page data is written to logs.
-This worker has no access to framebuffer, touch, audio or application storage.
+S=status UTF-8, F=JPEG (legacy PNG accepted by UI), U=current URL. No page data is written to logs.
+This worker has no access to framebuffer, touch, audio hardware or application storage.
 """
 import argparse
 import base64
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -22,6 +23,53 @@ from cdp import Chromium, ProtocolError
 from url import navigation
 
 MAX_FRAME = 4 * 1024 * 1024
+
+
+def jpeg_dimensions(data):
+    if data[:2] != b'\xff\xd8':
+        raise ProtocolError('Invalid JPEG')
+    at = 2
+    while at < len(data):
+        if data[at] != 255:
+            break
+        while at < len(data) and data[at] == 255:
+            at += 1
+        if at+3 > len(data):
+            break
+        marker = data[at]
+        at += 1
+        length = int.from_bytes(data[at:at+2], 'big')
+        if length < 2 or at+length > len(data) or marker in (0, 216, 217, 218):
+            break
+        if marker == 192:
+            if length != 17 or data[at+2] != 8 or data[at+7] != 3:
+                break
+            height, width = struct.unpack('>HH', data[at+3:at+7])
+            return width, height
+        at += length
+    raise ProtocolError('Invalid JPEG dimensions')
+
+
+def loading_metrics(browser, session):
+    """Numeric Navigation Timing only: never return URLs or page contents."""
+    expression = '''(() => {const n=performance.getEntriesByType('navigation')[0];
+    if(!n)return {};return {dns_ms:n.domainLookupEnd-n.domainLookupStart,
+    connect_ms:n.connectEnd-n.connectStart,
+    tls_ms:n.secureConnectionStart>0?n.connectEnd-n.secureConnectionStart:0,
+    ttfb_ms:n.responseStart-n.requestStart,
+    download_ms:n.responseEnd-n.responseStart,
+    dom_ms:n.domInteractive-n.responseEnd,
+    load_ms:n.loadEventStart,bytes:n.transferSize};})()'''
+    try:
+        value = browser.call('Runtime.evaluate', {'expression': expression,
+            'returnByValue': True}, session=session, timeout=2).get('result', {}).get('value', {})
+        names = ('dns_ms', 'connect_ms', 'tls_ms', 'ttfb_ms', 'download_ms', 'dom_ms', 'load_ms', 'bytes')
+        metrics = {key: round(value[key], 2) for key in names
+                   if isinstance(value, dict) and type(value.get(key)) in (int, float)
+                   and math.isfinite(value[key]) and value[key] >= 0}
+        print('BROWSER_LOAD ' + json.dumps(metrics, sort_keys=True), file=sys.stderr, flush=True)
+    except ProtocolError:
+        pass
 WELCOME = '''<!doctype html><html lang="it"><meta charset="utf-8">
 <title>Browser Radio4G</title><style>
 body{margin:48px;font:24px sans-serif;background:#f7faf8;color:#25322b}
@@ -98,11 +146,12 @@ def main():
     try:
         send(b'S', 'Avvio browser...')
         browser = Chromium(args.executable, session_dir)
-        target = browser.call('Target.createTarget', {'url': 'about:blank'})['targetId']
+        # First ARM launch can take ~15 s before DevTools answers on the radio.
+        target = browser.call('Target.createTarget', {'url': 'about:blank'}, timeout=30)['targetId']
         session = browser.call('Target.attachToTarget', {'targetId': target, 'flatten': True})['sessionId']
 
         def call(method, params=None):
-            return browser.call(method, params, session=session, timeout=5)
+            return browser.call(method, params, session=session, timeout=30)
 
         browser.call('Browser.setDownloadBehavior', {'behavior': 'deny'})
         for permission in ('geolocation', 'notifications', 'microphone', 'camera',
@@ -123,18 +172,59 @@ def main():
         desired_height = 480
         loading_since = None
         page_failed = False
+        awaiting_ui = False
+        frame_sent_at = 0
+        next_health = time.monotonic() + 10
+        health_failed = False
+        slow_notice = False
+        if os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe':
+            call('Page.startScreencast', {'format': 'jpeg', 'quality': 75, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1})
         while not stop.is_set():
             if browser.failure:
                 raise ProtocolError('Browser terminato')
+            if not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
+                # Missing frames may simply mean a static page. Separate
+                # browser-pipe health from renderer execution without reading
+                # page data; bounded probes run only in the diagnostic build.
+                for method, params, scope in (('Browser.getVersion', {}, None),
+                        ('Runtime.evaluate', {'expression': '1'}, session)):
+                    try:
+                        browser.call(method, params, session=scope, timeout=2)
+                    except ProtocolError:
+                        health_failed = True
+                # A timed-out renderer must not be burdened with repeated JS
+                # probes. The browser-scope reply above remains a separate gate.
+                if health_failed:
+                    next_health = float('inf')
+                try:
+                    if health_failed:
+                        raise ProtocolError('Diagnostic probes suspended')
+                    result=browser.call('Runtime.evaluate', {'expression': '''(() => {
+                    const v=document.querySelector('video');if(!v)return {};
+                    const q=v.getVideoPlaybackQuality();return {time:v.currentTime,paused:+v.paused,
+                    ready:v.readyState,network:v.networkState,error:v.error?v.error.code:0,
+                    width:v.videoWidth,height:v.videoHeight,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames};})()''',
+                        'returnByValue':True},session=session,timeout=2).get('result',{}).get('value',{})
+                    values={k:round(result[k],3) for k in ('time','paused','ready','network','error','width','height','frames','dropped')
+                        if isinstance(result,dict) and type(result.get(k)) in (int,float) and math.isfinite(result[k])}
+                    print('BROWSER_MEDIA '+json.dumps(values,sort_keys=True),file=sys.stderr,flush=True)
+                except ProtocolError:
+                    pass
+                next_health = time.monotonic() + 10
             try:
                 command = commands.get(timeout=.03)
             except queue.Empty:
                 command = {}
             action = command.get('command')
-            if action == 'navigate':
+            if action == 'frame_ready':
+                awaiting_ui = False
+                if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
+                    print('BROWSER_PRESENT elapsed_ms=%d' % ((time.monotonic() - frame_sent_at) * 1000), file=sys.stderr, flush=True)
+            elif action == 'navigate':
                 try:
                     url = navigation(command.get('text', ''))
                     page_failed = False
+                    slow_notice = False
                     loading_since = time.monotonic()
                     send(b'S', 'Caricamento...')
                     result = call('Page.navigate', {'url': url})
@@ -189,6 +279,8 @@ def main():
                     loading_since = None
                     if not page_failed:
                         send(b'S', 'Pronto')
+                        if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
+                            loading_metrics(browser, session)
                 elif method == 'Page.frameStartedLoading':
                     if event.get('params', {}).get('frameId') == main_frame and loading_since is None:
                         loading_since = time.monotonic()
@@ -199,6 +291,11 @@ def main():
                     if not frame.get('parentId'):
                         main_frame = frame['id']
                         page_failed = bool(frame.get('unreachableUrl'))
+                        # A queued load event from the welcome/previous page
+                        # may have cleared the timer after navigate was sent.
+                        # The committed main document establishes its own timer.
+                        loading_since = None if page_failed else time.monotonic()
+                        slow_notice = False
                         if page_failed:
                             send(b'S', 'Pagina non raggiungibile. Controlla indirizzo, rete e data della radio.')
                         current_url = frame.get('unreachableUrl') or frame.get('url', '')
@@ -207,6 +304,8 @@ def main():
                     call('Page.handleJavaScriptDialog', {'accept': False})
                     send(b'S', 'Finestra della pagina chiusa')
                 elif method == 'Inspector.targetCrashed':
+                    if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
+                        print('BROWSER_RENDERER_CRASH event=1', file=sys.stderr, flush=True)
                     raise ProtocolError('Pagina terminata. Chiudi e riapri Browser.')
                 elif method == 'Target.targetCreated':
                     info = event.get('params', {}).get('targetInfo', {})
@@ -214,10 +313,11 @@ def main():
                         browser.call('Target.closeTarget', {'targetId': info['targetId']})
                 elif method == 'Page.fileChooserOpened':
                     send(b'S', 'Selezione file non disponibile')
-            if loading_since and time.monotonic() - loading_since > 30:
-                call('Page.stopLoading')
-                loading_since = None
-                send(b'S', 'Caricamento interrotto. Controlla la rete e riprova.')
+            if loading_since and not slow_notice and time.monotonic() - loading_since > 30:
+                # A slow load is not evidence of a network failure. Keep input,
+                # frames and Back available; do not abort valid ARM navigation.
+                slow_notice = True
+                send(b'S', 'Pagina lenta. Puoi attendere o tornare indietro.')
             # A cross-document navigation can temporarily have no active page.
             # Resize only after its load event, retaining the latest keyboard intent.
             if desired_height != viewport_height and loading_since is None:
@@ -228,24 +328,29 @@ def main():
                     call('Runtime.evaluate', {'expression':
                         'document.activeElement?.scrollIntoView({block:"center",behavior:"instant"})'})
                 next_frame = 0
-            if time.monotonic() >= next_frame:
-                try:
-                    encoded = call('Page.captureScreenshot', {'format': 'png', 'captureBeyondViewport': False})['data']
-                except ProtocolError as exc:
-                    if loading_since and 'Not attached to an active page' in str(exc):
-                        next_frame = time.monotonic() + .1
-                        continue
-                    raise
-                if len(encoded) > MAX_FRAME * 4 // 3 + 4:
-                    raise ProtocolError('Frame exceeds limit')
-                frame = base64.b64decode(encoded, validate=True)
-                if frame[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>II', frame[16:24]) != (1024, viewport_height):
-                    raise ProtocolError('Invalid frame dimensions')
-                send(b'F', frame)
-                next_frame = time.monotonic() + .5
+            # Never wait synchronously for a screenshot: input and lifecycle
+            # events continue while the compositor produces its next frame.
+            # ACK only after the UI has consumed the preceding frame. Thus a
+            # slow decode reduces FPS instead of accumulating stale images.
+            if not awaiting_ui and time.monotonic() >= next_frame:
+                event, acknowledgements = browser.take_frame()
+                if event:
+                    encoded = event.get('params', {}).get('data', '')
+                    if len(encoded) > MAX_FRAME * 4 // 3 + 4:
+                        raise ProtocolError('Frame exceeds limit')
+                    frame = base64.b64decode(encoded, validate=True)
+                    width, height = jpeg_dimensions(frame)
+                    # A frame from the previous viewport may be in flight.
+                    if (width, height) == (1024, viewport_height):
+                        send(b'F', frame)
+                        frame_sent_at = time.monotonic()
+                        awaiting_ui = True
+                        next_frame = frame_sent_at + .2
+                    for scope, ident in acknowledgements:
+                        browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
     except (OSError, ValueError, KeyError, ProtocolError) as exc:
         if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
-            print(type(exc).__name__, str(exc), file=sys.stderr)
+            print('BROWSER_BRIDGE_FAILURE type=' + type(exc).__name__, file=sys.stderr, flush=True)
         if not stop.is_set():
             try:
                 send(b'S', 'Browser non disponibile. Chiudi e riapri per riprovare.')

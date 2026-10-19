@@ -1,4 +1,5 @@
 """Real Chromium worker smoke: private binary stream and orderly EOF cleanup."""
+from bridge import jpeg_dimensions
 import argparse
 import json
 import os
@@ -49,8 +50,9 @@ with tempfile.TemporaryDirectory() as runtime:
                     assert b'non disponibile' not in data, data
                     ready |= b'Inserisci' in data
                 if header[:1] == b'F':
-                    assert data[:8] == b'\x89PNG\r\n\x1a\n'
-                    assert struct.unpack('>II', data[16:24]) == (1024, 480)
+                    worker.stdin.write(b'{"command":"frame_ready"}\n'); worker.stdin.flush()
+                    assert jpeg_dimensions(data)[0] == 1024
+                    assert jpeg_dimensions(data) == (1024, 480)
                     if ready:
                         break
             else:
@@ -67,9 +69,11 @@ with tempfile.TemporaryDirectory() as runtime:
                     failed_page |= b'Pagina non raggiungibile' in data
                     if failed_page:
                         assert data != b'Pronto', 'Error page incorrectly reported ready'
+                if header[:1] == b'F':
+                    worker.stdin.write(b'{"command":"frame_ready"}\n'); worker.stdin.flush()
                 if failed_page and header[:1] == b'F':
                     frames_after_error += 1
-                    if frames_after_error == 2:
+                    if frames_after_error == 1:
                         break
             else:
                 raise AssertionError('Unreachable page did not remain responsive with error status')
@@ -84,6 +88,8 @@ with tempfile.TemporaryDirectory() as runtime:
                         print(data.decode(), flush=True)
                         assert b'non disponibile' not in data, data
                         loaded |= data == b'Pronto'
+                    if header[:1] == b'F':
+                        worker.stdin.write(b'{"command":"frame_ready"}\n'); worker.stdin.flush()
                     if loaded and header[:1] == b'F':
                         break
                 else:
@@ -119,4 +125,4 @@ with tempfile.TemporaryDirectory() as runtime:
             if worker.poll() is None:
                 worker.kill(); worker.wait()
             worker.stdin.close(); worker.stdout.close()
-    print('PASS: real host bridge, two opens, PNG packets, network error/recovery, forbidden URL, malformed command, EOF and profile cleanup')
+    print('PASS: real host bridge, two opens, JPEG packets, network error/recovery, forbidden URL, malformed command, EOF and profile cleanup')

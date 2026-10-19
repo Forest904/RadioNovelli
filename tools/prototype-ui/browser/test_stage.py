@@ -47,6 +47,43 @@ class BrowserStageTest(base.StageTest):
         self.assertNotEqual(self.run_stage().returncode, 0)
         self.assertFalse((self.root / 'calls').exists())
 
+    def test_external_runtime_corruption_rejected_before_remount(self):
+        manifest = self.payload / 'SHA256SUMS'
+        manifest.write_text(''.join(line for line in manifest.read_text().splitlines(True)
+                                   if 'runtime.squashfs' not in line))
+        (self.payload / 'browser/runtime.squashfs').write_bytes(b'corrupt-external')
+        self.assertNotEqual(self.run_stage().returncode, 0)
+        self.assertFalse((self.root / 'calls').exists())
+
+    def test_external_runtime_missing_rejected_before_remount(self):
+        (self.payload / 'browser/runtime.squashfs').unlink()
+        self.assertNotEqual(self.run_stage().returncode, 0)
+        self.assertFalse((self.root / 'calls').exists())
+
+    def test_installed_runtime_reused_without_copy(self):
+        manifest=self.payload/'SHA256SUMS'
+        manifest.write_text(''.join(line for line in manifest.read_text().splitlines(True)
+                                   if 'runtime.squashfs' not in line))
+        (self.payload/'browser/runtime.squashfs').unlink()
+        installed=self.root/'persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs'
+        installed.parent.mkdir(parents=True)
+        installed.write_bytes(RUNTIME)
+        result=self.run_stage()
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        linked=self.root/'persist/bundles/p4-test/browser/runtime.squashfs'
+        self.assertEqual(linked.stat().st_ino,installed.stat().st_ino)
+        self.assertEqual(installed.read_bytes(),RUNTIME)
+
+    def test_corrupt_installed_runtime_rejected(self):
+        manifest=self.payload/'SHA256SUMS'
+        manifest.write_text(''.join(line for line in manifest.read_text().splitlines(True)
+                                   if 'runtime.squashfs' not in line))
+        (self.payload/'browser/runtime.squashfs').unlink()
+        installed=self.root/'persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs'
+        installed.parent.mkdir(parents=True);installed.write_bytes(b'corrupt')
+        self.assertNotEqual(self.run_stage().returncode,0)
+        self.assertFalse((self.root/'calls').exists())
+
     def test_browser_image_is_in_space_budget(self):
         du = self.root / 'bin/du'
         du.write_text('#!/bin/sh\nfor path do case "$path" in */browser) echo "10000 $path";; *) echo "1 $path";; esac; done\n')

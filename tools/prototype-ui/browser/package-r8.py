@@ -41,7 +41,19 @@ def stage_template(runtime_hash):
         if stage.count(marker) != 1:
             raise ValueError('Unexpected staging template contract')
     stage = stage.replace('"$source/system" "$source/app"', '"$source/system" "$source/app" "$source/browser"')
-    stage = stage.replace('mkdir "$dest"', 'mkdir "$dest"\nmkdir "$dest/browser"\ncp "$source/browser/runtime.squashfs" "$dest/browser/runtime.squashfs"')
+    stage = stage.replace('[ ! -L "$source" ]', '[ ! -L "$source" ]\n' +
+        'runtime="$source/browser/runtime.squashfs"\nreuse=0\n' +
+        'if [ ! -e "$runtime" ] && [ ! -L "$runtime" ]; then\n' +
+        '    runtime=/persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs\n' +
+        '    reuse=1\n' +
+        '    [ ! -L /persist/bundles/p4-dfda89df0e10fa3c ]\n' +
+        '    [ ! -L /persist/bundles/p4-dfda89df0e10fa3c/browser ]\nfi\n' +
+        '[ -f "$runtime" ] && [ ! -L "$runtime" ]\n' +
+        f'echo "{runtime_hash}  $runtime" | sha256sum -c -')
+    stage = stage.replace('mkdir "$dest"', 'mkdir "$dest"\nmkdir "$dest/browser"\n' +
+        'if [ "$reuse" = 1 ]; then\n' +
+        '    ln "$runtime" "$dest/browser/runtime.squashfs"\nelse\n' +
+        '    cp "$runtime" "$dest/browser/runtime.squashfs"\nfi')
     return stage.replace('@NEW_CHECKS@', '@NEW_CHECKS@\n' +
                          f'echo "{runtime_hash}  $dest/browser/runtime.squashfs" | sha256sum -c -')
 
@@ -55,6 +67,8 @@ def main():
     parser.add_argument('--launcher', type=Path, required=True)
     parser.add_argument('--loop-helper', type=Path, required=True)
     parser.add_argument('--runtime-report', type=Path, required=True)
+    parser.add_argument('--external-runtime', action='store_true',
+                        help='Reference the verified unchanged runtime without duplicating it in the payload')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
@@ -111,6 +125,17 @@ def main():
     put('usr/bin/radio4g-ui', ui)
     put('usr/bin/radio4g-browser-launch', launcher)
     put('usr/bin/radio4g-browser-loop', loop_helper)
+    controls = {}
+    entries['usr/share/radio4g-browser'] = (stat.S_IFDIR | 0o755, b'', 0, 0)
+    for name in ('bridge.py', 'cdp.py', 'url.py', 'asound.conf'):
+        data = (SOURCE / 'browser' / name).read_bytes()
+        put('usr/share/radio4g-browser/' + name, data, 0o444)
+        controls[name] = sha(data)
+    for name in ('radio4g-browser-launch-diag', 'radio4g-browser-probe'):
+        data = (args.app_build / name).read_bytes()
+        if not arm_hard_float(data):
+            raise ValueError('Diagnostic must be ELF32 ARM hard-float: ' + name)
+        put('usr/bin/' + name, data)
     put('usr/bin/radio4g-browser-runtime', (SOURCE / 'browser/runtime.sh').read_bytes())
     put('etc/radio4g-browser.sha256', (sha(runtime) + '\n').encode(), 0o444)
     # Rebuild every existing module with the new configuration. Never mix builds.
@@ -128,10 +153,10 @@ def main():
         raise ValueError('Unexpected r7 app service contract')
     app = app.replace('safe() {', 'safe() {\n    radio4g-browser-launch --idle || return 1')
     app = app.replace('compatible() {',
-        'compatible() {\n    [ "$("$1" --browser-api)" = radio4g-browser-v1 ] || return 1')
+        'compatible() {\n    [ "$("$1" --browser-api)" = radio4g-browser-v2 ] || return 1')
     app = app.replace('    verify "$root/current"',
         '    verify "$root/current"\n'
-        '    [ "$("$root/current/radio4g-ui" --browser-api)" = radio4g-browser-v1 ]\n'
+        '    [ "$("$root/current/radio4g-ui" --browser-api)" = radio4g-browser-v2 ]\n'
         '    radio4g-browser-runtime start || echo "BROWSER_RUNTIME unavailable"')
     app = app.replace('    umount /persist', '    radio4g-browser-runtime stop\n    umount /persist')
     put('usr/bin/radio4g-app', app.encode())
@@ -152,6 +177,8 @@ def main():
     allowed = {'usr/bin/radio4g-ui', 'usr/bin/radio4g-boot', 'usr/bin/radio4g-app',
                'usr/bin/radio4g-browser-launch', 'usr/bin/radio4g-browser-loop',
                'usr/bin/radio4g-browser-runtime', 'etc/radio4g-browser.sha256', *module_changes}
+    allowed.update({'usr/share/radio4g-browser', 'usr/bin/radio4g-browser-launch-diag',
+                    'usr/bin/radio4g-browser-probe', *('usr/share/radio4g-browser/' + n for n in controls)})
     if set(difference) - allowed:
         raise ValueError('Unreviewed initramfs changes')
     for name in ('usr/bin/radio4g-camera', 'usr/bin/radio4g-microphone', 'usr/bin/wpa_supplicant',
@@ -215,6 +242,8 @@ def main():
     if minimum_total >= 350 * 1024 * 1024:
         raise ValueError('Candidate cannot fit documented p10 geometry while preserving v15 and retained transfer')
     report = {'bundle_id': bundle_id, 'release': 'r8', 'live_validated': False,
+        'bridge_controls_sha256': controls,
+        'runtime_external': args.external_runtime,
         'chromium_version': runtime_report.get('chromium'),
         'browser_variant': runtime_report.get('browser_variant'),
         'baseline_candidate': old_id, 'installed_rollback': target['previous_boot'], 'identity': identity,
@@ -222,17 +251,119 @@ def main():
         'runtime_sha256': sha(runtime), 'preserved': ['r7 Wi-Fi userspace and firmware', 'Camera', 'Microphone', 'DTB', 'init'],
         'required_live': ['sandbox and namespace startup', 'peak RAM and CPU at 1024x600',
             'touch/focus and page interaction', 'crash/close cleanup', 'all legacy peripherals on modified kernel',
-            'network loss and TLS/clock', 'p10 capacity and transactional update/rollback'],
+            'network loss and TLS/clock', 'YouTube video/audio and AV synchronization', 'Browser PCM speaker/Bluetooth/mute/Stop and crash cleanup', 'p10 capacity and transactional update/rollback'],
         'runtime_policy': {'memory_max_bytes': 805306368, 'swap_max_bytes': 0, 'pids_max': 256,
             'profile_tmpfs_bytes': 268435456, 'shm_tmpfs_bytes': 67108864, 'disk_cache_bytes': 16777216,
-            'media_cache_bytes': 8388608, 'downloads': 'denied', 'persistent_history': False, 'audio': 'muted; legacy stopped'},
+            'media_cache_bytes': 8388608, 'downloads': 'denied', 'persistent_history': False, 'audio': 'managed PCM 48kHz S16 stereo; explicit speaker/Bluetooth; legacy stopped',
+            'frame_transport': 'JPEG quality75 native1024 target200ms ACK after LVGL refresh'},
         'installed_bytes': installed_bytes,
         'p10_budget': {'partition_bytes': 350 * 1024 * 1024, 'rollback_bytes': rollback_bytes,
+            'previous_trial_retained': 'p4-dfda89df0e10fa3c',
+            'runtime_reuse_bytes': len(runtime),
+            'last_observed_available_kib': 36445,
+            'capacity_warning': 'New boot/app plus 16 MiB reserve may exceed remaining space even with runtime hardlink; require fresh df, no automatic removal',
             'retained_v15_transfer_bytes': retained_transfer_bytes, 'assumed_reserved_bytes': reserved_bytes,
             'margin_bytes': margin_bytes, 'minimum_total_bytes': minimum_total,
             'current_free_space_verified': False,
             'qualification': 'geometry bound only; staging independently checks df before any remount'}}
     files['preservation.json'] = (json.dumps(report, indent=2, sort_keys=True) + '\n').encode()
+    if args.external_runtime:
+        del files['browser/runtime.squashfs']
+        files['browser/runtime-reference.json'] = (json.dumps({
+            'sha256': sha(runtime), 'bytes': len(runtime),
+            'destination': 'browser/runtime.squashfs',
+            'included_in_payload': False,
+            'verified_installed_reuse': '/persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs',
+            'reuse_method': 'hash-checked hard link on p10; existing runtime never modified',
+            'required_before_staging_or_browser_test': True,
+        }, sort_keys=True, indent=2) + '\n').encode()
+    files['ram-gates.txt'] = (
+        'OFFLINE CANDIDATE: no live qualification or staging authorization.\n'
+        'Capture serial before POR; use recovery-ram.txt and verify every CRC.\n'
+        'No radio4g.uuid, eMMC mount/write, saveenv or automatic audio playback.\n'
+        'Run each gate separately and inspect its result before continuing.\n\n'
+        '# G0: expected identity; all eMMC must be unmounted, tainted must be 0\n'
+        f'# CID {target["cid"]}; p4 UUID {target["p4_uuid"]}\n'
+        '# p10 UUID 0d52e73e-cf1f-43d0-a574-ae29aab6fb90\n'
+        'cat /sys/class/block/mmcblk2/device/cid\n'
+        'blkid /dev/mmcblk2p4 /dev/mmcblk2p10\n'
+        'cat /proc/cmdline; cat /proc/mounts; cat /proc/sys/kernel/tainted\n\n'
+        '# G1: transfer/reuse exactly this runtime in RAM, never on p4/p6\n'
+        f'# bytes {len(runtime)}; SHA256 {sha(runtime)}\n'
+        'mkdir -p /tmp/radio4g-browser\n'
+        '# Transfer runtime.squashfs using the verified serial utility, then:\n'
+        f'echo "{sha(runtime)}  /tmp/radio4g-browser/runtime.squashfs" | sha256sum -c -\n'
+        'echo /tmp/radio4g-browser/runtime.squashfs > /run/radio4g-browser-image\n'
+        'radio4g-browser-runtime start\n\n'
+        '# G2: establish Wi-Fi and trusted time through the validated RAM procedure.\n'
+        '# Do not record credentials. No persistence when eMMC is unmounted.\n'
+        '# Stop UI/audio before the direct probe; first isolate transport and renderer locally.\n'
+        'RADIO_BROWSER_TEST_DIAGNOSTICS=1 radio4g-browser-probe pipe > /tmp/browser-pipe.log 2>&1\n'
+        '# Inspect browser/renderer replies without network, screencast or LVGL; cleanup before next gate.\n'
+        'RADIO_BROWSER_TEST_DIAGNOSTICS=1 radio4g-browser-probe local > /tmp/browser-local.log 2>&1\n'
+        '# Local welcome page with screencast, pixels discarded, no network or LVGL.\n'
+        'RADIO_BROWSER_TEST_DIAGNOSTICS=1 radio4g-browser-probe light > /tmp/browser-light.log 2>&1\n'
+        'echo PROBE_RC=$?; cat /tmp/browser-light.log\n'
+        '# Inspect light result and cleanup before the next command.\n'
+        'RADIO_BROWSER_TEST_DIAGNOSTICS=1 radio4g-browser-probe youtube > /tmp/browser-youtube.log 2>&1\n'
+        'echo PROBE_RC=$?; cat /tmp/browser-youtube.log\n'
+        '# Probes discard pixels; no URL/page content is logged. No login or blind clicks.\n'
+        '# Renderer health timeout suspends repeated JS probes; exact CDP method/phase/scope logged.\n'
+        '# PROC f4=PPID f14/f15=CPU ticks f20=threads f22=starttime f52=raw exit status.\n'
+        '# NSpid correlates outer process IDs with the Chromium wait status.\n'
+        '# Final cgroup sample precedes removal; post-cleanup exit is not a natural crash.\n\n'
+        '# G3: check no session remains, stop the runtime, inspect loop and eMMC state.\n'
+        'radio4g-browser-launch --idle\n'
+        'radio4g-browser-runtime stop\n'
+        'losetup -a; cat /proc/mounts; cat /proc/sys/kernel/tainted\n'
+        '# Complete network/audio safe cleanup before sync and halt -f.\n'
+        '# UI/peripheral, actual p10 free-space, staging, temporary boot and v15 rollback\n'
+        '# remain separate live gates. No staging until an explicit approved plan.\n'
+    ).encode()
+    files['persistent-gates.txt'] = (
+        'OFFLINE PREPARED; NOT AUTHORIZATION TO WRITE. Capture serial first.\n'
+        'Next requested trial is persistent on this NEW radio; v15 remains rollback.\n'
+        'Runtime is unchanged and was installed in p4-dfda89df0e10fa3c. Prefer the\n'
+        'hash-checked hard link supported by staging; do not duplicate 195 MB on p10.\n'
+        '\nGATE 1: read-only inventory on v15; record output and stop before any staging.\n'
+        'cat /sys/class/block/mmcblk2/device/cid\n'
+        'blkid /dev/mmcblk2p10 /dev/mmcblk2p4\n'
+        'cat /sys/class/block/mmcblk2p10/start /sys/class/block/mmcblk2p10/size\n'
+        'cat /proc/mounts\ncat /proc/sys/kernel/tainted\ndf -k /persist\n'
+        'cat /persist/radio4g-layout\n'
+        + ''.join(f"echo '{h}  /persist{target['previous_boot']}/{n}' | sha256sum -c -\n"
+                  for n, h in target['previous_system'].items()) +
+        '\nGATE 2: after RAM transfer/extraction, not yet an eMMC write:\n'
+        'cd /tmp/r8-repair5\nsha256sum -c SHA256SUMS\n'
+        f"echo '{sha(runtime)}  /persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs' | sha256sum -c -\n" +
+        'du -sk system app browser\ndf -k /persist\n'
+        'Required available KiB must exceed sum(du -sk system app browser)+16384.\n'
+        'Report actual free space and margin, exact transfer hashes and this transaction;\n'
+        'WAIT FOR EXPLICIT USER APPROVAL of that concrete plan.\n'
+        '\nGATE 3: ONLY AFTER APPROVAL, v15 services stopped by guarded staging:\n'
+        'sh /tmp/r8-repair5/stage-p10.sh /tmp/r8-repair5\n'
+        'cat /proc/mounts\ncat /proc/sys/kernel/tainted\nsync\nhalt -f\n'
+        'Wait for System halted before POR. Staging verifies before/after copy,\n'
+        'renames one staging directory, returns p10 RO and leaves boot selection intact.\n'
+        'On failure: retain the staging directory/evidence, ensure p10 RO and safe audio;\n'
+        'do not retry, delete old bundles or change partitions automatically.\n'
+        '\nGATE 4: serial capture/POR; boot-temporary.txt contains volatile boot commands.\n'
+        'Review/authorize those commands separately; never saveenv or write the bootloader.\n'
+        'Boot integrated from p10, verify CID/UUID/hash, then one live gate at a time.\n'
+        'For numeric Browser diagnostics on the integrated boot:\n'
+        'radio4g-app stop\nRADIO_BROWSER_DIAGNOSTICS=1 radio4g-app start\n'
+        'Test light HTTPS first; YouTube no login, explicit Play, initially 144p/240p.\n'
+        'Record memory/pids/CPU/exit, media frames/drop/time and UI loop/present timings.\n'
+        'Test speaker/BT choice, volume/mute, BT loss/recovery (no speaker fallback),\n'
+        'Back/previous, touch keyboard, network/DNS/TLS errors and crash cleanup.\n'
+        'FM/DAB (no ClearDB), Web/CD/SD, Camera/Microphone, Wi-Fi/time and standby\n'
+        'need independent new-radio qualification; no inference from the previous unit.\n'
+        '\nGATE 5: stop services, confirm safe cleanup, RO mounts and tainted=0; halt/POR.\n'
+        'Use boot-rollback.txt to exercise the preserved v15 boot explicitly.\n'
+        f"Preserved rollback: {target['previous_boot']}\n" +
+        'Data persistence and Camera/Microphone writes require their separately authorized gates.\n'
+        'Do not promote the candidate until integrated live observations and rollback pass.\n'
+    ).encode()
     source_files = {str(p.relative_to(REPO)).replace('\\', '/'): p.read_bytes()
         for directory in (SOURCE, REPO / 'tools/ram-test-6.18/cellular') for p in directory.rglob('*')
         if p.is_file() and '__pycache__' not in p.parts}

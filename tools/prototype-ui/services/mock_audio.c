@@ -11,7 +11,7 @@ static bool start(void *context, radio_source_t source, unsigned item, uint32_t 
         if(direction<0) frequency=frequency==FM_MIN_KHZ?FM_MAX_KHZ:frequency-FM_STEP_KHZ;
         if(direction>0) frequency=frequency==FM_MAX_KHZ?FM_MIN_KHZ:frequency+FM_STEP_KHZ;
         m->fm_frequency=frequency;
-    } else if(!radio_catalog_item(mock_catalog(),source,item)) return false;
+    } else if(source!=RADIO_BROWSER && !radio_catalog_item(mock_catalog(),source,item)) return false;
     m->pending = true;
     m->due = now + 250;
     m->request = id;

@@ -17,9 +17,12 @@ for kind, first, second, names in (
          ['.config', 'arch/arm/boot/zImage'] + sorted(str(p.relative_to(args.kernel)) for p in args.kernel.rglob('*.ko'))),
         ('app', args.app, args.app_repro,
          ['radio4g-ui', 'radio4g-browser-launch', 'radio4g-browser-loop',
+          'radio4g-browser-launch-diag', 'radio4g-browser-probe',
           'radio4g-camera', 'radio4g-microphone', 'device-identity.json'])):
     if first.resolve() == second.resolve():
         raise ValueError('Independent build outputs required')
+    if kind == 'kernel' and sorted(str(p.relative_to(second)) for p in second.rglob('*.ko')) != names[2:]:
+        raise ValueError('Different module inventories')
     for name in names:
         left, right = (first / name).read_bytes(), (second / name).read_bytes()
         if left != right:

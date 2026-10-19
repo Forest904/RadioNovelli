@@ -24,7 +24,7 @@ typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
 typedef struct {
     player_t *player;
     browser_view_t browser;
-    bool browser_resources_safe;
+    bool browser_resources_safe, browser_audio_enabled, browser_audio_requested;
     controls_t *controls;
     const radio_catalog_t *catalog;
     lv_obj_t *screen;

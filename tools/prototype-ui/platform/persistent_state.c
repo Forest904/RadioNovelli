@@ -100,7 +100,7 @@ static bool preferences_valid(const radio_preferences_t *v)
     return v->volume<=100 && (v->brightness==0 || (v->brightness>=80 && v->brightness<=100 && v->brightness%10==0)) &&
         (v->timeout_seconds==30 || v->timeout_seconds==60 || v->timeout_seconds==120 || v->timeout_seconds==300) &&
         v->timezone<=1 && (!v->last_fm_khz || (v->last_fm_khz>=87500 && v->last_fm_khz<=108000)) &&
-        v->page<=4 && v->radio_tab<=3 && v->music_tab<=3 && v->focus_fm<=100;
+        v->page<=4 && v->radio_tab<=3 && v->music_tab<=4 && v->focus_fm<=100;
 }
 bool radio_preferences_load(const char *directory,radio_preferences_t *v)
 {

@@ -49,12 +49,28 @@ int main(int argc,char **argv)
         if(loop<0) break;
         if(ioctl(loop,LOOP_SET_FD,image)==0) {
             struct loop_info64 info={0};
-            info.lo_flags=LO_FLAGS_READ_ONLY|LO_FLAGS_AUTOCLEAR;
-            if(ioctl(loop,LOOP_SET_STATUS64,&info)==0 &&
-               mount(device,ROOT,"squashfs",MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0)
-                result=0;
-            if(result) ioctl(loop,LOOP_CLR_FD);
-            close(loop);
+            info.lo_flags=LO_FLAGS_READ_ONLY;
+            if(ioctl(loop,LOOP_SET_STATUS64,&info)==0) {
+                /* The radio kernel refuses mount while our loop fd is open. */
+                close(loop);
+                loop=-1;
+                if(mount(device,ROOT,"squashfs",MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0) {
+                    int mounted=open(device,O_RDONLY|O_CLOEXEC);
+                    if(mounted>=0) {
+                        if(ioctl(mounted,LOOP_GET_STATUS64,&info)==0) {
+                            info.lo_flags|=LO_FLAGS_AUTOCLEAR;
+                            if(ioctl(mounted,LOOP_SET_STATUS64,&info)==0) result=0;
+                        }
+                        close(mounted);
+                    }
+                    if(result) umount(ROOT);
+                }
+            }
+            if(result) {
+                if(loop<0) loop=open(device,O_RDWR|O_CLOEXEC);
+                if(loop>=0) ioctl(loop,LOOP_CLR_FD);
+            }
+            if(loop>=0) close(loop);
             break;
         }
         int error=errno;

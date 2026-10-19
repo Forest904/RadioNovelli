@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "browser/audio.h"
 #include "platform/linux_display.h"
 #include "platform/linux_touch.h"
 #include "platform/linux_controls.h"
@@ -205,7 +206,7 @@ int main(int argc, char **argv)
     }
     if(argc==2 && !strcmp(argv[1],"--camera-api")) { puts("radio4g-camera-v1"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--microphone-api")) { puts("radio4g-microphone-v1"); return 0; }
-    if(argc==2 && !strcmp(argv[1],"--browser-api")) { puts("radio4g-browser-v1"); return 0; }
+    if(argc==2 && !strcmp(argv[1],"--browser-api")) { puts("radio4g-browser-v2"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--time-status")) {
         time_status_t status; time_status_read(&status);
         printf("UI_TIME_STATUS os=%s rtc=%s source=%s validity=%s error=%s https_trusted=%u\n",
@@ -356,13 +357,15 @@ int main(int argc, char **argv)
         }
         port=sd_audio_port(&sd_audio,port,&sd_catalog,scanning?&scan:NULL);
     }
+    browser_audio_t browser_audio;
+    if(fm_real) port=browser_audio_port(&browser_audio,port);
     player_init(&player,port);
     if(scanning) linux_audio_set_scan(&real_audio,&scan);
     controls_init(&controls);
     if(fm_real) { controls.volume=preferences.volume; linux_audio_controls(&real_audio,controls.volume,false); }
     if(probing) touch_probe_init(&probe,probe_report);
     else {
-        radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.dirty=true;
+        radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
         if(fm_real) view.microphone=mic_start(persistent);
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
@@ -603,6 +606,7 @@ int main(int argc, char **argv)
         }
         if(fm_real && !linux_audio_controls(&real_audio,controls.volume,controls.muted))
             player_stop(&player,tick());
+        if(fm_real) browser_audio_controls(&browser_audio,controls.volume,controls.muted,view.browser.output);
         if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
         if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);

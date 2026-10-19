@@ -1,9 +1,12 @@
 """Host process/pipe failure tests, no radio or external network."""
 import os
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from cdp import Chromium, ProtocolError
 
 FAKE = '''#!/usr/bin/python3
@@ -17,6 +20,10 @@ while True:
   end=buffer.index(0); m=json.loads(buffer[:end]); del buffer[:end+1]
   if m['method']=='crash': os._exit(19)
   if m['method']=='hang': time.sleep(10)
+  if m['method']=='frames':
+   for i in range(3):
+    os.write(4,json.dumps({'method':'Page.screencastFrame','sessionId':'test',
+      'params':{'sessionId':i,'data':'synthetic-'+str(i)}}).encode()+b'\\0')
   if m['method']=='error': r={'id':m['id'],'error':{'message':'fixture failure'}}
   else: r={'id':m['id'],'result':{'echo':m['params']}}
   raw=json.dumps(r).encode()+b'\\0'
@@ -48,19 +55,49 @@ class PipeTest(unittest.TestCase):
                 browser.call('error')
             with self.assertRaises(ProtocolError):
                 browser.call('crash')
+            deadline = time.monotonic() + 2
+            while browser.exit_status() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(browser.exit_status(), {'code': os.CLD_EXITED, 'status': 19})
+            self.assertEqual(browser.exit_status(), {'code': os.CLD_EXITED, 'status': 19})
 
     def test_timeout_cleanup(self):
         started = time.monotonic()
         with Chromium(self.exe, self.temp.name) as browser:
             with self.assertRaises(ProtocolError):
                 browser.call('hang', timeout=.1)
+            self.assertIsNone(browser.exit_status())
         self.assertLess(time.monotonic() - started, 3)
         browser.close()
+
+    def test_screencast_coalesces_without_losing_ack(self):
+        with Chromium(self.exe, self.temp.name) as browser:
+            browser.call('frames')
+            frame, acknowledgements = browser.take_frame()
+            self.assertEqual(frame['params']['data'], 'synthetic-2')
+            self.assertEqual(acknowledgements, [('test', 0), ('test', 1), ('test', 2)])
+            self.assertEqual(browser.take_frame(), (None, []))
+            self.assertTrue(browser.events.empty())
 
     def test_unsafe_arguments(self):
         for arg in ['--no-sandbox', '--ignore-certificate-errors', '--remote-debugging-port=9222']:
             with self.assertRaises(ProtocolError):
                 Chromium(self.exe, self.temp.name, [arg])
+
+    def test_diagnostics_do_not_log_payloads(self):
+        output = io.StringIO()
+        with patch.dict(os.environ, {'RADIO_BROWSER_TEST_DIAGNOSTICS': '1'}), contextlib.redirect_stderr(output):
+            with Chromium(self.exe, self.temp.name) as browser:
+                browser.call('Page.navigate', {'url': 'https://private.invalid/secret'})
+                browser.call('private-method-secret', {'password': 'credential-secret'})
+                with self.assertRaises(ProtocolError):
+                    browser.call('hang', timeout=.05)
+        log = output.getvalue()
+        self.assertNotIn('secret', log)
+        self.assertNotIn('private.invalid', log)
+        self.assertIn('method=Page.navigate', log)
+        self.assertIn('outcome=timeout', log)
+        self.assertIn('BROWSER_EXIT_BEFORE_CLEANUP', log)
 
 
 if __name__ == '__main__':

@@ -4,7 +4,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,UP,DOWN };
+enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,UP,DOWN,OUTPUT };
+
+static void frame_presented(lv_event_t *e)
+{
+    browser_view_t *v=lv_event_get_user_data(e);
+    /* ACK after LVGL refresh, not merely after assigning compressed pixels. */
+    if(v->frame_ack_pending && browser_client_send(&v->client,"{\"command\":\"frame_ready\"}\n"))
+        v->frame_ack_pending=false;
+}
 
 static void keyboard(browser_view_t *v,bool show)
 {
@@ -23,6 +31,10 @@ static void action(lv_event_t *e)
     intptr_t id=(intptr_t)lv_event_get_user_data(e);
     if(!v) return;
     if(id==BACK) { v->close_requested=true; browser_client_stop(&v->client,lv_tick_get()); }
+    else if(id==OUTPUT) {
+        v->output=v->output?0:1;
+        lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e),0),v->output?"Audio: BT":"Audio: speaker");
+    }
     else if(id==PREVIOUS) browser_client_send(&v->client,"{\"command\":\"previous\"}\n");
     else if(id==RELOAD) browser_client_send(&v->client,"{\"command\":\"reload\"}\n");
     else if(id==GO) {
@@ -89,9 +101,15 @@ void browser_view_init(browser_view_t *v)
 void browser_view_open(browser_view_t *v,lv_obj_t *screen)
 {
     if(v->root || v->client.active) return;
+    /* The legacy LVGL configuration disables the image cache. A PNG would
+     * otherwise be decoded for every invalidated display area. Keep one
+     * 1024x480 ARGB frame (plus overhead) while Browser owns the screen. */
+    v->owns_image_cache=!lv_image_cache_is_enabled();
+    if(v->owns_image_cache) lv_image_cache_resize(4u*1024u*1024u,true);
     v->close_requested=false; v->rendered=0;
     v->opened_at=lv_tick_get();
     v->root=ui_panel(screen,0,0,1024,600,UI_PAPER);
+    lv_display_add_event_cb(lv_obj_get_display(v->root),frame_presented,LV_EVENT_REFR_READY,v);
     lv_obj_set_user_data(v->root,v);
     ui_button(v->root,"Back",8,8,88,48,false,action,BACK);
     ui_button(v->root,"Pagina <",104,8,126,48,false,action,PREVIOUS);
@@ -99,7 +117,8 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     ui_button(v->root,"Tastiera",362,8,120,48,false,action,KEYBOARD);
     ui_button(v->root,"Su",490,8,64,48,false,action,UP);
     ui_button(v->root,"Giu",562,8,64,48,false,action,DOWN);
-    v->status=ui_text(v->root,"Attendo arresto audio...",640,12,376,&radio_font_18,UI_MUTED);
+    v->output_button=ui_button(v->root,"Audio: speaker",634,8,174,48,false,action,OUTPUT);
+    v->status=ui_text(v->root,"Attendo arresto audio...",816,12,200,&radio_font_18,UI_MUTED);
     lv_obj_set_height(v->status,44); lv_label_set_long_mode(v->status,LV_LABEL_LONG_DOT);
     v->address=lv_textarea_create(v->root);
     lv_obj_set_pos(v->address,8,64); lv_obj_set_size(v->address,896,48);
@@ -162,11 +181,12 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
         const char *shown_url=!strcmp(v->client.url,"about:blank")?"":v->client.url;
         if(!v->address_editing && v->client.url[0] && strcmp(lv_textarea_get_text(v->address),shown_url))
             lv_textarea_set_text(v->address,shown_url);
-        if(v->client.frame) {
+        if(v->client.frame && v->frame.data!=v->client.frame) {
             v->frame=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RAW,
                 .w=1024,.h=v->client.frame_height},.data_size=(uint32_t)v->client.frame_size,.data=v->client.frame};
             lv_obj_set_height(v->image,(int32_t)v->client.frame_height);
             lv_image_set_src(v->image,&v->frame); lv_obj_invalidate(v->image);
+            v->frame_ack_pending=true;
         }
         v->rendered=v->client.revision;
     }
@@ -176,6 +196,10 @@ bool browser_view_cleanup(browser_view_t *v)
 {
     if(v->client.active) return false;
     if(v->frame.data) lv_image_cache_drop(&v->frame);
-    if(v->root) lv_obj_delete(v->root);
+    if(v->root) {
+        lv_display_remove_event_cb_with_user_data(lv_obj_get_display(v->root),frame_presented,v);
+        lv_obj_delete(v->root);
+    }
+    if(v->owns_image_cache) lv_image_cache_resize(0,true);
     browser_client_destroy(&v->client); browser_view_init(v); return true;
 }

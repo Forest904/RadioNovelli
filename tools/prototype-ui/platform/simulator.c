@@ -773,17 +773,20 @@ static int microphone_test(simulator_t *s,const char *directory)
 static int browser_test(simulator_t *s,const char *directory)
 {
     if(!getenv("RADIO_BROWSER_EXECUTABLE")) return 2;
+    s->view.browser_audio_enabled=getenv("RADIO_BROWSER_TEST_AUDIO_LEASE")!=NULL;
     for(unsigned cycle=0;cycle<2;cycle++) {
         s->view.browser_resources_safe=false;
         s->view.page=PAGE_SETTINGS; s->view.settings_focus=9; s->view.dirty=true; pump(s,100);
         click(s,350,400);
         if(s->view.page!=PAGE_BROWSER) return 2;
+        if(!lv_image_cache_is_enabled()) return 2;
         pump(s,150);
         if(s->view.browser.client.active) return 2;
         s->view.browser_resources_safe=true;
         uint32_t started=SDL_GetTicks();
         while(!s->view.browser.client.frame && SDL_GetTicks()-started<20000) pump(s,25);
         if(!s->view.browser.client.frame || s->view.browser.client.failed) return 2;
+        if(s->view.browser_audio_enabled && (!s->player.owned || s->player.source!=RADIO_BROWSER)) return 2;
         if(strcmp(lv_textarea_get_text(s->view.browser.address),"")) return 2;
         const char *fixture=getenv("RADIO_BROWSER_TEST_URL");
         if(fixture) {
@@ -797,18 +800,25 @@ static int browser_test(simulator_t *s,const char *directory)
         started=SDL_GetTicks();
         while(s->view.browser.client.frame_height!=216 && SDL_GetTicks()-started<8000) pump(s,25);
         if(s->view.browser.client.frame_height!=216) return 2;
-        click(s,140,373); pump(s,700);
+        /* Allow compositor and display consumption after input, including
+         * slower hosts. The producer now targets 200 ms with backpressure. */
+        click(s,140,373); pump(s,2500);
         if(!capture(s,directory,cycle?"browser-password":"browser-keyboard")) return 2;
         if(cycle) {
             kill(s->view.browser.client.pid,SIGKILL);
             started=SDL_GetTicks();
             while(s->view.browser.client.active && SDL_GetTicks()-started<8000) pump(s,25);
-            if(s->view.browser.client.active || !s->view.browser.client.failed) return 2;
+            if(s->view.browser.client.active) return 2;
+            if(s->view.browser_audio_enabled) {
+                while(s->view.page!=PAGE_SETTINGS && SDL_GetTicks()-started<8000) pump(s,25);
+                if(s->view.page!=PAGE_SETTINGS || s->player.owned) return 2;
+            } else if(!s->view.browser.client.failed) return 2;
         }
-        click(s,48,32);
+        if(s->view.page==PAGE_BROWSER) click(s,48,32);
         started=SDL_GetTicks();
         while(s->view.page!=PAGE_SETTINGS && SDL_GetTicks()-started<8000) pump(s,25);
         if(s->view.page!=PAGE_SETTINGS || s->view.browser.client.active || s->player.owned) return 2;
+        if(lv_image_cache_is_enabled()) return 2;
     }
     puts("BROWSER_UI_PASS host_only=1 open=2 keyboard=1 back=2 worker_crash=1 audio_stopped=1 resource_gate=1");
     return 0;

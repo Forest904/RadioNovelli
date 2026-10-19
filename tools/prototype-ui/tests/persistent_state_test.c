@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 int main(void)
@@ -19,7 +20,22 @@ int main(void)
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&defaults,&loaded,sizeof(defaults)));
     radio_preferences_t changed=defaults; changed.volume=57; changed.timezone=1;
+    changed.music_tab=4; /* microSD is a valid music tab */
     assert(radio_preferences_save(directory,&changed));
+    memset(&loaded,0,sizeof(loaded));
+    assert(radio_preferences_load(directory,&loaded));
+    assert(!memcmp(&changed,&loaded,sizeof(changed)));
+    pid_t child=fork(); assert(child>=0);
+    if(!child) {
+        radio_preferences_t fresh;
+        _exit(radio_preferences_load(directory,&fresh) &&
+              !memcmp(&changed,&fresh,sizeof(changed))?0:1);
+    }
+    int status; assert(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+    radio_preferences_t invalid=changed; invalid.music_tab=5;
+    assert(!radio_preferences_save(directory,&invalid));
+    assert(radio_preferences_load(directory,&loaded));
+    assert(!memcmp(&changed,&loaded,sizeof(changed)));
     char path[256]; snprintf(path,sizeof(path),"%s/preferences.v1",directory);
     int fd=open(path,O_WRONLY|O_NOFOLLOW); assert(fd>=0);
     assert(write(fd,"X",1)==1); assert(!close(fd));
