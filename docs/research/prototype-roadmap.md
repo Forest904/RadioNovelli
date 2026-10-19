@@ -24,7 +24,7 @@ persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
 (alternativa 1 GiB insufficiente al budget prudente), store host con runtime
 condivisi per SHA-256, tre release protette e staging della quarta. Prima della
 migrazione servono audit completo, backup esterno verificato e build compatibili
-con la nuova geometria: v15/repair5 attuali non lo sono. Nessuna partizione
+con la nuova geometria: v15/repair5 e YouTube6/scroll7 attuali non lo sono. Nessuna partizione
 modificata e gestore non ancora integrato nel boot ARM.
 [Layout, verifiche e sequenza operativa](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
 
@@ -33,8 +33,9 @@ dal POR, rinviato dall'utente dopo l'arresto sicuro del collaudo integrato.
 `p4-dfda89df0e10fa3c` (`v1-browser-r8-integrated-final`) e stato installato
 su p10 e avviato temporaneamente, ma non e qualificato: Browser/YouTube,
 DAB, CD e salvataggio preferenze microSD hanno fallito sulla nuova radio.
-La candidata [repair5](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline)
-integra fix preferenze, ownership DAB/scanner, eject e diagnostica Browser/CD.
+La candidata corrente [YouTube6/scroll7](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline)
+conserva i fix repair5 per preferenze, ownership DAB/scanner ed eject; aggiunge
+recupero timeout Browser, frame adattivi, diagnostica media e barra laterale touch.
 Prima di nuove scritture: rollback v15 e capacita reale p10; ultimo libero
 36445 KiB, nessuna cancellazione automatica. Cause Browser/DAB/TOC ancora da discriminare live.
 Dettagli ed evidenze nel [documento UI](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
@@ -45,7 +46,7 @@ il rollback preservato. [Hash, gate e limiti](ram-test-6.18/prototype_ui.md#bund
 
 | Area | Risultato necessario | Prossimo controllo discriminante |
 | --- | --- | --- |
-| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | Repair5 verificata offline; prima rollback v15 e spazio p10, poi sonde pipe/local/light per separare renderer, screencast, UI e rete. YouTube/audio e prestazioni ARM ancora aperti. [Piano](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline) |
+| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | YouTube6/scroll7 successore offline con barra laterale: recupero timeout, frame adattivi, diagnostica codec/media e confronto 768/1024 MiB; nessuna qualifica YouTube ARM. Prima rollback v15 e spazio p10, poi pipe/local e clip controllata. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
 | Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF nel boot integrato; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | microSD U18-U20 | Sulla nuova radio: exFAT RO, 54 file e WAV udibile; salvataggio preferenze fallisce dopo la selezione SD | In nuovo bundle validare `music_tab=4`, poi persistenza dopo POR senza remount ripetuti |
 | Camera | V15 installata e avviata da POR; un bind, anteprima, record 27/28 scena e 29 barre salvati/verificati, nuova foto vista; 29 record validi alla scansione dopo POR | Riaprire visivamente un nuovo record dopo POR; audit CSI finale ancora non disponibile |
@@ -71,7 +72,7 @@ estendere implicitamente le scritture oltre p10.
 
 Feature richiesta: accesso SSH e aggiornamento dell'app via rete. Solo
 pianificata, non implementata ne qualificata; non modifica il bundle v1
-`p4-dfda89df0e10fa3c` gia collaudato con difetti; repair5 e la nuova candidata offline.
+`p4-dfda89df0e10fa3c` gia collaudato con difetti; YouTube6/scroll7 e il successore offline di repair5.
 
 - Prima fase: server SSH ARM sulla LAN, accesso con chiavi, identita host
   persistente e IP visibile nella UI. Trasferimento separato dall'installazione;

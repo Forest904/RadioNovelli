@@ -13,8 +13,10 @@ Clean engineering baseline for rebuilding the Radio4G software stack on Linux wh
 Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/ram-test-6.18/audio-fm-validated.md`](docs/research/ram-test-6.18/audio-fm-validated.md).
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
-The Chromium r8 bundle is built and verified offline; the installed
-baseline remains v15. See [browser scope and qualification gates](docs/research/ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline).
+The current offline browser candidate is YouTube6/scroll7 (`p4-e97ae35e89e71a16`),
+with timeout recovery, adaptive frames and a touch scrollbar. V15 remains the
+saved boot selection; the earlier installed trial is not qualified. See
+[bundle, evidence and live qualification gates](docs/research/ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
 Hardware baseline builders are indexed in [`tools/ram-test-6.18/README.md`](tools/ram-test-6.18/README.md);
 `tools/serial/` contains the serial recorder and transfer utilities.
 

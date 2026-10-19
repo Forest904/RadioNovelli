@@ -47,6 +47,10 @@ riapertura CD per Eject e diagnostica Browser/CD. Nessuna nuova qualifica
 hardware. Il precedente bundle resta installato; v15 resta il boot salvato.
 Rollback/POR e capacita p10 sono i primi gate; [piano revisionabile](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline).
 
+**YouTube6/scroll7, solo offline:** successore di repair5 con runtime/kernel invariati,
+frame adattivi, recupero timeout e barra laterale al posto di Su/Giu. Test PC e bundle riprodotto; YouTube 144/240p
+resta da collaudare sulla radio. [Hash e gate](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+
 ## Sistema, display e controlli
 
 **Storage/release, 19 ottobre, solo offline:** proposta p10 2 GiB e gestore
@@ -92,7 +96,7 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con bundle finale: `Errore DAB` | Nessun ascolto DAB qualificato sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Speaker: MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS; volume/mute/Stop, errori URL/TLS e perdita rete | HE-AAC con campioni finiti; singolo HLS intermittente; in taglio rete cleanup Wi-Fi non confermato, audio sicuro |
-| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | Repair5 verificata offline; prima rollback v15 e spazio p10, poi sonde pipe/local/light per separare renderer, screencast, UI e rete. YouTube/audio e prestazioni ARM ancora aperti. [Piano](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline) |
+| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | YouTube6 successore offline: recupero timeout, frame adattivi, diagnostica codec/media e confronto 768/1024 MiB; nessuna qualifica YouTube ARM. Prima rollback v15 e spazio p10, poi pipe/local e clip controllata. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
 | CD U16/U17 | Percorso precedente collaudato; sulla nuova radio con CD audio inserito: nessun TOC ed eject fallito | `CD_STATE state=7`, `CD_EJECT ok=0 errno=0`; prova discriminante dal prossimo boot |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 

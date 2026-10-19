@@ -1,0 +1,66 @@
+YouTube UX / youtube6-scroll7: OFFLINE CANDIDATE, NOT LIVE QUALIFIED.
+Use persistent-gates.txt first: v15 rollback/POR, identity, actual p10 capacity,
+hashes and approved staging. No resize, deletion, saveenv or p4 writes implied.
+The installed runtime and original kernel/DTB remain unchanged from repair5.
+
+1. Discriminate renderer/transport first, UI and audio stopped:
+   radio4g-browser-probe pipe
+   radio4g-browser-probe local
+   Inspect each result/cleanup before proceeding. A static page is not an FPS test.
+
+2. Same integrated UI workload, one profile per fresh Browser session:
+   radio4g-app stop
+   RADIO_BROWSER_DIAGNOSTICS=1 RADIO_BROWSER_FRAME_PROFILE=baseline RADIO_BROWSER_MEMORY_MIB=768 radio4g-app start
+   After recording and safe stop, repeat with FRAME_PROFILE=adaptive, MEMORY_MIB=768.
+   Only if memory measurements justify it and host headroom is adequate, repeat
+   adaptive with MEMORY_MIB=1024. The override is diagnostic-only; normal is 768.
+   Keep the same video, quality, route, network, session length and actions.
+   Do not compare a cold first page with a warm cached page as a memory benefit.
+   Stop the experiment if host MemAvailable stays below 256 MiB, pressure grows,
+   audio breaks, Back stops responding, or any OOM/kernel fault occurs.
+   This threshold is a conservative test stop, not a proven safe memory budget.
+   Restore normal launch after each experiment: radio4g-app stop; radio4g-app start.
+
+3. First play a controlled local HTTP clip over the test LAN, then YouTube.
+   Host fixture creation (ffmpeg required; synthetic content, no credentials):
+   ffmpeg -f lavfi -i testsrc2=size=426x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 60 -c:v libvpx-vp9 -b:v 250k -c:a libopus -b:a 48k clip.webm
+   Serve clip + a page with <video controls src="clip.webm"></video> on an
+   explicitly chosen test-host interface. Navigate from UI and press Play.
+   Repeat at 256x144. Capability claims from BROWSER_CODECS are not decode proof.
+
+4. YouTube public videos without login: consent via touch, search, open video,
+   explicit Play, select 144p then 240p in the actual player, pause/resume, seek,
+   next video and Back. No undocumented quality API or spoofed user agent.
+   Page loaded alone is NOT a pass. Record selected decoder/codec when reported,
+   decoded/dropped frames, currentTime, ready/network/error, buffer seconds,
+   actual visible motion and audio. TLS/DNS/other failures are distinct.
+
+5. At least three different videos, 30 minutes continuous playback, ten
+   open/Back cycles, keyboard open/close, speaker and BT, mute/volume, network
+   loss/recovery and BT loss without speaker fallback. Compare normal/diagnostic
+   mode because logging itself costs CPU and serial bandwidth. No auto-play on
+   restart or automatic retry of touch/navigation after a timed-out reply.
+   Observe memory.current/peak/events/pressure/stat, host MemAvailable, CPU,
+   BROWSER_FRAME and BROWSER_PRESENT. Memory must settle after warmup; an
+   unexplained rising trend, OOM, persistent stalls or audio gaps fails the gate.
+   BROWSER_FRAME decode_ms is base64/JPEG-header work, NOT LVGL JPEG decode;
+   send_ms is pipe write cost; PRESENT includes UI decode/refresh and scheduling.
+   Count presented frames per elapsed second, separately from decoded video FPS.
+   Target approximately 20 presented FPS with responsive controls and AV sync;
+   a 5-FPS picture is not a fluid-video qualification even with zero decode drops.
+
+6. Back remains an LVGL control, independent of page JS. Host tests require
+   close during blocked renderer <2 s; measure the radio separately. Verify no
+   browser descendants/profile/audio owner remain and return to Home silently.
+   Repeat FM/audio regressions, safe shutdown, tainted=0 and v15 rollback gate.
+
+Architecture decision: if decode/audio works but JPEG -> LVGL cannot sustain
+the UX target, do not raise RAM or call YouTube qualified. Prepare a separate
+direct graphics prototype with explicit framebuffer/input ownership, compositor
+and recovery contract. Do not enable GPU/VPU or replace LVGL on this candidate:
+those paths have no live qualification on this unit. This bundle measures the
+decision boundary; it does not implement direct Chromium display.
+
+Scrollbar gate: drag right-hand native thumb, tap track, release outside strip,
+repeat after navigation and with keyboard open/closed. Verify YouTube growing
+results and player controls; custom/shadow scroll containers remain unqualified.

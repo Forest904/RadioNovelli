@@ -4,6 +4,7 @@ Only synthetic local pixels; no radio, credentials or external requests.
 """
 from bridge import jpeg_dimensions
 import argparse
+import os
 import http.server
 import json
 from pathlib import Path
@@ -79,7 +80,7 @@ try:
                 times.append(frame())
                 command({'command': 'frame_ready'})
             intervals = [b-a for a,b in zip(times[3:], times[4:])]
-            assert min(intervals) >= .18, intervals
+            assert min(intervals) >= (.18 if os.environ.get('RADIO_BROWSER_FRAME_PROFILE') == 'baseline' else .04), intervals
             assert sum(intervals)/len(intervals) < .4, intervals
             frame()
             # Withholding ACK simulates a slow UI. It must not receive pixels

@@ -795,6 +795,11 @@ static int browser_test(simulator_t *s,const char *directory)
             click(s,960,88); pump(s,1500);
         }
         if(!capture(s,directory,cycle?"browser-reopen":"browser-open")) return 2;
+        if(getenv("RADIO_BROWSER_TEST_SCROLLBAR")) {
+            drag(s,1000,140,430); pump(s,400);
+            if(s->view.browser.scrollbar_dragging || !s->view.browser.scrollbar_gesture) return 2;
+            if(!capture(s,directory,cycle?"browser-scroll-reopen":"browser-scroll")) return 2;
+        }
         if(fixture) click(s,220,cycle?386:315);
         click(s,410,32);
         started=SDL_GetTicks();

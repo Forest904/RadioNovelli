@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,UP,DOWN,OUTPUT };
+enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,OUTPUT };
 
 static void frame_presented(lv_event_t *e)
 {
@@ -44,8 +44,6 @@ static void action(lv_event_t *e)
         v->address_editing=false;
         v->keyboard_page=true;
         lv_keyboard_set_textarea(v->keyboard,NULL); keyboard(v,true);
-    } else if(id==UP || id==DOWN) {
-        browser_client_send(&v->client,id==UP?"{\"command\":\"scroll\",\"delta\":-240}\n":"{\"command\":\"scroll\",\"delta\":240}\n");
     }
 }
 
@@ -87,10 +85,40 @@ static void page_touch(lv_event_t *e)
     lv_indev_t *indev=lv_indev_active();
     if(!indev) return;
     lv_point_t point; lv_indev_get_point(indev,&point);
+    if(point.x>=976 || v->scrollbar_gesture) return; /* Never click through a drag. */
     if(point.y<120 || point.y>=600) return;
     char command[100];
     snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",(int)point.x,(int)point.y-120);
     browser_client_send(&v->client,command);
+}
+
+static void scrollbar_pointer(lv_event_t *e)
+{
+    browser_view_t *v=lv_event_get_user_data(e);
+    lv_indev_t *indev=lv_indev_active();
+    if(!indev) return;
+    lv_point_t point; lv_indev_get_point(indev,&point);
+    lv_event_code_t code=lv_event_get_code(e);
+    int height=(int)lv_obj_get_height(v->image);
+    int y=(int)point.y-120;
+    if(y<0) y=0;
+    if(y>=height) y=height-1;
+    const char *phase=NULL;
+    if(code==LV_EVENT_PRESSED) {
+        v->scrollbar_gesture=false;
+        if(point.x<976 || point.y<120 || point.y>=120+height) return;
+        v->scrollbar_dragging=true; v->scrollbar_gesture=true; phase="down";
+    } else if(!v->scrollbar_dragging) return;
+    else if(code==LV_EVENT_RELEASED || code==LV_EVENT_PRESS_LOST) {
+        v->scrollbar_dragging=false; phase="up";
+    } else if(code==LV_EVENT_PRESSING) {
+        if(y==v->scrollbar_y || lv_tick_get()-v->scrollbar_sent_at<80) return;
+        phase="move";
+    } else return;
+    char command[128];
+    snprintf(command,sizeof(command),"{\"command\":\"scrollbar\",\"phase\":\"%s\",\"y\":%d}\n",phase,y);
+    browser_client_send(&v->client,command);
+    v->scrollbar_y=y; v->scrollbar_sent_at=lv_tick_get();
 }
 
 void browser_view_init(browser_view_t *v)
@@ -115,10 +143,8 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     ui_button(v->root,"Pagina <",104,8,126,48,false,action,PREVIOUS);
     ui_button(v->root,"Ricarica",238,8,116,48,false,action,RELOAD);
     ui_button(v->root,"Tastiera",362,8,120,48,false,action,KEYBOARD);
-    ui_button(v->root,"Su",490,8,64,48,false,action,UP);
-    ui_button(v->root,"Giu",562,8,64,48,false,action,DOWN);
-    v->output_button=ui_button(v->root,"Audio: speaker",634,8,174,48,false,action,OUTPUT);
-    v->status=ui_text(v->root,"Attendo arresto audio...",816,12,200,&radio_font_18,UI_MUTED);
+    v->output_button=ui_button(v->root,"Audio: speaker",490,8,174,48,false,action,OUTPUT);
+    v->status=ui_text(v->root,"Attendo arresto audio...",680,12,336,&radio_font_18,UI_MUTED);
     lv_obj_set_height(v->status,44); lv_label_set_long_mode(v->status,LV_LABEL_LONG_DOT);
     v->address=lv_textarea_create(v->root);
     lv_obj_set_pos(v->address,8,64); lv_obj_set_size(v->address,896,48);
@@ -131,6 +157,10 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     lv_obj_set_pos(v->image,0,120); lv_obj_set_size(v->image,1024,480);
     lv_obj_add_flag(v->image,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(v->image,page_touch,LV_EVENT_CLICKED,v);
+    lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESSED,v);
+    lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESSING,v);
+    lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_RELEASED,v);
+    lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESS_LOST,v);
     v->keyboard=lv_keyboard_create(v->root);
     lv_obj_set_align(v->keyboard,LV_ALIGN_TOP_LEFT);
     lv_obj_set_pos(v->keyboard,0,336); lv_obj_set_size(v->keyboard,1024,264);

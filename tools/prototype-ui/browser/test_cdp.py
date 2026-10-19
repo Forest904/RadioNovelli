@@ -20,6 +20,12 @@ while True:
   end=buffer.index(0); m=json.loads(buffer[:end]); del buffer[:end+1]
   if m['method']=='crash': os._exit(19)
   if m['method']=='hang': time.sleep(10)
+  if m['method']=='network_flood':
+   for i in range(300):
+    os.write(4,json.dumps({'method':'Network.requestWillBeSent',
+      'params':{'url':'https://secret.invalid/token'}}).encode()+b'\\0')
+   os.write(4,json.dumps({'method':'Media.playerPropertiesChanged','params':{'properties':[
+    {'name':'kVideoDecoderName','value':'VpxVideoDecoder secret-token'}]}}).encode()+b'\\0')
   if m['method']=='frames':
    for i in range(3):
     os.write(4,json.dumps({'method':'Page.screencastFrame','sessionId':'test',
@@ -83,6 +89,16 @@ class PipeTest(unittest.TestCase):
         for arg in ['--no-sandbox', '--ignore-certificate-errors', '--remote-debugging-port=9222']:
             with self.assertRaises(ProtocolError):
                 Chromium(self.exe, self.temp.name, [arg])
+
+    def test_media_network_flood_is_bounded_and_private(self):
+        output = io.StringIO()
+        with patch.dict(os.environ, {'RADIO_BROWSER_TEST_DIAGNOSTICS': '1'}), contextlib.redirect_stderr(output):
+            with Chromium(self.exe, self.temp.name) as browser:
+                browser.call('network_flood')
+                self.assertTrue(browser.events.empty())
+                self.assertIsNone(browser.failure)
+        self.assertIn('BROWSER_DECODER VpxVideoDecoder', output.getvalue())
+        self.assertNotIn('secret', output.getvalue())
 
     def test_diagnostics_do_not_log_payloads(self):
         output = io.StringIO()

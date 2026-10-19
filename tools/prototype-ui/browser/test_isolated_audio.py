@@ -16,12 +16,13 @@ import tempfile
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--launcher',required=True)
+parser.add_argument('--codec', choices=('vp8','vp9'), default='vp8')
 args=parser.parse_args()
 media=tempfile.TemporaryDirectory()
 clip=Path(media.name)/'clip.webm'
 subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=15',
     '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','8',
-    '-c:v','libvpx','-b:v','180k','-c:a','libopus','-b:a','48k',str(clip)],check=True)
+    '-c:v','libvpx-vp9' if args.codec=='vp9' else 'libvpx','-b:v','180k','-c:a','libopus','-b:a','48k',str(clip)],check=True)
 root=Path('/run/radio4g-browser-pcm')
 root.mkdir(mode=0o700)  # Fail if any previous owner exists; never remove its data.
 fifo=root/'pcm'
@@ -84,7 +85,7 @@ try:
     assert total>192000 and nonzero>1000,(total,nonzero)
     assert len(frames)>=5,len(frames)
     worker.stdin.close(); assert worker.wait(timeout=10)==0
-    print('PASS isolated UID490 Chromium VP8/Opus video+PCM: bytes=%d nonzero=%d distinct_frames=%d clean_exit=1'% (total,nonzero,len(frames)))
+    print('PASS isolated UID490 Chromium video/Opus video+PCM: bytes=%d nonzero=%d distinct_frames=%d clean_exit=1'% (total,nonzero,len(frames)))
 finally:
     if worker and worker.poll() is None: worker.kill(); worker.wait()
     if worker: worker.stdout.close()

@@ -8,6 +8,9 @@ typedef struct {
     lv_image_dsc_t frame;
     unsigned rendered, output;
     uint32_t opened_at;
+    uint32_t scrollbar_sent_at;
+    int32_t scrollbar_y;
+    bool scrollbar_dragging, scrollbar_gesture;
     bool close_requested, keyboard_page, address_editing, owns_image_cache, frame_ack_pending;
 } browser_view_t;
 void browser_view_init(browser_view_t *view);

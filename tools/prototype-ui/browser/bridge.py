@@ -19,10 +19,52 @@ import sys
 import tempfile
 import threading
 import time
-from cdp import Chromium, ProtocolError
+from cdp import Chromium, ProtocolError, ReplyTimeout
 from url import navigation
 
 MAX_FRAME = 4 * 1024 * 1024
+
+# Native scrollbars reflect document height/position without periodic JS probes.
+# Isolated world prevents page scripts from replacing our DOM helpers.
+SCROLLBAR_SCRIPT = '''(() => {
+const install=()=>{if(document.getElementById('radio4g-scrollbar-style'))return;
+const s=document.createElement('style');s.id='radio4g-scrollbar-style';
+s.textContent=`html{scrollbar-gutter:stable!important;overflow-y:scroll!important}
+*{scrollbar-width:auto!important;scrollbar-color:auto!important}
+*::-webkit-scrollbar{width:48px!important}
+*::-webkit-scrollbar-track{background:#faf6ef!important}
+*::-webkit-scrollbar-thumb{background:#805334!important;border:10px solid #faf6ef!important;border-radius:24px!important;min-height:48px!important}
+*::-webkit-scrollbar-button{display:none!important}`;
+(document.head||document.documentElement).appendChild(s);};
+if(document.documentElement)install();
+document.addEventListener('DOMContentLoaded',install,{once:true});})();'''
+
+
+class FramePacer:
+    """Bound production by measured consumer latency, never queue old frames."""
+    def __init__(self, baseline=False):
+        self.baseline = baseline
+        self.interval = .2 if baseline else .05
+
+    def consumed(self, seconds):
+        if not self.baseline:
+            target = max(.05, min(.5, seconds * 1.25))
+            # Back off promptly; recover gradually to avoid oscillation.
+            self.interval = target if target > self.interval else .8*self.interval + .2*target
+
+
+def codec_metrics(browser, session):
+    # Capability claims are not playback evidence. No page strings are logged.
+    expression = '''(() => {const types={vp8:'video/webm; codecs="vp8"',
+    vp9:'video/webm; codecs="vp09.00.10.08"',av1:'video/mp4; codecs="av01.0.00M.08"',
+    h264:'video/mp4; codecs="avc1.42E01E"',opus:'audio/webm; codecs="opus"',
+    aac:'audio/mp4; codecs="mp4a.40.2"'};const r={};
+    for(const [k,v] of Object.entries(types))r[k]=+MediaSource.isTypeSupported(v);return r;})()'''
+    result = browser.call('Runtime.evaluate', {'expression': expression, 'returnByValue': True},
+                          session=session, timeout=2).get('result', {}).get('value', {})
+    values = {k: result[k] for k in ('vp8', 'vp9', 'av1', 'h264', 'opus', 'aac')
+              if isinstance(result, dict) and type(result.get(k)) is int and result[k] in (0, 1)}
+    print('BROWSER_CODECS ' + json.dumps(values, sort_keys=True), file=sys.stderr, flush=True)
 
 
 def jpeg_dimensions(data):
@@ -74,10 +116,16 @@ WELCOME = '''<!doctype html><html lang="it"><meta charset="utf-8">
 <title>Browser Radio4G</title><style>
 body{margin:48px;font:24px sans-serif;background:#f7faf8;color:#25322b}
 h1{font-size:36px}p{max-width:850px;line-height:1.5}
+html{overflow-y:scroll;scrollbar-gutter:stable}
+::-webkit-scrollbar{width:48px}
+::-webkit-scrollbar-track{background:#faf6ef}
+::-webkit-scrollbar-thumb{background:#805334;border:10px solid #faf6ef;border-radius:24px;min-height:48px}
+a{display:inline-block;padding:14px 24px;background:#805334;color:white;border-radius:10px}
 </style><h1>Internet sulla radio</h1>
+<a href="https://www.youtube.com/">Apri YouTube</a>
 <p>Scrivi un indirizzo o una ricerca nella barra in alto e premi Vai.</p>
 <p>Per scrivere in una pagina, tocca il campo e poi Tastiera.
-Usa Su e Giu per scorrere.</p>
+Trascina la barra a destra per scorrere.</p>
 <p>Back chiude il browser e torna alle Impostazioni.
 I dati di navigazione vengono cancellati alla chiusura.</p></html>'''
 
@@ -88,6 +136,8 @@ def main():
     parser.add_argument('--runtime', required=True, type=Path)
     args = parser.parse_args()
     commands = queue.Queue(maxsize=32)
+    pending_scrollbar = [None]
+    scrollbar_lock = threading.Lock()
     stop = threading.Event()
     graceful_stop = threading.Event()
     os.set_blocking(1, False)
@@ -130,6 +180,12 @@ def main():
                     if command.get('command') == 'close':
                         graceful_stop.set()
                         return
+                    if command.get('command') == 'scrollbar':
+                        with scrollbar_lock:
+                            if command.get('phase') == 'move':
+                                pending_scrollbar[0] = command
+                                continue
+                            pending_scrollbar[0] = None
                     commands.put_nowait(command)
                 if len(pending) > 16384:
                     break
@@ -137,21 +193,27 @@ def main():
             pass
         finally:
             stop.set()
+            if browser:
+                browser.cancel.set()
 
     args.runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     session_dir = Path(tempfile.mkdtemp(prefix='session-', dir=args.runtime))
+    browser = None
     command_reader = threading.Thread(target=read_commands)
     command_reader.start()
-    browser = None
     try:
         send(b'S', 'Avvio browser...')
         browser = Chromium(args.executable, session_dir)
+        if stop.is_set():
+            browser.cancel.set()
         # First ARM launch can take ~15 s before DevTools answers on the radio.
         target = browser.call('Target.createTarget', {'url': 'about:blank'}, timeout=30)['targetId']
         session = browser.call('Target.attachToTarget', {'targetId': target, 'flatten': True})['sessionId']
 
+        interactive = False
+
         def call(method, params=None):
-            return browser.call(method, params, session=session, timeout=30)
+            return browser.call(method, params, session=session, timeout=2 if interactive else 30)
 
         browser.call('Browser.setDownloadBehavior', {'behavior': 'deny'})
         for permission in ('geolocation', 'notifications', 'microphone', 'camera',
@@ -160,13 +222,27 @@ def main():
         browser.call('Target.setDiscoverTargets', {'discover': True})
         call('Page.enable')
         call('Inspector.enable')
+        call('Page.addScriptToEvaluateOnNewDocument', {'source': SCROLLBAR_SCRIPT,
+             'worldName': 'radio4g-scrollbar'})
         main_frame = call('Page.getFrameTree')['frameTree']['frame']['id']
         call('Page.setInterceptFileChooserDialog', {'enabled': True})
         call('Emulation.setDeviceMetricsOverride', {'width': 1024, 'height': 480,
                                                    'deviceScaleFactor': 1, 'mobile': False})
         call('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 1})
         call('Page.setDocumentContent', {'frameId': main_frame, 'html': WELCOME})
+        call('Runtime.evaluate', {'expression': SCROLLBAR_SCRIPT})
         send(b'S', 'Inserisci un indirizzo o una ricerca')
+        interactive = True
+        baseline = os.environ.get('RADIO_BROWSER_FRAME_PROFILE') == 'baseline'
+        pacer = FramePacer(baseline)
+        quality = 75 if baseline else 65
+        if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
+            try:
+                call('Media.enable')
+                call('Network.enable', {'maxTotalBufferSize': 0, 'maxResourceBufferSize': 0})
+                codec_metrics(browser, session)
+            except ProtocolError:
+                pass
         next_frame = 0
         viewport_height = 480
         desired_height = 480
@@ -177,8 +253,9 @@ def main():
         next_health = time.monotonic() + 10
         health_failed = False
         slow_notice = False
+        scrollbar_down = False
         if os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe':
-            call('Page.startScreencast', {'format': 'jpeg', 'quality': 75, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1})
+            browser.call('Page.startScreencast', {'format': 'jpeg', 'quality': quality, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1}, session=session, timeout=30)
         while not stop.is_set():
             if browser.failure:
                 raise ProtocolError('Browser terminato')
@@ -203,74 +280,110 @@ def main():
                     const v=document.querySelector('video');if(!v)return {};
                     const q=v.getVideoPlaybackQuality();return {time:v.currentTime,paused:+v.paused,
                     ready:v.readyState,network:v.networkState,error:v.error?v.error.code:0,
-                    width:v.videoWidth,height:v.videoHeight,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames};})()''',
+                    width:v.videoWidth,height:v.videoHeight,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames,
+                    buffer:v.buffered.length?Math.max(0,v.buffered.end(v.buffered.length-1)-v.currentTime):0,
+                    ended:+v.ended,rate:v.playbackRate};})()''',
                         'returnByValue':True},session=session,timeout=2).get('result',{}).get('value',{})
-                    values={k:round(result[k],3) for k in ('time','paused','ready','network','error','width','height','frames','dropped')
+                    values={k:round(result[k],3) for k in ('time','paused','ready','network','error','width','height','frames','dropped','buffer','ended','rate')
                         if isinstance(result,dict) and type(result.get(k)) in (int,float) and math.isfinite(result[k])}
                     print('BROWSER_MEDIA '+json.dumps(values,sort_keys=True),file=sys.stderr,flush=True)
                 except ProtocolError:
                     pass
                 next_health = time.monotonic() + 10
             try:
-                command = commands.get(timeout=.03)
+                command = commands.get(timeout=.01)
             except queue.Empty:
-                command = {}
+                with scrollbar_lock:
+                    command = pending_scrollbar[0] or {}
+                    pending_scrollbar[0] = None
             action = command.get('command')
-            if action == 'frame_ready':
-                awaiting_ui = False
-                if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
-                    print('BROWSER_PRESENT elapsed_ms=%d' % ((time.monotonic() - frame_sent_at) * 1000), file=sys.stderr, flush=True)
-            elif action == 'navigate':
-                try:
-                    url = navigation(command.get('text', ''))
-                    page_failed = False
-                    slow_notice = False
-                    loading_since = time.monotonic()
-                    send(b'S', 'Caricamento...')
-                    result = call('Page.navigate', {'url': url})
-                    if result.get('errorText'):
-                        page_failed = True
-                        send(b'S', 'Pagina non raggiungibile: ' + result['errorText'][:100])
-                    else:
+            try:
+                if action == 'frame_ready':
+                    if awaiting_ui:
+                        pacer.consumed(time.monotonic() - frame_sent_at)
+                        next_frame = frame_sent_at + pacer.interval
+                    awaiting_ui = False
+                    if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
+                        print('BROWSER_PRESENT elapsed_ms=%d' % ((time.monotonic() - frame_sent_at) * 1000), file=sys.stderr, flush=True)
+                elif action == 'navigate':
+                    try:
+                        url = navigation(command.get('text', ''))
+                        page_failed = False
+                        slow_notice = False
                         loading_since = time.monotonic()
-                except ValueError as exc:
-                    send(b'S', str(exc))
-            elif action == 'reload':
-                page_failed = False
-                call('Page.reload')
-                loading_since = time.monotonic()
-                send(b'S', 'Caricamento...')
-            elif action == 'previous':
-                history = call('Page.getNavigationHistory')
-                index = history.get('currentIndex', 0)
-                if index > 0:
+                        send(b'S', 'Caricamento...')
+                        result = call('Page.navigate', {'url': url})
+                        if result.get('errorText'):
+                            page_failed = True
+                            send(b'S', 'Pagina non raggiungibile: ' + result['errorText'][:100])
+                        else:
+                            loading_since = time.monotonic()
+                    except ValueError as exc:
+                        send(b'S', str(exc))
+                elif action == 'reload':
                     page_failed = False
+                    call('Page.reload')
                     loading_since = time.monotonic()
                     send(b'S', 'Caricamento...')
-                    call('Page.navigateToHistoryEntry', {'entryId': history['entries'][index - 1]['id']})
-            elif action == 'text':
-                text = command.get('text', '')
-                if isinstance(text, str) and len(text.encode()) <= 2048:
-                    call('Input.insertText', {'text': text})
-            elif action == 'key':
-                key = command.get('key')
-                if key in ('Backspace', 'Enter', 'Tab', 'ArrowLeft', 'ArrowRight'):
-                    code = {'Backspace': 8, 'Enter': 13, 'Tab': 9, 'ArrowLeft': 37, 'ArrowRight': 39}[key]
-                    for event in ('keyDown', 'keyUp'):
-                        call('Input.dispatchKeyEvent', {'type': event, 'key': key,
-                             'windowsVirtualKeyCode': code, 'text': '\r' if key == 'Enter' and event == 'keyDown' else ''})
-            elif action == 'keyboard' and isinstance(command.get('visible'), bool):
-                desired_height = 216 if command['visible'] else 480
-            elif action == 'touch':
-                x, y = command.get('x'), command.get('y')
-                if isinstance(x, int) and isinstance(y, int) and 0 <= x < 1024 and 0 <= y < viewport_height:
-                    call('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
-                    call('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-            elif action == 'scroll':
-                delta = command.get('delta')
-                if isinstance(delta, int) and abs(delta) <= 480:
-                    call('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': 512, 'y': viewport_height // 2,
-                                                     'deltaX': 0, 'deltaY': delta})
+                elif action == 'previous':
+                    history = call('Page.getNavigationHistory')
+                    index = history.get('currentIndex', 0)
+                    if index > 0:
+                        page_failed = False
+                        loading_since = time.monotonic()
+                        send(b'S', 'Caricamento...')
+                        call('Page.navigateToHistoryEntry', {'entryId': history['entries'][index - 1]['id']})
+                elif action == 'text':
+                    text = command.get('text', '')
+                    if isinstance(text, str) and len(text.encode()) <= 2048:
+                        call('Input.insertText', {'text': text})
+                elif action == 'key':
+                    key = command.get('key')
+                    if key in ('Backspace', 'Enter', 'Tab', 'ArrowLeft', 'ArrowRight'):
+                        code = {'Backspace': 8, 'Enter': 13, 'Tab': 9, 'ArrowLeft': 37, 'ArrowRight': 39}[key]
+                        try:
+                            call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': key,
+                                 'windowsVirtualKeyCode': code, 'text': '\r' if key == 'Enter' else ''})
+                        finally:
+                            call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': key,
+                                 'windowsVirtualKeyCode': code})
+                elif action == 'keyboard' and isinstance(command.get('visible'), bool):
+                    desired_height = 216 if command['visible'] else 480
+                elif action == 'touch':
+                    x, y = command.get('x'), command.get('y')
+                    if isinstance(x, int) and isinstance(y, int) and 0 <= x < 1024 and 0 <= y < viewport_height:
+                        try:
+                            call('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+                        finally:
+                            call('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+                elif action == 'scroll':
+                    delta = command.get('delta')
+                    if isinstance(delta, int) and abs(delta) <= 480:
+                        call('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': 512, 'y': viewport_height // 2,
+                                                         'deltaX': 0, 'deltaY': delta})
+                elif action == 'scrollbar':
+                    phase, y = command.get('phase'), command.get('y')
+                    if phase in ('down', 'move', 'up') and type(y) is int and 0 <= y < viewport_height:
+                        if phase == 'down' or scrollbar_down:
+                            scrollbar_down = phase != 'up'
+                            pointer = {
+                                'type': {'down': 'mousePressed', 'move': 'mouseMoved', 'up': 'mouseReleased'}[phase],
+                                'x': 1000, 'y': y, 'button': 'left',
+                                'buttons': 1 if scrollbar_down else 0, 'clickCount': 1}
+                            if phase == 'up':
+                                try:
+                                    call('Input.dispatchMouseEvent', {**pointer, 'type': 'mouseMoved', 'buttons': 1})
+                                finally:
+                                    call('Input.dispatchMouseEvent', pointer)
+                            else:
+                                call('Input.dispatchMouseEvent', pointer)
+            except ReplyTimeout:
+                # Unknown command outcome: never replay clicks/navigation.
+                # Browser heartbeat distinguishes renderer delay from dead IPC.
+                browser.call('Browser.getVersion', timeout=2)
+                send(b'S', 'Pagina occupata. Puoi attendere o usare Back.')
+                health_failed = True
+                next_health = float('inf')
             # Drain events even while idle; never expose page messages in logs.
             while not browser.events.empty():
                 event = browser.events.get_nowait()
@@ -321,13 +434,24 @@ def main():
             # A cross-document navigation can temporarily have no active page.
             # Resize only after its load event, retaining the latest keyboard intent.
             if desired_height != viewport_height and loading_since is None:
-                call('Emulation.setDeviceMetricsOverride', {'width': 1024, 'height': desired_height,
-                     'deviceScaleFactor': 1, 'mobile': False})
-                viewport_height = desired_height
-                if viewport_height == 216:
-                    call('Runtime.evaluate', {'expression':
-                        'document.activeElement?.scrollIntoView({block:"center",behavior:"instant"})'})
-                next_frame = 0
+                try:
+                    # A reply timeout does not undo the written resize. Track
+                    # the intended size so late matching frames can recover.
+                    viewport_height = desired_height
+                    call('Emulation.setDeviceMetricsOverride', {'width': 1024, 'height': desired_height,
+                         'deviceScaleFactor': 1, 'mobile': False})
+                    if viewport_height == 216:
+                        call('Runtime.evaluate', {'expression':
+                            'document.activeElement?.scrollIntoView({block:"center",behavior:"instant"})'})
+                    # A static page can omit a new screencast frame after a
+                    # resize. Restart capture once per viewport transition.
+                    if os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe':
+                        call('Page.stopScreencast')
+                        call('Page.startScreencast', {'format': 'jpeg', 'quality': quality,
+                             'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1})
+                    next_frame = 0
+                except ReplyTimeout:
+                    send(b'S', 'Pagina occupata. Chiudi e riapri la tastiera per riprovare.')
             # Never wait synchronously for a screenshot: input and lifecycle
             # events continue while the compositor produces its next frame.
             # ACK only after the UI has consumed the preceding frame. Thus a
@@ -338,18 +462,28 @@ def main():
                     encoded = event.get('params', {}).get('data', '')
                     if len(encoded) > MAX_FRAME * 4 // 3 + 4:
                         raise ProtocolError('Frame exceeds limit')
+                    decode_start = time.monotonic()
                     frame = base64.b64decode(encoded, validate=True)
                     width, height = jpeg_dimensions(frame)
                     # A frame from the previous viewport may be in flight.
                     if (width, height) == (1024, viewport_height):
+                        transport_start = time.monotonic()
                         send(b'F', frame)
+                        if browser.diagnostics:
+                            print('BROWSER_FRAME bytes=%d decode_ms=%.2f send_ms=%.2f interval_ms=%.2f' %
+                                  (len(frame), (transport_start-decode_start)*1000,
+                                   (time.monotonic()-transport_start)*1000, pacer.interval*1000),
+                                  file=sys.stderr, flush=True)
                         frame_sent_at = time.monotonic()
                         awaiting_ui = True
-                        next_frame = frame_sent_at + .2
+                        next_frame = frame_sent_at + pacer.interval
                     for scope, ident in acknowledgements:
-                        browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
+                        try:
+                            browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
+                        except ReplyTimeout:
+                            pass  # ACK written fully; never duplicate it.
     except (OSError, ValueError, KeyError, ProtocolError) as exc:
-        if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
+        if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and not graceful_stop.is_set():
             print('BROWSER_BRIDGE_FAILURE type=' + type(exc).__name__, file=sys.stderr, flush=True)
         if not stop.is_set():
             try:

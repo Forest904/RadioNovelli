@@ -255,7 +255,8 @@ def main():
         'runtime_policy': {'memory_max_bytes': 805306368, 'swap_max_bytes': 0, 'pids_max': 256,
             'profile_tmpfs_bytes': 268435456, 'shm_tmpfs_bytes': 67108864, 'disk_cache_bytes': 16777216,
             'media_cache_bytes': 8388608, 'downloads': 'denied', 'persistent_history': False, 'audio': 'managed PCM 48kHz S16 stereo; explicit speaker/Bluetooth; legacy stopped',
-            'frame_transport': 'JPEG quality75 native1024 target200ms ACK after LVGL refresh'},
+            'diagnostic_memory_mib': [768, 1024],
+            'frame_transport': 'JPEG quality65 native1024 adaptive50-500ms single outstanding UI frame; diagnostic baseline quality75 200ms'},
         'installed_bytes': installed_bytes,
         'p10_budget': {'partition_bytes': 350 * 1024 * 1024, 'rollback_bytes': rollback_bytes,
             'previous_trial_retained': 'p4-dfda89df0e10fa3c',
@@ -277,6 +278,7 @@ def main():
             'reuse_method': 'hash-checked hard link on p10; existing runtime never modified',
             'required_before_staging_or_browser_test': True,
         }, sort_keys=True, indent=2) + '\n').encode()
+    files['youtube-gates.txt'] = (SOURCE / 'browser/youtube-gates.txt').read_bytes()
     files['ram-gates.txt'] = (
         'OFFLINE CANDIDATE: no live qualification or staging authorization.\n'
         'Capture serial before POR; use recovery-ram.txt and verify every CRC.\n'
@@ -334,14 +336,14 @@ def main():
         + ''.join(f"echo '{h}  /persist{target['previous_boot']}/{n}' | sha256sum -c -\n"
                   for n, h in target['previous_system'].items()) +
         '\nGATE 2: after RAM transfer/extraction, not yet an eMMC write:\n'
-        'cd /tmp/r8-repair5\nsha256sum -c SHA256SUMS\n'
+        'cd /tmp/r8-scroll7\nsha256sum -c SHA256SUMS\n'
         f"echo '{sha(runtime)}  /persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs' | sha256sum -c -\n" +
         'du -sk system app browser\ndf -k /persist\n'
         'Required available KiB must exceed sum(du -sk system app browser)+16384.\n'
         'Report actual free space and margin, exact transfer hashes and this transaction;\n'
         'WAIT FOR EXPLICIT USER APPROVAL of that concrete plan.\n'
         '\nGATE 3: ONLY AFTER APPROVAL, v15 services stopped by guarded staging:\n'
-        'sh /tmp/r8-repair5/stage-p10.sh /tmp/r8-repair5\n'
+        'sh /tmp/r8-scroll7/stage-p10.sh /tmp/r8-scroll7\n'
         'cat /proc/mounts\ncat /proc/sys/kernel/tainted\nsync\nhalt -f\n'
         'Wait for System halted before POR. Staging verifies before/after copy,\n'
         'renames one staging directory, returns p10 RO and leaves boot selection intact.\n'

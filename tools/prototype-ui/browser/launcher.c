@@ -38,7 +38,7 @@ static void diagnostics(pid_t child, int final)
     clock_gettime(CLOCK_MONOTONIC,&now);
     fprintf(stderr,"BROWSER_RESOURCE time_ms=%lld final=%d\n",
             (long long)now.tv_sec*1000+now.tv_nsec/1000000,final);
-    const char *names[]={"memory.current","memory.peak","memory.events",
+    const char *names[]={"memory.current","memory.peak","memory.events","memory.pressure","memory.stat",
                          "pids.current","pids.events","cpu.stat","cgroup.procs"};
     for(unsigned i=0;i<sizeof(names)/sizeof(names[0]);i++) {
         char path[512],buf[2048];
@@ -80,6 +80,13 @@ static void diagnostics(pid_t child, int final)
                 }
             }
         }
+    }
+    FILE *mem=fopen("/proc/meminfo","r");
+    if(mem) {
+        char line[256];
+        while(fgets(line,sizeof(line),mem))
+            if(!strncmp(line,"MemAvailable:",13)) fprintf(stderr,"BROWSER_HOST %s",line);
+        fclose(mem);
     }
     const char *mounts[]={"dev/shm","run"};
     for(unsigned i=0;i<2;i++) {
@@ -143,7 +150,13 @@ static void init_process(void)
         const char *mode=getenv("RADIO_BROWSER_PROBE_MODE");
         bool pipe_probe=mode && !strcmp(mode,"pipe");
 #endif
+        bool baseline_frames=false;
+#ifdef BROWSER_TESTING
+        const char *profile=getenv("RADIO_BROWSER_FRAME_PROFILE");
+        baseline_frames=profile && !strcmp(profile,"baseline");
+#endif
         clearenv();
+        if(baseline_frames) require(setenv("RADIO_BROWSER_FRAME_PROFILE","baseline",1));
         require(setenv("PATH","/usr/bin:/bin",1));
         require(setenv("HOME","/run/browser",1));
         require(setenv("TMPDIR","/run/tmp",1));
@@ -247,7 +260,14 @@ int main(int argc,char **argv)
         require(rmdir(group));
     }
     require(mkdir(group,0700));
-    write_value(ROOT "/run/cgroup/radio4g-browser/memory.max","805306368");
+    const char *memory_limit="805306368";
+#ifdef BROWSER_TESTING
+    const char *budget=getenv("RADIO_BROWSER_MEMORY_MIB");
+    if(budget && strcmp(budget,"768") && strcmp(budget,"1024")) fail();
+    if(budget && !strcmp(budget,"1024")) memory_limit="1073741824";
+    fprintf(stderr,"BROWSER_BUDGET bytes=%s\n",memory_limit);
+#endif
+    write_value(ROOT "/run/cgroup/radio4g-browser/memory.max",memory_limit);
     if(access(ROOT "/run/cgroup/radio4g-browser/memory.swap.max",F_OK)==0)
         write_value(ROOT "/run/cgroup/radio4g-browser/memory.swap.max","0");
     else if(access("/proc/swaps",F_OK)==0) fail(); /* Candidate has CONFIG_SWAP=n. */

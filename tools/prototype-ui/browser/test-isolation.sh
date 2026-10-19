@@ -57,3 +57,5 @@ python3 "$SOURCE/test_bridge.py" --executable unused --launcher "$ROOT/../radio4
 RADIO_BROWSER_TEST_EMPTY_RESOLVER=1 python3 "$SOURCE/test_bridge.py" --executable unused --launcher "$ROOT/../radio4g-browser-launch-host"
 python3 "$SOURCE/test_cleanup.py" --launcher "$ROOT/../radio4g-browser-launch-host"
 python3 "$SOURCE/test_isolated_audio.py" --launcher "$ROOT/../radio4g-browser-launch-host"
+
+python3 "$SOURCE/test_isolated_audio.py" --launcher "$ROOT/../radio4g-browser-launch-host" --codec vp9

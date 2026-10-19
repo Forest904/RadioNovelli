@@ -519,6 +519,118 @@ Confidenza alta sui test dello store e sui calcoli; fattibilita/tempi della
 migrazione dipendono da tabella completa, contenuto attuale p4 e recupero.
 Primo discriminante minimo: audit read-only del disco reale, senza ridimensionare.
 
+### YouTube6 con barra laterale: scroll7 offline
+
+Variante finale **`p4-e97ae35e89e71a16`**, directory
+`firmware/ui-prototype/v1-browser-r8-scroll7/`; YouTube6 precedente conservato.
+Payload 34.864.575 byte, SHA-256
+`e7d323506d2115f378469e90f712361a345899acc3a49df9b2401f916d619459`.
+Initramfs SHA-256
+`baaad729d53cadf6b1831174b1d39f3b16910f281f67cad1934e8bea053f2260`.
+Runtime Chromium esterno, kernel/DTB, default 768 MiB e sicurezza invariati.
+
+Su/Giu eliminati dalla toolbar; scrollbar nativa Chromium larga 48 px nella
+fascia destra, con stile coerente e cursore proporzionale al documento.
+Trascinamento e click sulla pista; rilascio anche fuori fascia, nessun click
+pagina dopo drag. Mosse intermedie accorpate nel bridge per evitare code;
+posizione finale inviata prima del rilascio. Nessun polling JS della pagina.
+Stile installato a ogni documento; pagine con contenitori speciali, iframe o
+shadow DOM possono richiedere adattamenti: YouTube reale resta da verificare.
+Su documento senza overflow la pista resta disponibile senza cursore attivo.
+
+La prova tastiera ha rilevato un frame statico mancante dopo resize 216->480:
+corretto con stop/start screencast una volta per cambio viewport. Test locale
+Chromium: drag su documento crescente, mosse rapide, resize e seconda
+navigazione; simulatore LVGL: due aperture/Back, tastiera, drag, crash e cleanup.
+Schermate controllate visivamente, 57/57 CTest e test Browser host passati;
+due build ARM e confezioni indipendenti confrontate, identita/API e hash
+verificati offline. Evidenze e immagini in `v1-browser-r8-scroll7-work/`.
+Nessuna connessione o scrittura radio; nessuna qualifica live aggiunta.
+
+Restano i gate YouTube6 sottostanti: rollback v15, capacita p10, staging
+revisionato, poi clip locale e YouTube 144/240p. Il collaudo touch della
+scrollbar su risultati crescenti, pagina video e tastiera e un gate aggiunto.
+Confidenza alta sui casi locali; compatibilita e fluidita YouTube sul target
+ancora aperte. Non confondere la nuova UI ARM con la UI byte-identica del
+precedente YouTube6: questa variante richiede il proprio bundle coerente.
+
+### Bundle youtube6 offline
+
+Successore di repair5, **`p4-9b7defec28df7251`**, in
+`firmware/ui-prototype/v1-browser-r8-youtube6/`; riproduzione indipendente
+`v1-browser-r8-youtube6-repro/`, evidenze in `v1-browser-r8-youtube6-work/`.
+Preparato il 19 ottobre senza connessione alla radio, installazione o saveenv.
+Le directory `*-pre-review` sono intermedie conservate, non candidate finali.
+
+Payload **34.858.735 byte**, SHA-256
+`c1dee6a259e4414731cfacf32bf4bd11c895a139543437cf37f35be496d003a7`.
+Initramfs SHA-256
+`dbd3eb1579b28ee1782dcb078d68b8165a20e61861be025134b756560d47fbce`.
+Runtime esterno invariato: 194.609.152 byte, SHA-256
+`7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`.
+Kernel, configurazione, moduli, DTB, UI ARM e percorsi legacy restano quelli
+di repair5. Nel confronto initramfs cambiano solo boot (nuovo riferimento),
+launcher diagnostico, `bridge.py` e `cdp.py`. Conservati i fix DAB/CD/preferenze.
+
+- Default **768 MiB**, swap disabilitata e 256 task. Solo launcher diagnostico:
+  `RADIO_BROWSER_MEMORY_MIB=768|1024`; nessuna assegnazione illimitata o CMA ridotta.
+- Comandi interattivi con attesa risposta limitata; timeout dopo scrittura
+  completa distinto da trasporto rotto. Heartbeat browser e avviso pagina
+  occupata, senza replay automatico di click/navigazione. Rilascio touch/tasto
+  anche dopo timeout; Back/EOF interrompono l'attesa CDP. Errori di trasporto
+  e crash restano terminali e attivano cleanup, non retry senza limite.
+- JPEG qualita 65 a 1024 pixel, intervallo adattivo 50..500 ms dal consumo UI;
+  un solo frame UI pendente, recupero graduale dopo consumer lento.
+  `RADIO_BROWSER_FRAME_PROFILE=baseline` nel launcher diagnostico ripristina
+  JPEG 75/200 ms per confronto. Nessuna promessa di 20 FPS sul target.
+- Home Browser con accesso touch YouTube, senza autoplay. Diagnostica: supporto
+  dichiarato MediaSource, decoder/codec riconosciuti, errori media/rete in
+  categorie fisse, buffer e avanzamento video, frame/drop, costo base64/pipe
+  e presentazione. Nessun URL/token/cookie o messaggio pagina nei log aggiunti.
+  `memory.stat`, pressione e `MemAvailable` completano i contatori esistenti.
+  Eventi Network/Media non occupano la coda dei comandi; le sonde JS si
+  sospendono dopo timeout. Le capacita codec host non qualificano la build ARM.
+
+Verifiche offline: 57/57 CTest, 7 test CDP (incluso flood diagnostico senza
+contenuti privati), 11 staging; Chromium host reale con renderer occupato,
+click eseguito una volta, ripresa frame e close durante attesa sotto 2 s;
+caricamento locale di 33 s con avviso e completamento. Confronto sintetico
+host finale: circa 55 ms per frame in diagnostica adattiva contro 206 ms
+nel profilo baseline, consumer senza LVGL. Non sono FPS della radio.
+Sandbox UID490/userns/seccomp, SIGKILL/riaperture e cgroup vuoto; VP8/Opus e
+VP9/Opus con PCM non silenzioso, anche con budget diagnostico 1024 MiB.
+TLS autofirmato rifiutato. Due nuove build app ARM indipendenti; kernel/moduli
+riusati dai due output repair5 e ricontrollati, non una nuova compilazione
+Chromium/kernel. Confezioni byte-identiche e sorgenti archiviati confrontati
+col workspace; API/identita ARM e sintassi shell verificate separatamente.
+
+**Qualifica YouTube ancora aperta.** Il payload include
+[`youtube-gates.txt`](../../../tools/prototype-ui/browser/youtube-gates.txt):
+prima pipe/local, clip controllata in LAN, poi YouTube pubblico senza login
+144/240p, ricerca/consenso/Play/seek, almeno tre video, 30 minuti e dieci
+aperture/Back; speaker/BT, perdita rete, memoria stabile, AV sync e cleanup.
+Confrontare baseline768/adaptive768; adaptive1024 solo se il carico mostra
+necessita e margine host adeguato, non per mascherare un timeout senza OOM.
+Misurare FPS presentati distinti da quelli decodificati. Confrontare anche
+avvio normale/diagnostico: la telemetria ha un costo. MemAvailable sotto
+256 MiB persistente e pressione crescente sono criteri prudenziali di stop,
+non una riserva di memoria garantita dal codice.
+
+Output grafico diretto Chromium **non implementato**: il nuovo percorso
+misura se JPEG/pipe/LVGL e il collo di bottiglia. Se la decodifica locale e
+regolare ma la presentazione non raggiunge una UX adeguata, serve un prototipo
+separato con contratto display/input, compositor e recupero prima di introdurre
+GPU/VPU o sostituire il proprietario LVGL. Non si considera fluido un video
+presentato a 5 FPS. Riferimenti: [CDP Media](https://chromedevtools.github.io/devtools-protocol/tot/Media/)
+e [screencast Page](https://chromedevtools.github.io/devtools-protocol/tot/Page/).
+
+Primo gate operativo invariato: POR/rollback v15 e inventario p10 RO.
+Il nuovo bundle mantiene il layout attuale; **non integra il resize/store**.
+Gli ultimi 36445 KiB liberi non bastavano al budget repair5 con riserva;
+nessuna liberazione o scrittura autorizzata implicitamente da youtube6.
+Confidenza alta sui casi software riprodotti; causa originale dei timeout,
+compatibilita YouTube, prestazioni ARM e ascolto sul target non verificati.
+
 ### Bundle integrato repair5 offline
 
 Candidata **`p4-6b8315382b3a1006`**, verificata offline in `firmware/ui-prototype/v1-browser-r8-repair5/`,

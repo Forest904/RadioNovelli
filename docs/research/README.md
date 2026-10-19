@@ -8,9 +8,10 @@ Il prototipo v1 non e ancora qualificato nel suo insieme.
 Dal 15 ottobre 2026 il target e una nuova radio: autoboot Linux/UI da p10
 verificato; scatto Camera e registrazione Microfono bloccati dalla verifica
 p4. [Identita e ripresa](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
-Il [browser r8](ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline)
-e confezionato e verificato offline da r7; nessuna nuova
-funzione o modifica kernel e qualificata sulla radio.
+La candidata corrente [YouTube6/scroll7](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline)
+e verificata solo offline: recupero timeout, frame adattivi e barra laterale.
+Conserva runtime/kernel di repair5; YouTube 144/240p e touch sulla nuova radio
+restano da qualificare. Prima di installare: rollback v15 e capacita reale p10.
 
 | Documento | Contenuto |
 | --- | --- |

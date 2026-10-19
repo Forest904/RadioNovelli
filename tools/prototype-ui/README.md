@@ -329,6 +329,46 @@ scrittura sulla radio fa parte di questi comandi. La cache PNG e limitata a
 4 MiB mentre Browser possiede lo schermo; viene disabilitata al ritorno alle
 Impostazioni se prima era disabilitata. Beneficio e stabilita ARM da misurare.
 
+## Candidata YouTube UX youtube6 (precedente a scroll7)
+
+Bundle offline `firmware/ui-prototype/v1-browser-r8-youtube6/`, runtime r8
+esterno invariato. Limite normale 768 MiB, nessuna swap. Launcher diagnostico:
+`RADIO_BROWSER_MEMORY_MIB=768|1024` e
+`RADIO_BROWSER_FRAME_PROFILE=baseline|adaptive`, insieme a
+`RADIO_BROWSER_DIAGNOSTICS=1 radio4g-app start` dopo stop sicuro.
+Normale: JPEG 65, cadenza adattiva 50..500 ms, un frame UI pendente;
+baseline diagnostica: JPEG 75/200 ms. Nessuna qualifica FPS ARM implicita.
+
+`browser/youtube-gates.txt` viene incluso e verificato nel payload: descrive
+confronti, clip locale, YouTube pubblico, 30 minuti, dieci aperture/Back,
+audio, memoria e cleanup. Output grafico diretto Chromium resta una decisione
+successiva alle misure, non una funzione inclusa. Stato, hash e limiti in
+[documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#bundle-youtube6-offline).
+
+Test host aggiuntivo: `python3 tools/prototype-ui/browser/test_busy_bridge.py
+--executable PERCORSO_CHROMIUM` (su una sola riga). `test_frame_flow.py` accetta
+il profilo tramite ambiente; `test-isolation.sh` verifica VP8 e VP9 con Opus,
+UID490, sandbox e cleanup. La variante diagnostica permette lo stesso test
+con budget 1024 MiB; non trasferisce autorizzazioni al target.
+
+## YouTube6 con barra laterale (scroll7)
+
+Candidata corrente **`p4-e97ae35e89e71a16`**, offline in
+`firmware/ui-prototype/v1-browser-r8-scroll7/`; conserva
+YouTube6 originale. Su/Giu sostituiti dalla scrollbar nativa Chromium larga
+48 px, trascinabile nella fascia destra; mosse accorpate e rilascio finale
+inviato anche con dito fuori fascia. Toolbar con piu spazio per lo stato.
+Stile installato a ogni documento senza polling JS; siti con scroll container
+speciali/shadow DOM richiedono collaudo dedicato, incluso YouTube live.
+Cambio altezza tastiera riavvia una volta lo screencast per pagine statiche.
+Hash e qualifiche nel [documento operativo](../../docs/research/ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+I bundle sotto `firmware/` sono immutabili e fuori Git: il loro archivio sorgenti
+registra lo snapshot di confezione, precedente a eventuali aggiornamenti
+successivi dei README. Una modifica documentale non rigenera payload o hash.
+Test: `browser/test_scrollbar.py --executable BINARIO --output DIRECTORY`,
+fixture locale con altezza dinamica, drag rapido, resize e nuova navigazione;
+simulatore `RADIO_BROWSER_TEST_SCROLLBAR=1 ... --browser-test DIRECTORY`.
+
 ## Bundle r7: sicurezza Wi-Fi
 
 La nuova build Wi-Fi e separata dal builder RAM congelato:

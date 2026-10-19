@@ -20,6 +20,11 @@ class ProtocolError(RuntimeError):
     pass
 
 
+class ReplyTimeout(ProtocolError):
+    """Fully written command, unknown outcome; never automatically replay it."""
+    pass
+
+
 class Chromium:
     def __init__(self, executable, profile, extra=()):
         if os.geteuid() == 0:
@@ -28,6 +33,7 @@ class Chromium:
             raise ProtocolError('Unsafe browser argument')
         self.pid = None
         self.closed = False
+        self.cancel = threading.Event()
         self.sequence = 0
         self.responses = queue.Queue(maxsize=64)
         self.events = queue.Queue(maxsize=128)
@@ -92,6 +98,30 @@ class Chromium:
                     del buffer[:end + 1]
                     if not isinstance(message, dict):
                         raise ProtocolError('Invalid Chromium message')
+                    method = message.get('method', '')
+                    if method.startswith('Media.') or method.startswith('Network.'):
+                        # Consume high-volume diagnostics here, not the control
+                        # queue. Never emit URLs, headers, ids or free text.
+                        if self.diagnostics and method == 'Media.playerPropertiesChanged':
+                            allowed = {'kVideoDecoderName', 'kAudioDecoderName', 'kVideoTracks', 'kAudioTracks'}
+                            decoders = ('FFmpegVideoDecoder', 'VpxVideoDecoder', 'Dav1dVideoDecoder',
+                                        'FFmpegAudioDecoder', 'OpusAudioDecoder', 'MojoVideoDecoder')
+                            for prop in message.get('params', {}).get('properties', []):
+                                if prop.get('name') in allowed:
+                                    value = prop.get('value', '')
+                                    labels = [x for x in decoders + ('vp8', 'vp9', 'av1', 'h264', 'opus', 'aac')
+                                              if x in value]
+                                    if labels:
+                                        print('BROWSER_DECODER ' + ' '.join(labels), file=sys.stderr, flush=True)
+                        elif self.diagnostics and method == 'Network.loadingFailed':
+                            error = message.get('params', {}).get('errorText', '')
+                            category = ('tls' if error.startswith('net::ERR_CERT_') or error.startswith('net::ERR_SSL_')
+                                        else 'dns' if error == 'net::ERR_NAME_NOT_RESOLVED'
+                                        else 'cancelled' if message.get('params', {}).get('canceled') else 'other')
+                            print('BROWSER_NETWORK failure=' + category, file=sys.stderr, flush=True)
+                        elif self.diagnostics and method == 'Media.playerErrorsRaised':
+                            print('BROWSER_MEDIA_ERROR present=1', file=sys.stderr, flush=True)
+                        continue
                     if message.get('method') == 'Page.screencastFrame':
                         with self.frame_lock:
                             self.latest_frame = message
@@ -138,7 +168,8 @@ class Chromium:
                     'Page.enable', 'Inspector.enable', 'Page.getFrameTree',
                     'Page.setInterceptFileChooserDialog', 'Emulation.setDeviceMetricsOverride',
                     'Emulation.setTouchEmulationEnabled', 'Page.setDocumentContent',
-                    'Page.startScreencast', 'Page.screencastFrameAck', 'Page.reload',
+                    'Page.startScreencast', 'Page.stopScreencast', 'Page.addScriptToEvaluateOnNewDocument',
+                    'Page.screencastFrameAck', 'Page.reload',
                     'Page.getNavigationHistory', 'Page.navigateToHistoryEntry',
                     'Input.dispatchMouseEvent', 'Page.handleJavaScriptDialog') else 'other'
                 print('BROWSER_CDP method=%s elapsed_ms=%d outcome=%s phase=%s scope=%s' %
@@ -156,7 +187,7 @@ class Chromium:
         self.call_phase = 'write'
         while data:
             remaining = deadline - time.monotonic()
-            if remaining <= 0 or self.closed or self.failure:
+            if remaining <= 0 or self.closed or self.failure or self.cancel.is_set():
                 raise ProtocolError('Chromium command unavailable or timed out')
             if select.select([], [self.write_fd], [], min(remaining, .1))[1]:
                 try:
@@ -165,7 +196,7 @@ class Chromium:
                     pass
         self.call_phase = 'reply'
         while time.monotonic() < deadline:
-            if self.closed or self.failure:
+            if self.closed or self.failure or self.cancel.is_set():
                 raise ProtocolError('Chromium stopped') from self.failure
             try:
                 result = self.responses.get(timeout=.1)
@@ -176,7 +207,7 @@ class Chromium:
             if 'error' in result:
                 raise ProtocolError(str(result['error'].get('message', 'Chromium error')))
             return result.get('result', {})
-        raise ProtocolError('Chromium command timed out')
+        raise ReplyTimeout('Chromium command timed out')
 
     def exit_status(self):
         """Observe without reaping: keep the PID reserved until group cleanup."""

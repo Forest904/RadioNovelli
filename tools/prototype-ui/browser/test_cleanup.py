@@ -58,7 +58,7 @@ for iteration in range(2):
             except (FileNotFoundError, ProcessLookupError):
                 continue
         assert renderer_count > 0, 'No sandboxed renderer inspected'
-        assert (group / 'memory.max').read_text().strip() == '805306368'
+        assert (group / 'memory.max').read_text().strip() == ('1073741824' if os.environ.get('RADIO_BROWSER_MEMORY_MIB') == '1024' else '805306368')
         assert (group / 'pids.max').read_text().strip() == '256'
         worker.send_signal(signal.SIGKILL)
         worker.wait(timeout=5)
