@@ -16,14 +16,14 @@ live, conferme dell'utente e verifiche solo offline.
 | Wi-Fi U13 | Ricerca, lista touch, WPA2, DHCP/DNS e POR | Errori password/DNS non indotti live nella qualifica U13 |
 | Web U14/U15 | Catalogo Italia/Roma e MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS | Catalogo non garantisce stream attivo; singolo HLS con timeout intermittenti |
 | CD U16/U17 | TOC, tracce, pausa/ripresa, seek, repeat/shuffle, eject e disco assente | Parte della chiusura deriva da conferma utente di prove in altra chat |
-| microSD U18-U20 | Nuova radio: exFAT RO, 54 file e WAV 48 kHz udibile nel collaudo integrato | MP3 e persistenza preferenze dopo POR ancora aperti |
+| microSD U18-U20 | Nuova radio scroll7: exFAT RO, 54 file, WAV e un MP3 di 30 s udibili, Stop sicuro | Altro item fallito con zero frame; preferenze ricaricate dopo POR, valori specifici da confrontare |
 | Bluetooth U21/U22 | Pairing e Web/CD nelle Beats Fit Pro nelle prove precedenti | Intermittenze audio chiuse sulla conferma utente del 15 ottobre; stato Impostazioni non aggiornato, casi di errore e switch CD ancora aperti |
 | Display U23 | Quattro livelli, timeout che conserva FM, standby e wake in Home | Zero PWM resta acceso al minimo |
 | Arresto U24 | FM fermata, cleanup, sync, smontaggio e halt | Spegnimento elettrico non dimostrato; Web/CD/BT da riprovare |
 | Ora U25 | Regolazione manuale, sync NTP, RTC/Linux concordi, HTTPS e FM | Italia fissa v1; retention a radio realmente spenta aperta |
 | Persistenza U26-U28a/U27 | Autoboot, app update/rollback, preferenze, reti, bond e reconnect dopo POR | Non equivale a integrazione completa U28b/U29/U30 |
-| Camera C1/C2 | Vecchia unita: VGA, galleria e scatti p4 v15; nuova unita: anteprima VGA | Nuova unita: scatto bloccato dalla verifica p4 |
-| Microfoni | Vecchia unita: J18/J19 e duale in RAM, WAV p4 v15 | Nuova unita: registrazione bloccata dalla verifica p4; bias dopo FM/DAB aperto |
+| Camera C1/C2 | Nuova unita: anteprima VGA, scatto p4 e foto visibile anche dopo POR | Nuova anteprima dopo POR fallita con errore Runtime PM/CSI; ripetibilita da isolare |
+| Microfoni | Nuova unita: duale J18/J19, WAV p4 con SHA, playback udibile anche dopo POR | Bias dopo FM/DAB e lati fisici non qualificati |
 
 L'Italia e il perimetro del catalogo Web preparato sul PC: 1617 voci Italia,
 2 nella selezione Roma iniziale, non esaustiva. Nessun editor di URL nel catalogo Web radio (il Browser ha la propria barra
@@ -801,6 +801,204 @@ migrazione dipendono da tabella completa, contenuto attuale p4 e recupero.
 Primo discriminante minimo: audit read-only del disco reale, senza ridimensionare.
 
 ### YouTube6 con barra laterale: scroll7 offline
+
+**Variante nuova geometria, 19 ottobre:** l'originale sotto
+`v1-browser-r8-scroll7/` resta invariato. La variante revisionata offline e
+`firmware/ui-prototype/v1-browser-r8-scroll7-2gib-reviewed/`, ID
+`p4-e26bcf787feff28d`; la prima bozza locale `v1-browser-r8-scroll7-2gib/`
+non va trasferita. Payload 35.091.449 byte, SHA-256
+`74f6d325f72e47f78cc6990db7939f50f01dd27498e678a7576d332b0b8b181c`;
+initramfs SHA-256
+`f298a14d9ec1e779e3e2701fbf1c1ff1dfad7433c85ee57fcce179fa0047bdd9`.
+Due build ARM con profilo `proposed-2gib` coincidono; il packager ha prodotto
+due payload byte-identici. Il confronto con l'initramfs scroll7 originale
+trova solo otto voci cambiate: boot, installazione, inventario/check,
+mount p4 e i tre binari UI/Camera/Microfono. QEMU conferma la stessa
+identita incorporata nei tre binari; manifesti, archivio e sintassi shell
+passano; la suite host nello stesso profilo ha 57/57 test superati.
+Runtime Chromium gia su p10 verificato live per SHA-256
+`7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`;
+lo staging ne richiede l'hard link verificato. Test host e QEMU non
+qualificano il boot o le funzioni ARM sulla radio.
+
+Preflight read-only con cattura COM8 dopo POR: CID, p10
+`3272704/4194304`, p4 `7475200/7405568`, UUID, marker
+`radio4g-u28a-v2-2gib`, mount RO e `tainted=0` coincidono. P10 aveva
+1605487 KiB liberi. U-Boot ha confermato `bootcmd=run bootcmd_radio4g`
+e `radio4g_path=/bundles/p4-e49c0872ee18733a/boot`; il boot ponte e
+avvenuto senza `saveenv`. SHA live del suo trio, app ponte e runtime
+coincidono con i riferimenti del nuovo bundle. In quel preflight Home fisica
+e funzioni scroll7 non erano ancora verificate. Cattura sotto
+`firmware/evidence/serial/2026-10-19-scroll7-2gib-live/`.
+
+**Transazione approvata ed eseguita prima della prima scrittura del bundle:** trasferire
+il payload a `/tmp` in Linux, verificare SHA host/target e tutti i file;
+riconfermare identita, marker, RO, hash ponte/runtime e `df`. Lo script
+`stage-p10.sh` richiede spazio libero maggiore di payload installato piu
+16 MiB, ferma UI, crea solo la nuova directory bundle p10, verifica copie,
+fa sync e riporta p10 RO senza cambiare il boot. Dopo verifica, il tool ARM
+`boot-exchange` con `switch-boot.sh activate` scambia soltanto le due
+directory boot; il percorso U-Boot salvato resta invariato e il trio ponte
+resta nello slot candidato. Sync, mount RO, arresto sicuro, POR e qualifica
+funzionale separata. `switch-boot.sh rollback` riporta il ponte nel percorso
+salvato; se Linux non avvia, usare il rescue RAM indipendente da p10 per
+ispezione e ripristino. Nessun backup esterno p4/p10 esiste: i file di prova
+e i bundle precedenti restano intatti.
+
+**Installazione autorizzata il 20 ottobre e primo boot osservato:**
+l'utente ha approvato la transazione. COM8 a 460800 ha trasferito in `/tmp`
+35.091.449 byte; SHA-256 host/target e `gzip -t` coincidono, estrazione
+RC0 e tutte le 22 voci del manifesto `OK`. Preflight immediato: geometria,
+UUID, marker, mount RO, `tainted=0`, trio/app ponte, runtime e i due file
+di prova coincidono; 1.605.487 KiB liberi contro 52.200 KiB richiesti.
+`stage-p10.sh` RC0 ha verificato temporaneo e directory finale, lasciando
+la selezione invariata. Dopo staging: p10 1.569.901 KiB liberi, p4/p10 RO,
+runtime condiviso tramite lo stesso inode, file di prova SHA invariati.
+`switch-boot.sh activate` RC0 ha messo kernel
+`fd190c302155314b4bc0bd10fca71d27578adbbce4653c1abd8032b92999104a`,
+DTB `a14368d05a50c91bac13af73a2b6962812b9aea29dbf5bed59e91b6f6764af78`
+e initramfs scroll7 nel percorso U-Boot salvato; lo slot candidato conserva
+il trio ponte. Dopo lo scambio, SHA di entrambi i trii, RO, `tainted=0` e
+GPIO audio/DAB sicuri sono stati osservati. `radio4g-app shutdown` RC0 ha
+smontato p4/p10, poi `sync; halt -f` ha prodotto `System halted`.
+In questa installazione nessun `saveenv`, scrittura p4/p6 o ClearDB. Dopo POR, U-Boot ha caricato
+kernel e initramfs nuovi dal percorso salvato; Linux ha montato p10/p4 RO,
+verificato il runtime e avviato `radio4g-ui: OK` dalla nuova app. Il carico
+dell'initramfs in U-Boot ha impiegato 83.778 ms. CID, geometria, UUID, marker,
+mount RO e `tainted=0` sono stati riconfermati; p10 ha 1.569.901 KiB liberi,
+p4 3.369.400 KiB. L'utente ha visto Home leggibile e touch funzionante.
+UI, Camera e Microfono riportano la nuova identita; `UI --storage-check`
+segnala `RADIO4G_MEDIA_READY 1`, senza qualificare foto o WAV. La cattura
+del boot e sotto `firmware/evidence/serial/2026-10-20-scroll7-2gib-boot/`.
+
+Con UI ferma, i probe Browser `pipe` e `local` sono riusciti: Chromium pronto,
+frame locale renderizzato e cleanup con zero processi residui. Il probe
+`light` prima del Wi-Fi ha terminato `unreachable` dopo 161 s, senza crash,
+con cleanup e mount RO; non discrimina un difetto Browser con rete assente.
+La UI ha poi connesso Wi-Fi con IP `10.55.59.28`, DNS e ora affidabile da NTP;
+il salvataggio preferenze risulta committed. Scansione FM interrotta:
+`FM_SCAN_CLEANUP safe=1`; la ricezione audio e stata poi verificata nella
+prova manuale sotto. Le funzioni sono qualificate solo dove riportato un
+risultato live; il rollback al ponte resta non eseguito live.
+Prima prova YouTube dalla UI con rete e NTP attivi: il frame appare, ma
+l'utente osserva il messaggio «pagina lenta, puoi attendere o tornare
+indietro» prima che i contenuti siano navigabili. Il messaggio e emesso
+dopo 30 s di caricamento, senza abortire la pagina. Il renderer Chromium resta
+attivo, la RAM disponibile e ampia e `tainted=0`. In seguito la UI ha
+mostrato `Pronto`; l'utente ha visto il consenso YouTube, ha usato lo scroll
+e ha chiuso il consenso salvando le preferenze. I contenuti erano ancora in
+caricamento: questo qualifica lo scroll sulla pagina consenso, non i risultati
+YouTube o il video. La pagina si e ridimensionata da quattro a due video,
+ha mostrato «Cerca qualcosa», poi Browser si e chiuso senza input secondo
+l'utente. La UI e tornata alle Impostazioni con touch e Wi-Fi funzionanti;
+`WEB_CLEANUP safe=1 failed=0 cancelled=1`, nessun Chromium residuo,
+p4/p10 RO e `tainted=0`. Il motivo della chiusura non emerge dai log normali;
+la seconda apertura diagnostica e descritta sotto. YouTube6 fallisce
+il gate live di sessione continua; scroll7 e riuscito sulla sola pagina
+consenso e non e ancora qualificato su risultati lunghi.
+La seconda apertura con `RADIO_BROWSER_DIAGNOSTICS=1` ripete la chiusura
+spontanea, ancora poco dopo un ridimensionamento visivo. La diagnostica
+riporta un timeout isolato `Runtime.evaluate`, poi frame/ACK ancora attivi,
+infine `BROWSER_BRIDGE_FAILURE type=ProtocolError` e
+`BROWSER_NAMESPACE_EXIT status=256 interrupted=0`. `memory.events` mostra
+`oom=0`, `oom_kill=0`; cleanup audio sicuro, zero processi residui, mount RO
+e `tainted=0`. Il tipo preciso di errore di protocollo resta sconosciuto:
+la possibile saturazione degli ACK di frame e un'ipotesi, non un risultato.
+Il probe YouTube isolato dopo stop UI ha perso il Wi-Fi e ha restituito
+`unreachable`, dunque non e un test YouTube valido. UI normale ripristinata
+con `radio4g-ui: OK`.
+Sul percorso FM, dopo il ripristino UI, il T4B ha confermato la sintonia
+manuale a 90,7 e 101,8 MHz e una ricerca a 101,9 MHz; codec 48 kHz e
+amplificatore sono entrati in funzione. L'utente conferma audio reale dagli
+speaker e manopola volume funzionante; Stop funziona e le linee sono tornate
+sicure. DAB da catalogo, senza ClearDB: `DAB_START index=3`,
+poi NAK T4B `status=3 nak=fe` nello startup e `FM_STEP_FAILED` al passo 10.
+L'utente vede prima «sintonia in corso» e poi «Errore DAB», senza audio:
+gate DAB fallito. Cleanup audio sicuro e `tainted=0`.
+CD sulla nuova radio: TOC di 14 tracce, Play delle tracce 1 e 4,
+audio reale dagli speaker confermato dall'utente; cambio traccia con
+`CD_CLEANUP safe=1`. `CD_EJECT ok=1` e cassetto espulso secondo l'utente.
+Le successive letture TOC con vassoio vuoto falliscono a `drive_status=2`,
+coerente con Eject; p4/p10 RO e `tainted=0`.
+MicroSD sulla nuova radio scroll7: exFAT RO (`block_ro=1`), indice di
+54 file senza scarti, WAV PCM 48 kHz avviato; l'utente conferma indicizzazione
+e audio dagli speaker. `U27_PREFERENCES_SAVE committed=1` osservato;
+ricarica delle preferenze dopo POR verificata come `loaded=1`, valori singoli
+non confrontati. Stop del WAV ha
+poi dato `SD_AUDIO_CLEANUP safe=1 failed=0`.
+Nel POR successivo un MP3 microSD di 30 s a 48 kHz stereo ha prodotto
+`SD_DECODE_END ok=1 frames=1440000`; l'utente ha ascoltato tutti i 30 s
+dagli speaker e conferma Stop. Il successivo `item=3` ha invece dato
+`SD_DECODE_END ok=0 frames=0`, cleanup sicuro `failed=1`; tipo file e
+messaggio UI non identificati. MP3 qualificato per il primo file soltanto.
+Camera: OV5640 configurato per VGA 640x480; anteprima visibile secondo
+l'utente e ritorno alla UI reattivo, senza scatto in questa prima prova.
+L'utente ha poi autorizzato una foto e un WAV su p4, senza backup esterni.
+Preflight: CID/geometria/UUID/marker attesi, directory Camera/Microfono vuote,
+3.369.400 KiB liberi, file di prova SHA invariato, p4 RO e `tainted=0`.
+Il primo scatto ha catturato i frame, ma il salvataggio ha fallito:
+`CAM_SAVE_RESULT id=1 stage=space ok=0 errno=17`; nessuna foto creata,
+p4 di nuovo RO, `tainted=0`. Causa nel controllo `mkdir_private`: le
+directory genitrici `/data/radio4g` e `/data/radio4g/v1` sono root `0755`,
+mentre richiede `0700`; Camera e Microfono sono gia root `0700` e vuote.
+Per il gate di arresto approvato, prova p4 sospesa prima del Microfono.
+L'utente ha approvato la correzione mirata: dopo nuova identita e SHA,
+`chmod 0700` su `/data/radio4g` e `/data/radio4g/v1` e riuscito (RW breve,
+`sync`, ritorno RO). Il file di prova conserva lo SHA, le directory dedicate
+restano vuote e `tainted=0`. Il servizio Camera richiede POR per nuovi scatti.
+`radio4g-app shutdown` RC0 ha smontato p4/p10, poi `sync; halt -f` ha
+prodotto `System halted`. Il POR di verifica seguente e descritto sotto.
+Il POR successivo ha riavviato scroll7 dal percorso U-Boot salvato; identita,
+geometria, UUID, marker, mount RO, `tainted=0` e SHA del file di prova
+coincidono. Le due directory genitrici mantengono `0700` e
+`U27_PREFERENCES loaded=1`. Il nuovo scatto `00000001` ha dato
+`CAM_SAVE_RESULT stage=record-verify ok=1 errno=0`; quattro file p4
+(record, raw, first, thumbnail) hanno SHA verificati, `CAM_LOAD id=1`
+riuscito, p4 di nuovo RO. L'utente ha poi confermato la vista in galleria.
+L'utente conferma scatto, salvataggio in galleria e visualizzazione della
+foto a schermo intero: percorso Camera qualificato fino alla riapertura
+nello stesso boot. La persistenza dopo POR e verificata sotto.
+Microfono dopo lo stesso POR: registrazione duale J18+J19 di circa 10 s,
+`MIC_SAVE_RESULT stage=directory-sync ok=1`, WAV PCM stereo 48 kHz di
+1.920.044 byte e sidecar SHA-256 concorde
+`b87676a931e375074717152655da603e4c6daabe18a4ea1e078d682d6d235592`.
+`MIC_PLAY` e cleanup sicuro osservati; l'utente conferma registrazione e
+playback udibili dagli speaker, UI reattiva dopo Stop. La riapertura dopo
+POR e verificata sotto. P4 RO,
+file di prova SHA invariato, `tainted=0`.
+Prima del POR di persistenza, SHA di foto (quattro file), WAV e file di prova
+riconfermati identici; Camera `count=1 corrupt=0`, Microfono con cleanup
+sicuro. `radio4g-app shutdown` RC0 ha smontato p4/p10 e `halt -f` ha
+raggiunto `System halted`, `tainted=0`.
+Nel POR successivo U-Boot ha avviato ancora scroll7. Foto `00000001`
+(quattro SHA), WAV/sidecar e file di prova p4 hanno SHA invariati; Camera
+scansiona `count=1 corrupt=0`, `U27_PREFERENCES loaded=1`, p4/p10 RO,
+`tainted=0`. Riapertura visiva della foto e riascolto WAV dopo questo POR
+sono riusciti secondo l'utente: foto visibile, WAV udibile e UI reattiva.
+Durante la riapertura, `CAM_LOAD id=1` e riuscito ma un tentativo di
+anteprima ha dato nel kernel `Runtime PM usage count underflow`, errore
+OV5640 reg `3821` e `pipeline start failed -6`; il servizio ha marcato
+`Anteprima interrotta: richiesto POR` e poi cleanup `safe=1`. Quindi la
+persistenza della foto non qualifica la ripetibilita dell'anteprima dopo POR.
+Il WAV e stato riprodotto (`MIC_PLAY`, `MIC_CLEANUP safe=1`) e ascoltato
+fisicamente dopo POR. P4/p10 RO, `tainted=0`.
+Dopo questo POR la UI FM mostra «Nessuna stazione disponibile» senza una
+nuova ricerca; sintonia manuale e audio nel boot precedente restano validi.
+Serve una cache persistente FM distinta dalla prova di ricezione corrente;
+anche DAB richiede una cache dei servizi con provenienza/freschezza,
+senza usare ClearDB. Il catalogo Web gia esiste. Nello stesso boot Web radio
+ha decodificato MP3 da 44,1 a 48 kHz e l'utente riferisce che funziona;
+audio reale dagli speaker e Stop confermati. `WEB_CLEANUP safe=1 failed=0`
+con 1.446.958 frame PCM, nessun decoder residuo, mount RO e `tainted=0`;
+lo stream ha alternato ascolto e buffering. Questa prova qualifica la
+stazione scelta, non tutto il catalogo.
+La sessione live si e chiusa con hash di foto, WAV e file di prova invariati,
+`radio4g-app shutdown` RC0, sync, p4/p10 smontate, `tainted=0` e
+`System halted`; radio lasciata arrestata, senza nuovo POR. Catture continue
+di preflight, trasferimento e boot/collaudi con `SHA256SUMS.txt` sotto
+`firmware/evidence/serial/2026-10-19-scroll7-2gib-live/`,
+`firmware/evidence/serial/2026-10-20-scroll7-2gib-transfer/` e
+`firmware/evidence/serial/2026-10-20-scroll7-2gib-boot/`.
 
 Variante finale **`p4-e97ae35e89e71a16`**, directory
 `firmware/ui-prototype/v1-browser-r8-scroll7/`; YouTube6 precedente conservato.

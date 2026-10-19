@@ -48,9 +48,30 @@ riapertura CD per Eject e diagnostica Browser/CD. Nessuna nuova qualifica
 hardware. Il precedente bundle resta installato; v15 resta il boot salvato.
 Rollback/POR e capacita p10 sono i primi gate; [piano revisionabile](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline).
 
-**YouTube6/scroll7, solo offline:** successore di repair5 con runtime/kernel invariati,
+**YouTube6/scroll7, variante 2 GiB installata:** successore di repair5 con runtime/kernel invariati,
 frame adattivi, recupero timeout e barra laterale al posto di Su/Giu. Test PC e bundle riprodotto; YouTube 144/240p
 resta da collaudare sulla radio. [Hash e gate](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+Variante identificata `p4-e26bcf787feff28d` per p10 2 GiB/p4 3616 MiB:
+build ARM, manifesti e QEMU verificati offline. POR read-only ha riconfermato
+il boot ponte, geometria, mount RO, hash runtime e `tainted=0`. Il 20 ottobre
+staging e scambio boot sono riusciti con hash, sync, mount RO e arresto sicuro;
+il primo POR ha avviato scroll7 da p10 con p4/p10 RO e `tainted=0`; l'utente
+ha confermato Home leggibile e touch. Probe Browser `pipe`/`local` riusciti;
+`light` senza Wi-Fi ha dato `unreachable` con cleanup. Wi-Fi ha poi ottenuto
+IP/DNS/ora NTP e le preferenze risultano salvate. Browser/YouTube6 e DAB
+hanno fallito due gate distinti; FM/audio, CD, Web radio, microSD WAV e un MP3,
+foto e WAV Microfono hanno risultati live descritti nella matrice. La
+ripetibilita dell'anteprima Camera dopo POR resta aperta. Il rollback sulla
+nuova geometria e il ponte, non v15 originale.
+La prima apertura YouTube dalla UI ha mostrato il frame, poi «pagina lenta»
+e infine `Pronto`: consenso visibile, scroll funzionante e consenso chiuso
+secondo l'utente. Contenuti e video ancora da verificare; scroll7 provato
+solo sulla pagina consenso. Poi Browser si e chiuso spontaneamente, con
+cleanup sicuro e ritorno alle Impostazioni: gate YouTube6 fallito, causa
+ancora da discriminare. La seconda apertura diagnostica ha riprodotto
+`BROWSER_BRIDGE_FAILURE type=ProtocolError`, senza OOM; UI normale
+ripristinata. Un probe separato senza Wi-Fi e risultato `unreachable` e non
+qualifica la pagina.
 
 ## Sistema, display e controlli
 
@@ -98,14 +119,14 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack automatico bloccato: JACK_SENSE_OLD separato dal codec; transizione da verificare sulla nuova unita |
-| Microfoni | J18/EXTMIC, J19/MIC2 e duale nella UI RAM r4; v15 p4: WAV precedente riaperto dopo POR, nuovo WAV con sidecar SHA-256 e playback confermato | Lati fisici ignoti; bias dopo FM/DAB da ricontrollare; nuovo WAV non riaperto dopo POR, quote limite e fault volume/identita aperti |
-| FM U10-U12 | Sintonia, Search nei due versi U11, catalogo ordinato, volume/mute/Stop e POR U12 | Retry RDS e strength raw implementati offline; SNR non disponibile; Search non riesercitata dopo U11 |
+| Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
+| FM U10-U12 | Nuova radio scroll7: T4B conferma 90,7/101,8/101,9 MHz, audio reale speaker, volume e Stop; al POR seguente lista UI «Nessuna stazione disponibile» senza nuova ricerca | Cache persistente stazioni FM da progettare, distinta dalla ricezione live; retry RDS/strength raw offline, SNR non disponibile |
 | RDS | Baseline same-tune 87,6 MHz; fallback UI U12 alla frequenza senza nomi inventati | Nessun nome positivo UI nelle 46 misure U12; seconda stazione e freschezza buffer aperte |
-| DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con bundle finale: `Errore DAB` | Nessun ascolto DAB qualificato sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
+| DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con scroll7: `DAB_START index=3`, NAK T4B `status=3 nak=fe` allo startup, UI «Errore DAB» senza audio | Gate fallito sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
-| Web U15 | Speaker: MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS; volume/mute/Stop, errori URL/TLS e perdita rete | HE-AAC con campioni finiti; singolo HLS intermittente; in taglio rete cleanup Wi-Fi non confermato, audio sicuro |
-| Browser r8 | Nuova radio: Home e google.com visibili, YouTube fallito senza video/audio qualificati; timeout CDP e cleanup senza orfani nel bundle p4-dfda89df0e10fa3c | YouTube6 successore offline: nessuna qualifica YouTube ARM. Prima completare resize e build compatibile, poi pipe/local e clip controllata in una sessione successiva. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
-| CD U16/U17 | Percorso precedente collaudato; sulla nuova radio con CD audio inserito: nessun TOC ed eject fallito | `CD_STATE state=7`, `CD_EJECT ok=0 errno=0`; prova discriminante dal prossimo boot |
+| Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
+| Browser r8/YouTube6-scroll7 | Nuova radio scroll7: probe pipe/local riusciti, consenso YouTube visualizzato e scroll funzionante; due chiusure spontanee durante caricamento/resize, la seconda con `BROWSER_BRIDGE_FAILURE type=ProtocolError` e cleanup sicuro | Gate Browser/YouTube6 fallito: nessun video/audio qualificato; isolare ProtocolError, poi clip controllata e prove video. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
+| CD U16/U17 | Nuova radio con scroll7: TOC 14 tracce, Play tracce 1 e 4 con audio speaker confermato, cambio traccia e `CD_EJECT ok=1` con espulsione fisica | Dopo Eject TOC a vassoio vuoto fallisce a `drive_status=2` come atteso; ripetizione dopo POR ancora aperta |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 
 Riferimenti: [audio/FM/microfoni](ram-test-6.18/audio-fm-validated.md),
@@ -127,11 +148,11 @@ alle coppie FM/DAB->BT, il cui routing resta da verificare.
 | Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | R7 Personal/Enterprise/Open/OWE/legacy costruita e verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | Bluetooth/BLE | UART3 PIO RTS/CTS 3 Mbit/s, HCI BR/EDR+LE; ram13q A2DP stereo, reconnect, Wi-Fi simultaneo e regressione FM | Solo A2DP Source/Beats Fit Pro; altri profili e RF non qualificati |
 | Pairing UI U21 | Discovery, pairing, link, disconnessione/reconnect, perdita, Dimentica e nuova associazione | Cancel/rifiuto durante Pair, secondo bond e helper indisponibile; POR/bond qualificati separatamente in U27 |
-| microSD J7 | Nuova radio/bundle finale: exFAT RO, 54 file indicizzati, WAV PCM 48 kHz udibile, Stop con cleanup sicuro | `music_tab=4` fa fallire il salvataggio preferenze e ripete remount p10; fix offline preparato, bundle non qualificato |
-| Indice/WAV/MP3 U18-U20 | Nessun gate live chiuso; implementazione PC/ARM-QEMU e codice incluso nelle app successive | Prima enumerare reader nel persistente, poi mount RO, indice, ascolto WAV/MP3, controlli e rimozione |
+| microSD J7 | Nuova radio scroll7: exFAT RO, 54 file indicizzati senza scarti, WAV e un MP3 di 30 s udibili dagli speaker, Stop funzionante; `U27_PREFERENCES_SAVE committed=1` e `loaded=1` dopo POR | Secondo `item=3` non decodificato (zero frame), formato da identificare; valori specifici preferenze dopo POR non confrontati |
+| Indice/WAV/MP3 U18-U20 | Nuova radio scroll7: reader enumerato, mount exFAT RO, indice 54 file, WAV e un MP3 udibili con Stop sicuro | Altro `item=3` fallito, seek e rimozione durante playback da provare |
 | Lettore J8 | Initio 13fd:1140, MATSHITA UJ-85JS FWR7, `/dev/sr0`; CD-DA, eject/reinserimento, WAV PC e speaker | DVD dati/video e masterizzazione non qualificati |
-| Camera OV5640 | HREF CSI corretto; v15 da POR: anteprima, tre nuovi record p4 (27/28 scena, 29 barre), hash e apertura galleria; un solo bind e finish sicuro | Audit `CSI_SENS_CONF` assente, valore finale dopo `set_dest` non attestato; scansione 29 record dopo POR, apertura visiva nuova foto ancora aperta |
-| p4 dati | Identita/ext4 clean, 26 foto originali conservate su p10 e copiate su p4; v15 attivata, 29 foto valide e due WAV p4, sidecar corretti | Nuovo WAV e nuova foto da riaprire visivamente dopo POR; quote, errori volume/identita e rollback v15->v14 non provati |
+| Camera OV5640 | Nuova radio scroll7: OV5640 VGA 640x480, anteprima, scatto `00000001`, salvataggio p4 verificato con SHA; foto visibile in galleria anche dopo POR | Un nuovo tentativo di anteprima dopo POR ha dato `Runtime PM usage count underflow` e `pipeline start failed -6`; servizio in stato sicuro, causa da isolare. Audit `CSI_SENS_CONF` aperto |
+| p4 dati | Nuova geometria: foto Camera `00000001` e WAV Microfono con SHA invariati dopo POR, riaperti visivamente/acusticamente dall'utente; file di prova SHA invariato | Nessun backup esterno p4/p10; quote ed errori indotti non qualificati |
 
 Riferimenti: [Wi-Fi](ram-test-6.18/wifi-network-validated.md),
 [Bluetooth](ram-test-6.18/bluetooth-status.md), [storage/media](ram-test-6.18/storage-media-status.md),
