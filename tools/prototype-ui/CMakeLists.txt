@@ -173,6 +173,8 @@ foreach(target radio_core radio_mock radio_view ${RADIO_APP})
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endforeach()
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+add_test(NAME r01-domain-boundaries COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/r01/check-boundaries.py)
 add_test(NAME browser-pcm-contract COMMAND web-linux-test unused browser-pcm)
 add_test(NAME browser-audio-ownership COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_audio_adapter.py)
 add_test(NAME browser-url-contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_url.py)

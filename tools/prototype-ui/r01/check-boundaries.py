@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""R01 source boundary and pinned-baseline audit; no build or device access."""
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import tarfile
+
+ROOT = Path(__file__).resolve().parents[3]
+APP = ROOT / 'tools/prototype-ui'
+BASELINE = ROOT / 'firmware/ui-prototype/v1-browser-r8-consolidation9-final-2gib-reviewed'
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--baseline', type=Path, default=BASELINE)
+    args = parser.parse_args()
+    errors = []
+    for path in sorted((APP / 'core').glob('*.[ch]')):
+        data = path.read_text()
+        for include in re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', data, re.M):
+            if include.startswith(('lvgl', 'ui/', 'browser/')):
+                errors.append(f'{path.relative_to(ROOT)}: forbidden include {include}')
+    # This is intentionally an exact source list, not a count of passing tests.
+    cmake = (APP / 'CMakeLists.txt').read_text()
+    match = re.search(r'add_library\(radio_core\s+(.*?)\)', cmake, re.S)
+    if not match:
+        errors.append('radio_core target missing')
+    else:
+        sources = match.group(1).split()
+        for item in sources:
+            if item.startswith(('ui/', 'browser/')):
+                errors.append(f'radio_core: forbidden source {item}')
+        for item in sources:
+            if item.endswith('.c') and not (APP / item).is_file():
+                errors.append(f'radio_core: missing source {item}')
+    for target in ('radio_core', 'radio_mock'):
+        for link in re.findall(r'target_link_libraries\(' + target + r'\s+(.*?)\)', cmake, re.S):
+            if any(name in link.split() for name in ('lvgl', 'radio_view')):
+                errors.append(f'{target}: forbidden transitive UI link')
+    snapshot = args.baseline / 'sources.tar.gz'
+    if not snapshot.is_file():
+        errors.append(f'baseline snapshot missing: {snapshot}')
+    else:
+        differences = []
+        with tarfile.open(snapshot) as archive:
+            for item in archive:
+                path = Path(item.name)
+                if not item.isfile() or path.is_absolute() or '..' in path.parts:
+                    errors.append(f'unsafe snapshot member: {item.name}')
+                    continue
+                current = ROOT / path
+                original = archive.extractfile(item).read()
+                if not current.is_file() or sha(current.read_bytes()) != sha(original):
+                    differences.append(item.name)
+        print(f'BASELINE_SOURCE_DIFF count={len(differences)}')
+        for name in differences:
+            print(f'  {name}')
+    for error in errors:
+        print(f'BOUNDARY_ERROR {error}')
+    print(f'BOUNDARY_CHECK {"FAIL" if errors else "PASS"}')
+    return bool(errors)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

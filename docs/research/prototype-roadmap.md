@@ -44,6 +44,14 @@ soli documenti canonici di modulo e la matrice, senza diari paralleli.
 
 ### R01 - Contratti, confini e baseline riproducibile
 
+**R01 chiusa offline il 20 ottobre 2026:** controllo snapshot/confini e procedura
+versionata in `tools/prototype-ui/r01/`; contratti e inventario nel documento
+[sistema/UI](ram-test-6.18/prototype_ui.md#r01-contratti-confini-e-baseline-offline).
+61/61 test host, 12/12 transazioni, tre prove ARM/QEMU e doppia build/payload
+superati. La UI ARM coincide con consolidamento9; il nuovo payload differisce
+solo per lo snapshot dei sorgenti R01 e il manifesto. Nessuna nuova qualifica
+live deriva dai test host/QEMU.
+
 FM/speaker, CD, Web, acquisizione VGA e WAV hanno percorsi reali gia riusciti;
 i difetti recenti emergono soprattutto nel coordinamento e nel recupero.
 Prima di spostare codice occorre fissare cosa ciascun modulo deve preservare.

@@ -17,6 +17,23 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 
 ## Comandi principali
 
+Per R01 eseguire da WSL Ubuntu 24.04, nella root del repository, dopo aver
+preparato le dipendenze gia usate da consolidamento9:
+
+```sh
+bash tools/prototype-ui/r01/verify.sh \
+  "$HOME/radionovelli-6.18/firmware/ui-prototype/r01-NUOVA-DIRECTORY"
+```
+
+La directory deve essere nuova. Lo script registra provenienza e confronto
+dello snapshot, compila/testa host, produce due build ARM e due payload,
+esegue verifiche ARM/QEMU e transazioni isolate. Output e log restano in
+`firmware/` fuori Git. `python3 tools/prototype-ui/r01/check-boundaries.py`
+puo essere eseguito separatamente e fa parte di CTest; segnala ogni
+divergenza rispetto allo snapshot e fallisce per nuove dipendenze UI/LVGL
+nel dominio. La procedura e soltanto offline; i suoi gate e limiti sono nel
+[documento operativo](../../docs/research/ram-test-6.18/prototype_ui.md#r01-contratti-confini-e-baseline-offline).
+
 Per modificare C/C++ usare **WSL: Reopen Folder in WSL** dalla palette
 (`Ctrl+Shift+P`), scegliendo Ubuntu-24.04. I sorgenti restano nella stessa
 cartella Windows; compilatori, header Linux e IntelliSense lavorano in WSL.

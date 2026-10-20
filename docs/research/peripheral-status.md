@@ -5,6 +5,12 @@ milestone architetturali e funzionali, con gate di uscita, sono nella
 [roadmap](prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
 non il prossimo passo automatico; le qualifiche registrate non cambiano.
 
+**R01 chiusa solo offline il 20 ottobre:** contratti, confini, inventario delle risorse e
+procedura di riproduzione della baseline consolidamento9 sono descritti in
+[sistema/UI](ram-test-6.18/prototype_ui.md#r01-contratti-confini-e-baseline-offline).
+61/61 test host, 12/12 transazioni, tre test ARM/QEMU e doppia build/payload
+superati. I controlli host/ARM non aggiungono risultati live alla matrice.
+
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e
 trap transazionali che tentano RO anche dopo sync fallito. TSV DAB persistente

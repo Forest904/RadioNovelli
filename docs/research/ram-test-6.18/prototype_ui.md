@@ -52,6 +52,92 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R01: contratti, confini e baseline offline
+
+R01 prende come sorgenti la candidata consolidamento9 `p4-ddc9b18f10b98f34`;
+scroll7 `p4-e26bcf787feff28d` resta installata sulla nuova radio. Lo
+snapshot `sources.tar.gz` del bundle consolidamento9 coincide con i sorgenti
+eseguibili al controllo iniziale (zero differenze); i nuovi file R01 sono
+strumenti, test e documentazione. Le prove sotto sono soltanto offline.
+
+**Mappa attuale.** `ui/` presenta lo stato ed emette intenzioni; `core/`
+contiene player, input e modelli; `services/` contiene protocolli T4B,
+cataloghi, decoder e mock; `platform/` integra Linux, periferiche e
+persistenza. `linux_main.c` compone questi elementi e decide anche precedenze,
+attese e arresto. `simulator.c` compone la variante host; Camera, Microfono,
+Browser, FFmpeg e servizi di rete usano anche processi separati. La direzione
+prevista dopo R01 e UI -> coordinamento applicativo -> dominio/contratti,
+con adattatori e servizi come implementazioni dei contratti. La separazione
+dei target non e ancora ottenuta: `radio_core` compila `platform/time_status.c`
+e `core/form.c` include `platform/time_status.h` per validazione/orario.
+Questo accoppiamento preesistente richiede estrazione in R03/R05. Il controllo
+R01 vieta nuovi include UI/LVGL in `core/` e sorgenti UI nel target core;
+la dipendenza transitiva da piattaforma e inventariata, non dichiarata chiusa.
+
+| Modulo | Responsabilita, confine e ciclo effettivo | Copertura/limite |
+| --- | --- | --- |
+| UI e composizione Linux | `linux_main.c` legge input, comanda player, scanner, Camera/Microfono, Browser, reti e writer; render LVGL sul thread interattivo. Stop/shutdown attende servizi e poi storage. | Simulator navigation/fault; coordinamento ancora nel loop (R03), join/kernel non limitabili (R04). |
+| Player e adattatori audio | `player_request` accetta intento, `AUDIO_STARTED` conferma ascolto; request ID scarta eventi vecchi. `stop` puo differire il rilascio: solo `AUDIO_RELEASED` della nuova request o ritorno true conferma; timeout porta `PLAYER_FAULT` con proprieta non risolta. | `player-contract`, `player-async-contract`; release incerta non promossa a successo. Ownership comune fra servizi in R02. |
+| Tuner FM/DAB e scanner | Scanner worker possiede T4B/UART fino a `released`; cancel vieta nuovo lavoro e aspetta la transazione gia trasmessa entro deadline. FM/CD attendono rilascio; cache legge p10 senza tuner. DAB legacy TSV consultabile ma Play bloccato. | `fm-scan-cancel`, `cd-audio`, cache, sequenza e UART; NAK DAB live ancora senza causa. |
+| CD/Web/microSD/Browser | Worker/processi e player mediano PCM, decoder e output; Stop richiede conferma di cleanup, Browser ha isolamento e bridge separati. | Test CD, Web, SD, Browser; ioctl, sync e crash target restano limiti R04/F06. |
+| Camera e Microfono | Client/daemon o helper accettano comando e pubblicano stato; quiescenza aspetta player, scanner e servizio concorrente. Foto/WAV sono transazioni p4 con identita verificata. | Test client, archivio e Microfono; preview ripetuta e bias dopo FM aperti. |
+| Rete e storage | Worker Wi-Fi/LTE, writer preferenze, cache e archivi hanno ownership distinta. Commit fallito/incerto blocca retry nella sessione; RO finale e tentato anche se sync fallisce. | Test parser, worker, transazioni e QEMU; fault eMMC e tempi kernel non simulati. |
+
+**Risorse e conflitti.** Scanner, FM e DAB si escludono su tuner/UART; CD
+attende scanner prima di aprire PCM. Il player conserva ownership audio fino
+alla conferma di rilascio; Camera e Microfono attendono player e scanner e si
+escludono tra loro. Browser usa lo stesso gate audio e chiude bridge/FIFO
+prima di cedere la sorgente. Rete puo alimentare Web/Browser ma non e un lock
+RF. Cache FM, cataloghi e consultazione galleria non acquisiscono il tuner.
+Le transazioni p10 (preferenze/cache/release) e p4 (foto/WAV) hanno identita,
+spazio e commit distinti; non si presume che un comando accettato significhi
+risorsa libera o dato durevole. R02 centralizzera proprieta e conflitti, R04
+deadline/cleanup, R05 le primitive persistenti.
+
+**Compatibilita.** I profili audio esistenti restano separati: FM/DAB analogico
+T4B 2 e speaker raw 16/16; CD S16 44,1 kHz gain 0,25; Web 48 kHz gain 0,5;
+microSD 48 kHz gain 0,25; WAV Microfono 48 kHz gain 1. Conversione BT e
+limiti buffer sono nella tabella di consolidamento9 qui sotto. Non si deduce
+equivalenza acustica. Le API `audio_port_t`, Camera/Microfono e Browser, i
+formati U27/Wi-Fi v2/cache/TSV DAB e gli UUID/CID restano quelli correnti:
+versione o dati sconosciuti non autorizzano importazione o sovrascrittura.
+Il rollback sulla geometria nuova e scroll7/ponte; v15 originale richiede la
+geometria precedente. Nuove API, lease e policy appartengono a R02-R05.
+
+**Gate R01.** `tools/prototype-ui/r01/verify.sh` esegue build/test host,
+due build ARM, due packaging, verifica bundle e 12 transazioni in una nuova
+directory sotto `firmware/`; `check-boundaries.py` confronta lo snapshot e
+controlla gli include. Il suo output registra commit, stato Git, toolchain e
+hash. I test player, FM/CD, cache e writer esercitano codice reale con confini
+simulati. Restano da misurare su target latenza UI, ioctl/sync bloccati e
+stabilita Camera/DAB/Browser; nessun test offline promuove queste funzioni.
+
+**Esito del 20 ottobre 2026:** output isolato in
+`firmware/ui-prototype/r01-20261020-a/` nel workspace WSL. Commit di partenza
+`095305e11c2a7a6ea560673463229cd3403969e4`; stato Git e versioni degli
+strumenti sono in `provenance.txt`. 61/61 CTest host superati (60 preesistenti
+piu controllo confini R01), 12/12 transazioni, scanner/cache/preferences
+ARM-QEMU, verifica bundle/identita/API/shell superate. Due build ARM identiche
+alla UI consolidamento9: SHA-256
+`e2810039ed1237c98ae341f0632b38d65437fae980103c81cb2de88896d1f345`.
+I due payload finali `payload-c/d` sono identici: SHA-256
+`1608409e508ae3cff1183d162c3c547314a649a55fa16e2a650fd23c8249a1f0`.
+Il runtime Browser locale riutilizzato ha hash
+`7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`,
+coincidente con il riferimento; lo script ora lo verifica prima della build.
+Il payload consolidamento9 precedente ha SHA-256
+`4a2ef5a170ad5f479e82de08a9464c90e164b0dda020b0d61929a7790dc270a5`:
+il confronto dei membri mostra differenze solo in `sources.tar.gz` e
+`SHA256SUMS`. Nel sorgente archiviato cambiano CMake e README, e si aggiungono
+i due strumenti R01; nessun binario o altro componente del payload cambia.
+I primi `payload-a/b` sono intermedi, precedenti all'aggiunta del controllo
+hash runtime allo script; anche essi erano identici tra loro, ma `c/d` sono
+il risultato finale. Verifica bundle e 12 transazioni sono state ripetute su `c`.
+`check-boundaries.py` passa; lo snapshot originario segnala solo le modifiche
+R01 ai file preesistenti. Confidenza alta sulla riproducibilita software,
+non sui tempi e guasti del dispositivo. Primo test discriminante dopo R07:
+misurare sul target rilascio e latenza UI durante Stop/scanner e writer attivo.
+
 ### Consolidamento9 offline
 
 Successore offline del candidato reviewed `p4-cc6bf0e2f9fe8b75`, senza
