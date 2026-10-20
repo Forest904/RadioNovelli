@@ -1,9 +1,10 @@
 #ifndef RADIO_BROWSER_VIEW_H
 #define RADIO_BROWSER_VIEW_H
-#include "browser/client.h"
+#include "application/browser_session.h"
 #include "lvgl.h"
 typedef struct {
-    browser_client_t client;
+    browser_session_t *session;
+    browser_snapshot_t observed;
     lv_obj_t *root,*image,*status,*address,*keyboard,*output_button;
     lv_image_dsc_t frame;
     unsigned rendered, output;
@@ -12,10 +13,13 @@ typedef struct {
     int32_t scrollbar_y;
     bool scrollbar_dragging, scrollbar_gesture;
     bool close_requested, keyboard_page, address_editing, owns_image_cache, frame_ack_pending;
+    bool start_requested, audio_wait_failed;
+    uint64_t expected_generation;
 } browser_view_t;
 void browser_view_init(browser_view_t *view);
 void browser_view_open(browser_view_t *view,lv_obj_t *screen);
 void browser_view_poll(browser_view_t *view,uint32_t now,bool audio_safe);
 void browser_view_stop(browser_view_t *view,uint32_t now);
 bool browser_view_cleanup(browser_view_t *view);
+void browser_view_destroy(browser_view_t *view);
 #endif

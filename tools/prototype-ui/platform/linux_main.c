@@ -19,15 +19,22 @@
 #include "platform/bounded_command.h"
 #include "ui/view.h"
 #include "ui/microphone_view.h"
+#include "camera/client.h"
 #include "ui/touch_probe.h"
 #include "platform/time_status.h"
+#include "platform/time_runner.h"
+#include "platform/network_runner.h"
 #include "platform/persistent_state.h"
 #include "platform/station_cache.h"
 #include "platform/preferences_writer.h"
 #include "device_identity.h"
 #include "platform/cellular_linux.h"
 #include "core/resources.h"
+#include "application/runtime.h"
+#include "application/runner.h"
+#include "application/async_audio.h"
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +44,7 @@
 #include <unistd.h>
 
 static volatile sig_atomic_t stopping;
-static bool backlight_failed;
+static atomic_bool backlight_failed;
 static uint32_t shutdown_notice_at;
 static void stop_signal(int sig) { (void)sig; stopping=1; }
 typedef struct {
@@ -47,6 +54,7 @@ typedef struct {
     unsigned maximum;
     uint32_t last_activity;
     bool dimmed, wake_pending;
+    app_runner_t *brightness_runner;
 } display_policy_t;
 static display_policy_t display_policy;
 static uint32_t tick(void);
@@ -73,9 +81,25 @@ static bool backlight_set(display_policy_t *d,unsigned percent)
     int fd=open(d->backlight,O_WRONLY|O_CLOEXEC);
     bool good=fd>=0 && write(fd,value,(size_t)length)==length;
     if(fd>=0) close(fd);
-    if(!good) { perror("UI_BACKLIGHT_WRITE"); backlight_failed=true; stopping=1; }
+    if(!good) { perror("UI_BACKLIGHT_WRITE"); atomic_store(&backlight_failed,true); }
     else printf("UI_BACKLIGHT requested=%u level=%u zero_still_lit=1\n",percent,level);
     return good;
+}
+static app_event_kind_t brightness_dispatch(void *context,const app_command_t *command,
+                                            uint64_t *token)
+{
+    (void)token;
+    if(command->kind==APP_SHUTDOWN || command->kind==APP_STOP)
+        return APP_EVENT_RELEASED;
+    if(command->kind!=APP_BRIGHTNESS) return APP_EVENT_FAILED;
+    return backlight_set(context,(unsigned)command->value)?APP_EVENT_OBSERVED:APP_EVENT_FAILED;
+}
+static bool audio_controls_dispatch(void *context,unsigned volume,bool muted)
+{ return linux_audio_controls(context,volume,muted); }
+static bool backlight_request(display_policy_t *d,unsigned percent)
+{
+    if(!d->brightness_runner) return false;
+    return app_runner_submit(d->brightness_runner,APP_BRIGHTNESS,(int32_t)percent,0,NULL)==APP_ACCEPTED;
 }
 static bool backlight_open(display_policy_t *d)
 {
@@ -96,7 +120,7 @@ static void display_change(void *context,unsigned brightness,unsigned timeout_se
 {
     display_policy_t *d=context;
     d->last_activity=tick();
-    if(!d->dimmed && d->view->controls->power==CONTROL_AWAKE) (void)backlight_set(d,brightness);
+    if(!d->dimmed && d->view->controls->power==CONTROL_AWAKE) (void)backlight_request(d,brightness);
     printf("UI_DISPLAY_SETTINGS brightness=%u timeout_s=%u volatile=1\n",brightness,timeout_seconds);
 }
 static void touch_activity(void *context)
@@ -110,7 +134,7 @@ static void touch_activity(void *context)
     } else if(d->dimmed) {
         d->touch->consume_until_release=true;
         d->dimmed=false;
-        (void)backlight_set(d,d->view->brightness);
+        (void)backlight_request(d,d->view->brightness);
         printf("UI_DISPLAY_WAKE touch=consumed audio=unchanged\n");
     }
 }
@@ -128,10 +152,12 @@ static void control_action(void *context, input_action_t action, int value, uint
         return;
     }
     if((action==INPUT_POWER_SHORT || action==INPUT_POWER_LONG) &&
-       (v->camera_request || camera_client_busy(v->camera) ||
-        (v->camera && v->camera->status.state==CAM_PREVIEW))) {
+       (v->camera_request || (v->camera_available &&
+        (v->camera_status.state==CAM_CAPTURE || v->camera_status.state==CAM_SAVE ||
+         v->camera_status.state==CAM_PREVIEW)))) {
         v->camera_request=0; v->camera_power_request=(unsigned)action+1;
-        camera_client_command(v->camera,v->camera->status.state==CAM_PREVIEW?CAM_PREVIEW_STOP:CAM_CANCEL,0);
+        if(v->camera_command) (void)v->camera_command(v->camera_context,
+            v->camera_status.state==CAM_PREVIEW?CAM_PREVIEW_STOP:CAM_CANCEL,0);
         return;
     }
     d->last_activity=now;
@@ -141,7 +167,7 @@ static void control_action(void *context, input_action_t action, int value, uint
     }
     if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) return;
     if(d->dimmed && action!=INPUT_POWER_SHORT && action!=INPUT_POWER_LONG) {
-        d->dimmed=false; (void)backlight_set(d,v->brightness);
+        d->dimmed=false; (void)backlight_request(d,v->brightness);
         printf("UI_DISPLAY_WAKE control=consumed audio=unchanged\n");
         return;
     }
@@ -149,7 +175,7 @@ static void control_action(void *context, input_action_t action, int value, uint
     if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) {
         d->wake_pending=false;
         d->dimmed=false;
-        (void)backlight_set(d,v->brightness);
+        (void)backlight_request(d,v->brightness);
         printf("UI_SHUTDOWN_PREPARE player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
         radio_view_refresh(v);
         lv_timer_handler();
@@ -160,7 +186,7 @@ static void control_action(void *context, input_action_t action, int value, uint
         d->wake_pending=false;
         d->dimmed=false;
         d->touch->consume_until_release=true;
-        (void)backlight_set(d,0);
+        (void)backlight_request(d,0);
         printf("UI_STANDBY player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
     }
     const char *names[]={"navigate","volume","mute","power-short","power-long"};
@@ -232,9 +258,7 @@ static void sd_gate_poll(sd_gate_t *gate)
 }
 typedef struct {
     resource_arbiter_t *resources;
-    cellular_linux_t *cellular;
-    wifi_port_t wifi;
-    cellular_port_t cell;
+    network_runner_t *runner;
     uint64_t token,generation;
 } network_gate_t;
 static bool network_gate_begin(network_gate_t *gate)
@@ -250,12 +274,13 @@ static bool network_gate_begin(network_gate_t *gate)
 }
 static void network_gate_poll(network_gate_t *gate)
 {
-    if(!gate->token && (gate->cellular->running || gate->cellular->wifi->running))
+    network_snapshot_t state=network_runner_snapshot(gate->runner);
+    if(!gate->token && (state.cellular_running || state.wifi_running || state.pending))
         (void)network_gate_begin(gate);
-    if(!gate->token || gate->cellular->running || gate->cellular->state.busy ||
-       gate->cellular->wifi->running || gate->cellular->wifi->state.busy) return;
+    if(!gate->token || state.pending || state.cellular_running || state.cellular.busy ||
+       state.wifi_running || state.wifi.busy) return;
     (void)resources_release_request(gate->resources,SERVICE_NETWORK,gate->token);
-    if(gate->cellular->fault || gate->cellular->wifi->state.fault)
+    if(state.cellular_fault || state.wifi_fault)
         (void)resources_uncertain(gate->resources,SERVICE_NETWORK,gate->token);
     else (void)resources_release_confirm(gate->resources,SERVICE_NETWORK,gate->token);
     gate->token=0;
@@ -264,7 +289,7 @@ static bool network_gate_wifi(void *context,wifi_action_t action,const wifi_netw
 {
     network_gate_t *gate=context;
     if(!network_gate_begin(gate)) return false;
-    bool accepted=gate->wifi.request(gate->wifi.context,action,network,secret);
+    bool accepted=network_runner_wifi(gate->runner,action,network,secret);
     if(!accepted) network_gate_poll(gate);
     return accepted;
 }
@@ -272,7 +297,7 @@ static bool network_gate_cell(void *context,cellular_action_t action,const char 
 {
     network_gate_t *gate=context;
     if(!network_gate_begin(gate)) return false;
-    bool accepted=gate->cell.request(gate->cell.context,action,value);
+    bool accepted=network_runner_cell(gate->runner,action,value);
     if(!accepted) network_gate_poll(gate);
     return accepted;
 }
@@ -286,6 +311,8 @@ static void confirmed_release(resource_arbiter_t *resources,resource_service_t s
 typedef struct {
     resource_arbiter_t *resources;
     camera_client_t *camera;
+    radio_view_t *view;
+    player_t *player;
     uint64_t token,generation;
     uint32_t serial;
     unsigned operation,id;
@@ -298,6 +325,24 @@ static bool archive_gate_command(void *context,unsigned operation,unsigned id)
     gate->operation=operation; gate->id=id; gate->pending=true;
     ++gate->generation; if(!gate->generation) ++gate->generation;
     return true;
+}
+static bool camera_intent(void *context,unsigned operation,unsigned id)
+{
+    archive_gate_t *gate=context;
+    if(operation==CAM_LOAD || operation==CAM_DELETE)
+        return archive_gate_command(context,operation,id);
+    if(operation==CAM_SCENE || operation==CAM_PATTERN) {
+        if(!gate->camera || !gate->view || gate->view->camera_request) return false;
+        gate->view->camera_request=operation;
+        gate->view->camera_wait_at=tick();
+        player_stop(gate->player,gate->view->camera_wait_at);
+        gate->view->dirty=true;
+        return true;
+    }
+    if(operation==CAM_CANCEL || operation==CAM_FINISH) {
+        if(gate->view) { gate->view->camera_request=0; gate->view->dirty=true; }
+    }
+    return gate->camera && camera_client_command(gate->camera,operation,id);
 }
 static void archive_gate_poll(archive_gate_t *gate)
 {
@@ -359,25 +404,35 @@ static void microphone_archive_poll(microphone_archive_gate_t *gate)
     else confirmed_release(gate->resources,SERVICE_MIC_ARCHIVE,&gate->token);
 }
 static time_status_t ui_time_read(void *context)
-{ (void)context; time_status_t status; time_status_read(&status); return status; }
+{
+    time_runner_t *runner=context;
+    if(!runner) return (time_status_t){0};
+    (void)time_runner_submit(runner,APP_TIME_READ,0);
+    return time_runner_snapshot(runner).status;
+}
 static bool ui_time_set(void *context,const char *value,time_status_t *status)
-{ (void)context; return time_set_local(value,status); }
+{
+    time_runner_t *runner=context;
+    bool accepted=time_runner_set(runner,value)==APP_ACCEPTED;
+    *status=time_runner_snapshot(runner).status;
+    return accepted;
+}
 static bool ui_time_attest(void *context,time_status_t *status)
 {
-    (void)context;
-    bool okay=time_manual_ready() && web_attest_time_current()==0;
-    time_manual_attested(okay);
-    time_status_read(status);
-    printf("UI_TIME_ATTEST rtc_os_match=%u https_trusted=%u\n",okay,okay);
-    return okay;
+    time_runner_t *runner=context;
+    bool accepted=time_runner_submit(runner,APP_TIME_ATTEST,0)==APP_ACCEPTED;
+    *status=time_runner_snapshot(runner).status;
+    return accepted;
 }
 static bool ui_time_network(void *context,time_status_t *status)
 {
-    (void)context;
-    bool started=time_network_start(); time_status_read(status);
-    printf("UI_TIME_NETWORK started=%u\n",started);
-    return started;
+    time_runner_t *runner=context;
+    bool accepted=time_runner_submit(runner,APP_TIME_NETWORK,0)==APP_ACCEPTED;
+    *status=time_runner_snapshot(runner).status;
+    return accepted;
 }
+static bool ui_time_zone(void *context,unsigned zone)
+{ return time_runner_submit(context,APP_TIME_ZONE,zone)==APP_ACCEPTED; }
 
 int main(int argc, char **argv)
 {
@@ -578,27 +633,39 @@ int main(int argc, char **argv)
     if(fm_real) port=browser_audio_port(&browser_audio,port);
     resource_arbiter_t resources;
     resources_init(&resources);
-    player_init(&player,port);
+    async_audio_t audio_executor;
+    if(!async_audio_start(&audio_executor,port)) {
+        fprintf(stderr,"AUDIO_EXECUTOR_START_FAILED\n");
+        return 1;
+    }
+    player_init(&player,async_audio_port(&audio_executor));
+    if(fm_real) async_audio_bind_controls(&audio_executor,audio_controls_dispatch,&real_audio);
     player_bind_resources(&player,&resources);
     uint64_t scan_token=0,scan_generation=0;
     uint64_t camera_token=0,microphone_token=0;
     uint64_t cache_token=0,cache_request_id=0,preferences_token=0;
     bool cache_pending=false;
-    network_gate_t network_gate={.resources=&resources,.cellular=&cellular,
-        .wifi=cellular_wifi_port(&cellular),.cell=cellular_linux_port(&cellular)};
+    network_runner_t network_runner={0};
+    bool network_started=network_runner_start(&network_runner,&cellular,&wifi);
+    network_gate_t network_gate={.resources=&resources,.runner=network_started?&network_runner:NULL};
     sd_gate_t sd_gate={.resources=&resources,.catalog=&sd_catalog,.audio=&sd_audio};
-    archive_gate_t archive_gate={.resources=&resources};
+    archive_gate_t archive_gate={.resources=&resources,.view=&view,.player=&player};
+    camera_client_t *camera=NULL;
     microphone_archive_gate_t microphone_archive={.resources=&resources};
     controls_init(&controls);
-    if(fm_real) { controls.volume=preferences.volume; linux_audio_controls(&real_audio,controls.volume,false); }
+    app_runtime_t application;
+    app_runtime_init(&application,&player,&controls,&resources);
+    if(fm_real) { controls.volume=preferences.volume; (void)async_audio_controls(&audio_executor,controls.volume,false); }
     if(probing) touch_probe_init(&probe,probe_report);
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
         view.fm_cache_loaded=have_cache; view.fm_cache_error=cache_blocked;
         view.dab_legacy_unverified=persistent && dab_loaded;
-        if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
-        archive_gate.camera=view.camera;
-        view.archive_command=archive_gate_command; view.archive_context=&archive_gate;
+        if(!getenv("RADIO_CAMERA_UNAVAILABLE")) camera=camera_client_start();
+        archive_gate.camera=camera;
+        view.camera_command=camera_intent; view.camera_context=&archive_gate;
+        if(camera && !radio_view_camera_state(&view,&camera->status,&camera->pixels,
+                                              camera->preview_number)) stopping=1;
         if(fm_real) view.microphone=mic_start(persistent);
         microphone_archive.microphone=view.microphone;
         view.microphone_refresh=microphone_archive_refresh;
@@ -614,17 +681,22 @@ int main(int argc, char **argv)
             view.page=PAGE_HOME; /* Restored focus never starts playback. */
             view.resume_page=(ui_page_t)preferences.page;
             view.resume_available=preferences_loaded && preferences.page>PAGE_HOME && preferences.page<=PAGE_DETAIL;
-            if(network_gate_begin(&network_gate)) {
-                (void)linux_wifi_autoconnect(&wifi);
+            if(network_started && network_gate_begin(&network_gate)) {
+                (void)network_runner_autoconnect(&network_runner);
                 network_gate_poll(&network_gate);
             }
         }
-        view.wifi=&wifi.state; view.wifi_port=(wifi_port_t){&network_gate,network_gate_wifi};
-        view.cellular=&cellular.state; view.cellular_port=(cellular_port_t){&network_gate,network_gate_cell};
-        view.bluetooth=&bluetooth.state; view.bluetooth_port=bluetooth_port(&bluetooth);
+        view.wifi_port=(wifi_port_t){&network_gate,network_gate_wifi};
+        view.cellular_port=(cellular_port_t){&network_gate,network_gate_cell};
+        view.bluetooth_port=bluetooth_port(&bluetooth);
+        network_snapshot_t initial_network=network_runner_snapshot(&network_runner);
+        radio_view_network_state(&view,network_started?&initial_network.cellular:NULL,
+                                 network_started?&initial_network.wifi:NULL,
+                                 bluetooth_started?&bluetooth.state:NULL);
         view.time_read=ui_time_read; view.time_set=ui_time_set; view.time_attest=ui_time_attest;
         view.time_network=ui_time_network;
-        view.time_status=ui_time_read(NULL);
+        view.time_zone=ui_time_zone;
+        time_status_read(&view.time_status);
         view.web=&web; view.web_real=fm_real;
         if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot};
         if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_gate,
@@ -642,14 +714,25 @@ int main(int argc, char **argv)
     if(!probing) { touch.activity=touch_activity; touch.activity_context=&display_policy; }
     input_init(&input,control_action,&display_policy);
     if(!probing && !linux_controls_open(&keys,&input)) {
+        if(network_started) (void)network_runner_close(&network_runner);
+        (void)cellular_linux_close(&cellular);
         if(bluetooth_started) bluetooth_close(&bluetooth);
         radio_view_destroy(&view);
         web_catalog_close(&web);
+        (void)async_audio_close(&audio_executor);
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
+    app_runner_t brightness_runner;
+    bool brightness_started=app_runner_start(&brightness_runner,brightness_dispatch,&display_policy);
+    if(brightness_started) display_policy.brightness_runner=&brightness_runner;
+    else { atomic_store(&backlight_failed,true); stopping=1; }
+    time_runner_t time_runner;
+    bool time_started=time_runner_start(&time_runner,&view.time_status);
+    if(time_started) view.time_context=&time_runner;
+    else stopping=1;
     printf("UI_READY U25 shutdown=ordered time_source=%s time_validity=%s sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",probing?"probe":view.time_status.source,probing?"probe":view.time_status.validity,seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
-        (void)backlight_set(&display_policy,view.brightness); }
+        (void)backlight_request(&display_policy,view.brightness); }
     if(scanning && scan_enabled) {
         resource_grant_t grant=resources_request(&resources,SERVICE_SCAN,++scan_generation,RESOURCE_TUNER,false);
         if(grant.result==RESOURCE_GRANTED) {
@@ -666,42 +749,70 @@ int main(int argc, char **argv)
     uint32_t cd_refresh_at=0;
     uint32_t time_refresh_at=0;
     int last_network_state=0;
+    bool time_finish_requested=false;
+    uint64_t time_revision=0;
     time_auto_t auto_time={0};
     unsigned loop_count=0;
+    uint32_t app_swap_max_us=0;
+    uint64_t network_result_id=0;
     uint32_t preferences_changed_at=0;
     radio_preferences_t pending_preferences=committed_preferences;
     preferences_writer_t preferences_writer;
     preferences_writer_init(&preferences_writer);
+    bool preferences_saved_once=false;
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
+        if(atomic_load(&backlight_failed)) { stopping=1; break; }
         uint32_t loop_start=tick();
+        network_snapshot_t observed_network=network_runner_snapshot(&network_runner);
         if(!probing && tick()-time_refresh_at>=1000) {
             time_refresh_at=tick();
             int network_state=time_network_state();
             struct timespec monotonic; clock_gettime(CLOCK_MONOTONIC,&monotonic);
-            bool uplink=controls.power==CONTROL_AWAKE && !cellular.state.busy &&
-                (cellular.state.wifi_selected?(wifi.state.connected && !wifi.state.busy):cellular.state.phase==CELL_ONLINE);
+            bool uplink=controls.power==CONTROL_AWAKE && !observed_network.cellular.busy &&
+                (observed_network.cellular.wifi_selected?
+                 (observed_network.wifi.connected && !observed_network.wifi.busy):
+                 observed_network.cellular.phase==CELL_ONLINE);
             if(time_auto_due(&auto_time,(uint64_t)monotonic.tv_sec*1000+monotonic.tv_nsec/1000000,uplink,network_state)) {
-                bool started=time_network_start();
-                printf("UI_TIME_AUTO started=%u uplink=%s\n",started,cellular.state.wifi_selected?"wifi":"lte");
+                bool started=time_started && time_runner_submit(&time_runner,APP_TIME_NETWORK,0)==APP_ACCEPTED;
+                printf("UI_TIME_AUTO started=%u uplink=%s\n",started,observed_network.cellular.wifi_selected?"wifi":"lte");
                 network_state=time_network_state();
             }
-            if(network_state==2) {
+            if(network_state==2 && !time_finish_requested) {
                 (void)time_auto_due(&auto_time,(uint64_t)monotonic.tv_sec*1000+monotonic.tv_nsec/1000000,uplink,2);
-                bool attested=time_manual_ready() && web_attest_network_time_current()==0;
-                time_network_finished(attested);
-                printf("UI_TIME_NETWORK result=success rtc_os_match=%u https_trusted=%u\n",attested,attested);
-                network_state=0;
+                time_finish_requested=time_started &&
+                    time_runner_submit(&time_runner,APP_TIME_FINISH,0)==APP_ACCEPTED;
             }
+            if(network_state!=2) time_finish_requested=false;
             if(network_state!=last_network_state && view.page==PAGE_DETAIL && (view.detail==1 || view.detail==5)) {
-                view.time_status=ui_time_read(NULL); view.dirty=true;
+                if(time_started) (void)time_runner_submit(&time_runner,APP_TIME_READ,0);
             }
             last_network_state=network_state;
         }
+        if(time_started && !probing) {
+            time_runner_snapshot_t observed=time_runner_snapshot(&time_runner);
+            if(observed.revision!=time_revision) {
+                time_revision=observed.revision;
+                view.time_status=observed.status;
+                if(view.page==PAGE_DETAIL && (view.detail==1 || view.detail==5)) view.dirty=true;
+            }
+            bool busy=observed.operation.observed==APP_PENDING ||
+                observed.operation.observed==APP_RUNNING;
+            bool failed=observed.operation.observed==APP_FAILED ||
+                observed.operation.observed==APP_UNCERTAIN;
+            if(view.time_busy!=busy || view.time_failed!=failed) {
+                view.time_busy=busy; view.time_failed=failed;
+                if(view.page==PAGE_DETAIL && (view.detail==1 || view.detail==5)) view.dirty=true;
+            }
+        }
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
-        if(controls.power==CONTROL_AWAKE) resources_resume(&resources);
-        else if(!resources.suspended) resources_suspend(&resources);
-        player_poll(&player,tick());
+        struct timespec app_before,app_after;
+        clock_gettime(CLOCK_MONOTONIC,&app_before);
+        app_runtime_step(&application,tick());
+        clock_gettime(CLOCK_MONOTONIC,&app_after);
+        uint32_t app_us=(uint32_t)((app_after.tv_sec-app_before.tv_sec)*1000000L+
+            (app_after.tv_nsec-app_before.tv_nsec)/1000L);
+        if(app_us>app_swap_max_us) app_swap_max_us=app_us;
         if(fm_real) {
             if(player.lease_waiting && player.source==RADIO_SD) sd_gate_cancel(&sd_gate);
             sd_gate_poll(&sd_gate);
@@ -712,13 +823,13 @@ int main(int argc, char **argv)
             controls_wake(&controls); view.page=PAGE_HOME; view.dirty=true;
             display_policy.wake_pending=false; display_policy.dimmed=false;
             display_policy.last_activity=tick();
-            (void)backlight_set(&display_policy,view.brightness);
+            (void)backlight_request(&display_policy,view.brightness);
             printf("UI_WAKE home=1 autoplay=0 player=%u owned=%u\n",player.status,player.owned);
         }
         if(!probing && controls.power==CONTROL_AWAKE && !display_policy.dimmed &&
-           !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
+           !view.camera_request && !camera_client_busy(camera) && !microphone_view_blocks(&view) &&
            view.timeout_seconds && tick()-display_policy.last_activity>=view.timeout_seconds*1000U) {
-            display_policy.dimmed=true; (void)backlight_set(&display_policy,0);
+            display_policy.dimmed=true; (void)backlight_request(&display_policy,0);
             printf("UI_DISPLAY_TIMEOUT player=%u owned=%u audio=unchanged\n",player.status,player.owned);
         }
         if(fm_real && !probing && view.page==PAGE_MUSIC && view.music_tab==RADIO_CD &&
@@ -730,22 +841,37 @@ int main(int argc, char **argv)
             else if(!player.owned && player.status!=PLAYER_STARTING && player.status!=PLAYER_STOPPING && player.status!=PLAYER_FAULT) {
                 cellular_port_t cp=(cellular_port_t){&network_gate,network_gate_cell};
                 if(!cp.request(cp.context,view.cellular_action,NULL)) {
-                    snprintf(view.cellular_notice,sizeof(view.cellular_notice),"%s",cellular.state.message);
+                    snprintf(view.cellular_notice,sizeof(view.cellular_notice),"%s",observed_network.cellular.message);
                     fprintf(stderr,"UI_CELLULAR_REJECT action=%u reason=backend\n",(unsigned)view.cellular_action);
                 }
                 view.cellular_requested=false; view.dirty=true;
             }
         }
-        if(!probing && cellular_linux_poll(&cellular)) view.dirty=true;
         network_gate_poll(&network_gate);
+        observed_network=network_runner_snapshot(&network_runner);
+        if(!probing && observed_network.id && observed_network.id!=network_result_id) {
+            network_result_id=observed_network.id;
+            if(!observed_network.last_accepted && observed_network.last_kind!=NETWORK_AUTOCONNECT) {
+                char *notice=observed_network.last_kind==NETWORK_WIFI?
+                    view.wifi_notice:view.cellular_notice;
+                size_t cap=observed_network.last_kind==NETWORK_WIFI?
+                    sizeof(view.wifi_notice):sizeof(view.cellular_notice);
+                snprintf(notice,cap,"Servizio occupato o non disponibile. Riprova.");
+                view.dirty=true;
+            }
+        }
         if(!probing && controls.power!=CONTROL_AWAKE && !player.owned &&
-           (cellular.running || cellular.owned) && cellular.state.phase!=CELL_FAULT) {
+           (observed_network.cellular_running || observed_network.cellular_owned) &&
+           observed_network.cellular.phase!=CELL_FAULT) {
             cellular_port_t cp=(cellular_port_t){&network_gate,network_gate_cell};
-            (void)cp.request(cp.context,cellular.running?CELL_CANCEL:CELL_DISABLE,NULL);
+            (void)cp.request(cp.context,observed_network.cellular_running?CELL_CANCEL:CELL_DISABLE,NULL);
         }
         if(bluetooth_started && bluetooth_poll(&bluetooth) && !probing &&
            (view.page==PAGE_SETTINGS || (view.page==PAGE_DETAIL &&
             (view.detail==4 || view.detail==5)))) view.dirty=true;
+        if(!probing) radio_view_network_state(&view,network_started?&observed_network.cellular:NULL,
+                                               network_started?&observed_network.wifi:NULL,
+                                               bluetooth_started?&bluetooth.state:NULL);
         char bt_address[18]="",preferred[18];
         bool locked=bt_output_preferred(preferred);
         if(bluetooth_started) for(unsigned i=0;i<bluetooth.state.count;++i) {
@@ -787,8 +913,8 @@ int main(int argc, char **argv)
                     view.microphone_request=0; view.dirty=true;
                     snprintf(view.microphone_status.message,sizeof(view.microphone_status.message),"Audio non rilasciato: registrazione non avviata");
                 } else if(!player.owned && !player.queued && player.status!=PLAYER_STOPPING &&
-                          (!scanning || !scan.running) && !camera_client_busy(view.camera) &&
-                          (!view.camera || view.camera->status.safe)) {
+                          (!scanning || !scan.running) && !camera_client_busy(camera) &&
+                          (!camera || camera->status.safe)) {
                     resource_grant_t grant=microphone_token?
                         (resource_grant_t){.result=RESOURCE_GRANTED,.token=microphone_token}:
                         resources_retry(&resources,SERVICE_MICROPHONE,
@@ -824,8 +950,8 @@ int main(int argc, char **argv)
                 else cache_blocked=true; /* No repeated remounts after failure. */
                 view.dirty=true;
             }
-            bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.client.active;
-            if(controls.power!=CONTROL_AWAKE || browser_open || view.camera_request || camera_client_busy(view.camera) ||
+            bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.observed.active;
+            if(controls.power!=CONTROL_AWAKE || browser_open || view.camera_request || camera_client_busy(camera) ||
                microphone_view_blocks(&view) || player.lease_waiting) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
             if(scan_token && !scan.running) {
@@ -845,7 +971,7 @@ int main(int argc, char **argv)
                 }
             }
             if(scan_enabled && controls.power==CONTROL_AWAKE && !view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
-               !browser_open && !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
+               !browser_open && !view.camera_request && !camera_client_busy(camera) && !microphone_view_blocks(&view) &&
                !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
                 {
@@ -914,8 +1040,10 @@ int main(int argc, char **argv)
                 view.scan_failed=scan.failed; view.dirty=true;
             }
         }
-        if(!probing && view.camera) {
-            if(camera_client_poll(view.camera)) view.dirty=true;
+        if(!probing && camera) {
+            if(camera_client_poll(camera) &&
+               !radio_view_camera_state(&view,&camera->status,&camera->pixels,
+                                        camera->preview_number)) stopping=1;
             archive_gate_poll(&archive_gate);
             if(!view.camera_request && !camera_token)
                 resources_cancel_pending(&resources,SERVICE_CAMERA,
@@ -925,14 +1053,14 @@ int main(int argc, char **argv)
                     view.camera_wait_at?view.camera_wait_at:1,RESOURCE_CAMERA|RESOURCE_P4,true);
                 if(intent.result==RESOURCE_GRANTED) camera_token=intent.token;
             }
-            if(camera_token && !view.camera_request && view.camera->status.safe &&
-               view.camera->status.state!=CAM_PREVIEW && !camera_client_busy(view.camera)) {
+            if(camera_token && !view.camera_request && camera->status.safe &&
+               camera->status.state!=CAM_PREVIEW && !camera_client_busy(camera)) {
                 (void)resources_release_request(&resources,SERVICE_CAMERA,camera_token);
                 (void)resources_release_confirm(&resources,SERVICE_CAMERA,camera_token);
                 camera_token=0;
             }
-            if(view.camera->status.completed>view.camera_last_completed) {
-                view.camera_last_completed=view.camera->status.completed;
+            if(camera->status.completed>view.camera_last_completed) {
+                view.camera_last_completed=camera->status.completed;
                 view.camera_flash_until=tick()+130;
                 view.camera_photo_until=tick()+950;
                 view.dirty=true;
@@ -940,14 +1068,14 @@ int main(int argc, char **argv)
             if(view.page!=PAGE_CAMERA && view.camera_request==CAM_PREVIEW_START)
                 view.camera_request=0;
             if(view.page!=PAGE_CAMERA) {
-                if(view.camera->status.state==CAM_CAPTURE)
-                    (void)camera_client_command(view.camera,CAM_CANCEL,0);
-                else if(view.camera->status.state==CAM_PREVIEW)
-                    (void)camera_client_command(view.camera,CAM_PREVIEW_STOP,0);
+                if(camera->status.state==CAM_CAPTURE)
+                    (void)camera_client_command(camera,CAM_CANCEL,0);
+                else if(camera->status.state==CAM_PREVIEW)
+                    (void)camera_client_command(camera,CAM_PREVIEW_STOP,0);
             }
             if(view.page==PAGE_CAMERA && !view.camera_request && !view.camera_power_request && !microphone_view_blocks(&view) &&
-               (view.camera->status.state==CAM_OFF || view.camera->status.state==CAM_READY) &&
-               !camera_client_busy(view.camera)) {
+               (camera->status.state==CAM_OFF || camera->status.state==CAM_READY) &&
+               !camera_client_busy(camera)) {
                 view.camera_request=CAM_PREVIEW_START; view.camera_wait_at=tick();
                 player_stop(&player,tick()); view.dirty=true;
             }
@@ -955,16 +1083,17 @@ int main(int argc, char **argv)
                 if(tick()-view.camera_wait_at>15000 || player.status==PLAYER_FAULT ||
                    (scanning && !scan.running && !atomic_load(&scan.released))) {
                     view.camera_request=0; view.dirty=true;
-                    snprintf(view.camera->status.message,sizeof(view.camera->status.message),"Audio non rilasciato: camera non avviata");
+                    snprintf(view.camera_status.message,sizeof(view.camera_status.message),"Audio non rilasciato: camera non avviata");
                 } else if(!player.owned && !player.queued && player.status!=PLAYER_STOPPING &&
                           (!scanning || !scan.running)) {
                     resource_grant_t grant=camera_token?
                         (resource_grant_t){.result=RESOURCE_GRANTED,.token=camera_token}:
                         resources_retry(&resources,SERVICE_CAMERA,
                             view.camera_wait_at?view.camera_wait_at:1);
-                    if(grant.result==RESOURCE_GRANTED && camera_client_command(view.camera,view.camera_request,0)) {
+                    if(grant.result==RESOURCE_GRANTED && camera_client_command(camera,view.camera_request,0)) {
                         camera_token=grant.token;
-                        view.camera->status.state=view.camera_request==CAM_PREVIEW_START?CAM_PREVIEW:CAM_CAPTURE;
+                        camera->status.state=view.camera_request==CAM_PREVIEW_START?CAM_PREVIEW:CAM_CAPTURE;
+                        view.camera_status.state=camera->status.state;
                         view.camera_request=0; view.dirty=true;
                     } else if(grant.result==RESOURCE_GRANTED && !camera_token) {
                         (void)resources_release_request(&resources,SERVICE_CAMERA,grant.token);
@@ -972,14 +1101,15 @@ int main(int argc, char **argv)
                     }
                 }
             }
-            if(view.camera_power_request && !camera_client_busy(view.camera) && view.camera->status.safe &&
-               (view.camera->status.state==CAM_FINISHED || view.camera->status.state==CAM_BLOCKED ||
-                view.camera->status.state==CAM_READY || view.camera->status.state==CAM_OFF)) {
+            if(view.camera_power_request && !camera_client_busy(camera) && camera->status.safe &&
+               (camera->status.state==CAM_FINISHED || camera->status.state==CAM_BLOCKED ||
+                camera->status.state==CAM_READY || camera->status.state==CAM_OFF)) {
                 input_action_t pending=(input_action_t)(view.camera_power_request-1);
                 view.camera_power_request=0; control_action(&display_policy,pending,0,tick());
             }
         }
-        if(fm_real && !linux_audio_controls(&real_audio,controls.volume,controls.muted))
+        if(fm_real && (!async_audio_controls(&audio_executor,controls.volume,controls.muted) ||
+                       async_audio_controls_failed(&audio_executor)))
             player_stop(&player,tick());
         if(fm_real) browser_audio_controls(&browser_audio,controls.volume,controls.muted,view.browser.output);
         if(fm_real) web_audio_controls(&web_audio,controls.volume,controls.muted);
@@ -988,7 +1118,10 @@ int main(int argc, char **argv)
         if(persistent && !probing) {
             if(preferences_writer_poll(&preferences_writer)) {
                 confirmed_release(&resources,SERVICE_PREFERENCES,&preferences_token);
-                if(preferences_writer.success) committed_preferences=preferences_writer.snapshot;
+                if(preferences_writer.success) {
+                    committed_preferences=preferences_writer.snapshot;
+                    preferences_saved_once=true;
+                }
             }
             radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
                 .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
@@ -1012,8 +1145,16 @@ int main(int argc, char **argv)
                     }
                 }
             } else preferences_changed_at=0;
+            ui_save_state_t save_state=preferences_writer.blocked?UI_SAVE_UNCONFIRMED:
+                preferences_writer.running &&
+                !memcmp(&current,&preferences_writer.snapshot,sizeof(current))?UI_SAVE_RUNNING:
+                memcmp(&current,&committed_preferences,sizeof(current))?UI_SAVE_DIRTY:
+                preferences_saved_once?UI_SAVE_CONFIRMED:UI_SAVE_UNCHANGED;
+            if(view.save_state!=save_state) {
+                view.save_state=save_state;
+                if(view.page==PAGE_DETAIL && view.detail==0) view.dirty=true;
+            }
         }
-        controls_tick(&controls,tick());
         if(!probing && view.fm_rds) {
             if(memcmp(view.fm_rds,&view.fm_rds_rendered,sizeof(view.fm_rds_rendered))) {
                 view.fm_rds_rendered=*view.fm_rds; view.dirty=true;
@@ -1026,7 +1167,7 @@ int main(int argc, char **argv)
             view.browser_resources_safe=!resources_active(&resources,SERVICE_SCAN) &&
                 !resources_active(&resources,SERVICE_CAMERA) &&
                 !resources_active(&resources,SERVICE_MICROPHONE) &&
-                (!view.camera || view.camera->status.safe) &&
+                (!camera || camera->status.safe) &&
                 (!view.microphone || view.microphone_status.safe);
             radio_view_refresh(&view);
         }
@@ -1041,7 +1182,16 @@ int main(int argc, char **argv)
         if(tick()-metrics_at>=10000) {
             printf("UI_LOOP_METRICS interval_ms=%u iterations=%u work_max_ms=%u touch_reports=%u player=%u\n",
                 tick()-metrics_at,loop_count,loop_max,touch.reports,player.status);
+            app_snapshot_t brightness_metrics=brightness_started?
+                app_runner_snapshot(&brightness_runner):(app_snapshot_t){0};
+            app_snapshot_t time_metrics=time_started?
+                time_runner_snapshot(&time_runner).operation:(app_snapshot_t){0};
+            printf("UI_APP_METRICS step_max_us=%u brightness_queue_max=%u/%u time_queue_max=%u/%u audio_buffers_bytes=%zu\n",
+                app_swap_max_us,brightness_metrics.command_high_water,brightness_metrics.event_high_water,
+                time_metrics.command_high_water,time_metrics.event_high_water,
+                sizeof(audio_executor.commands)+sizeof(audio_executor.results));
             metrics_at=tick(); loop_max=0; loop_count=0;
+            app_swap_max_us=0;
         }
         const struct timespec delay={0,5000000};
         nanosleep(&delay,NULL);
@@ -1051,7 +1201,7 @@ int main(int argc, char **argv)
     if(!probing) {
         browser_view_stop(&view.browser,tick());
         uint32_t browser_stop_at=tick();
-        while(view.browser.client.active && tick()-browser_stop_at<8000) {
+        while(view.browser.observed.active && tick()-browser_stop_at<8000) {
             browser_view_poll(&view.browser,tick(),false);
             const struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
         }
@@ -1062,8 +1212,16 @@ int main(int argc, char **argv)
     bool camera_failed=false;
     bool camera_final=!getenv("RADIO_CAMERA_C2") || controls.power==CONTROL_SHUTDOWN_PREVIEW;
     if(!probing) mic_cancel(view.microphone);
-    if(!probing && view.camera && (camera_final || camera_client_busy(view.camera)))
-        camera_client_command(view.camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
+    if(!probing && camera && (camera_final || camera_client_busy(camera)))
+        camera_client_command(camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
+    if(brightness_started) {
+        (void)app_runner_close(&brightness_runner);
+        display_policy.brightness_runner=NULL;
+    }
+    if(time_started) {
+        (void)time_runner_close(&time_runner);
+        view.time_context=NULL;
+    }
     if(!probing) (void)backlight_set(&display_policy,0);
     bt_output_publish(NULL);
     if(scanning) fm_scan_cancel(&scan);
@@ -1112,6 +1270,7 @@ int main(int argc, char **argv)
     bool audio_failed=browser_failed || !microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
                       player.status==PLAYER_FAULT ||
                       (scanning && (scan.running || !atomic_load(&scan.released)));
+    if(!async_audio_close(&audio_executor)) audio_failed=true;
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
     if(fm_real) {
         sd_gate_cancel(&sd_gate);
@@ -1124,6 +1283,7 @@ int main(int argc, char **argv)
     }
     if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
     /* Stop and reap Web/SD/CD before dismantling their network dependency. */
+    if(network_started && !network_runner_close(&network_runner)) audio_failed=true;
     bool wifi_failed=!cellular_linux_close(&cellular);
     if(network_gate.token) {
         (void)resources_release_request(&resources,SERVICE_NETWORK,network_gate.token);
@@ -1132,8 +1292,8 @@ int main(int argc, char **argv)
     }
     if(audio_failed && fm_real) (void)emergency_audio_safe();
     /* Keep polling audio deadlines before waiting for the independent camera. */
-    if(!probing && view.camera) {
-        camera_failed=!camera_client_quiesce(view.camera,camera_final);
+    if(!probing && camera) {
+        camera_failed=!camera_client_quiesce(camera,camera_final);
         if(archive_gate.pending)
             resources_cancel_pending(&resources,SERVICE_GALLERY,archive_gate.generation);
         if(archive_gate.token) {
@@ -1177,7 +1337,7 @@ int main(int argc, char **argv)
         }
     }
     if(probing) touch_probe_destroy(&probe);
-    else { radio_view_destroy(&view); camera_client_close(view.camera); }
+    else { radio_view_destroy(&view); camera_client_close(camera); }
     linux_touch_close(&touch);
     linux_display_close(&display);
     lv_deinit();
@@ -1187,7 +1347,7 @@ int main(int argc, char **argv)
     printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
     printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
     if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
-       !(touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || backlight_failed || camera_failed))
+       !(touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || atomic_load(&backlight_failed) || camera_failed))
         printf("UI_SHUTDOWN_REQUEST cleanup=confirmed\n");
-    return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || backlight_failed || camera_failed?1:0;
+    return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed || atomic_load(&backlight_failed) || camera_failed?1:0;
 }

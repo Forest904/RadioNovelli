@@ -1,17 +1,6 @@
 #ifndef RADIO_TIME_STATUS_H
 #define RADIO_TIME_STATUS_H
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-typedef struct { uint64_t next_ms; unsigned failures; } time_auto_t;
-/* Monotonic scheduler: link availability permits a probe; only NTP proves time. */
-bool time_auto_due(time_auto_t *,uint64_t now_ms,bool online,int network_state);
-typedef struct {
-    char os[32], local[40], rtc[32], source[64], validity[96], error[128];
-    bool rtc_available, trusted;
-} time_status_t;
-bool time_parse_utc(const char *input, long long *epoch);
-bool time_parse_italy(const char *input, long long *epoch);
+#include "core/time_policy.h"
 void time_status_read(time_status_t *status);
 bool time_set_manual(const char *input, time_status_t *status);
 bool time_set_local(const char *input, time_status_t *status);

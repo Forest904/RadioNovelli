@@ -205,7 +205,8 @@ bool cellular_linux_poll(cellular_linux_t *c)
         return c->state.wifi_selected?linux_wifi_poll(c->wifi):false;
     }
     if(atomic_load(&c->done)) {
-        pthread_join(c->thread,NULL); c->running=false; c->state=c->result;
+        if(pthread_tryjoin_np(c->thread,NULL)) return false;
+        c->running=false; c->state=c->result;
         c->next_status=now_ms()+5000;
         if(c->wifi_reset) { linux_wifi_init(c->wifi); c->wifi_reset=false; }
         if(c->owned) {

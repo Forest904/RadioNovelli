@@ -432,7 +432,8 @@ bool linux_wifi_poll(linux_wifi_t *w)
 {
     bool changed=false;
     if(w->running && atomic_load(&w->done)) {
-        pthread_join(w->thread,NULL); w->running=false;
+        if(pthread_tryjoin_np(w->thread,NULL)) return false;
+        w->running=false;
         changed=memcmp(&w->state,&w->result,sizeof(w->state))!=0;
         w->state=w->result; w->next_status=now_ms()+5000;
     }

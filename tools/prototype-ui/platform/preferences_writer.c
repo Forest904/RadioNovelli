@@ -1,4 +1,6 @@
+#define _GNU_SOURCE
 #include "platform/preferences_writer.h"
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 static void *commit(void *context)
@@ -33,5 +35,14 @@ void preferences_writer_close(preferences_writer_t *w)
 bool preferences_writer_poll(preferences_writer_t *w)
 {
     if(!w->running || !atomic_load(&w->done)) return false;
-    preferences_writer_close(w); return true;
+    int result=pthread_tryjoin_np(w->thread,NULL);
+    if(result==EBUSY) return false;
+    if(result) {
+        fprintf(stderr,"U27_PREFERENCES_JOIN error=%d\n",result);
+        w->blocked=true;
+        return false;
+    }
+    w->running=false;
+    if(!w->success) w->blocked=true;
+    return true;
 }

@@ -214,7 +214,10 @@ bool mic_command(mic_service_t *m,mic_command_t command,unsigned source,unsigned
     if(!m || command>MIC_PLAY || source>3 || boost>1 || filter>1) return false;
     pthread_mutex_lock(&m->mutex); bool busy=m->status.busy,safe=m->status.safe; pthread_mutex_unlock(&m->mutex);
     if(busy || !safe) return false;
-    if(m->joinable) { pthread_join(m->thread,NULL); m->joinable=false; }
+    if(m->joinable) {
+        if(pthread_tryjoin_np(m->thread,NULL)) return false;
+        m->joinable=false;
+    }
     m->command=command; m->source=source; m->boost=boost; m->filter=filter; m->id=id;
     atomic_store(&m->cancel,false);
     pthread_mutex_lock(&m->mutex);

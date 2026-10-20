@@ -2,7 +2,7 @@
 #include "core/cellular.h"
 #include <stdint.h>
 #include <string.h>
-#include "platform/time_status.h"
+#include "core/time_policy.h"
 
 size_t form_limit(form_kind_t kind)
 {

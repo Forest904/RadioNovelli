@@ -52,6 +52,61 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R03: coordinamento e UI, in corso offline
+
+`application/coordinator.[ch]` definisce comandi ed eventi con ID/generation,
+code fisse da 64, Stop/cancel/shutdown prioritari e snapshot per valore.
+Saturazione dei comandi restituisce `APP_BUSY`; un evento non pubblicato per
+coda piena va ritentato. Volume e luminosita ancora in coda sono sostituibili;
+eventi tardivi non cambiano la richiesta corrente, mentre il token di rilascio
+resta osservabile. `application/runner.[ch]` serializza accessi e dispatch su
+un thread dedicato. `application/runtime.[ch]` condivide tra Linux e simulatore
+il polling player/controlli e la sospensione dell'arbitro. La porta audio
+Linux usa `application/async_audio.[ch]`: start/stop/poll dei backend sono
+serializzati su worker; il player conserva i token R02 e riceve esiti tramite
+una coda limitata che trattiene gli eventi terminali.
+La diagnostica Linux `UI_APP_METRICS` registra costo massimo del passo,
+occupazione massima delle code e memoria dei buffer audio; i valori ARM
+compilati o QEMU non qualificano ancora la latenza sulla radio.
+
+`platform/browser_session.c` possiede client, processo, socket e coda da 64
+intenzioni; la vista riceve un tipo opaco e uno snapshot copiato. Il frame
+ha vita esplicita: la vista invalida la cache prima di liberare il precedente;
+solo `LV_EVENT_REFR_READY` accoda `frame_ready` al worker. Il test della
+sessione trattiene il consumatore e verifica che il secondo frame non sia
+prodotto prima dell'ACK. `platform/network_runner.[ch]` serializza richieste
+Wi-Fi/LTE e polling dei servizi su worker, con 64 slot, cancel prioritario,
+ID/generation e rifiuto esplicito a saturazione. L'arbitro R02 conserva il
+token rete; la UI riceve copie per valore degli stati Wi-Fi/LTE/Bluetooth.
+  Camera pubblica uno snapshot e pixel copiati in un buffer UI limitato; la
+  vista inoltra scatto, barre, cancellazione e archivio come intenzioni al
+  gate Linux, che coordina arresto audio e token R02. La suite host e 69/69;
+  i contratti Browser/rete sono passati anche su ARM/QEMU e il percorso Camera
+  simulato a 1024×600 passa con SDL dummy. Sono prove offline, non misure di
+  reattivita sulla radio.
+Camera pubblica nella vista copia di status e pixel in un buffer limitato
+posseduto dalla presentazione; le intenzioni passano al client/gate tramite
+callback, senza esporre il client alla vista.
+
+Il backlight Linux riceve comandi tramite il runner: callback e loop non
+scrivono piu su sysfs. RTC, attestazione HTTPS e selezione oraria passano da
+`platform/time_runner.[ch]` con stato copiato nella vista; parsing e policy
+temporali puri sono in `core/time_policy.[ch]`. I poll writer preferenze, scanner, Web, microSD, cache,
+Wi-Fi e LTE usano `pthread_tryjoin_np`; gli arresti finali restano fuori dal
+loop. La pagina Display distingue modifiche in attesa, salvataggio in corso,
+confermato e non confermato in base alla transazione effettiva. Suite host
+build UI ARM e test ARM/QEMU dei contratti audio, Browser e rete superati; le build isolate
+hanno usato `-Wno-error=format-truncation` per due warning preesistenti in
+`sd_catalog.c`.
+
+R03 non e chiusa: policy player/scanner, Camera/Microfono, rete, Browser e writer
+sono ancora distribuite tra loop, viste e gate. In particolare il runner rete
+e quello Browser sono specializzati e non usano ancora il coordinatore comune;
+CD/microSD, Microfono e Bluetooth espongono ancora porte o stati operativi
+nelle viste. Nessuna qualifica live o release candidata. Prossimo test offline
+discriminante: instradare gli input player e servizi rimasti nel coordinatore
+comune e verificare Stop, wake senza autoplay e cleanup con worker trattenuti.
+
 ### R02: proprieta delle risorse, chiusa offline
 
 `core/resources.[ch]` contiene l'arbitro senza dipendenze UI/hardware:
@@ -92,11 +147,10 @@ attese e arresto. `simulator.c` compone la variante host; Camera, Microfono,
 Browser, FFmpeg e servizi di rete usano anche processi separati. La direzione
 prevista dopo R01 e UI -> coordinamento applicativo -> dominio/contratti,
 con adattatori e servizi come implementazioni dei contratti. La separazione
-dei target non e ancora ottenuta: `radio_core` compila `platform/time_status.c`
-e `core/form.c` include `platform/time_status.h` per validazione/orario.
-Questo accoppiamento preesistente richiede estrazione in R03/R05. Il controllo
-R01 vieta nuovi include UI/LVGL in `core/` e sorgenti UI nel target core;
-la dipendenza transitiva da piattaforma e inventariata, non dichiarata chiusa.
+dei target mancava allora: `radio_core` compilava `platform/time_status.c`
+e `core/form.c` includeva `platform/time_status.h`. R03 ha estratto la policy
+temporale in `core/`; il controllo ora vieta include e sorgenti di piattaforma
+nel dominio e nell'applicazione.
 
 | Modulo | Responsabilita, confine e ciclo effettivo | Copertura/limite |
 | --- | --- | --- |

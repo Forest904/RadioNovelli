@@ -1,6 +1,6 @@
 /* Run the real scanner with a virtual clock and UART. Repeated UI cancel
  * during cleanup must not cancel Stop; a genuine Stop NAK must still fail. */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include <time.h>
 static unsigned virtual_ms;
 static int fake_clock(clockid_t id,struct timespec *t)

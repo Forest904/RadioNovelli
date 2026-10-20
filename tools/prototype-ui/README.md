@@ -7,8 +7,9 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 | --- | --- |
 | `ui/` | Schermate, componenti, tema e touch |
 | `core/` | Modello applicativo, player e input |
+| `application/` | Contratto R03, passo condiviso, runner asincrono, porta audio e API opaca della sessione Browser |
 | `services/` | Protocolli, cataloghi, decoder e backend simulati |
-| `platform/` | Integrazione Linux/SDL, audio, rete e persistenza |
+| `platform/` | Integrazione Linux/SDL, runner Browser e rete, audio e persistenza |
 | `camera/`, `microphone/` | Acquisizione, archivi, servizi e bundle dedicati |
 | `browser/` | Chromium ARM, kernel sandbox, pipe privata e vista LVGL; r8 originale fallita live, candidata corretta e limiti nel documento UI; baseline installata v15 |
 | `persistent/` | Boot, aggiornamento, dati, installazione e recupero |

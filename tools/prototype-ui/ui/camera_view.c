@@ -5,45 +5,41 @@
 enum { SHOOT=1, BARS, GALLERY, CANCEL, FINISH, ZOOM, PREVIOUS, NEXT, DETAILS, BACK_CAMERA, REMOVE, YES, NO, ITEM=100 };
 static int selected(radio_view_t *v)
 {
-    if(v->camera) for(unsigned i=0;i<v->camera->status.count;i++)
-        if(v->camera->status.records[i].id==v->camera->status.selected) return (int)i;
+    if(v->camera_available) for(unsigned i=0;i<v->camera_status.count;i++)
+        if(v->camera_status.records[i].id==v->camera_status.selected) return (int)i;
     return -1;
 }
 static bool archive_command(radio_view_t *v,unsigned command,unsigned id)
 {
-    if(v->archive_command) return v->archive_command(v->archive_context,command,id);
-    return camera_client_command(v->camera,command,id);
+    return v->camera_command && v->camera_command(v->camera_context,command,id);
 }
 static void action(lv_event_t *e)
 {
     radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(lv_event_get_target_obj(e)));
     unsigned a=(unsigned)(uintptr_t)lv_event_get_user_data(e); int i=selected(v);
-    if(!v->camera) return;
-    if(a>=ITEM && a<ITEM+v->camera->status.count) {
-        if(archive_command(v,CAM_LOAD,v->camera->status.records[a-ITEM].id)) v->page=PAGE_PHOTO;
+    if(!v->camera_available) return;
+    if(a>=ITEM && a<ITEM+v->camera_status.count) {
+        if(archive_command(v,CAM_LOAD,v->camera_status.records[a-ITEM].id)) v->page=PAGE_PHOTO;
     } else switch(a) {
     case SHOOT: case BARS:
-        if(!v->camera_request && !camera_client_busy(v->camera)) {
-            v->camera_request=a==BARS?CAM_PATTERN:CAM_SCENE; v->camera_wait_at=lv_tick_get();
-            player_stop(v->player,lv_tick_get());
-        }
+        if(!v->camera_request && v->camera_status.state!=CAM_CAPTURE && v->camera_status.state!=CAM_SAVE)
+            (void)archive_command(v,a==BARS?CAM_PATTERN:CAM_SCENE,0);
         break;
     case GALLERY: v->page=PAGE_GALLERY; break;
-    case CANCEL:
-        v->camera_request=0; camera_client_command(v->camera,CAM_CANCEL,0); break;
-    case FINISH: v->camera_request=0; camera_client_command(v->camera,CAM_FINISH,0); break;
+    case CANCEL: (void)archive_command(v,CAM_CANCEL,0); break;
+    case FINISH: (void)archive_command(v,CAM_FINISH,0); break;
     case ZOOM: v->camera_zoom=!v->camera_zoom; break;
     case PREVIOUS: case NEXT:
         i+=a==PREVIOUS?-1:1;
-        if(i>=0 && (unsigned)i<v->camera->status.count)
-            (void)archive_command(v,CAM_LOAD,v->camera->status.records[i].id);
+        if(i>=0 && (unsigned)i<v->camera_status.count)
+            (void)archive_command(v,CAM_LOAD,v->camera_status.records[i].id);
         break;
     case DETAILS: v->page=PAGE_CAMERA_DETAILS; break;
     case BACK_CAMERA: v->page=PAGE_CAMERA; break;
     case REMOVE: v->camera_delete_confirm=true; break;
     case NO: v->camera_delete_confirm=false; break;
     case YES:
-        if(i>=0) (void)archive_command(v,CAM_DELETE,v->camera->status.records[i].id);
+        if(i>=0) (void)archive_command(v,CAM_DELETE,v->camera_status.records[i].id);
         v->camera_delete_confirm=false; v->page=PAGE_GALLERY; break;
     }
     v->dirty=true;
@@ -60,9 +56,9 @@ static void picture(radio_view_t *v,lv_obj_t *p,unsigned slot,const uint16_t *pi
 }
 void camera_view_render(radio_view_t *v,lv_obj_t *body)
 {
-    if(!v->camera) { ui_text(body,"Servizio camera non disponibile",0,0,960,&radio_font_21,UI_INK); return; }
-    cam_snapshot_t *s=&v->camera->status; int index=selected(v);
-    bool busy=v->camera_request || camera_client_busy(v->camera);
+    if(!v->camera_available) { ui_text(body,"Servizio camera non disponibile",0,0,960,&radio_font_21,UI_INK); return; }
+    cam_snapshot_t *s=&v->camera_status; int index=selected(v);
+    bool busy=v->camera_request || s->state==CAM_CAPTURE || s->state==CAM_SAVE;
     if(v->page==PAGE_GALLERY) {
         char title[180]; snprintf(title,sizeof(title),"%u foto - %.1f / %u MiB%s",s->count,s->used/1048576.0,CAM_QUOTA/1048576u,s->corrupt?" - record incompleti o corrotti esclusi":"");
         ui_text(body,title,0,0,750,&radio_font_21,UI_INK); button(body,"Camera",790,0,180,BACK_CAMERA);
@@ -71,7 +67,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         lv_obj_set_scroll_dir(grid,LV_DIR_VER);
         for(unsigned i=0;i<s->count;i++) {
             int x=(int)(i%5)*194,y=(int)(i/5)*166;
-            picture(v,grid,i,v->camera->pixels.thumbs[i],CAM_THUMB_W,CAM_THUMB_H,x,y,256);
+            picture(v,grid,i,v->camera_pixels->thumbs[i],CAM_THUMB_W,CAM_THUMB_H,x,y,256);
             char name[32]; snprintf(name,sizeof(name),"%s %u",s->records[i].pattern?"Barre":"Foto",s->records[i].id);
             button(grid,name,x,y+120,180,ITEM+i);
         }
@@ -90,7 +86,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         ui_text(scroll,info,0,0,950,&radio_font_18,UI_INK); return;
     }
     if(v->page==PAGE_PHOTO) {
-        if(index>=0) picture(v,body,CAM_MAX,v->camera->pixels.full,CAM_WIDTH,CAM_HEIGHT,0,0,v->camera_zoom?256:192);
+        if(index>=0) picture(v,body,CAM_MAX,v->camera_pixels->full,CAM_WIDTH,CAM_HEIGHT,0,0,v->camera_zoom?256:192);
         int x=660;
         button(body,"Camera",x,0,300,BACK_CAMERA); button(body,"Galleria",x,54,300,GALLERY);
         button(body,v->camera_zoom?"Adatta":"Scala 1:1",x,108,300,ZOOM);
@@ -105,10 +101,10 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
     }
     uint32_t now=lv_tick_get();
     bool show_photo=index>=0 && now<v->camera_photo_until;
-    if(show_photo || (index>=0 && s->state!=CAM_PREVIEW && !v->camera->preview_number))
-        picture(v,body,CAM_MAX,v->camera->pixels.full,CAM_WIDTH,CAM_HEIGHT,0,0,192);
-    else if(v->camera->preview_number && (s->state==CAM_PREVIEW || busy))
-        picture(v,body,CAM_MAX+1,v->camera->pixels.preview,CAM_PREVIEW_W,CAM_PREVIEW_H,0,0,384);
+    if(show_photo || (index>=0 && s->state!=CAM_PREVIEW && !v->camera_preview_number))
+        picture(v,body,CAM_MAX,v->camera_pixels->full,CAM_WIDTH,CAM_HEIGHT,0,0,192);
+    else if(v->camera_preview_number && (s->state==CAM_PREVIEW || busy))
+        picture(v,body,CAM_MAX+1,v->camera_pixels->preview,CAM_PREVIEW_W,CAM_PREVIEW_H,0,0,384);
     else ui_text(body,"Avvio anteprima",50,120,410,&radio_font_28,UI_MUTED);
     if(now<v->camera_flash_until) {
         lv_obj_t *flash=ui_panel(body,0,0,480,360,0xffffff);

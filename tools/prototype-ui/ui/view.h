@@ -12,9 +12,9 @@
 #include "services/web_catalog.h"
 #include "platform/cd_audio.h"
 #include "platform/sd_audio.h"
-#include "platform/time_status.h"
+#include "core/time_policy.h"
 #include "services/fm_rds.h"
-#include "camera/client.h"
+#include "camera/camera.h"
 #include "microphone/microphone.h"
 #include "browser/view.h"
 typedef struct {
@@ -27,6 +27,8 @@ typedef struct {
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
     PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE, PAGE_BROWSER } ui_page_t;
+typedef enum { UI_SAVE_UNCHANGED, UI_SAVE_DIRTY, UI_SAVE_RUNNING,
+    UI_SAVE_CONFIRMED, UI_SAVE_UNCONFIRMED } ui_save_state_t;
 typedef struct {
     player_t *player;
     browser_view_t browser;
@@ -51,6 +53,7 @@ typedef struct {
     const radio_reception_t *reception;
     radio_reception_t reception_rendered;
     unsigned brightness, timeout_seconds;
+    ui_save_state_t save_state;
     unsigned timezone;
     void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
     void *display_context;
@@ -58,15 +61,19 @@ typedef struct {
     bool (*time_set)(void *context,const char *value,time_status_t *status);
     bool (*time_attest)(void *context,time_status_t *status);
     bool (*time_network)(void *context,time_status_t *status);
+    bool (*time_zone)(void *context,unsigned zone);
     void *time_context;
     time_status_t time_status;
+    bool time_busy,time_failed;
     bool cellular_requested;
     char cellular_notice[160];
     cellular_action_t cellular_action;
     cellular_port_t cellular_port;
-    const cellular_state_t *cellular;
+    cellular_state_t cellular;
+    bool cellular_available;
     wifi_port_t wifi_port;
-    const wifi_state_t *wifi;
+    wifi_state_t wifi;
+    bool wifi_available;
     wifi_network_t wifi_selected;
     bool wifi_forget_confirm;
     bool wifi_edit,wifi_manual;
@@ -74,7 +81,8 @@ typedef struct {
     char wifi_notice[160];
     lv_obj_t *wifi_list;
     bt_port_t bluetooth_port;
-    const bt_state_t *bluetooth;
+    bt_state_t bluetooth;
+    bool bluetooth_available;
     char bluetooth_selected[128];
     char bluetooth_rows[BT_MAX_DEVICES][128];
     bool bluetooth_forget_confirm;
@@ -101,9 +109,12 @@ typedef struct {
     carousel_t carousel;
     lv_obj_t *fm_slider_label,*fm_slider;
     lv_obj_t *display_slider_label;
-    camera_client_t *camera;
-    bool (*archive_command)(void *,unsigned,unsigned);
-    void *archive_context;
+    cam_snapshot_t camera_status;
+    cam_pixels_t *camera_pixels;
+    uint32_t camera_preview_number;
+    bool camera_available;
+    bool (*camera_command)(void *,unsigned,unsigned);
+    void *camera_context;
     unsigned camera_request;
     unsigned camera_power_request;
     uint32_t camera_wait_at;
@@ -124,4 +135,8 @@ void radio_view_init(radio_view_t *view, player_t *player, controls_t *controls,
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);
 void radio_view_refresh(radio_view_t *view);
 void radio_view_destroy(radio_view_t *view);
+void radio_view_network_state(radio_view_t *view,const cellular_state_t *cellular,
+                              const wifi_state_t *wifi,const bt_state_t *bluetooth);
+bool radio_view_camera_state(radio_view_t *view,const cam_snapshot_t *status,
+                             const cam_pixels_t *pixels,uint32_t preview_number);
 #endif

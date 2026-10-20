@@ -10,13 +10,13 @@ static void frame_presented(lv_event_t *e)
 {
     browser_view_t *v=lv_event_get_user_data(e);
     /* ACK after LVGL refresh, not merely after assigning compressed pixels. */
-    if(v->frame_ack_pending && browser_client_send(&v->client,"{\"command\":\"frame_ready\"}\n"))
+    if(v->frame_ack_pending && browser_session_frame_presented(v->session))
         v->frame_ack_pending=false;
 }
 
 static void keyboard(browser_view_t *v,bool show)
 {
-    browser_client_send(&v->client,show?"{\"command\":\"keyboard\",\"visible\":true}\n":
+    browser_session_command(v->session,show?"{\"command\":\"keyboard\",\"visible\":true}\n":
                                        "{\"command\":\"keyboard\",\"visible\":false}\n");
     if(show) {
         lv_obj_remove_flag(v->keyboard,LV_OBJ_FLAG_HIDDEN);
@@ -30,16 +30,16 @@ static void action(lv_event_t *e)
     browser_view_t *v=lv_obj_get_user_data(lv_obj_get_parent(lv_event_get_target_obj(e)));
     intptr_t id=(intptr_t)lv_event_get_user_data(e);
     if(!v) return;
-    if(id==BACK) { v->close_requested=true; browser_client_stop(&v->client,lv_tick_get()); }
+    if(id==BACK) { v->close_requested=true; browser_session_stop(v->session,lv_tick_get()); }
     else if(id==OUTPUT) {
         v->output=v->output?0:1;
         lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e),0),v->output?"Audio: BT":"Audio: speaker");
     }
-    else if(id==PREVIOUS) browser_client_send(&v->client,"{\"command\":\"previous\"}\n");
-    else if(id==RELOAD) browser_client_send(&v->client,"{\"command\":\"reload\"}\n");
+    else if(id==PREVIOUS) browser_session_command(v->session,"{\"command\":\"previous\"}\n");
+    else if(id==RELOAD) browser_session_command(v->session,"{\"command\":\"reload\"}\n");
     else if(id==GO) {
         v->address_editing=false;
-        browser_client_text(&v->client,"navigate",lv_textarea_get_text(v->address)); keyboard(v,false);
+        browser_session_text(v->session,"navigate",lv_textarea_get_text(v->address)); keyboard(v,false);
     } else if(id==KEYBOARD) {
         v->address_editing=false;
         v->keyboard_page=true;
@@ -62,19 +62,19 @@ static void keyboard_event(lv_event_t *e)
         uint32_t selected=lv_buttonmatrix_get_selected_button(v->keyboard);
         const char *key=lv_buttonmatrix_get_button_text(v->keyboard,selected);
         if(!key) return;
-        if(!strcmp(key,LV_SYMBOL_BACKSPACE)) browser_client_text(&v->client,"key","Backspace");
-        else if(!strcmp(key,LV_SYMBOL_NEW_LINE)) browser_client_text(&v->client,"key","Enter");
-        else if(!strcmp(key,LV_SYMBOL_LEFT)) browser_client_text(&v->client,"key","ArrowLeft");
-        else if(!strcmp(key,LV_SYMBOL_RIGHT)) browser_client_text(&v->client,"key","ArrowRight");
+        if(!strcmp(key,LV_SYMBOL_BACKSPACE)) browser_session_text(v->session,"key","Backspace");
+        else if(!strcmp(key,LV_SYMBOL_NEW_LINE)) browser_session_text(v->session,"key","Enter");
+        else if(!strcmp(key,LV_SYMBOL_LEFT)) browser_session_text(v->session,"key","ArrowLeft");
+        else if(!strcmp(key,LV_SYMBOL_RIGHT)) browser_session_text(v->session,"key","ArrowRight");
         else if(!strcmp(key,LV_SYMBOL_OK) || !strcmp(key,LV_SYMBOL_KEYBOARD)) keyboard(v,false);
         else if(strcmp(key,"ABC") && strcmp(key,"abc") && strcmp(key,"1#") && strcmp(key,"+/-"))
-            browser_client_text(&v->client,"text",key);
+            browser_session_text(v->session,"text",key);
         return;
     }
     if(lv_event_get_code(e)==LV_EVENT_CANCEL) { v->address_editing=false; keyboard(v,false); return; }
     if(lv_event_get_code(e)==LV_EVENT_READY) {
         v->address_editing=false;
-        if(!v->keyboard_page) browser_client_text(&v->client,"navigate",lv_textarea_get_text(v->address));
+        if(!v->keyboard_page) browser_session_text(v->session,"navigate",lv_textarea_get_text(v->address));
         keyboard(v,false);
     }
 }
@@ -89,7 +89,7 @@ static void page_touch(lv_event_t *e)
     if(point.y<120 || point.y>=600) return;
     char command[100];
     snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",(int)point.x,(int)point.y-120);
-    browser_client_send(&v->client,command);
+    browser_session_command(v->session,command);
 }
 
 static void scrollbar_pointer(lv_event_t *e)
@@ -117,24 +117,25 @@ static void scrollbar_pointer(lv_event_t *e)
     } else return;
     char command[128];
     snprintf(command,sizeof(command),"{\"command\":\"scrollbar\",\"phase\":\"%s\",\"y\":%d}\n",phase,y);
-    browser_client_send(&v->client,command);
+    browser_session_command(v->session,command);
     v->scrollbar_y=y; v->scrollbar_sent_at=lv_tick_get();
 }
 
 void browser_view_init(browser_view_t *v)
 {
-    memset(v,0,sizeof(*v)); browser_client_init(&v->client);
+    memset(v,0,sizeof(*v)); v->session=browser_session_create();
 }
 
 void browser_view_open(browser_view_t *v,lv_obj_t *screen)
 {
-    if(v->root || v->client.active) return;
+    if(v->root || v->observed.active) return;
     /* The legacy LVGL configuration disables the image cache. A PNG would
      * otherwise be decoded for every invalidated display area. Keep one
      * 1024x480 ARGB frame (plus overhead) while Browser owns the screen. */
     v->owns_image_cache=!lv_image_cache_is_enabled();
     if(v->owns_image_cache) lv_image_cache_resize(4u*1024u*1024u,true);
-    v->close_requested=false; v->rendered=0;
+    v->close_requested=false; v->rendered=0; v->start_requested=false; v->audio_wait_failed=false;
+    v->expected_generation=v->observed.generation+1;
     v->opened_at=lv_tick_get();
     v->root=ui_panel(screen,0,0,1024,600,UI_PAPER);
     lv_display_add_event_cb(lv_obj_get_display(v->root),frame_presented,LV_EVENT_REFR_READY,v);
@@ -185,51 +186,62 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
 
 void browser_view_stop(browser_view_t *v,uint32_t now)
 {
-    v->close_requested=true; browser_client_stop(&v->client,now);
+    v->close_requested=true; browser_session_stop(v->session,now);
 }
 
 void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
 {
-    if(v->root && !audio_safe && !v->close_requested && !v->client.active &&
-       !v->client.revision && now-v->opened_at>=15000) {
-        v->client.failed=true;
-        snprintf(v->client.status,sizeof(v->client.status),"Risorse audio non rilasciate. Torna con Back e riprova.");
-        ++v->client.revision;
+    v->observed=browser_session_snapshot(v->session,now);
+    if(v->observed.generation<v->expected_generation) {
+        v->observed.frame=NULL; v->observed.active=false; v->observed.failed=false;
+        v->observed.revision=0;
     }
-    if(v->root && audio_safe && !v->close_requested && !v->client.active && !v->client.failed && !v->client.revision)
-        browser_client_start(&v->client);
-    browser_client_poll(&v->client,now);
+    if(v->root && !audio_safe && !v->close_requested && !v->observed.active &&
+       !v->start_requested && now-v->opened_at>=15000) v->audio_wait_failed=true;
+    if(v->root && audio_safe && !v->close_requested && !v->start_requested &&
+       !v->audio_wait_failed && !v->observed.failed)
+        v->start_requested=browser_session_open(v->session);
     /* Retain decoded pixels between frames. Release old source bytes only after
      * invalidating the cache, avoiding repeated PNG decode on every UI tick. */
-    if(v->client.retired_frame) {
+    if(v->observed.frame && v->frame.data && v->frame.data!=v->observed.frame) {
         lv_image_cache_drop(&v->frame);
-        free(v->client.retired_frame); v->client.retired_frame=NULL;
+        browser_session_frame_retired(v->session);
     }
     if(!v->root) return;
-    if(v->client.revision!=v->rendered) {
-        lv_label_set_text(v->status,v->client.status);
-        const char *shown_url=!strcmp(v->client.url,"about:blank")?"":v->client.url;
-        if(!v->address_editing && v->client.url[0] && strcmp(lv_textarea_get_text(v->address),shown_url))
+    if(v->audio_wait_failed) lv_label_set_text(v->status,"Risorse audio non rilasciate. Torna con Back e riprova.");
+    if(v->observed.revision!=v->rendered) {
+        if(!v->audio_wait_failed) lv_label_set_text(v->status,v->observed.status);
+        const char *shown_url=!strcmp(v->observed.url,"about:blank")?"":v->observed.url;
+        if(!v->address_editing && v->observed.url[0] && strcmp(lv_textarea_get_text(v->address),shown_url))
             lv_textarea_set_text(v->address,shown_url);
-        if(v->client.frame && v->frame.data!=v->client.frame) {
+        if(v->observed.frame && v->frame.data!=v->observed.frame) {
             v->frame=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RAW,
-                .w=1024,.h=v->client.frame_height},.data_size=(uint32_t)v->client.frame_size,.data=v->client.frame};
-            lv_obj_set_height(v->image,(int32_t)v->client.frame_height);
+                .w=1024,.h=v->observed.frame_height},.data_size=(uint32_t)v->observed.frame_size,.data=v->observed.frame};
+            lv_obj_set_height(v->image,(int32_t)v->observed.frame_height);
             lv_image_set_src(v->image,&v->frame); lv_obj_invalidate(v->image);
             v->frame_ack_pending=true;
         }
-        v->rendered=v->client.revision;
+        v->rendered=v->observed.revision;
     }
 }
 
 bool browser_view_cleanup(browser_view_t *v)
 {
-    if(v->client.active) return false;
+    v->observed=browser_session_snapshot(v->session,lv_tick_get());
+    if(v->observed.active) return false;
     if(v->frame.data) lv_image_cache_drop(&v->frame);
     if(v->root) {
         lv_display_remove_event_cb_with_user_data(lv_obj_get_display(v->root),frame_presented,v);
         lv_obj_delete(v->root);
     }
     if(v->owns_image_cache) lv_image_cache_resize(0,true);
-    browser_client_destroy(&v->client); browser_view_init(v); return true;
+    browser_session_frame_retired(v->session);
+    (void)browser_session_reset(v->session);
+    v->root=v->image=v->status=v->address=v->keyboard=v->output_button=NULL;
+    memset(&v->frame,0,sizeof(v->frame));
+    v->rendered=0; v->start_requested=false; v->frame_ack_pending=false;
+    v->close_requested=false; v->owns_image_cache=false;
+    return true;
 }
+void browser_view_destroy(browser_view_t *v)
+{ (void)browser_session_destroy(v->session); v->session=NULL; }

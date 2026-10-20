@@ -295,7 +295,8 @@ void web_linux_stop(web_linux_t *w) { atomic_store(&w->cancel,true); }
 bool web_linux_poll(web_linux_t *w)
 {
     if(!w->running || !atomic_load(&w->done)) return false;
-    pthread_join(w->thread,NULL); w->running=false; return true;
+    if(pthread_tryjoin_np(w->thread,NULL)) return false;
+    w->running=false; return true;
 }
 
 bool web_linux_start_pcm(web_linux_t *w,int fd)

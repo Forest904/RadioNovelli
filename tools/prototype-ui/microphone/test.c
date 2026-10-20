@@ -29,6 +29,15 @@ static mic_snapshot_t wait_done(mic_service_t *m)
     }
     assert(!"worker timeout"); return (mic_snapshot_t){0};
 }
+static bool wait_command(mic_service_t *m,mic_command_t command,unsigned source,
+                         unsigned boost,unsigned filter,unsigned id)
+{
+    for(unsigned i=0;i<1000;i++) {
+        if(mic_command(m,command,source,boost,filter,id)) return true;
+        struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
+    }
+    return false;
+}
 int main(void)
 {
     char root[]="/tmp/radio-mic-test-XXXXXX"; assert(mkdtemp(root)); assert(!setenv("RADIO_MIC_TEST_ROOT",root,1));
@@ -46,9 +55,9 @@ int main(void)
     mic_snapshot_t s=wait_done(m); assert(s.count==1 && s.safe && s.state==MIC_IDLE);
     assert(s.records[0].source==2 && s.records[0].boost==1 && s.records[0].frames==MIC_RATE*MIC_SECONDS);
     assert(fabs(s.records[0].levels[0].dc-1000)<2 && fabs(s.records[0].levels[1].dc+2000)<2);
-    assert(mic_command(m,MIC_PLAY,0,0,0,1)); assert(wait_done(m).state==MIC_IDLE);
+    assert(wait_command(m,MIC_PLAY,0,0,0,1)); assert(wait_done(m).state==MIC_IDLE);
     assert(played_source==2 && played_boost==1 && played_filter==0);
-    assert(mic_command(m,MIC_RECORD,1,0,0,0)); mic_cancel(m); assert(wait_done(m).count==1);
+    assert(wait_command(m,MIC_RECORD,1,0,0,0)); mic_cancel(m); assert(wait_done(m).count==1);
     assert(mic_close(m));
     /* An interrupted transaction reserves its ID, even after service restart.
      * Keep all evidence and skip the ID, regardless of capture parameters. */

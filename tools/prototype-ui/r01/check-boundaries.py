@@ -20,10 +20,14 @@ def main():
     parser.add_argument('--baseline', type=Path, default=BASELINE)
     args = parser.parse_args()
     errors = []
-    for path in sorted((APP / 'core').glob('*.[ch]')):
+    for path in sorted([*(APP / 'core').glob('*.[ch]'),
+                        *(APP / 'application').glob('*.[ch]')]):
         data = path.read_text()
         for include in re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', data, re.M):
-            if include.startswith(('lvgl', 'ui/', 'browser/')):
+            forbidden = ('lvgl', 'ui/', 'browser/', 'platform/')
+            if path.parent.name == 'application':
+                forbidden += ('SDL',)
+            if include.startswith(forbidden):
                 errors.append(f'{path.relative_to(ROOT)}: forbidden include {include}')
     # This is intentionally an exact source list, not a count of passing tests.
     cmake = (APP / 'CMakeLists.txt').read_text()
@@ -33,7 +37,7 @@ def main():
     else:
         sources = match.group(1).split()
         for item in sources:
-            if item.startswith(('ui/', 'browser/')):
+            if item.startswith(('ui/', 'browser/', 'platform/')):
                 errors.append(f'radio_core: forbidden source {item}')
         for item in sources:
             if item.endswith('.c') and not (APP / item).is_file():

@@ -200,7 +200,8 @@ bool station_cache_writer_start(station_cache_writer_t *w,const station_cache_t 
 bool station_cache_writer_poll(station_cache_writer_t *w)
 {
     if(!w->running || !atomic_load(&w->done)) return false;
-    pthread_join(w->thread,NULL); w->running=false; return true;
+    if(pthread_tryjoin_np(w->thread,NULL)) return false;
+    w->running=false; return true;
 }
 void station_cache_writer_close(station_cache_writer_t *w)
 { if(w->running) { pthread_join(w->thread,NULL); w->running=false; } }

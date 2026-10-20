@@ -226,7 +226,8 @@ static bool poll(void *ctx,uint32_t now,audio_result_t *result)
         if(!atomic_load(&s->scan->released)) { s->snapshot.safe=false; s->reported=true; return true; }
         if(!s->stopping && !launch(s)) { s->reported=true; return true; }
     }
-    if(s->running && atomic_load(&s->done)) { pthread_join(s->thread,NULL); s->running=false; }
+    if(s->running && atomic_load(&s->done) && !pthread_tryjoin_np(s->thread,NULL))
+        s->running=false;
     sd_play_snapshot_t snap=sd_audio_snapshot(s);
     if(!s->running) {
         if(s->stopping) { s->selected=false; result->event=snap.safe?AUDIO_RELEASED:AUDIO_FAILED; return true; }

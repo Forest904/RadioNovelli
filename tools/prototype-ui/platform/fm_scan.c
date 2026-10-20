@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "platform/fm_scan.h"
 #include "platform/board_port.h"
 #include "platform/t4b_uart.h"
@@ -156,7 +156,7 @@ void fm_scan_cancel(fm_scan_t *s)
 void fm_scan_poll(fm_scan_t *s)
 {
     if(s->running && atomic_load(&s->done)) {
-        pthread_join(s->thread,NULL); s->running=false;
+        if(!pthread_tryjoin_np(s->thread,NULL)) s->running=false;
     }
 }
 void fm_scan_reset(fm_scan_t *s)

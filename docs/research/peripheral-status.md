@@ -15,6 +15,15 @@ superati. I controlli host/ARM non aggiungono risultati live alla matrice.
 Camera/Microfono, rete, writer p10, Galleria e microSD. Suite host, build ARM,
 ARM/QEMU e transazioni isolate verificate; nessuna nuova qualifica live.
 
+**R03 in corso solo offline:** contratto iniziale del coordinatore verificato
+isolatamente; Linux e simulatore condividono il passo base player/controlli/
+arbitro. Runner asincrono collegato a backlight e ora Linux; porta audio
+Linux serializzata su worker e feedback del writer
+preferenze collegato alla pagina Display. Browser usa sessione opaca con ACK
+solo dopo il refresh, rete Wi-Fi/LTE usa runner e snapshot copiati; Camera
+presenta copia di stato/pixel. Coordinamento complessivo ancora incompleto.
+Nessuna nuova qualifica live o release candidata.
+
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e
 trap transazionali che tentano RO anche dopo sync fallito. TSV DAB persistente

@@ -83,6 +83,21 @@ servizio usa lo stesso contratto senza ricopiare esclusioni nella UI.
 
 ### R03 - Applicazione separata dalla UI e stato osservabile
 
+**In corso solo offline:** introdotto il contratto iniziale del coordinatore
+(`application/coordinator.[ch]`) con code limitate, generation, snapshot per
+valore e priorita Stop/cancel/shutdown. Un passo applicativo condiviso
+da Linux e simulatore gestisce polling player, controlli e sospensione
+dell'arbitro. Il runner asincrono usa gia la coda per luminosita e ora Linux;
+la porta audio Linux serializza i backend su worker e consegna eventi al player;
+Browser isola processo/socket e conserva l'ACK dopo il refresh LVGL; rete
+Wi-Fi/LTE usa un runner seriale e pubblica snapshot copiati. Camera espone
+status/pixel copiati e callback di intenzione, senza client nella vista;
+la pagina Display mostra lo stato reale del salvataggio preferenze.
+Suite host e build ARM superate; policy player/scanner, Microfono, writer e
+parte del coordinamento Camera/Browser/rete restano distribuite. CD/microSD,
+Microfono e Bluetooth espongono ancora porte o stato operativo alla UI.
+I gate di chiusura R03 sotto restano aperti.
+
 Home/touch, encoder, volume, standby e risveglio senza autoplay sono gia
 stati provati. Il loro comportamento va conservato mentre si alleggerisce
 `linux_main.c`, oggi responsabile anche di molte decisioni di sistema.
