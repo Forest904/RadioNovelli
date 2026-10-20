@@ -106,6 +106,15 @@ def main():
         checks.append(f'echo "{digest}  /persist/bundles/{bid}/app/current/radio4g-ui" | sha256sum -c -')
     files['switch-boot.sh']=files['switch-boot.sh'].replace(b'radio4g-app stop\n',
         ('\n'.join(checks)+'\nradio4g-app stop\n').encode())
+    # set -e must not skip the RO attempt when sync fails. A failed finish
+    # remains a failure, including after a rename with uncertain durability.
+    for script in ('stage-p10.sh','switch-boot.sh'):
+        files[script]=replace(files[script],{
+            'finish() { sync; mount -o remount,ro /persist; }':
+            'finish() { result=0; sync || result=1; mount -o remount,ro /persist || result=1; return "$result"; }'})
+    files['switch-boot.sh']=replace(files['switch-boot.sh'],{
+        'mount -o remount,rw /persist\nfinish()':'finish()',
+        "trap 'exit 1' HUP INT TERM\n": "trap 'exit 1' HUP INT TERM\nmount -o remount,rw /persist\n"})
     target.update(previous_app_sha256=old_ui,previous_system={name:sha((ORIGINAL/'system'/name).read_bytes())
         for name in ('zImage','board.dtb','initramfs.cpio.gz')},rollback_bundle=OLD_ID,
         recovery_bridge_bundle=base.BRIDGE_ID,recovery_bridge_boot='/bundles/'+OLD_ID+'/boot')
@@ -139,6 +148,9 @@ Browser: only error classification changed. Reproduce before behavioral fixes.
 FM cache writes complete scans only, under /persist/radio4g-data/v1; include
 this bounded data transaction in the approval. DAB schema is separate; no
 legacy TSV import or automatic DB enumeration/scan is activated.
+Persistent legacy DAB playback is blocked until current service identity is
+verified. Preferences commit asynchronously, with no automatic retry after
+failure. A sync failure still attempts RO and does not report success.
 '''.encode()
     files['preservation.json']=(json.dumps({'bundle_id':bundle_id,'source_bundle':OLD_ID,
         'changed_entries':changed,'live_validated':False,'status':'OFFLINE_DIAGNOSTIC',

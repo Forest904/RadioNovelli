@@ -67,7 +67,8 @@ static int directory(const char *path)
 }
 static station_cache_status_t read_at(int dir,const char *name,station_kind_t kind,station_cache_t *out)
 {
-    int fd=openat(dir,name,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    /* Validate the file type without blocking on an unexpected FIFO/device. */
+    int fd=openat(dir,name,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
     if(fd<0) return errno==ENOENT?CACHE_MISSING:CACHE_INVALID;
     struct stat st;
     if(fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_uid!=geteuid() || (st.st_mode&077) ||

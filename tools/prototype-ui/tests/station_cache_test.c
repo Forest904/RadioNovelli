@@ -10,6 +10,7 @@
 #include <sys/wait.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+#include <signal.h>
 static bool no_space,fail_sync;
 static unsigned sync_count,fail_sync_at;
 int __real_fstatvfs(int fd,struct statvfs *space);
@@ -80,6 +81,15 @@ int main(void)
     assert(!unlink(path)); assert(!symlink(backup,path));
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_INVALID);
     assert(!station_cache_save(dir,&sample)); assert(!unlink(path));
+    /* Opening a corrupt FIFO must not block the UI before fstat rejects it. */
+    assert(!mkfifo(path,0600));
+    child=fork(); assert(child>=0);
+    if(!child) {
+        alarm(2);
+        _exit(station_cache_load(dir,STATION_FM,&out)==CACHE_INVALID?0:1);
+    }
+    assert(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+    assert(!unlink(path));
     sample.generation=1; sample.kind=STATION_DAB; sample.count=1;
     sample.entries[0].key=0; snprintf(sample.entries[0].name,96,"Servizio test");
     assert(!station_cache_save(dir,&sample)); /* Index/name alone cannot identify a service. */

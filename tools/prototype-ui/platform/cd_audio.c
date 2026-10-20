@@ -436,13 +436,17 @@ static bool start(void *ctx,radio_source_t source,unsigned item,uint32_t request
 {
     cd_audio_t *c=ctx;
     if(source!=RADIO_CD) return c->upstream.start(c->upstream.context,source,item,request,now);
+    if(c->scan && !c->scan->running && !atomic_load(&c->scan->released)) return false;
     pthread_mutex_lock(&c->lock);
     bool ok=c->running && c->snapshot.safe && !c->selected && !c->active;
-    if(ok) { c->selected=true; c->active=true; c->stopping=false; c->started=false;
+    if(ok) { c->deferred=c->scan && c->scan->running;
+        c->selected=true; c->active=!c->deferred; c->stopping=false; c->started=false;
         c->ended=false; c->failed=false; c->item=item; c->request=request; c->pause=false;
         c->snapshot.track=0; c->snapshot.elapsed=0; c->snapshot.duration=0;
         ++c->snapshot.revision; }
-    pthread_mutex_unlock(&c->lock); return ok;
+    pthread_mutex_unlock(&c->lock);
+    if(ok && c->deferred) fm_scan_cancel(c->scan);
+    return ok;
 }
 static bool stop(void *ctx,uint32_t request)
 {
@@ -458,9 +462,20 @@ static bool poll(void *ctx,uint32_t now,audio_result_t *result)
 {
     cd_audio_t *c=ctx; bool selected,stopping,releasing,started,ended,failed,safe;
     uint32_t request;
+    if(c->deferred) {
+        fm_scan_poll(c->scan);
+        if(c->scan->running) return false;
+        c->deferred=false;
+        pthread_mutex_lock(&c->lock);
+        if(!atomic_load(&c->scan->released)) {
+            c->snapshot.safe=false; c->failed=true;
+        } else if(c->selected && !c->stopping && !c->releasing) c->active=true;
+        pthread_mutex_unlock(&c->lock);
+    }
     pthread_mutex_lock(&c->lock);
     selected=c->selected; stopping=c->stopping; releasing=c->releasing; started=c->started;
-    ended=c->ended; failed=c->failed; safe=c->snapshot.safe; request=c->request;
+    ended=c->ended; failed=c->failed;
+    safe=c->snapshot.safe && (!c->scan || atomic_load(&c->scan->released)); request=c->request;
     if(started) c->started=false;
     if(ended) c->ended=false;
     if(failed) c->failed=false;
@@ -476,9 +491,10 @@ static bool poll(void *ctx,uint32_t now,audio_result_t *result)
 }
 static unsigned frequency(void *ctx)
 { cd_audio_t *c=ctx; return c->upstream.fm_frequency?c->upstream.fm_frequency(c->upstream.context):0; }
-audio_port_t cd_audio_port(cd_audio_t *c,audio_port_t upstream)
+audio_port_t cd_audio_port(cd_audio_t *c,audio_port_t upstream,fm_scan_t *scan)
 {
     memset(c,0,sizeof(*c)); c->upstream=upstream; c->fd=-1;
+    c->scan=scan;
     c->bt.fd=-1;
     pthread_mutex_init(&c->lock,NULL); atomic_init(&c->cancel,false); atomic_init(&c->done,false);
     atomic_init(&c->volume,33); atomic_init(&c->muted,false);

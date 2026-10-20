@@ -1,5 +1,18 @@
 # Stato delle periferiche
 
+**Fase corrente: refactoring offline prima del ritorno alla radio.** Le
+milestone architetturali e funzionali, con gate di uscita, sono nella
+[roadmap](prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
+non il prossimo passo automatico; le qualifiche registrate non cambiano.
+
+**Consolidamento9, solo offline:** successore di triage8 con fix scanner
+UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e
+trap transazionali che tentano RO anche dopo sync fallito. TSV DAB persistente
+consultabile ma ascolto sospeso finche manca identita verificata del servizio.
+Nessuna nuova qualifica live; baseline installata scroll7 invariata.
+[Difetti, pipeline, matrice e variante](ram-test-6.18/prototype_ui.md#consolidamento9-offline).
+
+
 Risultati delle prove gia svolte, non una nuova verifica della radio.
 **Verificato** vale per il percorso indicato; test PC, probe e inclusione
 in un bundle non promuovono una funzione. I dettagli tecnici e le catture

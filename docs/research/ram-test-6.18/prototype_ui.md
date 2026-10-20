@@ -1,5 +1,10 @@
 # Sistema e UI del prototipo
 
+**Fase corrente: refactoring offline prima del ritorno alla radio.** Le
+milestone architetturali e funzionali, con gate di uscita, sono nella
+[roadmap](../prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
+non il prossimo passo automatico; le qualifiche registrate non cambiano.
+
 Linux 6.18 e LVGL avviano una Home silenziosa dalla eMMC. L'app si aggiorna
 separatamente via seriale; preferenze, reti Wi-Fi e bond Bluetooth sopravvivono
 al POR sulla radio precedente. Sulla nuova unita l'autoboot e la Home sono
@@ -46,6 +51,105 @@ automatico agli speaker. CD 44,1 kHz S16 stereo viene convertito a 48 kHz
 A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
+
+### Consolidamento9 offline
+
+Successore offline del candidato reviewed `p4-cc6bf0e2f9fe8b75`, senza
+connessioni alla radio. Baseline installata sempre scroll7
+`p4-e26bcf787feff28d`; ultimo stato **documentato, non riconfermato**:
+System halted, p4/p10 smontate, audio sicuro, `tainted=0`.
+Prima degli edit: Git pulito, 23 hash del candidato e 38 delle evidenze
+triage8 coincidenti, snapshot sorgenti identico al repository. Originali
+immutati. Evidenze nuove in `firmware/ui-prototype/consolidation9-work/`.
+
+| Difetto / causa | Evidenza, modifica e regressione |
+| --- | --- |
+| Scanner bloccato su errore UART | Il trasporto puo avere `failed=1` con transazione WAITING: il loop precedente non terminava (timeout host 2 s). Ora controlla entrambi; fault injection sullo scanner reale, anche ARM/QEMU |
+| Cancel dopo invio interrompe la possibilita di Stop | Il cancel di byte trasmessi invalida il trasporto reale; il vecchio mock lo ignorava. Test precedente fallisce con ACK ritardato. Ora si completa la transazione gia iniziata entro deadline 4 s, senza nuovi comandi di lavoro dopo cancel; Stop resta limitato e insensibile ai cancel ripetuti. Errore/timeout portano comunque al power-off |
+| FM diretto ignorava `released=0` | DAB aveva il gate, FM no. Entrambi rifiutano acquisizione non rilasciata; regressione FM disponibile con cache hit, senza scanner proprietario |
+| CD poteva partire durante scan FM | Adattatore CD non attendeva scanner. Ora deferisce l'avvio e anche il rilascio dopo Stop fino al termine scanner; test worker con nessuna apertura PCM prima del rilascio |
+| Cache FIFO blocca prima di fstat | Test con processo figlio scadeva a 2 s. Apertura non bloccante, poi rifiuto dei file non regolari; regressione integrita, versioni future, identita estranea, vuoto completo e commit incerto preservata |
+| Preferenze bloccano LVGL e ritentano dopo errore | Prima begin/save/sync/remount avvenivano nel loop UI. Worker con snapshot immutabile, una transazione alla volta; fallimento begin/save/end blocca nuovi tentativi nella sessione, incluso shutdown. Test con commit trattenuto e 10.000 poll/richieste concorrenti, nessun secondo commit; ultimo valore puo essere salvato dopo completamento del primo |
+| Shutdown poteva attendere storage prima di completare Stop | Join dei writer e flush finale spostati dopo quiescenza audio/Camera; `released=0` dello scanner impedisce di dichiarare cleanup audio riuscito |
+| Trap di staging salta RO se sync fallisce | Nuovo test fallisce sugli script triage8. Finish tenta sync e RO separatamente, conservando errore; trap installato prima di remount RW anche nello switch. Test aggiuntivi per sync pre-promozione, esito incerto dopo exchange/rollback e remount RO fallito |
+| Indice DAB ereditato puo riferirsi ad altro servizio | Il totale DB non autentica un indice. TSV persistente conservato e consultabile, ma Play bloccato nel backend e nella UI con messaggio esplicito; test SDL di selezione senza cambio audio. Nessun import, enumerazione o ClearDB automatico |
+
+**DAB non completo:** la cache resta soltanto formato separato. Il gate
+del totale e i test di sequenza restano, ma il TSV persistente non abilita
+piu Play. Riabilitare richiede metadati correnti e identita stabile del
+servizio, confrontati con la mappatura e invalidati al cambio DB. Non basta
+il nome, l'indice o un totale invariato. Il percorso RAM con catalogo prodotto
+dalla diagnostica esplicita della stessa sessione resta separato. Il primo
+errore live era STREAM_Play, NAK status=3/nak=fe dopo startup riuscito:
+il nuovo blocco non dimostra la causa ne la soluzione di quel NAK.
+
+**Proprieta:** l'antenna/percorso RF non e un lock software. La cache legge
+file senza acquisire T4B/UART; il writer lavora solo su p10. Scanner e
+FM/DAB sono proprietari alternativi del tuner/UART esclusiva; lo scanner
+pubblica frequenze tramite count atomico e stato finale prima del join.
+FM/Web/CD/microSD passano dal player, che conserva ownership durante Stop;
+Camera e Microfono attendono player, scanner e servizio concorrente sicuri.
+CD attende ora anche lo scanner. Browser conserva i gate comuni e rimane
+sperimentale. Una scansione incompleta non sostituisce il catalogo completo;
+cache valida vuota non equivale a cache mancante. Commit fallito non viene
+ripetuto automaticamente. Nessuna qualifica RF nasce dalla lettura cache.
+
+| Pipeline effettiva, invariata | Formato / limiti osservati nel sorgente |
+| --- | --- |
+| FM/DAB: T4B analogico -> INB1/INB2 MAX98089 -> amp -> speaker | Nessun decoder/resampling host; T4B 2, speaker massimo raw 16; PCM di inizializzazione codec senza campioni. Sequenza Reset/Ready/versione, search FM Forward, attese power/fault/unmute conservate |
+| CD: ioctl CD-DA -> worker -> TinyALSA/DAC -> amp | S16 LE stereo 44,1 kHz, gain 0,25; quattro periodi da 588 frame. Verso BT conversione lineare 588->640 frame a 48 kHz, gia esistente, nessuna pretesa di equivalenza acustica |
+| Web: processo FFmpeg -> pipe limitata -> worker -> TinyALSA oppure BlueALSA | 48 kHz S16 stereo dopo float/resampling, gain 0,5; buffer 96.000 frame, memoria decoder 128 MiB, timeout rete/progresso; underrun richiede mute/reset/rebuffer |
+| microSD: file RO con lease/generation -> processo FFmpeg -> worker -> TinyALSA | WAV/MP3 -> float -> 48 kHz S16 stereo, gain 0,25; buffer 48.000 frame, decoder 128 MiB, timeout progresso 15 s; volume limitato a 75%. Seek MP3 lineare resta costoso |
+| Microfono: ADC -> WAV; playback WAV -> TinyALSA/DAC | 48 kHz S16 stereo, acquisizione 10 s dopo preroll 1 s; playback rimuove DC per canale, gain 1 e saturazione; nessun resampling; watchdog progresso 2 s, quattro periodi da 1024 frame |
+
+I guadagni diversi sono profili preesistenti, non normalizzazione di loudness;
+nessuna modifica per uniformita e nessuna misura acustica svolta. Kernel,
+DTB, CONFIG_COMPAT_32BIT_TIME, UART PIO, TinyALSA SYNC_PTR, runtime Browser,
+helper Camera/Microfono e recupero restano conservati. I test del worker
+non provano limiti temporali di ioctl kernel bloccati o di sync eMMC: rimangono
+limiti espliciti. Il join storage finale puo attendere il kernel; non si
+abbandona una transazione in corso dichiarando falsamente lo stato sicuro.
+
+| Feature inclusa | Verifica offline della sessione | Copertura live preesistente / limite residuo |
+| --- | --- | --- |
+| Home/touch | SDL/LVGL, navigazione/input, standby e uscita con fault | Home/touch scroll7 confermati; latenza target sotto carico da misurare |
+| Wi-Fi | Parser/profili, worker, errori/annullamento e persistenza host | WPA2/IP/DNS/NTP scroll7; SAE/OWE/EAP/legacy e fault driver non qualificati |
+| FM/cache | Sequenza/mixer/UART, scanner completo/vuoto/parziale/cancel, cache e fault storage, ARM/QEMU | FM scroll7 udibile; cache, commit, rescan e Camera/Microfono->FM da collaudare |
+| DAB | Sequenza e totale DB sintetici; selezione legacy bloccata senza interrompere FM | Radio1 sulla vecchia radio; nuova radio NAK Play. Identita DB/enumerazione ancora mancanti |
+| CD | TOC/eject, PCM sintetico, Stop, scanner concorrente, BT/retry | CD/eject scroll7 riusciti; timing ioctl e transizioni nuove da verificare |
+| Web | Decode reale MP3/AAC/HLS su server locale, TLS/errori, worker/cleanup | MP3 speaker e Stop scroll7; rete reale instabile e altri stream restano separati |
+| microSD | File fixture reali, WAV/MP3, seek, rimozione/generation, repeat/shuffle e rilascio | WAV e un MP3 scroll7; item=3 a zero frame resta non identificato |
+| Foto/galleria | Servizio/helper simulato, archivio/hash/quote, preview-client e identita ARM | Foto scroll7 riaperta dopo POR; errore Runtime PM/CSI della nuova preview non risolto offline |
+| Microfono/WAV | Servizio/archivio e I/O ALSA sintetico, cancel/cleanup, identita ARM | WAV scroll7 riaperto e ascoltato dopo POR; bias dopo FM e lati fisici aperti |
+| Browser sperimentale | CDP/pipe e ownership/cleanup comuni nella suite host | Nessun nuovo gate YouTube; chiusura live e prestazioni ARM restano aperte |
+
+**Variante e risultati finali:** `p4-ddc9b18f10b98f34`, `firmware/ui-prototype/v1-browser-r8-consolidation9-final-2gib-reviewed/`. Payload 35,122,913 byte, SHA-256 `4a2ef5a170ad5f479e82de08a9464c90e164b0dda020b0d61929a7790dc270a5`. UI ARM `e2810039ed1237c98ae341f0632b38d65437fae980103c81cb2de88896d1f345`; initramfs `f46846a739873dd6a1337f90a484a2c6cd66d95e221476d2c8ea79ccf0037b91`. Due build ARM e due payload byte-identici; 60/60 CTest host, 12/12 transazioni isolate, scanner/cache/preferences ARM-QEMU passati; manifesti, archivi, snapshot sorgenti, identita ARM e shell BusyBox verificati. La variante precedente senza `final` e intermedia, conservata ma superata.
+
+Riproduzione: `consolidation9-work/build-arm.sh` fissa identita/geometria e
+crea due build separate; `verify-all.sh` contiene test, QEMU, doppio packaging
+con `browser/package-triage8.py`, verifica archivi e transazioni isolate.
+Non usare release manager host nel boot ARM. Script stage/switch derivano
+dal percorso launcher corrente: rollback immediato scroll7, ponte compatibile
+e rescue RAM indipendente da p10 conservati; nessuna modifica a bootloader,
+p6, U-Boot o hardware, nessun backup esterno p4/p10 creato.
+
+Prossimi test live minimi, **non eseguiti ne richiesti in questa sessione**:
+1. Preflight identita/hash/spazio e percorso transazionale/rollback; verifica
+   sync/RO e stato sicuro, senza considerare i mock equivalenti a fault eMMC.
+2. Da silenzio FM, Stop durante scan, CD durante scan, Camera/Microfono->FM;
+   cache hit/miss/vuota, rescan e reload dopo riavvio, mantenimento ultimo completo.
+3. Preferences durante playback/touch, arresto con writer attivo: misurare
+   latenza UI e verificare RO, assenza worker/processi e cleanup audio/bias.
+4. DAB solo inspect/metadati read-only e confronto identita: nessun Play dal
+   vecchio TSV e nessuna scansione distruttiva per aggirare il gate.
+5. Preview Camera ripetuta, WAV esistenti, item microSD fallito identificato;
+   poi rete/audio fra servizi. Browser dopo questi gate, separatamente.
+
+Confidenza alta sui difetti riprodotti e sulle invarianti software corrette;
+nessuna nuova funzione qualificata live. Le indicazioni v15 iniziali in
+AGENTS e nei paragrafi storici non descrivono lo stato scroll7 corrente;
+fanno fede unita, data e percorso della matrice, senza trasferire qualifiche
+fra radio o attribuire a questa variante risultati ottenuti con scroll7.
 
 ### Triage8: DAB, elenco FM e Browser dopo scroll7
 

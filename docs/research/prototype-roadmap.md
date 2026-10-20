@@ -1,160 +1,294 @@
 # Verso il prototipo v1
 
-La base persistente U26/U28a e completata; anche preferenze, reti e bond U27
-sono collaudati. Non occorre ripetere l'installazione iniziale. Lo stato
-puntuale delle funzioni e nella [matrice](peripheral-status.md).
+## Direzione e stato corrente
 
-La nuova radio con CID `150100384753443452137d1358903400` e ora il target
-di lavoro. Al primo avvio aveva Linux v15 e Home in autoboot da p10, ma Camera e Microfono
-non salvavano su p4 al primo avvio del 15 ottobre. Ora scroll7 avvia sulla
-geometria 2 GiB/3616 MiB e foto/WAV sono riusciti nei percorsi della matrice.
-Le prove v14/v15 di foto e WAV riportate sotto sono della
-radio precedente; non sono gate chiusi sulla nuova. Stato e identita in
-[sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
+**Priorita concordata: una fase estesa interamente offline di refactoring
+prima di tornare alla radio.** Obiettivo: moduli altamente coesi, dipendenze
+esplicite e disaccoppiate, lifecycle verificabili e codice comprensibile.
+Non e un rifacimento da zero: migrare un percorso alla volta preservando
+comportamenti, protocolli e sequenze hardware gia validati.
 
-## Risultati acquisiti
+Nuova unita: CID `150100384753443452137d1358903400`, p10 2 GiB/p4 3616 MiB.
+Installato scroll7 `p4-e26bcf787feff28d`; candidato offline consolidamento9
+`p4-ddc9b18f10b98f34`. Ultimo stato documentato, non riconfermato: System
+halted, p4/p10 smontate, audio sicuro, `tainted=0`. Nessun backup esterno
+p4/p10; rollback scroll7, ponte compatibile e rescue RAM indipendente da p10
+vanno preservati. P6 non contiene il rescue precedente.
+[Artefatti, fix ed evidenze](ram-test-6.18/prototype_ui.md#consolidamento9-offline).
 
-Linux/UI in autoboot, aggiornamento seriale della sola app e rollback;
-FM con sintonia, volume, mute e Stop; Wi-Fi WPA2; catalogo e audio Web;
-CD e relativi controlli; Web/CD verso Beats Fit Pro; luminosita, timeout,
-standby, ora e arresto Linux. DAB Radio1 e stato ascoltato anche dalla app
-persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
+U26/U28a e U27 sono risultati acquisiti nei percorsi documentati, non
+milestone da ripetere come installazione iniziale. La [matrice periferiche](peripheral-status.md)
+distingue vecchia radio, nuova radio e copertura delle singole release.
+Questa roadmap pianifica lavoro: non promuove feature e non autorizza
+connessioni, POR, scritture eMMC, modifiche U-Boot o hardware.
 
-## Lavoro aperto
+## Metodo e ordine delle milestone
 
-**Triage8 offline:** primo NAK DAB isolato a Play, aggiunto gate read-only
-del totale DB; bug cancel durante Stop scanner riprodotto e corretto sul
-PC, da verificare nel ciclo Camera/Microfono->FM. Browser: timeout JS
-seguito da altri frame, causa finale ancora indeterminata; aggiunta
-classificazione errori, senza modificare il recupero prima del discriminante
-ARM. Cache FM con identita/versione/freschezza implementata e verificata
-offline: commit solo dopo scansione completa e cleanup, reload senza autoplay.
-Formato DAB separato implementato; enumerazione del tuner e importazione
-del catalogo ereditato non attivate senza provenienza verificata.
-Preparare transazione dal launcher corrente, preservare scroll7 e ponte;
-prima di scritture approvare hash/spazio/preflight/rollback, prima di POR
-concordare e aprire la cattura. [Dettagli](ram-test-6.18/prototype_ui.md#triage8-dab-elenco-fm-e-browser-dopo-scroll7).
+Tutte le milestone sotto sono **aperte/pianificate**, salvo le baseline
+citate come contesto. R01-R07 costituiscono il percorso obbligatorio offline;
+i test di R06 accompagnano ogni migrazione, non arrivano solo alla fine.
+Le feature F01-F06 si preparano offline sui nuovi contratti; U29 e la parte
+hardware di U30 vengono dopo il gate R07 e una successiva fase live concordata.
+V2 ed esplorazioni restano successive e non bloccano il refactoring v1.
 
-**Spazio e release, 19 ottobre:** migrazione autorizzata ed eseguita:
-p10 da 2 GiB, p4 ricreata da 3616 MiB, UUID conservati. Due POR del ponte
-`p4-497eb99b5e6c3249` hanno confermato mount RO, UI e file di prova
-persistenti su entrambi i volumi; p10 ha 1605487 KiB liberi. Boot areas,
-p6 e altre partizioni conservate per SHA. Nessun backup esterno su scelta
-dell'utente: l'inversa puo ripristinare layout e payload v15 da host, non
-i dati p4/p10 non esportati. Rescue RAM provato anche dopo il resize,
-senza mount eMMC, con controlli di CID, geometria, UUID ed ext4.
-V15/repair5 e YouTube6/scroll7
-originali restano vincolati alla geometria iniziale; il gestore release con
-runtime condivisi supera i test host ma non e integrato nel boot ARM.
-La variante scroll7 `p4-e26bcf787feff28d` per la geometria nuova e stata
-confezionata e verificata offline; POR read-only ha riconfermato il ponte
-e il runtime Chromium. Trasferimento, staging e scambio boot autorizzati
-sono riusciti il 20 ottobre. Il primo POR ha avviato scroll7: Home e touch
-confermati, p4/p10 RO, `tainted=0`; probe Browser locale riuscito e Wi-Fi
-con IP/DNS/ora NTP. Restano rollback e prove funzionali distinte. Il ponte e il rollback
-compatibile con il layout corrente; v15 originale richiede l'inversa del layout.
-Nel collaudo live corrente i due gate falliti sono distinti: **Browser/YouTube6**
-si chiude spontaneamente dopo caricamento/resize, riprodotto due volte, con
-`BROWSER_BRIDGE_FAILURE type=ProtocolError` nella prova diagnostica; **DAB**
-mostra «Errore DAB» dopo NAK T4B `status=3 nak=fe` durante lo startup,
-senza ClearDB. Lo scroll7 ha funzionato solo sulla pagina consenso, senza
-qualificare i risultati o il video. FM/audio, CD/eject, Camera e Microfono
-hanno invece avuto risultati live positivi nei rispettivi percorsi; foto
-Camera e WAV Microfono sono rimasti integri e riapribili dopo POR. La Camera
-ha pero fallito un nuovo avvio dell'anteprima dopo quel POR con errore
-Runtime PM/CSI, pur lasciando leggibile la foto salvata: ripetibilita ancora
-da correggere. I valori delle preferenze dopo POR richiedono confronto
-puntuale; la UI riporta `U27_PREFERENCES loaded=1`.
-Al POR seguente la lista FM mostra «Nessuna stazione disponibile» senza
-nuova ricerca, pur essendo riuscita la sintonia manuale con audio nel boot
-precedente. Preparare una cache persistente delle stazioni FM e una dei
-servizi DAB, con identita, versione, provenienza e freschezza verificabili;
-un elenco in cache non prova la ricezione attuale. Web radio dispone gia
-del catalogo locale e ha riprodotto uno stream MP3 nella prova corrente.
-Un MP3 microSD di 30 s e stato ascoltato interamente, con Stop; l'elemento
-successivo `item=3` ha dato zero frame e richiede identificazione. Web radio
-ha audio speaker e Stop verificati. La sessione e terminata con sync,
-p4/p10 smontate e `System halted`, `tainted=0`.
-[Layout, verifiche e sequenza operativa](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
+Ogni incremento deve dichiarare responsabilita e dipendenze del modulo,
+invarianti preservate, difetto o accoppiamento rimosso, regressioni e limiti.
+Separare cambi strutturali da nuove funzioni; evitare framework generici
+senza un secondo uso concreto. Conservare API/versioni e rollback dei dati.
+Misurare dipendenze, blocchi sul thread UI, risorse e transizioni coperte:
+numero di file o test verdi da soli non dimostrano qualita architetturale.
+Log, fixture derivate e manifesti restano in `firmware/`; aggiornare i
+soli documenti canonici di modulo e la matrice, senza diari paralleli.
 
-**Autoboot/rollback v15 verificato dal POR il 19 ottobre:**
-`p4-dfda89df0e10fa3c` (`v1-browser-r8-integrated-final`) e stato installato
-su p10 e avviato temporaneamente, ma non e qualificato: Browser/YouTube,
-DAB, CD e salvataggio preferenze microSD hanno fallito sulla nuova radio.
-La candidata corrente [YouTube6/scroll7](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline)
-conserva i fix repair5 per preferenze, ownership DAB/scanner ed eject; aggiunge
-recupero timeout Browser, frame adattivi, diagnostica media e barra laterale touch.
-Rollback v15 e 36.440 KiB liberi furono osservati prima della migrazione.
-Il resize e completato; la prossima prova del bundle richiede una variante
-compatibile con la nuova geometria. Cause Browser/DAB/TOC restano da
-discriminare live.
-Dettagli ed evidenze nel [documento UI](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
+## Refactoring offline prima della radio
 
-Payload installato 34.832.196 byte; runtime Chromium esterno invariato
-194.609.152 byte, verificati anche sul target prima della migrazione. Il
-percorso U-Boot salvato ora carica il ponte; v15 originale resta utilizzabile
-solo dopo ripristino della geometria iniziale. [Hash, gate e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
+### R01 - Contratti, confini e baseline riproducibile
 
-| Area | Risultato necessario | Prossimo controllo discriminante |
-| --- | --- | --- |
-| Browser r8 | Nuova radio scroll7: `pipe`/`local` riusciti; scroll sulla pagina consenso YouTube riuscito, poi Browser chiuso spontaneamente due volte durante il caricamento/resize; gate YouTube6 fallito, nessun video qualificato | Riprodurre il `ProtocolError` diagnostico con frame/ACK e rete stabile; qualificare risultati, video e scrollbar solo dopo sessione stabile. [Evidenze](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
-| Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF nel boot integrato; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
-| microSD U18-U20 | Nuova radio scroll7: exFAT RO, 54 file, WAV e un MP3 di 30 s udibili con Stop; preferenze `committed=1` e `loaded=1` dopo POR | Identificare `item=3` fallito con zero frame; confrontare i valori delle preferenze dopo POR e provare seek/rimozione |
-| Camera | Nuova radio scroll7: anteprima/scatto 00000001, foto riaperta dopo POR; una nuova anteprima ha fallito Runtime PM/CSI | Isolare ripetibilita preview dopo POR; foto persistente non qualifica quel riavvio |
-| Storage p4 | Nuova geometria: foto 00000001 e WAV con hash invariati e riaperti dopo POR; nessun backup esterno | Quote e fault volume/identita; conservare i file nel collaudo triage8 |
-| Microfoni | Nuova radio: WAV stereo 10 s salvato su p4, riprodotto e riascoltato dopo POR con audio speaker e SHA invariato | Dopo FM/DAB controllare MIC Bias senza correzione manuale; associare J18/J19 ai lati fisici |
-| DAB | Nuova radio scroll7: Play indice 3 NAK fe; triage8 aggiunge offline gate del totale DB | Confrontare indice/metadati attuali e catalogo, poi Play; nessuna ClearDB |
-| FM/RDS | Audio scroll7 qualificato; cache e cancel/Stop corretti offline in triage8 | Cache dopo POR e Camera/Microfono->FM; nomi same-tune/qualita restano separati, strength/stereo non bastano |
-| Bluetooth: stato UI | Aggiornare lo stato cuffie nelle Impostazioni; intermittenze audio chiuse sulla conferma utente del 15 ottobre (ultimo ascolto fluido) | Connettere/disconnettere con Impostazioni aperte e confrontare testo UI e stato reale. [Dettagli](ram-test-6.18/bluetooth-status.md#bug-attuali-segnalati) |
-| Bluetooth: copertura | Cambio CD speaker->Beats durante Play e casi di errore UI | Confermare anche routing FM/DAB->BT, non qualificato nelle prove precedenti |
-| Arresto U24/U28b | Arresto integrato con Web/CD/BT e servizi attivi | Cleanup, sync, smontaggio p10 e halt dalla UI; poweroff elettrico ancora non dimostrato |
-| Ora e batteria | Retention a radio realmente spenta e misure energetiche | Confrontare RTC dopo arresto; INA226 con multimetro, LTC2944 con parametri da schema |
-| Cellulare dati | Servizio e UI integrati offline; nessun gate hardware chiuso | PWRMON/USB/AT prima di SIM/PPP, poi DNS/HTTP/Web e cleanup |
-| Volume Bluetooth | Autorita del livello PCM alla radio; guadagno backend esplicito a ogni apertura | Manopola destra, mute e reconnect Web/CD su Beats |
-| Integrazione U29 | Dimostrazione v1 ripetibile della stessa release | POR, cambi sorgente, rete/audio, input, errori, update/rollback e arresto |
-| Polishing UI U30 | Design e finitura visiva v1 fedeli alle immagini di riferimento | Confronto schermata per schermata a 1024x600 e verifica sul display reale; [criteri](ram-test-6.18/prototype_ui.md#u30-polishing-ui-del-prototipo-v1) |
+FM/speaker, CD, Web, acquisizione VGA e WAV hanno percorsi reali gia riusciti;
+i difetti recenti emergono soprattutto nel coordinamento e nel recupero.
+Prima di spostare codice occorre fissare cosa ciascun modulo deve preservare.
 
-Camera: schermo intero, swipe, zoom e rotazione sono richiesti ma non
-collaudati; Elimina richiede rifinitura e prova. Un eventuale ampliamento
-dello spazio richiede inventario e migrazione conservativa delle foto, senza
-estendere implicitamente le scritture oltre p10.
+**Lavoro:** mappa delle dipendenze fra UI, dominio, coordinamento, servizi e
+adattatori hardware; contratti di avvio/Stop/cancel/error e inventario delle
+risorse. Registrare profili audio, formati persistenti e copertura per unita.
+**Chiusura offline:** build baseline riprodotta, test di caratterizzazione
+eseguibili, direzione delle dipendenze esplicita e nessuna dipendenza da LVGL
+nel dominio. La golden baseline resta requisito, non materiale da riscrivere.
+
+### R02 - Proprieta delle risorse e coordinamento dei servizi
+
+Il percorso antenna -> T4B -> MAX98089 -> amplificatore -> speaker e valido;
+cache, scanner e player devono coordinarne l'uso senza confondere RF e lock.
+I fix FM/CD che attendevano diversamente lo scanner mostrano il limite attuale.
+
+**Lavoro:** autorita comune per risorse condivise, acquisizioni identificabili,
+ordine di rilascio e conflitti espliciti; distinguere tuner/UART, audio,
+Camera/Microfono, rete e storage. La cache non acquisisce il tuner.
+**Chiusura offline:** nessun doppio proprietario nelle transizioni simulate,
+richieste obsolete rifiutate, Stop prioritario e rilascio idempotente; ogni
+servizio usa lo stesso contratto senza ricopiare esclusioni nella UI.
+
+### R03 - Applicazione separata dalla UI e stato osservabile
+
+Home/touch, encoder, volume, standby e risveglio senza autoplay sono gia
+stati provati. Il loro comportamento va conservato mentre si alleggerisce
+`linux_main.c`, oggi responsabile anche di molte decisioni di sistema.
+
+**Lavoro:** estrarre coordinamento e policy dal loop LVGL; comandi/eventi e
+snapshot immutabili con generation, code limitate e stato desiderato distinto
+da quello osservato. La UI presenta lo stato e invia intenzioni.
+**Chiusura offline:** nessun I/O hardware/storage o join nel loop interattivo,
+test del coordinamento senza display, controlli touch/encoder equivalenti,
+stati di errore e salvataggio comprensibili senza consultare i log.
+
+### R04 - Lifecycle, errori e arresto ordinato
+
+U24 ha verificato arresto durante FM; scroll7 ha concluso con audio sicuro,
+sync, smontaggio e halt. Queste prove non coprono ogni servizio o ioctl bloccato,
+e halt non dimostra lo spegnimento elettrico.
+
+**Lavoro:** esiti distinti per successo, errore con rilascio, rilascio incerto
+e commit incerto; deadline, cancellazione, join/reaping e dipendenze di
+shutdown comuni. Valutare isolamento in processi per operazioni non interrompibili.
+**Chiusura offline:** fault/timeout in ogni fase, avvii parziali e Stop ripetuti
+non lasciano proprietari software; nessun successo dichiarato dopo cleanup
+incerto. Documentare le attese kernel non limitabili, senza inventare timeout efficaci.
+
+### R05 - Persistenza e release con contratti comuni
+
+U27 ha provato preferenze/reti/bond; sulla nuova unita foto e WAV scroll7
+sono stati riletti dopo POR. I fix cache, worker preferenze e trap sync/RO
+sono una base, non una dimostrazione di resistenza a guasti eMMC.
+
+**Lavoro:** primitive comuni per identita, lock, spazio, temporanei, commit,
+ritorno RO e recupero esplicito; policy di retry limitate e gestione versioni
+future. Descrizione dichiarativa della release con componenti/hash, profilo
+dispositivo, compatibilita dati e predecessore, riducendo sostituzioni testuali.
+**Chiusura offline:** staging/attivazione/rollback e fault intermedi verificati,
+due build/payload identici, nessuna perdita silenziosa o riscrittura di formati
+ignoti. Conservare il launcher qualificato: il release manager host non e
+promosso nel boot ARM. Nessuna migrazione dati o geometria implicita.
+
+### R06 - Test delle transizioni e osservabilita
+
+Il vecchio mock UART non riproduceva l'invalidazione dopo cancel; poteva
+passare mentre il trasporto reale impediva Stop. I 60 test host e 12 test
+transazionali del consolidamento sono una baseline, non copertura completa.
+
+**Lavoro:** esercitare codice reale con trasporti simulati fedeli, clock
+controllabile, fault injection e sequenze ripetute; test di concorrenza,
+generation, pressione sulle code e perdita dei processi. Telemetria limitata,
+correlata alle operazioni, senza credenziali o contenuti privati.
+**Chiusura offline:** matrice FM/DAB/CD/Web/SD/Camera/Microfono/Browser con
+avvio, cambio, cancel, errore e shutdown; assenza di thread/processi/lease
+residui nei casi testati. Misure host/QEMU di latenza, memoria, CPU e scritture
+con budget motivati; sanitizzatori dove compatibili, limiti target dichiarati.
+
+### R07 - Revisione architetturale e gate di uscita offline
+
+Scroll7 resta la baseline installata; consolidamento9 e solo un candidato.
+Le prove della vecchia radio e il successo di singoli servizi non certificano
+una release integrata ricostruita dopo il refactoring.
+
+**Lavoro:** revisione completa dei confini R01-R06, dipendenze residue,
+contratti e documentazione corrente; packaging riproducibile e recupero.
+**Chiusura offline:** UI disaccoppiata, ownership unica, esiti coerenti,
+regressioni delle baseline e transazioni superate, matrice delle feature con
+limiti espliciti e candidato distinto. Nessun difetto critico di ownership,
+corruzione dati o falsa conferma di cleanup noto e lasciato senza trattamento.
+Solo dopo questo gate si prepara il piano live minimo, non un ritorno automatico alla radio.
+
+## Milestone funzionali e completamento v1
+
+### F01 - Cataloghi FM/DAB, ricezione e avvio prevedibile
+
+FM scroll7 e udibile; RDS ha una baseline same-tune distinta dai nomi UI.
+DAB Radio1 e stato ascoltato sulla vecchia radio, mentre sulla nuova Play
+ha ricevuto NAK fe dopo startup riuscito; il TSV ereditato non identifica i servizi.
+
+**Lavoro/offline:** catalogo separato dalla ricezione, cache FM e ultimo completo,
+rescan esplicito, freschezza ignota; decidere la policy di scansione iniziale
+senza monopolizzare il tuner. DAB: identita/metadati, enumerazione e invalidazione
+DB, senza ClearDB o scansioni distruttive implicite; Play legacy resta bloccato.
+**Chiusura:** fixture verificano identita, cambi DB, cache vuota/corrotta e cancel;
+poi live reload/cache, cambi FM-DAB e servizio corretto. Totale DB non prova
+identita; strength non e SNR e non giustifica soglie RF inventate.
+[Riferimenti](ram-test-6.18/prototype_ui.md#fm-e-rds).
+
+### F02 - Audio coerente, media e uscite
+
+FM analogico, CD S16 stereo 44,1 kHz, Web decodificato e microSD hanno ascolti
+validati nei percorsi della matrice; Web/CD verso Beats hanno prove dedicate.
+Guadagni e conversioni differenti non vanno uniformati senza misure.
+
+**Lavoro/offline:** contratti PCM/backpressure/underrun, routing/volume/mute e
+cleanup; test WAV/MP3, seek/rimozione, CD/eject e perdita BT. Identificare
+`item=3` microSD prima di attribuirne il fallimento al decoder; stato Bluetooth
+UI e autorita del volume devono riflettere il backend.
+**Chiusura:** test transizioni e segnali noti; poi misure/ascolti di clipping,
+livelli e latenza, CD speaker->BT e reconnect. FM/DAB->BT richiede prima PCM
+T4B riconoscibile; jack automatico subordinato a segnale fisico dimostrato,
+attualmente non attestato dal cablaggio. Nessuna nuova uscita abilitata per sola simmetria.
+[Audio](ram-test-6.18/audio-fm-validated.md), [media](ram-test-6.18/storage-media-status.md),
+[Bluetooth](ram-test-6.18/bluetooth-status.md).
+
+### F03 - Camera, galleria e Microfono
+
+Sulla nuova radio foto VGA e WAV stereo 10 s sono stati salvati e riaperti
+dopo POR. Una successiva preview ha fallito Runtime PM/CSI: persistenza dei
+file e ripetibilita del sensore sono risultati distinti.
+
+**Lavoro/offline:** lifecycle senza rebind indiscriminati, quote e fault archivio;
+galleria a schermo intero, swipe, zoom, rotazione ed Elimina con conferma,
+preservando RAW/metadati. Separare consultazione da acquisizione esclusiva.
+**Chiusura:** contratti servizio/archivio e UI testati; poi preview ripetibile,
+scatto e WAV integri, bias dopo FM/DAB senza correzione manuale, associazione
+J18/J19 ai lati fisici. Nessuna qualifica automatica autofocus/5 MP.
+[Camera](ram-test-6.18/camera-status.md), [Microfono](ram-test-6.18/audio-fm-validated.md#microfono).
+
+### F04 - Rete Wi-Fi/LTE e ora
+
+WPA2, DHCP/DNS e NTP hanno prove live; profili Wi-Fi estesi e servizio LTE
+sono inclusi offline. La retention RTC a radio realmente spenta resta aperta:
+ora che avanza mentre la radio e accesa a batteria non la dimostra.
+
+**Lavoro/offline:** lifecycle rete e scelta uplink separati dai player;
+SAE/PMF, OWE, EAP/certificati e legacy espliciti, reconnect/persistenza;
+SIM/APN/PPP e cancellazione senza segreti nei log, policy ora attendibile.
+**Chiusura:** parser/worker/fault testati; poi WPA2 prima dei metodi estesi,
+LTE PWRMON/USB/AT prima di SIM/PPP/DNS/Web, regressione audio e cleanup;
+retention e recupero dopo perdita alimentazione con prova dedicata.
+[Wi-Fi](ram-test-6.18/wifi-network-validated.md), [LTE](ram-test-6.18/cellular-status.md).
+
+### F05 - Batteria, energia e stati di alimentazione
+
+INA226 ha fornito letture di tensione; LTC2944 e documentato ma scaling e
+letture utili non sono qualificati. Luminosita/standby hanno prove, mentre
+backlight zero non significa pannello spento e halt non significa poweroff.
+
+**Lavoro/offline:** modello telemetria con unita/calibrazione/validita, parametri
+da schema e stati UI per dato assente; separare misura, stima di carica e policy.
+**Chiusura:** conversioni/limiti testati; successivamente confronto INA226 con
+multimetro, sense resistor/LTC2944 e consumi nei diversi stati. Percentuali,
+autonomia e arresto per batteria non si deducono da sole tensioni nominali.
+[Stato hardware](peripheral-status.md#ora-alimentazione-e-periferiche-residue).
+
+### F06 - Browser/YouTube isolato e sperimentale
+
+Pipe/local e scroll della pagina consenso sono riusciti; chiusure con
+ProtocolError e nessun video qualificato impediscono di considerarlo maturo.
+Il suo errore deve restare confinato, senza compromettere il sistema radio.
+
+**Lavoro/offline:** adattamento ai contratti R02-R04, limiti processi/memoria,
+crash/timeout/Back e cleanup audio/rete; nessun rifacimento Browser nel core.
+**Chiusura del requisito v1:** guasti isolati e ritorno UI sicuro nei test.
+La qualifica Browser resta separata: clip locale, navigazione/risultati/scroll,
+poi YouTube 144/240p, audio/AV sync e risorse misurate sul target.
+[Gate](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+
+### U30 - Design e interazione coerenti
+
+Home e touch scroll7 sono confermati; i wireframe approvati restano il
+riferimento visivo. Le pagine Camera/Microfono e i nuovi stati di errore
+richiedono la stessa cura, senza introdurre logica hardware nelle viste.
+
+**Lavoro/offline:** componenti coesi, navigazione e feedback uniformi,
+confronto schermata per schermata a 1024x600, nessun testo troncato o controllo
+inaccessibile. Conservare focus distinto da ascolto e assenza di autoplay.
+**Chiusura:** simulatore e confronto visivo, poi RGB565/touch reali e approvazione
+visiva dell'utente; non basta compilare. [Criteri](ram-test-6.18/prototype_ui.md#u30-polishing-ui-del-prototipo-v1).
+
+### U29 - Qualifica integrata dopo il refactoring
+
+U26/U28a/U27 e gli ascolti precedenti dimostrano che i percorsi sono possibili;
+non certificano tutte le combinazioni nella nuova release. La qualifica
+integrata deve usare la stessa variante e identificare sempre l'unita.
+
+**Prerequisiti:** R07 chiuso; parti offline F01-F04/U30 pronte e copertura
+v1 dichiarata, senza assorbire F05, qualifica YouTube o V2 nel gate di base.
+**Chiusura live futura:** preflight/recupero, boot, transizioni ripetute,
+errori/Stop, persistenza, update/rollback e arresto con hash, mount e cleanup
+osservabili. Bug Camera, DAB e microSD restano gate espliciti; una funzione
+bloccata non va conteggiata come completata. Nessuna nuova connessione in questa fase.
 
 ## Prototipo v2: manutenzione e aggiornamenti remoti
 
-Feature richiesta: accesso SSH e aggiornamento dell'app via rete. Solo
-pianificata, non implementata ne qualificata; non modifica il bundle v1
-`p4-dfda89df0e10fa3c` gia collaudato con difetti; YouTube6/scroll7 e il successore offline di repair5.
+### V2.1 - SSH e trasferimento sulla LAN
 
-- Prima fase: server SSH ARM sulla LAN, accesso con chiavi, identita host
-  persistente e IP visibile nella UI. Trasferimento separato dall'installazione;
-  misurare velocita, carico CPU e ripresa dopo perdita rete. Conservare la
-  seriale per boot e recupero.
-- Installazione: riutilizzare i gate di identita, hash, spazio reale e
-  transazione p10, con sync, ritorno RO e rollback v15 conservato. Trasferire
-  solo componenti cambiati, riusando il runtime Browser verificato per hash.
-- Seconda fase: download HTTPS con verifica TLS e manifesto firmato,
-  verifica di compatibilita e integrita prima dell'attivazione. Progettare
-  e collaudare gestione delle interruzioni, controllo dell'avvio e rollback
-  automatico prima di considerarli disponibili.
-- Accesso fuori LAN tramite VPN; nessuna esposizione diretta di SSH su
-  Internet. Definire gestione/revoca delle chiavi e privilegi di manutenzione.
+L'aggiornamento seriale con verifica hash e rollback ha gia funzionato;
+SSH serve a ridurre il costo operativo del trasferimento, preservando la
+seriale e il rescue come percorsi indipendenti. Feature pianificata, non implementata.
 
-Gate iniziale v2: scegliere e verificare offline il server e le dipendenze,
-poi provare autenticazione e trasferimento in LAN senza installare. Le
-scritture restano soggette al piano concreto e all'autorizzazione esplicita;
-questa pianificazione non autorizza modifiche alla radio o a U-Boot.
-Procedure persistenti di riferimento: [sistema/UI](ram-test-6.18/prototype_ui.md).
+**Lavoro:** server ARM verificabile, autenticazione con chiavi, identita host
+persistente, IP visibile e privilegi/revoca definiti; preparazione offline
+dopo R05/R07. **Chiusura:** test autenticazione e trasferimento interrotto,
+poi misura LAN senza installazione implicita; accesso esterno solo tramite VPN.
+
+### V2.2 - Aggiornamenti di rete verificati e recuperabili
+
+Il launcher corrente offre staging/scambio/rollback; il gestore release host
+non e qualificato nel boot ARM. Il trasporto remoto non deve aggirare
+identita, spazio, compatibilita dati o recupero.
+
+**Lavoro:** download HTTPS, manifesto firmato, componenti riusabili per hash,
+staging separato dall'attivazione, gestione interruzioni e controllo del boot.
+**Chiusura:** fault injection e riproducibilita offline, poi qualifica target
+dell'aggiornamento e rollback automatico prima di abilitarli; conservare
+rollback compatibile scroll7/ponte, non v15 originale sulla geometria nuova.
 
 ## Perimetro e limiti
 
-Le coppie audio qualificate sono nella [matrice UI](ram-test-6.18/prototype_ui.md#matrice-audio).
-Non estendere una prova su Beats Fit Pro a tutte le cuffie o una prova del
-codec a ogni sorgente. Le procedure RAM conservano il vincolo eMMC non montata;
-il sistema persistente usa transazioni, sync e ritorno in sola lettura.
+Golden baseline: CONFIG_COMPAT_32BIT_TIME, UART5 PIO 115200 8N1, TinyALSA
+SYNC_PTR, Reset/Ready/versione con attese reali, FM Search Forward, T4B 2,
+speaker raw 16/16 per nuovi ascolti, INB1/INB2 e power/fault/unmute con cleanup
+inverso. Cambiare architettura non autorizza a reinterpretarla.
 
-LTE e integrata nella candidata app offline (SIM/APN, PPP, selezione rete e
-cleanup), ma non qualificata live; [procedura e limiti](ram-test-6.18/cellular-status.md).
-Batteria/energia INA226/LTC2944 restano esplicitamente aperte per una fase successiva.
-DVD dati/video, masterizzazione, Bluetooth ricevente, autofocus/5 MP, sveglie
-e funzioni ulteriori non sono risultati v1 acquisiti. Nessuna modifica hardware
-e richiesta per completare i percorsi gia dimostrati.
+DVD dati/video, masterizzazione, Bluetooth ricevente, autofocus/5 MP,
+sveglie, multilingua/temi, preferiti/preset/coda ed editor catalogo Web restano
+**backlog da definire**, non milestone v1 implicitamente approvate. I documenti
+li citano come limiti o possibilita: servono requisiti e fattibilita separati
+prima di assegnare implementazione e criteri di qualifica. Ethernet fisica
+assente e jack sense non dimostrato non diventano feature tramite refactoring.
+
+Stato operativo, hash e procedure restano in [sistema/UI](ram-test-6.18/prototype_ui.md);
+questa roadmap conserva priorita e criteri, non duplica la cronologia dei bundle.

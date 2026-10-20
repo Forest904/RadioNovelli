@@ -23,6 +23,7 @@
 #include "platform/time_status.h"
 #include "platform/persistent_state.h"
 #include "platform/station_cache.h"
+#include "platform/preferences_writer.h"
 #include "device_identity.h"
 #include "platform/cellular_linux.h"
 #include <signal.h>
@@ -378,9 +379,14 @@ int main(int argc, char **argv)
         atomic_store(&scan.released,true);
     }
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
-    if(fm_real) linux_audio_set_dab_count(&real_audio,dab_loaded?dab_catalog.count:0);
+    /* The persistent TSV carries no unit/DB fingerprint. A matching total
+     * cannot prove which service owns an index. Keep it browsable, but never
+     * play a possibly different service under an inherited name. RAM lab
+     * catalogs are produced by the explicit same-session diagnostic workflow. */
+    if(fm_real) linux_audio_set_dab_count(&real_audio,dab_loaded && !persistent?dab_catalog.count:0);
+    if(persistent && dab_loaded) fprintf(stderr,"DAB_CATALOG_PLAY_BLOCKED reason=legacy_unverified\n");
     if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
-    if(fm_real) port=cd_audio_port(&cd_audio,port);
+    if(fm_real) port=cd_audio_port(&cd_audio,port,scanning?&scan:NULL);
     if(fm_real) {
         if(!sd_catalog_init(&sd_catalog)) {
             fprintf(stderr,"SD_INIT_FAILED\n");
@@ -399,6 +405,7 @@ int main(int argc, char **argv)
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
         view.fm_cache_loaded=have_cache; view.fm_cache_error=cache_blocked;
+        view.dab_legacy_unverified=persistent && dab_loaded;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
         if(fm_real) view.microphone=mic_start(persistent);
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
@@ -453,6 +460,8 @@ int main(int argc, char **argv)
     unsigned loop_count=0;
     uint32_t preferences_changed_at=0;
     radio_preferences_t pending_preferences=committed_preferences;
+    preferences_writer_t preferences_writer;
+    preferences_writer_init(&preferences_writer);
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         uint32_t loop_start=tick();
         if(!probing && tick()-time_refresh_at>=1000) {
@@ -676,6 +685,8 @@ int main(int argc, char **argv)
         if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
         if(persistent && !probing) {
+            if(preferences_writer_poll(&preferences_writer) && preferences_writer.success)
+                committed_preferences=preferences_writer.snapshot;
             radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
                 .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
                 .last_fm_khz=view.fm_draft,
@@ -686,11 +697,9 @@ int main(int argc, char **argv)
                 if(memcmp(&current,&pending_preferences,sizeof(current))) {
                     pending_preferences=current; preferences_changed_at=tick();
                 }
-                if(tick()-preferences_changed_at>=2000 && !cache_writer.running && radio_persist_begin()) {
-                    bool saved=radio_preferences_save("/persist/radio4g-data/v1",&current);
-                    if(!radio_persist_end()) saved=false;
-                    printf("U27_PREFERENCES_SAVE committed=%u\n",saved);
-                    if(saved) committed_preferences=current;
+                if(tick()-preferences_changed_at>=2000 && !cache_writer.running &&
+                   !preferences_writer.running && !preferences_writer.blocked) {
+                    (void)preferences_writer_start(&preferences_writer,&current);
                     preferences_changed_at=tick();
                 }
             } else preferences_changed_at=0;
@@ -744,20 +753,6 @@ int main(int argc, char **argv)
     if(!probing) mic_cancel(view.microphone);
     if(!probing && view.camera && (camera_final || camera_client_busy(view.camera)))
         camera_client_command(view.camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
-    station_cache_writer_close(&cache_writer);
-    if(persistent && !probing) {
-        radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
-            .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
-            .last_fm_khz=view.fm_draft,
-            .page=view.page>=PAGE_CAMERA?PAGE_SETTINGS:view.page==PAGE_HOME && view.resume_available?view.resume_page:view.page,
-            .radio_tab=view.radio_tab,
-            .music_tab=view.music_tab,.focus_fm=view.focus[RADIO_FM]};
-        if(memcmp(&current,&committed_preferences,sizeof(current)) && radio_persist_begin()) {
-            bool saved=radio_preferences_save("/persist/radio4g-data/v1",&current);
-            if(!radio_persist_end()) saved=false;
-            printf("U27_PREFERENCES_FINAL committed=%u\n",saved);
-        }
-    }
     if(!probing) (void)backlight_set(&display_policy,0);
     bt_output_publish(NULL);
     if(scanning) fm_scan_cancel(&scan);
@@ -784,7 +779,8 @@ int main(int argc, char **argv)
     bool microphone_safe=mic_close(view.microphone); view.microphone=NULL;
     printf("UI_MICROPHONE_CLEANUP confirmed=%u\n",microphone_safe);
     bool audio_failed=browser_failed || !microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
-                      player.status==PLAYER_FAULT || (scanning && scan.running);
+                      player.status==PLAYER_FAULT ||
+                      (scanning && (scan.running || !atomic_load(&scan.released)));
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
     if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;
     if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
@@ -795,6 +791,22 @@ int main(int argc, char **argv)
     if(!probing && view.camera) {
         camera_failed=!camera_client_quiesce(view.camera,camera_final);
         printf("UI_CAMERA_CLEANUP confirmed=%u final=%u\n",!camera_failed,camera_final);
+    }
+    station_cache_writer_close(&cache_writer);
+    preferences_writer_close(&preferences_writer);
+    if(preferences_writer.success) committed_preferences=preferences_writer.snapshot;
+    if(persistent && !probing) {
+        radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
+            .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
+            .last_fm_khz=view.fm_draft,
+            .page=view.page>=PAGE_CAMERA?PAGE_SETTINGS:view.page==PAGE_HOME && view.resume_available?view.resume_page:view.page,
+            .radio_tab=view.radio_tab,
+            .music_tab=view.music_tab,.focus_fm=view.focus[RADIO_FM]};
+        if(memcmp(&current,&committed_preferences,sizeof(current)) &&
+           preferences_writer_start(&preferences_writer,&current)) {
+            preferences_writer_close(&preferences_writer);
+            printf("U27_PREFERENCES_FINAL committed=%u\n",preferences_writer.success);
+        }
     }
     if(probing) touch_probe_destroy(&probe);
     else { radio_view_destroy(&view); camera_client_close(view.camera); }

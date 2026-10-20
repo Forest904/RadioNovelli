@@ -300,6 +300,12 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->view.radio_tab==RADIO_DAB && s->mock.starts==starts && s->player.source==RADIO_FM);
     CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"u04-dab"));
+    s->view.dab_legacy_unverified=true; s->view.dirty=true; pump(s,40);
+    click(s,500,240); pump(s,40);
+    CHECK(s->mock.starts==starts && s->player.source==RADIO_FM);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"consolidation9-dab-unverified"));
+    s->view.dab_legacy_unverified=false; s->view.dirty=true; pump(s,40);
     click(s,960,498);
     CHECK(s->player.status==PLAYER_STOPPED);
     click(s,95,104);

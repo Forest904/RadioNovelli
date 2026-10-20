@@ -39,6 +39,7 @@ typedef struct {
     uint32_t rendered_revision, rendered_controls;
     bool dirty, password_tested;
     bool fm_real;
+    bool dab_legacy_unverified;
     const fm_rds_t *fm_rds;
     fm_rds_t fm_rds_rendered;
     const radio_reception_t *reception;

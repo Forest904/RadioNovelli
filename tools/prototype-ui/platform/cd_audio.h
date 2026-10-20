@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "platform/bt_output.h"
+#include "platform/fm_scan.h"
 
 enum { CD_MAX_TRACKS=99 };
 typedef enum { CD_IDLE, CD_READING, CD_ABSENT, CD_READY, CD_PLAYING,
@@ -23,6 +24,8 @@ typedef struct {
 } cd_snapshot_t;
 typedef struct {
     audio_port_t upstream;
+    fm_scan_t *scan;
+    bool deferred;
     pthread_t thread;
     pthread_mutex_t lock;
     atomic_bool cancel, done;
@@ -44,7 +47,7 @@ typedef struct {
     bt_output_t bt;
     bool bt_mode;
 } cd_audio_t;
-audio_port_t cd_audio_port(cd_audio_t *cd, audio_port_t upstream);
+audio_port_t cd_audio_port(cd_audio_t *cd, audio_port_t upstream, fm_scan_t *scan);
 bool cd_audio_command(cd_audio_t *cd, cd_command_t command);
 cd_snapshot_t cd_audio_snapshot(cd_audio_t *cd);
 void cd_audio_controls(cd_audio_t *cd, unsigned volume, bool muted);

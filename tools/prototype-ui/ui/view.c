@@ -38,6 +38,7 @@ static const char *diagnostic_player_error(player_error_t error)
 }
 static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
 {
+    if(source==RADIO_DAB && v->dab_legacy_unverified) return false;
     if(source==RADIO_WEB && v->cellular && (v->cellular->busy || v->cellular_requested)) return false;
     if(v->camera_request || camera_client_busy(v->camera) || microphone_view_blocks(v)) return false;
     return player_request(v->player,source,item,now);
@@ -693,7 +694,9 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
                     v->scan_complete?(v->catalog->sources[RADIO_FM].count?
                         "Scansione completata":"Scansione completa: nessuna stazione trovata"):
                     "Scansione non completata / in attesa",400,278,576,&radio_font_18,UI_MUTED);
-        } else ui_text(body,"Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
+        } else ui_text(body,source==RADIO_DAB && v->dab_legacy_unverified?
+            "Elenco DAB non verificato: ascolto sospeso fino alla verifica dei servizi.":
+            "Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
         return;
     }
     /* Music remains the U04 fixture until its dedicated milestone. */

@@ -33,6 +33,8 @@ static atomic_uint transient_failures;
 static atomic_bool bt_link;
 static atomic_uint bt_writes,bt_opens,bt_closes;
 static bool fail_bt_open;
+void fm_scan_cancel(fm_scan_t *s) { atomic_store(&s->cancel,true); }
+void fm_scan_poll(fm_scan_t *s) { (void)s; }
 static audio_output_state_t output_state;
 void bt_output_publish(const char *address) { atomic_store(&bt_link,address && *address); }
 bool bt_output_target(char address[18])
@@ -149,7 +151,29 @@ static void send_command(cd_audio_t *cd,cd_command_t command)
 int main(void)
 {
     pins[BOARD_AMP_FAULT]=1;
-    cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,(audio_port_t){0});
+    fm_scan_t scan={0}; atomic_init(&scan.released,true); atomic_init(&scan.cancel,false);
+    cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,(audio_port_t){0},&scan);
+    scan.running=true;
+    assert(port.start(port.context,RADIO_CD,0,100,0));
+    assert(atomic_load(&scan.cancel));
+    usleep(50000);
+    assert(!pins[BOARD_AMP_POWER] && !pcm_opens);
+    assert(!port.stop(port.context,101));
+    audio_result_t deferred_result;
+    for(unsigned i=0;i<10;++i) {
+        assert(!port.poll(port.context,0,&deferred_result));
+        usleep(5000);
+    }
+    scan.running=false;
+    bool deferred_released=false;
+    for(unsigned i=0;i<100 && !deferred_released;++i) {
+        deferred_released=port.poll(port.context,0,&deferred_result);
+        usleep(5000);
+    }
+    assert(deferred_released && deferred_result.event==AUDIO_RELEASED && !pcm_opens);
+    atomic_store(&scan.released,false);
+    assert(!port.start(port.context,RADIO_CD,0,102,0));
+    atomic_store(&scan.released,true);
     assert(cd.running);
     assert(cd_audio_command(&cd,CD_CMD_REFRESH));
     wait_state(&cd,CD_ABSENT);

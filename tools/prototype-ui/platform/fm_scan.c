@@ -43,9 +43,14 @@ static bool command(fm_scan_t *scan,t4b_uart_t *uart,uint8_t type,uint8_t messag
     /* Cleanup Stop is bounded by the UART deadline, not by UI cancellation.
      * Camera/Browser may request cancellation on every UI tick. */
     bool cleanup_stop=type==1 && message==2;
+    if(!cleanup_stop && atomic_load(&scan->cancel)) return false;
     if(length) memcpy(request.payload,data,length);
     if(!t4b_uart_begin(uart,&request,reply_type,reply_message,min,max,clock_ms(),4000)) return false;
-    while(uart->transaction.status==T4B_WAITING && (cleanup_stop || !atomic_load(&scan->cancel))) {
+    /* An in-flight request must reach its bounded response/deadline before
+     * Stop. Cancelling transmitted bytes poisons the real UART transport:
+     * flushing cannot prevent the tuner from executing the command later.
+     * I/O errors can leave status WAITING, so also test the transport flag. */
+    while(uart->transaction.status==T4B_WAITING && !uart->failed) {
         t4b_uart_poll(uart,clock_ms());
         pause_tick();
     }

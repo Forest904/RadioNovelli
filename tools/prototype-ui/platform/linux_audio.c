@@ -32,7 +32,10 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
         a->deferred=true;
         a->deferred_frequency=frequency;
         a->deferred_direction=direction;
-    } else if(!fm_linux_search(&a->fm,frequency,direction)) return false;
+    } else {
+        if(a->scan && !atomic_load(&a->scan->released)) return false;
+        if(!fm_linux_search(&a->fm,frequency,direction)) return false;
+    }
     a->active_source=source; a->real_fm=true; return true;
 }
 static bool stop(void *context,uint32_t request)

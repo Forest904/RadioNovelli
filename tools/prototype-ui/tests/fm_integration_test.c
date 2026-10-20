@@ -296,6 +296,16 @@ int main(void)
     for(uint32_t now=90000;now<95000;++now) player_poll(&player,now);
     atomic_store(&scan.released,false);
     CHECK(!player_request(&player,RADIO_DAB,1,95000));
+    CHECK(!player_request(&player,RADIO_FM,fm_request(98700,0),95001));
+    CHECK(!adapter.real_fm && !levels[BOARD_TUNER_POWER]);
+    /* A cache hit has no scanner owner: FM must remain available. */
+    atomic_store(&scan.released,true);
+    CHECK(player_request(&player,RADIO_FM,fm_request(98700,0),96000));
+    for(uint32_t now=96000;now<125000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_PLAYING);
+    player_stop(&player,125000);
+    for(uint32_t now=125000;now<130000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER]);
     /* Host catalog present, but target DB empty/out-of-range/unreadable:
      * no Play and no amplifier unmute; Stop/power-off still required. */
     for(unsigned scenario=0;scenario<3;++scenario) {

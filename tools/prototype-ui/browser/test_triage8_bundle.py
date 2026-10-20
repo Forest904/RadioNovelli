@@ -141,5 +141,33 @@ class Transaction(unittest.TestCase):
         self.assertNotEqual(self.run_script('switch-boot.sh','activate').returncode,0)
         self.assertFalse((self.root/'calls').exists())
 
+    def test_sync_failure_attempts_ro_without_promotion(self):
+        self.command('sync','echo sync-failed >> "$CALLS"; exit 1')
+        result=self.run_script('stage-p10.sh')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('remount,ro',(self.root/'calls').read_text())
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual((self.active/'initramfs.cpio.gz').read_bytes(),b'old-init')
+
+    def test_switch_sync_failure_is_uncertain_and_rollback_remains_possible(self):
+        self.stage()
+        self.command('sync','echo sync-failed >> "$CALLS"; exit 1')
+        result=self.run_script('switch-boot.sh','activate')
+        self.assertNotEqual(result.returncode,0)
+        self.assertNotIn('BOOT_SWITCH_SYNCED',result.stdout)
+        self.assertIn('remount,ro',(self.root/'calls').read_text())
+        self.assertEqual((self.active/'initramfs.cpio.gz').read_bytes(),b'new-init')
+        self.command('sync','echo sync >> "$CALLS"')
+        result=self.run_script('switch-boot.sh','rollback')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((self.active/'initramfs.cpio.gz').read_bytes(),b'old-init')
+
+    def test_ro_failure_never_reports_success(self):
+        self.command('mount','echo "mount $*" >> "$CALLS"; case "$*" in *remount,ro*) exit 1;; esac')
+        result=self.run_script('stage-p10.sh')
+        self.assertNotEqual(result.returncode,0)
+        self.assertNotIn('V1_STAGED',result.stdout)
+        self.assertIn('remount,ro',(self.root/'calls').read_text())
+
 
 if __name__=='__main__': unittest.main()
