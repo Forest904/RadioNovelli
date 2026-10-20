@@ -26,6 +26,7 @@ typedef struct {
 audio_port_t sd_audio_port(sd_audio_t *s,audio_port_t upstream,sd_catalog_t *catalog,fm_scan_t *scan);
 bool sd_audio_command(sd_audio_t *s,cd_command_t command);
 sd_play_snapshot_t sd_audio_snapshot(sd_audio_t *s);
+bool sd_audio_snapshot_try(sd_audio_t *s,sd_play_snapshot_t *snapshot);
 void sd_audio_controls(sd_audio_t *s,unsigned volume,bool muted);
 bool sd_audio_close(sd_audio_t *s);
 #endif

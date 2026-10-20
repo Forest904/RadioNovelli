@@ -83,20 +83,19 @@ servizio usa lo stesso contratto senza ricopiare esclusioni nella UI.
 
 ### R03 - Applicazione separata dalla UI e stato osservabile
 
-**In corso solo offline:** introdotto il contratto iniziale del coordinatore
-(`application/coordinator.[ch]`) con code limitate, generation, snapshot per
-valore e priorita Stop/cancel/shutdown. Un passo applicativo condiviso
-da Linux e simulatore gestisce polling player, controlli e sospensione
-dell'arbitro. Il runner asincrono usa gia la coda per luminosita e ora Linux;
-la porta audio Linux serializza i backend su worker e consegna eventi al player;
-Browser isola processo/socket e conserva l'ACK dopo il refresh LVGL; rete
-Wi-Fi/LTE usa un runner seriale e pubblica snapshot copiati. Camera espone
-status/pixel copiati e callback di intenzione, senza client nella vista;
-la pagina Display mostra lo stato reale del salvataggio preferenze.
-Suite host e build ARM superate; policy player/scanner, Microfono, writer e
-parte del coordinamento Camera/Browser/rete restano distribuite. CD/microSD,
-Microfono e Bluetooth espongono ancora porte o stato operativo alla UI.
-I gate di chiusura R03 sotto restano aperti.
+**In corso solo offline:** coordinatore con ID/generation, code limitate,
+snapshot per valore, Stop/Cancel prioritari e gate puri. Il passo applicativo
+Linux/simulatore riceve intenzioni di player, controlli, CD/microSD, scansione,
+Bluetooth e rete. Stop attende il rilascio osservato e Eject CD segue Stop;
+Browser e rete usano istanze separate del coordinatore nei propri runner;
+il passo applicativo osserva i loro stati in un unico snapshot. La porta audio Linux
+usa un worker; i snapshot Camera/rete e il frame Browser hanno vita esplicita.
+Test host 70/70, build ARM, contratti coordinatore/runtime/Browser/rete su ARM/QEMU e
+simulatore 1024x600 superati. La policy Camera/Microfono, scanner, Browser,
+writer, standby e shutdown resta in parte nel loop Linux o nelle viste;
+Browser e Ora inviano ora le richieste tramite porte applicative e la prova UI
+Stop/wake con worker trattenuti usa tempo virtuale. I gate di chiusura R03
+restano aperti.
 
 Home/touch, encoder, volume, standby e risveglio senza autoplay sono gia
 stati provati. Il loro comportamento va conservato mentre si alleggerisce

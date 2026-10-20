@@ -1,6 +1,7 @@
 #ifndef RADIO_NETWORK_RUNNER_H
 #define RADIO_NETWORK_RUNNER_H
 #include "platform/cellular_linux.h"
+#include "application/coordinator.h"
 #include <pthread.h>
 #include <stdint.h>
 
@@ -23,6 +24,7 @@ typedef struct {
     network_command_kind_t last_kind;
     uint64_t revision,id,generation;
     unsigned command_high_water;
+    app_snapshot_t operation;
 } network_snapshot_t;
 typedef struct {
     pthread_mutex_t mutex;
@@ -36,6 +38,7 @@ typedef struct {
     unsigned head,count,high_water;
     uint64_t next_id,generation;
     network_snapshot_t snapshot;
+    app_coordinator_t coordinator;
     bool started,closing,cancel_pending,dispatching;
     cellular_action_t cancel_action;
     uint64_t cancel_id,cancel_generation;

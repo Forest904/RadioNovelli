@@ -15,13 +15,20 @@ superati. I controlli host/ARM non aggiungono risultati live alla matrice.
 Camera/Microfono, rete, writer p10, Galleria e microSD. Suite host, build ARM,
 ARM/QEMU e transazioni isolate verificate; nessuna nuova qualifica live.
 
-**R03 in corso solo offline:** contratto iniziale del coordinatore verificato
-isolatamente; Linux e simulatore condividono il passo base player/controlli/
-arbitro. Runner asincrono collegato a backlight e ora Linux; porta audio
-Linux serializzata su worker e feedback del writer
-preferenze collegato alla pagina Display. Browser usa sessione opaca con ACK
-solo dopo il refresh, rete Wi-Fi/LTE usa runner e snapshot copiati; Camera
-presenta copia di stato/pixel. Coordinamento complessivo ancora incompleto.
+**R03 in corso solo offline:** il coordinatore comune gestisce code limitate,
+priorita Stop/Cancel e gate puri; Linux e simulatore condividono il passo
+player/controlli/arbitro e una coda di intenzioni per media, scansione,
+Bluetooth e rete. Stop resta in corso fino al rilascio confermato dal player;
+Eject CD attende quel rilascio. Browser e rete usano il contratto del
+coordinatore in istanze separate; il passo applicativo copia i loro stati
+operativi nel proprio snapshot. Comandi Browser e Ora attraversano porte
+applicative; l'ACK Browser segue il refresh LVGL. Camera copia stato e pixel.
+I test trattengono worker e frame con sincronizzazione esplicita, senza attese
+temporizzate del consumatore. Suite host 70/70, build ARM, contratti
+coordinatore/runtime/Browser/rete su ARM/QEMU e
+simulatore 1024x600 superati. Restano policy operative nel loop Linux e nelle
+viste, quindi R03 non e chiusa. La prova UI esercita Stop/wake con touch ed
+encoder, clock virtuale e runner Wi-Fi trattenuto insieme al rilascio audio.
 Nessuna nuova qualifica live o release candidata.
 
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner

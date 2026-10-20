@@ -7,10 +7,12 @@
 #include "camera/client.h"
 #include "ui/view.h"
 #include "platform/sdl_controls.h"
+#include "platform/network_runner.h"
 #include "lvgl.h"
 #include <SDL.h>
 #include <stdatomic.h>
 #include <signal.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,6 +104,130 @@ static void click(simulator_t *sim, int x, int y)
     pump(sim,35);
     pointer_event(sim,SDL_MOUSEBUTTONUP,x,y);
     pump(sim,35);
+}
+
+typedef struct {
+    pthread_mutex_t mutex;
+    pthread_cond_t condition;
+    bool entered,release;
+} held_ui_worker_t;
+static held_ui_worker_t *network_hold;
+static bool held_wifi_request(void *context,wifi_action_t action,
+                              const wifi_network_t *network,const char *secret)
+{
+    (void)context; (void)network; (void)secret;
+    if(action!=WIFI_SCAN) return true;
+    held_ui_worker_t *worker=network_hold;
+    pthread_mutex_lock(&worker->mutex);
+    worker->entered=true;
+    pthread_cond_broadcast(&worker->condition);
+    while(!worker->release) pthread_cond_wait(&worker->condition,&worker->mutex);
+    pthread_mutex_unlock(&worker->mutex);
+    return true;
+}
+wifi_port_t cellular_wifi_port(cellular_linux_t *cellular)
+{ return (wifi_port_t){cellular,held_wifi_request}; }
+static bool held_cell_request(void *context,cellular_action_t action,const char *value)
+{ (void)context; (void)action; (void)value; return true; }
+cellular_port_t cellular_linux_port(cellular_linux_t *cellular)
+{ return (cellular_port_t){cellular,held_cell_request}; }
+bool cellular_linux_poll(cellular_linux_t *cellular)
+{ (void)cellular; return false; }
+bool linux_wifi_poll(linux_wifi_t *wifi)
+{ (void)wifi; return false; }
+bool linux_wifi_autoconnect(linux_wifi_t *wifi)
+{ (void)wifi; return true; }
+static app_snapshot_t held_network_snapshot(void *context,uint32_t now)
+{
+    (void)now; return network_runner_snapshot(context).operation;
+}
+static int ui_intent_test(simulator_t *s)
+{
+    unsigned stage=0;
+    held_ui_worker_t worker={.mutex=PTHREAD_MUTEX_INITIALIZER,
+        .condition=PTHREAD_COND_INITIALIZER};
+    network_hold=&worker;
+    linux_wifi_t wifi={0}; cellular_linux_t cellular={.wifi=&wifi};
+    cellular.state.phase=CELL_WIFI; cellular.state.wifi_selected=true;
+    network_runner_t runner;
+    if(!network_runner_start(&runner,&cellular,&wifi)) return 1;
+    if(!network_runner_wifi(&runner,WIFI_SCAN,NULL,NULL)) goto fail;
+    pthread_mutex_lock(&worker.mutex);
+    while(!worker.entered) pthread_cond_wait(&worker.condition,&worker.mutex);
+    pthread_mutex_unlock(&worker.mutex);
+    app_runtime_bind_external(&s->application,APP_EXTERNAL_NETWORK,&runner,held_network_snapshot);
+    stage=1;
+    uint32_t now=lv_tick_get();
+    s->mock.release_delay=1000;
+    if(!app_runtime_play(&s->application,RADIO_FM,0,now,(app_play_guard_t){0})) goto fail;
+    app_runtime_step(&s->application,now+260);
+    stage=2;
+    if(s->player.status!=PLAYER_PLAYING) goto fail;
+    s->view.page=PAGE_RADIO; s->view.dirty=true;
+    radio_view_refresh(&s->view);
+    stage=3;
+    lv_obj_t *mini=lv_obj_get_child(s->view.screen,-2);
+    lv_obj_t *stop=mini?lv_obj_get_child(mini,-1):NULL;
+    if(!stop || !lv_obj_check_type(stop,&lv_button_class)) goto fail;
+    /* This is the actual LVGL click callback wired by ui_button. */
+    lv_obj_send_event(stop,LV_EVENT_CLICKED,NULL);
+    stage=4;
+    app_runtime_step(&s->application,now+270);
+    if(s->player.status!=PLAYER_STOPPING || !s->mock.releasing ||
+       !app_snapshot(&s->application.coordinator).external[APP_EXTERNAL_NETWORK].pending) goto fail;
+    lv_obj_send_event(stop,LV_EVENT_CLICKED,NULL); /* Repeated Stop remains idempotent. */
+    input_key(&s->input,INPUT_POWER_KEY,true,now+271);
+    input_key(&s->input,INPUT_POWER_KEY,false,now+272);
+    app_runtime_step(&s->application,now+273);
+    stage=5;
+    if(s->controls.power!=CONTROL_STANDBY) goto fail;
+    radio_view_refresh(&s->view);
+    input_key(&s->input,INPUT_POWER_KEY,true,now+274);
+    input_key(&s->input,INPUT_POWER_KEY,false,now+275);
+    app_runtime_step(&s->application,now+276);
+    stage=6;
+    if(s->controls.power!=CONTROL_AWAKE || s->mock.starts!=1) goto fail;
+    app_runtime_step(&s->application,now+1269);
+    if(s->player.status!=PLAYER_STOPPING) goto fail;
+    app_runtime_step(&s->application,now+1270);
+    stage=7;
+    if(s->player.status!=PLAYER_STOPPED || s->mock.starts!=1) goto fail;
+    if(!app_runtime_play(&s->application,RADIO_FM,0,now+1300,(app_play_guard_t){0})) goto fail;
+    app_runtime_step(&s->application,now+1550);
+    if(s->player.status!=PLAYER_PLAYING || s->mock.starts!=2) goto fail;
+    input_key(&s->input,INPUT_POWER_KEY,true,now+1551);
+    input_key(&s->input,INPUT_POWER_KEY,false,now+1552);
+    app_runtime_step(&s->application,now+1553);
+    stage=8;
+    if(s->controls.power!=CONTROL_STANDBY || s->player.status!=PLAYER_STOPPING) goto fail;
+    app_runtime_step(&s->application,now+2553);
+    radio_view_refresh(&s->view);
+    lv_obj_t *cover=lv_obj_get_child(s->view.screen,-1);
+    if(!cover) goto fail;
+    lv_obj_send_event(cover,LV_EVENT_CLICKED,NULL);
+    app_runtime_step(&s->application,now+2554);
+    stage=9;
+    if(s->controls.power!=CONTROL_AWAKE || s->mock.starts!=2) goto fail;
+    pthread_mutex_lock(&worker.mutex);
+    worker.release=true; pthread_cond_broadcast(&worker.condition);
+    pthread_mutex_unlock(&worker.mutex);
+    if(!network_runner_close(&runner)) return 1;
+    pthread_cond_destroy(&worker.condition); pthread_mutex_destroy(&worker.mutex);
+    network_hold=NULL;
+    app_runtime_bind_external(&s->application,APP_EXTERNAL_NETWORK,NULL,NULL);
+    puts("UI_INTENT_PASS touch_stop=2 encoder_stop=1 touch_wake=1 encoder_wake=1 wifi_worker_held=1 audio_release_virtual=1 autoplay=0");
+    return 0;
+fail:
+    pthread_mutex_lock(&worker.mutex);
+    worker.release=true; pthread_cond_broadcast(&worker.condition);
+    pthread_mutex_unlock(&worker.mutex);
+    (void)network_runner_close(&runner);
+    pthread_cond_destroy(&worker.condition); pthread_mutex_destroy(&worker.mutex);
+    network_hold=NULL;
+    app_runtime_bind_external(&s->application,APP_EXTERNAL_NETWORK,NULL,NULL);
+    fprintf(stderr,"UI_INTENT_FAIL stage=%u player=%u power=%u owned=%u stops=%u starts=%u\n",
+        stage,s->player.status,s->controls.power,s->player.owned,s->mock.stops,s->mock.starts);
+    return 1;
 }
 
 static bool labels_fit(lv_obj_t *parent)
@@ -625,7 +751,7 @@ static int cd_test(simulator_t *s,const char *directory)
     unsigned web_index=s->web.selected;
     cd_fixture_t fixture={.snapshot={.state=CD_READY,.first=1,.last=10,.count=10,.safe=true,.revision=1}};
     for(unsigned i=0;i<10;++i) { fixture.snapshot.tracks[i]=i+1; fixture.snapshot.durations[i]=155+i*10; }
-    s->view.cd=(cd_view_port_t){&fixture,cd_fixture_command,cd_fixture_snapshot};
+    s->view.cd=(cd_view_port_t){&fixture,cd_fixture_command,cd_fixture_snapshot,NULL};
     s->view.dirty=true; pump(s,100);
     if(s->mock.starts || !labels_fit(s->view.screen)) return 2;
     click(s,650,348); /* Home -> CD: browsing must stay silent. */
@@ -683,9 +809,9 @@ static int sd_test(simulator_t *s,const char *directory)
     for(unsigned i=0;i<SD_MAX_FILES;++i) snprintf(catalog.items[i].path,SD_PATH_SIZE,"Cartella %04u/uguale.wav",i);
     fixture.snapshot=(sd_play_snapshot_t){.safe=true,.revision=1,.duration=30};
     s->view.sd_catalog=&catalog; s->view.sd=(sd_view_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot,
-        sd_fixture_scan,sd_fixture_cancel};
+        sd_fixture_scan,sd_fixture_cancel,NULL};
     cd.snapshot=(cd_snapshot_t){.state=CD_READY,.count=2,.revision=1};
-    s->view.cd=(cd_view_port_t){&cd,cd_fixture_command,cd_fixture_snapshot};
+    s->view.cd=(cd_view_port_t){&cd,cd_fixture_command,cd_fixture_snapshot,NULL};
     s->view.web=&s->web; bool selected=s->web.has_selection; unsigned web_index=s->web.selected;
     player_request(&s->player,RADIO_FM,0,lv_tick_get()); pump(s,300);
     unsigned starts=s->mock.starts;
@@ -862,7 +988,8 @@ int main(int argc, char **argv)
     bool camera_testing=argc==3 && strcmp(argv[1],"--camera-test")==0;
     bool microphone_testing=argc==3 && strcmp(argv[1],"--microphone-test")==0;
     bool browser_testing=argc==3 && strcmp(argv[1],"--browser-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing) {
+    bool intent_testing=argc==2 && strcmp(argv[1],"--intent-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing && !intent_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -884,7 +1011,7 @@ int main(int argc, char **argv)
     player_bind_resources(&sim.player,&sim.resources);
     controls_init(&sim.controls);
     app_runtime_init(&sim.application,&sim.player,&sim.controls,&sim.resources);
-    radio_view_init(&sim.view,&sim.player,&sim.controls,mock_catalog());
+    radio_view_init(&sim.view,&sim.application,mock_catalog());
     if(argc==1 || bt_testing) {
         sim.bluetooth_started=bluetooth_init(&sim.bluetooth,mock_bluetooth_io(&sim.bluetooth_mock));
         radio_view_network_state(&sim.view,NULL,NULL,&sim.bluetooth.state);
@@ -899,7 +1026,8 @@ int main(int argc, char **argv)
     printf("Radio4G U04: LVGL 9.3.0, SDL %s, software RGB565, simulated audio only\n",SDL_GetCurrentVideoDriver());
     fflush(stdout);
     int result=0;
-    if(testing) result=self_test(&sim,argv[2]);
+    if(intent_testing) result=ui_intent_test(&sim);
+    else if(testing) result=self_test(&sim,argv[2]);
     else if(fault_testing) result=fault_test(&sim,argv[2]);
     else if(cd_testing) result=cd_test(&sim,argv[2]);
     else if(sd_testing) result=sd_test(&sim,argv[2]);

@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "application/coordinator.h"
 
 typedef struct browser_session browser_session_t;
 typedef struct {
@@ -15,6 +16,7 @@ typedef struct {
     size_t frame_size;
     unsigned frame_height;
     char status[256],url[2049];
+    app_snapshot_t operation;
 } browser_snapshot_t;
 
 browser_session_t *browser_session_create(void);
@@ -26,5 +28,7 @@ bool browser_session_frame_presented(browser_session_t *session);
 void browser_session_frame_retired(browser_session_t *session);
 bool browser_session_reset(browser_session_t *session);
 browser_snapshot_t browser_session_snapshot(browser_session_t *session,uint32_t now);
+/* Wait for a published revision; useful to consumers that own a worker thread. */
+browser_snapshot_t browser_session_wait_revision(browser_session_t *session,unsigned revision);
 bool browser_session_destroy(browser_session_t *session);
 #endif

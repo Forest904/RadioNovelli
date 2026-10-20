@@ -32,6 +32,10 @@ void sd_catalog_scan(sd_catalog_t *s);
 void sd_catalog_cancel(sd_catalog_t *s);
 sd_snapshot_t sd_catalog_snapshot(sd_catalog_t *s);
 bool sd_catalog_item(sd_catalog_t *s,unsigned index,char *path,unsigned size);
+bool sd_catalog_snapshot_try(sd_catalog_t *s,sd_snapshot_t *snapshot);
+/* One lock acquisition keeps the visible page and its generation coherent. */
+bool sd_catalog_page_try(sd_catalog_t *s,unsigned first,sd_snapshot_t *snapshot,
+                         sd_item_t *items,unsigned capacity);
 /* Worker only. Lease pins the mount until the playback worker releases it. */
 int sd_catalog_open(sd_catalog_t *s,unsigned index,unsigned *generation);
 void sd_catalog_release(sd_catalog_t *s);

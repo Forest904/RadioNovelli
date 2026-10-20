@@ -222,6 +222,25 @@ bool sd_catalog_item(sd_catalog_t *s,unsigned index,char *path,unsigned size)
     if(ok) strcpy(path,s->items[index].path);
     pthread_mutex_unlock(&s->lock); return ok;
 }
+bool sd_catalog_snapshot_try(sd_catalog_t *s,sd_snapshot_t *snapshot)
+{
+    if(pthread_mutex_trylock(&s->lock)) return false;
+    *snapshot=s->snapshot;
+    pthread_mutex_unlock(&s->lock);
+    return true;
+}
+bool sd_catalog_page_try(sd_catalog_t *s,unsigned first,sd_snapshot_t *snapshot,
+                         sd_item_t *items,unsigned capacity)
+{
+    if(!s || !snapshot || !items || pthread_mutex_trylock(&s->lock)) return false;
+    *snapshot=s->snapshot;
+    for(unsigned i=0;i<capacity;++i) {
+        if(first+i<snapshot->count) items[i]=s->items[first+i];
+        else items[i].path[0]=0;
+    }
+    pthread_mutex_unlock(&s->lock);
+    return true;
+}
 int sd_catalog_open(sd_catalog_t *s,unsigned index,unsigned *generation)
 {
     char path[SD_PATH_SIZE];

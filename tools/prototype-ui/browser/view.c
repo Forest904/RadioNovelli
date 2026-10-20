@@ -10,13 +10,13 @@ static void frame_presented(lv_event_t *e)
 {
     browser_view_t *v=lv_event_get_user_data(e);
     /* ACK after LVGL refresh, not merely after assigning compressed pixels. */
-    if(v->frame_ack_pending && browser_session_frame_presented(v->session))
+    if(v->frame_ack_pending && app_runtime_browser_frame_presented(v->application))
         v->frame_ack_pending=false;
 }
 
 static void keyboard(browser_view_t *v,bool show)
 {
-    browser_session_command(v->session,show?"{\"command\":\"keyboard\",\"visible\":true}\n":
+    app_runtime_browser_command(v->application,show?"{\"command\":\"keyboard\",\"visible\":true}\n":
                                        "{\"command\":\"keyboard\",\"visible\":false}\n");
     if(show) {
         lv_obj_remove_flag(v->keyboard,LV_OBJ_FLAG_HIDDEN);
@@ -30,16 +30,16 @@ static void action(lv_event_t *e)
     browser_view_t *v=lv_obj_get_user_data(lv_obj_get_parent(lv_event_get_target_obj(e)));
     intptr_t id=(intptr_t)lv_event_get_user_data(e);
     if(!v) return;
-    if(id==BACK) { v->close_requested=true; browser_session_stop(v->session,lv_tick_get()); }
+    if(id==BACK) { v->close_requested=true; app_runtime_browser_stop(v->application,lv_tick_get()); }
     else if(id==OUTPUT) {
         v->output=v->output?0:1;
         lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e),0),v->output?"Audio: BT":"Audio: speaker");
     }
-    else if(id==PREVIOUS) browser_session_command(v->session,"{\"command\":\"previous\"}\n");
-    else if(id==RELOAD) browser_session_command(v->session,"{\"command\":\"reload\"}\n");
+    else if(id==PREVIOUS) app_runtime_browser_command(v->application,"{\"command\":\"previous\"}\n");
+    else if(id==RELOAD) app_runtime_browser_command(v->application,"{\"command\":\"reload\"}\n");
     else if(id==GO) {
         v->address_editing=false;
-        browser_session_text(v->session,"navigate",lv_textarea_get_text(v->address)); keyboard(v,false);
+        app_runtime_browser_text(v->application,"navigate",lv_textarea_get_text(v->address)); keyboard(v,false);
     } else if(id==KEYBOARD) {
         v->address_editing=false;
         v->keyboard_page=true;
@@ -62,19 +62,19 @@ static void keyboard_event(lv_event_t *e)
         uint32_t selected=lv_buttonmatrix_get_selected_button(v->keyboard);
         const char *key=lv_buttonmatrix_get_button_text(v->keyboard,selected);
         if(!key) return;
-        if(!strcmp(key,LV_SYMBOL_BACKSPACE)) browser_session_text(v->session,"key","Backspace");
-        else if(!strcmp(key,LV_SYMBOL_NEW_LINE)) browser_session_text(v->session,"key","Enter");
-        else if(!strcmp(key,LV_SYMBOL_LEFT)) browser_session_text(v->session,"key","ArrowLeft");
-        else if(!strcmp(key,LV_SYMBOL_RIGHT)) browser_session_text(v->session,"key","ArrowRight");
+        if(!strcmp(key,LV_SYMBOL_BACKSPACE)) app_runtime_browser_text(v->application,"key","Backspace");
+        else if(!strcmp(key,LV_SYMBOL_NEW_LINE)) app_runtime_browser_text(v->application,"key","Enter");
+        else if(!strcmp(key,LV_SYMBOL_LEFT)) app_runtime_browser_text(v->application,"key","ArrowLeft");
+        else if(!strcmp(key,LV_SYMBOL_RIGHT)) app_runtime_browser_text(v->application,"key","ArrowRight");
         else if(!strcmp(key,LV_SYMBOL_OK) || !strcmp(key,LV_SYMBOL_KEYBOARD)) keyboard(v,false);
         else if(strcmp(key,"ABC") && strcmp(key,"abc") && strcmp(key,"1#") && strcmp(key,"+/-"))
-            browser_session_text(v->session,"text",key);
+            app_runtime_browser_text(v->application,"text",key);
         return;
     }
     if(lv_event_get_code(e)==LV_EVENT_CANCEL) { v->address_editing=false; keyboard(v,false); return; }
     if(lv_event_get_code(e)==LV_EVENT_READY) {
         v->address_editing=false;
-        if(!v->keyboard_page) browser_session_text(v->session,"navigate",lv_textarea_get_text(v->address));
+        if(!v->keyboard_page) app_runtime_browser_text(v->application,"navigate",lv_textarea_get_text(v->address));
         keyboard(v,false);
     }
 }
@@ -89,7 +89,7 @@ static void page_touch(lv_event_t *e)
     if(point.y<120 || point.y>=600) return;
     char command[100];
     snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",(int)point.x,(int)point.y-120);
-    browser_session_command(v->session,command);
+    app_runtime_browser_command(v->application,command);
 }
 
 static void scrollbar_pointer(lv_event_t *e)
@@ -117,13 +117,15 @@ static void scrollbar_pointer(lv_event_t *e)
     } else return;
     char command[128];
     snprintf(command,sizeof(command),"{\"command\":\"scrollbar\",\"phase\":\"%s\",\"y\":%d}\n",phase,y);
-    browser_session_command(v->session,command);
+    app_runtime_browser_command(v->application,command);
     v->scrollbar_y=y; v->scrollbar_sent_at=lv_tick_get();
 }
 
-void browser_view_init(browser_view_t *v)
+void browser_view_init(browser_view_t *v,app_runtime_t *application)
 {
-    memset(v,0,sizeof(*v)); v->session=browser_session_create();
+    memset(v,0,sizeof(*v));
+    v->application=application;
+    (void)app_runtime_browser_create(application);
 }
 
 void browser_view_open(browser_view_t *v,lv_obj_t *screen)
@@ -186,26 +188,27 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
 
 void browser_view_stop(browser_view_t *v,uint32_t now)
 {
-    v->close_requested=true; browser_session_stop(v->session,now);
+    v->close_requested=true; app_runtime_browser_stop(v->application,now);
 }
 
 void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
 {
-    v->observed=browser_session_snapshot(v->session,now);
+    v->observed=app_runtime_browser_snapshot(v->application,now);
     if(v->observed.generation<v->expected_generation) {
         v->observed.frame=NULL; v->observed.active=false; v->observed.failed=false;
         v->observed.revision=0;
     }
-    if(v->root && !audio_safe && !v->close_requested && !v->observed.active &&
-       !v->start_requested && now-v->opened_at>=15000) v->audio_wait_failed=true;
+    if(app_runtime_browser_wait_failed(v->root!=NULL,audio_safe,v->close_requested,
+       v->observed.active,v->start_requested,now,v->opened_at)) v->audio_wait_failed=true;
     if(v->root && audio_safe && !v->close_requested && !v->start_requested &&
        !v->audio_wait_failed && !v->observed.failed)
-        v->start_requested=browser_session_open(v->session);
+        v->start_requested=app_runtime_browser_open(v->application,audio_safe,
+            v->close_requested,v->start_requested,v->audio_wait_failed || v->observed.failed);
     /* Retain decoded pixels between frames. Release old source bytes only after
      * invalidating the cache, avoiding repeated PNG decode on every UI tick. */
     if(v->observed.frame && v->frame.data && v->frame.data!=v->observed.frame) {
         lv_image_cache_drop(&v->frame);
-        browser_session_frame_retired(v->session);
+        app_runtime_browser_frame_retired(v->application);
     }
     if(!v->root) return;
     if(v->audio_wait_failed) lv_label_set_text(v->status,"Risorse audio non rilasciate. Torna con Back e riprova.");
@@ -227,7 +230,7 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
 
 bool browser_view_cleanup(browser_view_t *v)
 {
-    v->observed=browser_session_snapshot(v->session,lv_tick_get());
+    v->observed=app_runtime_browser_snapshot(v->application,lv_tick_get());
     if(v->observed.active) return false;
     if(v->frame.data) lv_image_cache_drop(&v->frame);
     if(v->root) {
@@ -235,8 +238,8 @@ bool browser_view_cleanup(browser_view_t *v)
         lv_obj_delete(v->root);
     }
     if(v->owns_image_cache) lv_image_cache_resize(0,true);
-    browser_session_frame_retired(v->session);
-    (void)browser_session_reset(v->session);
+    app_runtime_browser_frame_retired(v->application);
+    (void)app_runtime_browser_reset(v->application);
     v->root=v->image=v->status=v->address=v->keyboard=v->output_button=NULL;
     memset(&v->frame,0,sizeof(v->frame));
     v->rendered=0; v->start_requested=false; v->frame_ack_pending=false;
@@ -244,4 +247,4 @@ bool browser_view_cleanup(browser_view_t *v)
     return true;
 }
 void browser_view_destroy(browser_view_t *v)
-{ (void)browser_session_destroy(v->session); v->session=NULL; }
+{ (void)app_runtime_browser_destroy(v->application); }

@@ -1,9 +1,9 @@
 #ifndef RADIO_BROWSER_VIEW_H
 #define RADIO_BROWSER_VIEW_H
-#include "application/browser_session.h"
+#include "application/runtime.h"
 #include "lvgl.h"
 typedef struct {
-    browser_session_t *session;
+    app_runtime_t *application;
     browser_snapshot_t observed;
     lv_obj_t *root,*image,*status,*address,*keyboard,*output_button;
     lv_image_dsc_t frame;
@@ -16,7 +16,7 @@ typedef struct {
     bool start_requested, audio_wait_failed;
     uint64_t expected_generation;
 } browser_view_t;
-void browser_view_init(browser_view_t *view);
+void browser_view_init(browser_view_t *view,app_runtime_t *application);
 void browser_view_open(browser_view_t *view,lv_obj_t *screen);
 void browser_view_poll(browser_view_t *view,uint32_t now,bool audio_safe);
 void browser_view_stop(browser_view_t *view,uint32_t now);

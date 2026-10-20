@@ -516,6 +516,13 @@ bool cd_audio_command(cd_audio_t *c,cd_command_t command)
 }
 cd_snapshot_t cd_audio_snapshot(cd_audio_t *c)
 { pthread_mutex_lock(&c->lock); cd_snapshot_t s=c->snapshot; pthread_mutex_unlock(&c->lock); return s; }
+bool cd_audio_snapshot_try(cd_audio_t *c,cd_snapshot_t *snapshot)
+{
+    if(pthread_mutex_trylock(&c->lock)) return false;
+    *snapshot=c->snapshot;
+    pthread_mutex_unlock(&c->lock);
+    return true;
+}
 void cd_audio_controls(cd_audio_t *c,unsigned volume,bool muted)
 { atomic_store(&c->volume,volume>100?100:volume); atomic_store(&c->muted,muted); }
 bool cd_audio_close(cd_audio_t *c)

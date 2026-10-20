@@ -253,6 +253,13 @@ bool sd_audio_command(sd_audio_t *s,cd_command_t command)
     pthread_mutex_unlock(&s->lock); return ok;
 }
 sd_play_snapshot_t sd_audio_snapshot(sd_audio_t *s) { pthread_mutex_lock(&s->lock); sd_play_snapshot_t snap=s->snapshot; pthread_mutex_unlock(&s->lock); return snap; }
+bool sd_audio_snapshot_try(sd_audio_t *s,sd_play_snapshot_t *snapshot)
+{
+    if(pthread_mutex_trylock(&s->lock)) return false;
+    *snapshot=s->snapshot;
+    pthread_mutex_unlock(&s->lock);
+    return true;
+}
 void sd_audio_controls(sd_audio_t *s,unsigned volume,bool muted) { atomic_store(&s->volume,volume>100?100:volume); atomic_store(&s->muted,muted); }
 bool sd_audio_close(sd_audio_t *s)
 {

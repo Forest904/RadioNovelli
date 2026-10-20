@@ -6,7 +6,11 @@ enum { SOURCE=1, GAIN, FILTER, RECORD, PLAY, STOP_MIC, PREV, NEXT, REFRESH };
 bool microphone_view_blocks(const radio_view_t *v)
 { return v->microphone_request || v->microphone_status.busy || !v->microphone_status.safe; }
 void microphone_view_stop(radio_view_t *v)
-{ v->microphone_request=0; mic_cancel(v->microphone); v->dirty=true; }
+{
+    v->microphone_request=0;
+    app_runtime_microphone_cancel(v->application,v->microphone,v->microphone_cancel);
+    v->dirty=true;
+}
 static void action(lv_event_t *e)
 {
     radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(lv_event_get_target_obj(e)));
@@ -21,15 +25,14 @@ static void action(lv_event_t *e)
     case PREV: if(v->microphone_selected) --v->microphone_selected; break;
     case NEXT: if(v->microphone_selected+1<v->microphone_status.count) ++v->microphone_selected; break;
     case REFRESH:
-        if(v->microphone_refresh) (void)v->microphone_refresh(v->microphone_refresh_context);
-        else (void)mic_command(v->microphone,MIC_REFRESH,0,0,0,0);
+        (void)app_runtime_microphone(v->application,v->microphone_refresh_context,
+                                     v->microphone_refresh);
         break;
     case RECORD: case PLAY:
-        if(!v->microphone || (v->player->resources &&
-           resources_active(v->player->resources,SERVICE_CAMERA))) break;
+        if(!v->microphone || app_runtime_resource_active(v->application,SERVICE_CAMERA)) break;
         if(a==PLAY && !v->microphone_status.count) break;
         v->microphone_request=a==RECORD?1:2; v->microphone_wait_at=lv_tick_get();
-        player_stop(v->player,lv_tick_get()); break;
+        app_runtime_stop(v->application,lv_tick_get()); break;
     }
     v->dirty=true;
 }

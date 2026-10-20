@@ -10,17 +10,21 @@ enum { BROWSER_COMMAND_CAPACITY=64 };
 typedef enum { BROWSER_SEND, BROWSER_TEXT, BROWSER_START, BROWSER_RESET } browser_command_kind_t;
 typedef struct {
     browser_command_kind_t kind;
+    uint64_t id,generation;
     char operation[16];
     char text[2049];
 } browser_command_t;
 struct browser_session {
     pthread_mutex_t mutex;
     pthread_cond_t wake;
+    pthread_cond_t published;
     pthread_t thread;
     browser_client_t client;
     browser_command_t commands[BROWSER_COMMAND_CAPACITY];
     unsigned head,count,high_water;
     browser_snapshot_t snapshot;
+    app_coordinator_t coordinator;
+    uint64_t stop_id,stop_generation;
     uint64_t generation;
     uint32_t now;
     bool started,closing,stop_pending,ack_pending,retire_pending,shutdown_safe;
@@ -32,9 +36,11 @@ static void publish(browser_session_t *s)
     pthread_mutex_lock(&s->mutex);
     s->snapshot=(browser_snapshot_t){.generation=s->generation,.revision=c->revision,
         .active=c->active,.closing=c->closing,.failed=c->failed,.process_id=(int)c->pid,
-        .frame=c->frame,.frame_size=c->frame_size,.frame_height=c->frame_height};
+        .frame=c->frame,.frame_size=c->frame_size,.frame_height=c->frame_height,
+        .operation=app_snapshot(&s->coordinator)};
     memcpy(s->snapshot.status,c->status,sizeof(c->status));
     memcpy(s->snapshot.url,c->url,sizeof(c->url));
+    pthread_cond_broadcast(&s->published);
     pthread_mutex_unlock(&s->mutex);
 }
 static void *worker(void *context)
@@ -48,29 +54,59 @@ static void *worker(void *context)
         uint32_t now=s->now;
         s->stop_pending=s->ack_pending=s->retire_pending=false;
         if(stop) {
+            app_command_t request;
+            if(app_take_command(&s->coordinator,&request)) {
+                s->stop_id=request.id; s->stop_generation=request.generation;
+            }
             memset(s->commands,0,sizeof(s->commands));
             s->head=s->count=0;
         }
         else if(s->count) {
             command=s->commands[s->head];
+            app_command_t request;
+            if(app_take_command(&s->coordinator,&request)) {
+                command.id=request.id; command.generation=request.generation;
+            }
             s->head=(s->head+1)%BROWSER_COMMAND_CAPACITY;
             --s->count; have=true;
+        }
+        if(stop || have) {
+            (void)app_post_event(&s->coordinator,(app_event_t){APP_EVENT_STARTED,
+                stop?APP_STOP:APP_BROWSER,stop?s->stop_id:command.id,
+                stop?s->stop_generation:command.generation,0});
+            app_step(&s->coordinator,0);
         }
         pthread_mutex_unlock(&s->mutex);
         if(stop) browser_client_stop(&s->client,now);
         if(retire) { free(s->client.retired_frame); s->client.retired_frame=NULL; }
         if(ack) (void)browser_client_send(&s->client,"{\"command\":\"frame_ready\"}\n");
+        bool accepted=true;
         if(have) switch(command.kind) {
         case BROWSER_START:
-            (void)browser_client_start(&s->client);
+            accepted=browser_client_start(&s->client);
             pthread_mutex_lock(&s->mutex); ++s->generation; pthread_mutex_unlock(&s->mutex);
             break;
-        case BROWSER_SEND: (void)browser_client_send(&s->client,command.text); break;
-        case BROWSER_TEXT: (void)browser_client_text(&s->client,command.operation,command.text); break;
-        case BROWSER_RESET: if(!s->client.active) (void)browser_client_destroy(&s->client); break;
+        case BROWSER_SEND: accepted=browser_client_send(&s->client,command.text); break;
+        case BROWSER_TEXT: accepted=browser_client_text(&s->client,command.operation,command.text); break;
+        case BROWSER_RESET: if(!s->client.active) accepted=browser_client_destroy(&s->client); break;
         }
+        uint64_t completed_id=command.id,completed_generation=command.generation;
         memset(&command,0,sizeof(command));
         browser_client_poll(&s->client,now);
+        pthread_mutex_lock(&s->mutex);
+        if(have) {
+            (void)app_post_event(&s->coordinator,(app_event_t){
+                accepted?APP_EVENT_OBSERVED:APP_EVENT_FAILED,APP_BROWSER,
+                completed_id,completed_generation,0});
+            app_step(&s->coordinator,0);
+        }
+        if(s->stop_id && !s->client.active) {
+            (void)app_post_event(&s->coordinator,(app_event_t){APP_EVENT_RELEASED,
+                APP_STOP,s->stop_id,s->stop_generation,0});
+            app_step(&s->coordinator,0);
+            s->stop_id=s->stop_generation=0;
+        }
+        pthread_mutex_unlock(&s->mutex);
         publish(s);
         pthread_mutex_lock(&s->mutex);
         if(!s->closing && !s->stop_pending && !s->ack_pending && !s->retire_pending && !s->count) {
@@ -97,10 +133,15 @@ browser_session_t *browser_session_create(void)
 {
     browser_session_t *s=calloc(1,sizeof(*s));
     if(!s) return NULL;
+    app_coordinator_init(&s->coordinator);
     if(pthread_mutex_init(&s->mutex,NULL)) { free(s); return NULL; }
     if(pthread_cond_init(&s->wake,NULL)) { pthread_mutex_destroy(&s->mutex); free(s); return NULL; }
-    if(pthread_create(&s->thread,NULL,worker,s)) {
+    if(pthread_cond_init(&s->published,NULL)) {
         pthread_cond_destroy(&s->wake); pthread_mutex_destroy(&s->mutex); free(s); return NULL;
+    }
+    if(pthread_create(&s->thread,NULL,worker,s)) {
+        pthread_cond_destroy(&s->published); pthread_cond_destroy(&s->wake);
+        pthread_mutex_destroy(&s->mutex); free(s); return NULL;
     }
     s->started=true; return s;
 }
@@ -110,9 +151,15 @@ static bool submit(browser_session_t *s,browser_command_t command)
     pthread_mutex_lock(&s->mutex);
     bool accepted=!s->closing && s->count<BROWSER_COMMAND_CAPACITY;
     if(accepted) {
+        uint64_t id=0;
+        accepted=app_submit(&s->coordinator,APP_BROWSER,0,0,&id)==APP_ACCEPTED;
+        command.id=id; command.generation=s->coordinator.state.generation;
+    }
+    if(accepted) {
         s->commands[(s->head+s->count)%BROWSER_COMMAND_CAPACITY]=command;
         ++s->count;
         if(s->count>s->high_water) s->high_water=s->count;
+        s->snapshot.operation=app_snapshot(&s->coordinator);
         pthread_cond_signal(&s->wake);
     }
     pthread_mutex_unlock(&s->mutex);
@@ -141,7 +188,11 @@ void browser_session_stop(browser_session_t *s,uint32_t now)
 {
     if(!s || !s->started) return;
     pthread_mutex_lock(&s->mutex);
-    s->now=now; s->stop_pending=true;
+    uint64_t id=0;
+    if(app_submit(&s->coordinator,APP_STOP,0,0,&id)==APP_ACCEPTED &&
+       s->coordinator.priority_kind==APP_STOP) s->stop_pending=true;
+    s->snapshot.operation=app_snapshot(&s->coordinator);
+    s->now=now;
     pthread_cond_signal(&s->wake);
     pthread_mutex_unlock(&s->mutex);
 }
@@ -170,13 +221,26 @@ browser_snapshot_t browser_session_snapshot(browser_session_t *s,uint32_t now)
     s->now=now; snapshot=s->snapshot;
     pthread_mutex_unlock(&s->mutex); return snapshot;
 }
+browser_snapshot_t browser_session_wait_revision(browser_session_t *s,unsigned revision)
+{
+    browser_snapshot_t snapshot={0};
+    if(!s || !s->started) return snapshot;
+    pthread_mutex_lock(&s->mutex);
+    while(s->snapshot.revision<revision && !s->closing)
+        pthread_cond_wait(&s->published,&s->mutex);
+    snapshot=s->snapshot;
+    pthread_mutex_unlock(&s->mutex);
+    return snapshot;
+}
 bool browser_session_destroy(browser_session_t *s)
 {
     if(!s) return false;
     pthread_mutex_lock(&s->mutex);
     s->closing=true; pthread_cond_broadcast(&s->wake);
+    pthread_cond_broadcast(&s->published);
     pthread_mutex_unlock(&s->mutex);
     bool okay=pthread_join(s->thread,NULL)==0 && s->shutdown_safe;
-    pthread_cond_destroy(&s->wake); pthread_mutex_destroy(&s->mutex);
+    pthread_cond_destroy(&s->published); pthread_cond_destroy(&s->wake);
+    pthread_mutex_destroy(&s->mutex);
     free(s); return okay;
 }

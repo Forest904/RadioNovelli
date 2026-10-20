@@ -54,58 +54,58 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ### R03: coordinamento e UI, in corso offline
 
-`application/coordinator.[ch]` definisce comandi ed eventi con ID/generation,
-code fisse da 64, Stop/cancel/shutdown prioritari e snapshot per valore.
-Saturazione dei comandi restituisce `APP_BUSY`; un evento non pubblicato per
-coda piena va ritentato. Volume e luminosita ancora in coda sono sostituibili;
-eventi tardivi non cambiano la richiesta corrente, mentre il token di rilascio
-resta osservabile. `application/runner.[ch]` serializza accessi e dispatch su
-un thread dedicato. `application/runtime.[ch]` condivide tra Linux e simulatore
-il polling player/controlli e la sospensione dell'arbitro. La porta audio
-Linux usa `application/async_audio.[ch]`: start/stop/poll dei backend sono
-serializzati su worker; il player conserva i token R02 e riceve esiti tramite
-una coda limitata che trattiene gli eventi terminali.
-La diagnostica Linux `UI_APP_METRICS` registra costo massimo del passo,
-occupazione massima delle code e memoria dei buffer audio; i valori ARM
-compilati o QEMU non qualificano ancora la latenza sulla radio.
+`application/coordinator.[ch]` definisce ID/generation, code limitate,
+Stop/Cancel/shutdown prioritari, eventi tardivi e snapshot per valore. I gate
+puri di wake, Browser, Camera/Microfono, scanner, rete, CD e preferenze sono
+usati dal loop Linux; l'arbitro e i token R02 restano l'autorita sulle risorse.
+`application/runtime.[ch]` condivide tra Linux e simulatore il passo
+player/controlli e una coda limitata per intenzioni CD/microSD, scansione,
+Bluetooth e rete. Stop resta pendente fino al rilascio osservato del player;
+Eject CD e i cambi LTE seguono quel rilascio. La pagina microSD copia le sette
+righe visibili e la generation sotto un solo lock con tentativo non bloccante.
+La porta `application/async_audio.[ch]`
+serializza i backend sul worker e consegna gli esiti al player.
 
-`platform/browser_session.c` possiede client, processo, socket e coda da 64
-intenzioni; la vista riceve un tipo opaco e uno snapshot copiato. Il frame
-ha vita esplicita: la vista invalida la cache prima di liberare il precedente;
-solo `LV_EVENT_REFR_READY` accoda `frame_ready` al worker. Il test della
-sessione trattiene il consumatore e verifica che il secondo frame non sia
-prodotto prima dell'ACK. `platform/network_runner.[ch]` serializza richieste
-Wi-Fi/LTE e polling dei servizi su worker, con 64 slot, cancel prioritario,
-ID/generation e rifiuto esplicito a saturazione. L'arbitro R02 conserva il
-token rete; la UI riceve copie per valore degli stati Wi-Fi/LTE/Bluetooth.
-  Camera pubblica uno snapshot e pixel copiati in un buffer UI limitato; la
-  vista inoltra scatto, barre, cancellazione e archivio come intenzioni al
-  gate Linux, che coordina arresto audio e token R02. La suite host e 69/69;
-  i contratti Browser/rete sono passati anche su ARM/QEMU e il percorso Camera
-  simulato a 1024×600 passa con SDL dummy. Sono prove offline, non misure di
-  reattivita sulla radio.
-Camera pubblica nella vista copia di status e pixel in un buffer limitato
-posseduto dalla presentazione; le intenzioni passano al client/gate tramite
-callback, senza esporre il client alla vista.
+`platform/browser_session.c` e `platform/network_runner.[ch]` usano worker
+specializzati e il contratto del coordinatore in istanze separate; il passo
+applicativo copia i loro stati operativi nello snapshot comune. Browser mantiene
+il frame precedente fino all'invalidazione della cache LVGL e invia
+`frame_ready` solo dopo `LV_EVENT_REFR_READY`.
+Le azioni Browser e Ora passano per porte in `application/`; la vista Browser
+conserva soltanto l'assegnazione del frame a LVGL e il segnale di consumo dopo
+refresh/invalida cache. La policy di richiesta audio Browser e risveglio
+condizionato e nel runtime comune. Rete e Camera pubblicano snapshot copiati;
+la vista Camera possiede un buffer pixel limitato. Le viste
+Camera e Microfono inoltrano scatto/archivio e refresh come intenzioni al passo
+applicativo; il cancel Microfono imposta soltanto un flag atomico. Le viste
+Linux leggono snapshot CD/microSD con tentativi non bloccanti. La pagina
+Display distingue salvataggio in attesa, in corso, confermato e incerto.
+Il backlight e l'ora usano runner; i writer e lo scanner usano polling senza
+attendere la terminazione del thread nel loop UI. L'ID di boot per la cache FM
+e letto prima del loop interattivo.
 
-Il backlight Linux riceve comandi tramite il runner: callback e loop non
-scrivono piu su sysfs. RTC, attestazione HTTPS e selezione oraria passano da
-`platform/time_runner.[ch]` con stato copiato nella vista; parsing e policy
-temporali puri sono in `core/time_policy.[ch]`. I poll writer preferenze, scanner, Web, microSD, cache,
-Wi-Fi e LTE usano `pthread_tryjoin_np`; gli arresti finali restano fuori dal
-loop. La pagina Display distingue modifiche in attesa, salvataggio in corso,
-confermato e non confermato in base alla transazione effettiva. Suite host
-build UI ARM e test ARM/QEMU dei contratti audio, Browser e rete superati; le build isolate
-hanno usato `-Wno-error=format-truncation` per due warning preesistenti in
-`sd_catalog.c`.
+La suite host completa passa 70/70 dopo la correzione del percorso Eject CD.
+Build ARM, contratti coordinatore/runtime/Browser/rete su ARM/QEMU, confini R01 e
+simulatore Camera/CD/microSD 1024x600 passano offline. I test trattengono
+worker e frame con condition variable o ACK esplicito, senza ritardi reali del
+consumatore. Il test runtime usa un clock virtuale per Stop touch, standby e
+wake da encoder mentre il rilascio audio e trattenuto; il contratto rete ripete
+le stesse transizioni con il worker Wi-Fi trattenuto da una condition variable.
+Un worker Camera sintetico resta trattenuto mentre il test verifica Stop,
+standby, wake e il veto del token R02 sulla riproduzione.
+Il test UI aggiunto invia `LV_EVENT_CLICKED` al vero pulsante Stop e press/release
+all'encoder; ripete Stop con encoder e wake con touch. Il runner Wi-Fi resta
+fermo su condition variable e il rilascio audio usa clock virtuale. Verifica
+Stop ripetuto, standby, wake e assenza di autoplay senza attese temporali del
+consumatore. Non ci sono misure di latenza sulla radio o prova Browser con
+Chromium reale.
 
-R03 non e chiusa: policy player/scanner, Camera/Microfono, rete, Browser e writer
-sono ancora distribuite tra loop, viste e gate. In particolare il runner rete
-e quello Browser sono specializzati e non usano ancora il coordinatore comune;
-CD/microSD, Microfono e Bluetooth espongono ancora porte o stati operativi
-nelle viste. Nessuna qualifica live o release candidata. Prossimo test offline
-discriminante: instradare gli input player e servizi rimasti nel coordinatore
-comune e verificare Stop, wake senza autoplay e cleanup con worker trattenuti.
+R03 non e chiusa: policy operative Camera/Microfono, scanner, rete, writer,
+standby e shutdown sono ancora distribuite tra loop Linux e viste. CD/microSD,
+Microfono e Bluetooth espongono ancora porte o stati operativi nelle viste.
+Nessuna nuova qualifica live o release candidata. Il prossimo discriminante e
+spostare la policy residua dal loop Linux, poi ripetere i percorsi integrati
+ARM/QEMU e UI prima di dichiarare R03 chiusa.
 
 ### R02: proprieta delle risorse, chiusa offline
 

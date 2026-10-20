@@ -15,6 +15,7 @@ typedef enum {
     APP_BROWSER, APP_PREFERENCES, APP_VOLUME, APP_BRIGHTNESS,
     APP_TIME_READ, APP_TIME_SET, APP_TIME_ATTEST, APP_TIME_NETWORK,
     APP_TIME_ZONE, APP_TIME_FINISH,
+    APP_MEDIA, APP_BLUETOOTH,
     APP_STOP, APP_CANCEL, APP_SHUTDOWN, APP_COMMAND_COUNT
 } app_command_kind_t;
 typedef enum {
@@ -39,6 +40,14 @@ typedef struct {
     app_command_kind_t command;
     uint64_t id, generation, lease_token;
 } app_event_t;
+typedef enum { APP_EXTERNAL_BROWSER, APP_EXTERNAL_NETWORK,
+               APP_EXTERNAL_COUNT } app_external_kind_t;
+typedef struct {
+    uint64_t revision,id,generation;
+    app_command_kind_t desired;
+    app_observed_t observed;
+    bool pending,stopping;
+} app_external_state_t;
 typedef struct {
     uint64_t revision, generation;
     app_command_kind_t desired;
@@ -50,6 +59,7 @@ typedef struct {
     uint64_t released_token;
     app_observed_t preferences;
     uint64_t preferences_id, preferences_generation;
+    app_external_state_t external[APP_EXTERNAL_COUNT];
 } app_snapshot_t;
 typedef struct {
     app_command_t commands[APP_COMMAND_CAPACITY];
@@ -70,5 +80,35 @@ bool app_take_command(app_coordinator_t *app, app_command_t *command);
 bool app_post_event(app_coordinator_t *app, app_event_t event);
 void app_step(app_coordinator_t *app, uint64_t now_ms);
 app_snapshot_t app_snapshot(const app_coordinator_t *app);
+void app_observe_external(app_coordinator_t *app,app_external_kind_t kind,
+                          app_snapshot_t observed);
+
+/* Pure gates shared by input paths and the Linux composition root. Callers
+ * retain the R02 lease; these decisions never grant or release resources. */
+bool app_wake_ready(bool requested,bool player_owned,bool scan_running,
+                    bool player_stopping,bool player_fault);
+bool app_browser_safe(bool scan_owned,bool camera_owned,bool mic_owned,
+                      bool camera_safe,bool mic_safe);
+bool app_capture_ready(bool player_owned,bool player_queued,bool player_stopping,
+                       bool scan_running,bool other_capture_busy,bool other_safe);
+bool app_scan_cancel_needed(bool awake,bool browser_open,bool camera_pending,
+                            bool camera_busy,bool microphone_busy,bool player_lease_waiting);
+bool app_scan_start_ready(bool awake,bool scan_requested,bool scan_running,
+                          bool scan_complete,bool scan_failed,bool browser_open,
+                          bool camera_pending,bool camera_busy,bool microphone_busy,
+                          bool player_owned,bool player_transitioning);
+bool app_network_stop_needed(bool awake,bool player_owned,bool cellular_running,
+                             bool cellular_owned,bool cellular_fault);
+bool app_cd_refresh_due(bool cd_visible,bool cd_absent,uint32_t now_ms,
+                        uint32_t previous_ms);
+bool app_preferences_due(bool changed,bool writer_running,bool writer_blocked,
+                         bool cache_pending,uint32_t now_ms,uint32_t changed_at_ms);
+bool app_browser_audio_request(bool enabled,bool close_requested,bool requested,
+                               bool resources_safe,bool player_stopped,
+                               bool player_owned,bool player_queued);
+bool app_browser_audio_ready(bool enabled,bool browser_owned,bool player_playing,
+                             bool player_stopped,bool player_owned,bool player_queued);
+bool app_browser_audio_stop(bool enabled,bool requested,bool browser_owned,
+                            bool player_error,bool player_stopped,bool player_stopping);
 
 #endif

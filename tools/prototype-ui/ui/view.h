@@ -17,20 +17,24 @@
 #include "camera/camera.h"
 #include "microphone/microphone.h"
 #include "browser/view.h"
+#include "application/runtime.h"
 typedef struct {
     void *context;
     bool (*command)(void *,cd_command_t);
     sd_play_snapshot_t (*snapshot)(void *);
     void (*scan)(void *);
     void (*cancel)(void *);
+    bool (*snapshot_try)(void *,sd_play_snapshot_t *);
 } sd_view_port_t;
-typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
+typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *);
+    bool (*snapshot_try)(void *,cd_snapshot_t *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
     PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE, PAGE_BROWSER } ui_page_t;
 typedef enum { UI_SAVE_UNCHANGED, UI_SAVE_DIRTY, UI_SAVE_RUNNING,
     UI_SAVE_CONFIRMED, UI_SAVE_UNCONFIRMED } ui_save_state_t;
 typedef struct {
     player_t *player;
+    app_runtime_t *application;
     browser_view_t browser;
     bool browser_resources_safe, browser_audio_enabled, browser_audio_requested;
     controls_t *controls;
@@ -57,17 +61,10 @@ typedef struct {
     unsigned timezone;
     void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
     void *display_context;
-    time_status_t (*time_read)(void *context);
-    bool (*time_set)(void *context,const char *value,time_status_t *status);
-    bool (*time_attest)(void *context,time_status_t *status);
-    bool (*time_network)(void *context,time_status_t *status);
-    bool (*time_zone)(void *context,unsigned zone);
-    void *time_context;
     time_status_t time_status;
     bool time_busy,time_failed;
     bool cellular_requested;
     char cellular_notice[160];
-    cellular_action_t cellular_action;
     cellular_port_t cellular_port;
     cellular_state_t cellular;
     bool cellular_available;
@@ -96,6 +93,8 @@ typedef struct {
     sd_view_port_t sd;
     sd_snapshot_t sd_status;
     sd_play_snapshot_t sd_play;
+    char sd_play_path[SD_PATH_SIZE];
+    unsigned sd_play_path_item,sd_play_path_generation;
     lv_obj_t *sd_list;
     int32_t sd_scroll;
     uint32_t sd_render_at;
@@ -124,6 +123,7 @@ typedef struct {
     lv_obj_t *settings_list;
     lv_obj_t *camera_scroll;
     mic_service_t *microphone;
+    void (*microphone_cancel)(void *);
     bool (*microphone_refresh)(void *);
     void *microphone_refresh_context;
     mic_snapshot_t microphone_status;
@@ -131,7 +131,8 @@ typedef struct {
     unsigned microphone_request, microphone_power_request;
     uint32_t microphone_wait_at;
 } radio_view_t;
-void radio_view_init(radio_view_t *view, player_t *player, controls_t *controls, const radio_catalog_t *catalog);
+void radio_view_init(radio_view_t *view, app_runtime_t *application,
+                     const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);
 void radio_view_refresh(radio_view_t *view);
 void radio_view_destroy(radio_view_t *view);

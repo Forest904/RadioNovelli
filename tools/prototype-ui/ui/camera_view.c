@@ -11,7 +11,8 @@ static int selected(radio_view_t *v)
 }
 static bool archive_command(radio_view_t *v,unsigned command,unsigned id)
 {
-    return v->camera_command && v->camera_command(v->camera_context,command,id);
+    return app_runtime_camera(v->application,v->camera_context,v->camera_command,
+                              command,id);
 }
 static void action(lv_event_t *e)
 {

@@ -23,6 +23,18 @@ app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,
     if(!app || kind>=APP_COMMAND_COUNT) return APP_INVALID;
     if(kind==APP_STOP || kind==APP_CANCEL || kind==APP_SHUTDOWN) {
         if(app->state.shutdown) return APP_STOPPING;
+        /* A consumed Stop/Cancel is still in flight until its release. */
+        if(app->state.stopping && app->priority_kind==APP_COMMAND_COUNT &&
+           (kind==app->state.desired ||
+            (kind==APP_CANCEL && app->state.desired==APP_STOP))) {
+            if(id) *id=app->state.request_id;
+            return APP_ACCEPTED;
+        }
+        /* A stronger priority supersedes an in-flight request. */
+        if(app->state.stopping && app->priority_kind==APP_COMMAND_COUNT) {
+            app->priority_generation=++app->state.generation;
+            app->state.request_id=++app->next_id;
+        }
         if(app->priority_kind==APP_COMMAND_COUNT || kind==APP_SHUTDOWN ||
            (kind==APP_STOP && app->priority_kind==APP_CANCEL))
             app->priority_kind=kind;
@@ -144,7 +156,8 @@ void app_step(app_coordinator_t *app, uint64_t now_ms)
                 app->state.preferences=event.kind==APP_EVENT_COMMITTED?APP_IDLE:
                     event.kind==APP_EVENT_UNCERTAIN?APP_UNCERTAIN:
                     event.kind==APP_EVENT_FAILED?APP_FAILED:APP_RUNNING;
-        } else if(event.id==app->state.request_id &&
+        } else if(event.command==app->state.desired &&
+                  event.id==app->state.request_id &&
                   event.generation==app->state.generation) {
             switch(event.kind) {
             case APP_EVENT_STARTED: app->state.observed=APP_RUNNING; break;
@@ -153,8 +166,11 @@ void app_step(app_coordinator_t *app, uint64_t now_ms)
             case APP_EVENT_UNCERTAIN: app->state.observed=APP_UNCERTAIN; break;
             case APP_EVENT_RELEASED:
                 app->state.observed=APP_IDLE;
-                app->state.stopping=false;
-                app->state.can_start=!app->state.shutdown;
+                if(event.command==APP_STOP || event.command==APP_CANCEL ||
+                   event.command==APP_SHUTDOWN) {
+                    app->state.stopping=false;
+                    app->state.can_start=!app->state.shutdown;
+                }
                 break;
             case APP_EVENT_COMMITTED: app->state.observed=APP_IDLE; break;
             }
@@ -166,4 +182,103 @@ void app_step(app_coordinator_t *app, uint64_t now_ms)
 app_snapshot_t app_snapshot(const app_coordinator_t *app)
 {
     return app->state;
+}
+
+void app_observe_external(app_coordinator_t *app,app_external_kind_t kind,
+                          app_snapshot_t observed)
+{
+    if(!app || kind>=APP_EXTERNAL_COUNT) return;
+    app_external_state_t *slot=&app->state.external[kind];
+    app_external_state_t next={.revision=observed.revision,
+        .id=observed.request_id,.generation=observed.generation,
+        .desired=observed.desired,.observed=observed.observed,
+        .pending=observed.pending_commands!=0 || observed.pending_events!=0,
+        .stopping=observed.stopping};
+    if(slot->revision!=next.revision || slot->id!=next.id ||
+       slot->generation!=next.generation || slot->desired!=next.desired ||
+       slot->observed!=next.observed || slot->pending!=next.pending ||
+       slot->stopping!=next.stopping) {
+        *slot=next;
+        changed(app);
+    }
+}
+
+bool app_wake_ready(bool requested,bool player_owned,bool scan_running,
+                    bool player_stopping,bool player_fault)
+{
+    return requested && !player_owned && !scan_running &&
+        !player_stopping && !player_fault;
+}
+
+bool app_browser_safe(bool scan_owned,bool camera_owned,bool mic_owned,
+                      bool camera_safe,bool mic_safe)
+{
+    return !scan_owned && !camera_owned && !mic_owned &&
+        camera_safe && mic_safe;
+}
+
+bool app_capture_ready(bool player_owned,bool player_queued,bool player_stopping,
+                       bool scan_running,bool other_capture_busy,bool other_safe)
+{
+    return !player_owned && !player_queued && !player_stopping &&
+        !scan_running && !other_capture_busy && other_safe;
+}
+
+bool app_scan_cancel_needed(bool awake,bool browser_open,bool camera_pending,
+                            bool camera_busy,bool microphone_busy,bool player_lease_waiting)
+{
+    return !awake || browser_open || camera_pending || camera_busy ||
+        microphone_busy || player_lease_waiting;
+}
+
+bool app_scan_start_ready(bool awake,bool scan_requested,bool scan_running,
+                          bool scan_complete,bool scan_failed,bool browser_open,
+                          bool camera_pending,bool camera_busy,bool microphone_busy,
+                          bool player_owned,bool player_transitioning)
+{
+    return awake && !scan_requested && !scan_running && !scan_complete &&
+        !scan_failed && !browser_open && !camera_pending && !camera_busy &&
+        !microphone_busy && !player_owned && !player_transitioning;
+}
+
+bool app_network_stop_needed(bool awake,bool player_owned,bool cellular_running,
+                             bool cellular_owned,bool cellular_fault)
+{
+    return !awake && !player_owned && (cellular_running || cellular_owned) &&
+        !cellular_fault;
+}
+
+bool app_cd_refresh_due(bool cd_visible,bool cd_absent,uint32_t now_ms,
+                        uint32_t previous_ms)
+{
+    return cd_visible && cd_absent && (uint32_t)(now_ms-previous_ms)>=3000;
+}
+
+bool app_preferences_due(bool changed,bool writer_running,bool writer_blocked,
+                         bool cache_pending,uint32_t now_ms,uint32_t changed_at_ms)
+{
+    return changed && !writer_running && !writer_blocked && !cache_pending &&
+        (uint32_t)(now_ms-changed_at_ms)>=2000;
+}
+
+bool app_browser_audio_request(bool enabled,bool close_requested,bool requested,
+                               bool resources_safe,bool player_stopped,
+                               bool player_owned,bool player_queued)
+{
+    return enabled && !close_requested && !requested && resources_safe &&
+        player_stopped && !player_owned && !player_queued;
+}
+
+bool app_browser_audio_ready(bool enabled,bool browser_owned,bool player_playing,
+                             bool player_stopped,bool player_owned,bool player_queued)
+{
+    return enabled?(browser_owned && player_playing && player_owned):
+        (player_stopped && !player_owned && !player_queued);
+}
+
+bool app_browser_audio_stop(bool enabled,bool requested,bool browser_owned,
+                            bool player_error,bool player_stopped,bool player_stopping)
+{
+    return enabled && requested &&
+        (!browser_owned || player_error || player_stopped || player_stopping);
 }

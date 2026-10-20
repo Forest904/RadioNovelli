@@ -37,15 +37,17 @@ static const char *diagnostic_player_error(player_error_t error)
         "formato Web","rete Web interrotta"};
     return (unsigned)error<sizeof(names)/sizeof(*names)?names[error]:"errore sconosciuto";
 }
+static app_snapshot_t browser_operation(void *context,uint32_t now_ms)
+{
+    radio_view_t *v=context;
+    return app_runtime_browser_snapshot(v->application,now_ms).operation;
+}
 static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
 {
-    if(source==RADIO_DAB && v->dab_legacy_unverified) return false;
-    if(source==RADIO_WEB && v->cellular_available && (v->cellular.busy || v->cellular_requested)) return false;
-    if(v->player->resources) {
-        if(resources_active(v->player->resources,SERVICE_CAMERA) ||
-           resources_active(v->player->resources,SERVICE_MICROPHONE)) return false;
-    }
-    return player_request(v->player,source,item,now);
+    return app_runtime_play(v->application,source,item,now,(app_play_guard_t){
+        .dab_legacy_unverified=v->dab_legacy_unverified,
+        .web_network_busy=v->cellular_available &&
+            (v->cellular.busy || app_runtime_cellular_pending(v->application))});
 }
 static radio_source_t explored(const radio_view_t *v)
 {
@@ -53,10 +55,11 @@ static radio_source_t explored(const radio_view_t *v)
 }
 static const char *item_name(const radio_view_t *v, radio_source_t source, unsigned index)
 {
-    if(source==RADIO_SD && v->sd_catalog) {
-        static char path[SD_PATH_SIZE];
-        if(sd_catalog_item(v->sd_catalog,v->sd_play.item,path,sizeof(path))) {
-            const char *name=strrchr(path,'/'); return name?name+1:path;
+    if(source==RADIO_SD) {
+        if(v->sd_play_path[0] && v->sd_play_path_item==v->sd_play.item &&
+           v->sd_play_path_generation==v->sd_status.generation) {
+            const char *name=strrchr(v->sd_play_path,'/');
+            return name?name+1:v->sd_play_path;
         }
         return "microSD";
     }
@@ -73,7 +76,7 @@ static void password_result(void *context, const char *value)
 {
     radio_view_t *v=context;
     if(v->wifi_available) {
-        bool ok=v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,value);
+        bool ok=app_runtime_wifi(v->application,v->wifi_port,WIFI_CONNECT,&v->wifi_selected,value);
         snprintf(v->wifi_notice,sizeof(v->wifi_notice),"%s",ok?"":"Credenziali non valide o Wi-Fi occupato. Riprova.");
         if(ok) v->wifi_edit=false;
         v->dirty=true;
@@ -109,7 +112,7 @@ static void wifi_field_result(void *context,const char *value)
 static void time_result(void *context,const char *value)
 {
     radio_view_t *v=context;
-    if(v->time_set && !v->time_set(v->time_context,value,&v->time_status))
+    if(!app_runtime_time(v->application,APP_TIME_SET,0,value))
         snprintf(v->time_status.error,sizeof(v->time_status.error),"Operazione occupata: riprova.");
     v->dirty=true;
 }
@@ -117,14 +120,14 @@ static void cellular_apn_result(void *context,const char *value)
 {
     radio_view_t *v=context;
     v->cellular_notice[0]=0;
-    if(v->cellular_port.request) v->cellular_port.request(v->cellular_port.context,CELL_SET_APN,value);
+    (void)app_runtime_cellular(v->application,v->cellular_port,CELL_SET_APN,value);
     v->dirty=true;
 }
 static void cellular_pin_result(void *context,const char *value)
 {
     radio_view_t *v=context;
     v->cellular_notice[0]=0;
-    if(v->cellular_port.request) v->cellular_port.request(v->cellular_port.context,CELL_SUBMIT_PIN,value);
+    (void)app_runtime_cellular(v->application,v->cellular_port,CELL_SUBMIT_PIN,value);
     v->dirty=true;
 }
 static void on_action(lv_event_t *event)
@@ -132,11 +135,6 @@ static void on_action(lv_event_t *event)
     lv_obj_t *target = lv_event_get_target_obj(event);
     radio_view_t *v = lv_obj_get_user_data(lv_obj_get_screen(target));
     intptr_t action = (intptr_t)lv_event_get_user_data(event);
-    if(v->page==PAGE_MUSIC && v->music_tab==RADIO_CD)
-        printf("UI_CD_DISPATCH obj=%p event=%u action=%ld disabled=%u player=%u cd=%u web_row=%u\n",
-            (void *)target,(unsigned)lv_event_get_code(event),(long)action,
-            lv_obj_has_state(target,LV_STATE_DISABLED),v->player->status,v->cd_status.state,
-            action>=WEB_ROW_BASE && action<WEB_ROW_BASE+WEB_PAGE_SIZE && v->web);
     if(action>=BT_ROW_BASE && action<BT_ROW_BASE+BT_MAX_DEVICES && v->bluetooth_available) {
         unsigned i=(unsigned)(action-BT_ROW_BASE);
         if(bt_find(&v->bluetooth,v->bluetooth_rows[i])>=0 && !v->bluetooth.busy) {
@@ -160,27 +158,28 @@ static void on_action(lv_event_t *event)
             v->wifi_selected=v->wifi.networks[index];
             v->wifi_notice[0]=0; v->wifi_manual=false;
             char title[96]; snprintf(title,sizeof(title),"Password Wi-Fi: %s",v->wifi_selected.ssid);
-            if(!v->wifi_port.request(v->wifi_port.context,WIFI_CONNECT,&v->wifi_selected,NULL)) {
+            if(wifi_credentials_valid(&v->wifi_selected,NULL))
+                (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_CONNECT,&v->wifi_selected,NULL);
+            else {
                 if(wifi_is_enterprise(&v->wifi_selected) || v->wifi_selected.security==WIFI_WEP) v->wifi_edit=true;
                 else if(v->wifi_selected.security!=WIFI_OPEN && v->wifi_selected.security!=WIFI_OWE)
                     ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
             }
         }
     } else if(action == DETAIL_BASE+9) {
-        if(v->player->resources &&
-           (resources_active(v->player->resources,SERVICE_CAMERA) ||
-            resources_active(v->player->resources,SERVICE_MICROPHONE))) return;
-        player_stop(v->player,lv_tick_get());
+        if(app_runtime_resource_active(v->application,SERVICE_CAMERA) ||
+           app_runtime_resource_active(v->application,SERVICE_MICROPHONE)) return;
+        app_runtime_stop(v->application,lv_tick_get());
         v->page=PAGE_BROWSER;
     } else if(action == DETAIL_BASE+7) {
         v->page=PAGE_MICROPHONE;
     } else if(action == DETAIL_BASE+6) {
-        if(v->player->resources && resources_active(v->player->resources,SERVICE_MICROPHONE)) return;
+        if(app_runtime_resource_active(v->application,SERVICE_MICROPHONE)) return;
         v->page=PAGE_CAMERA;
     } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
-        if((v->detail==1 || v->detail==5) && v->time_read)
-            v->time_status=v->time_read(v->time_context);
+        if(v->detail==1 || v->detail==5)
+            (void)app_runtime_time(v->application,APP_TIME_READ,0,NULL);
         v->page = PAGE_DETAIL;
     } else if(action >= PLAY_BASE && action < PLAY_BASE+3) {
         radio_source_t source = explored(v);
@@ -191,9 +190,10 @@ static void on_action(lv_event_t *event)
         radio_source_t source = (radio_source_t)(action-TAB_BASE);
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
         else { v->music_tab=source; v->page=PAGE_MUSIC;
-            if(source==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE) v->sd.scan(v->sd.context);
+            if(source==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE)
+                (void)app_runtime_signal(v->application,v->sd.context,v->sd.scan,false);
             if(source==RADIO_CD && v->cd.command && v->cd_status.state==CD_IDLE)
-                (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
+                (void)app_runtime_media(v->application,v->cd.context,v->cd.command,CD_CMD_REFRESH);
         }
     } else switch(action) {
         case CELL_PAGE: v->detail=8; v->page=PAGE_DETAIL; break;
@@ -205,16 +205,15 @@ static void on_action(lv_event_t *event)
                     action==CELL_WIFI_ACTION?CELL_USE_WIFI:action==CELL_ABORT?CELL_CANCEL:CELL_DISABLE;
                 if(!cellular_action_available(&v->cellular,requested)) {
                     snprintf(v->cellular_notice,sizeof(v->cellular_notice),"Operazione non disponibile nello stato attuale.");
-                    fprintf(stderr,"UI_CELLULAR_REJECT action=%u reason=not-applicable audio=unchanged\n",(unsigned)requested);
                     v->dirty=true; break;
                 }
                 v->cellular_notice[0]=0;
-                player_stop(v->player,lv_tick_get());
-                if(action==CELL_ABORT) v->cellular_port.request(v->cellular_port.context,CELL_CANCEL,NULL);
-                else {
-                    v->cellular_requested=true;
-                    v->cellular_action=action==CELL_ON?CELL_ENABLE:action==CELL_DATA?CELL_CONNECT:
-                        action==CELL_WIFI_ACTION?CELL_USE_WIFI:CELL_DISABLE;
+                if(action==CELL_ABORT) {
+                    app_runtime_stop(v->application,lv_tick_get());
+                    (void)app_runtime_cellular(v->application,v->cellular_port,CELL_CANCEL,NULL);
+                } else {
+                    (void)app_runtime_cellular_after_stop(v->application,v->cellular_port,
+                        requested,lv_tick_get());
                 }
             }
             break;
@@ -222,17 +221,18 @@ static void on_action(lv_event_t *event)
             if(v->bluetooth_port.request) {
                 bt_action_t a=action==BT_SEARCH?BT_SCAN:action==BT_ASSOCIATE?BT_PAIR:action==BT_LINK?BT_CONNECT:
                     action==BT_UNLINK?BT_DISCONNECT:action==BT_REMOVE_YES?BT_FORGET:BT_CANCEL;
-                (void)v->bluetooth_port.request(v->bluetooth_port.context,a,v->bluetooth_selected);
+                (void)app_runtime_bluetooth(v->application,v->bluetooth_port,a,v->bluetooth_selected);
                 v->bluetooth_forget_confirm=false;
             }
             break;
         case BT_REMOVE: v->bluetooth_forget_confirm=true; break;
         case BT_REMOVE_NO: v->bluetooth_forget_confirm=false; break;
-        case SD_SCAN: if(v->sd.scan) v->sd.scan(v->sd.context); break;
-        case SD_CANCEL: if(v->sd.cancel) v->sd.cancel(v->sd.context); break;
+        case SD_SCAN: (void)app_runtime_signal(v->application,v->sd.context,v->sd.scan,false); break;
+        case SD_CANCEL: (void)app_runtime_signal(v->application,v->sd.context,v->sd.cancel,true); break;
         case SD_PAUSE: case SD_RESUME: case SD_PREVIOUS: case SD_NEXT:
         case SD_SEEK_BACK: case SD_SEEK_FORWARD: case SD_REPEAT: case SD_SHUFFLE:
-            if(v->sd.command) (void)v->sd.command(v->sd.context,(cd_command_t)(action-SD_PAUSE));
+            (void)app_runtime_media(v->application,v->sd.context,v->sd.command,
+                                    (cd_command_t)(action-SD_PAUSE));
             break;
         case WEB_PLAY:
             if(v->web_real && v->web && v->web->has_selection)
@@ -248,8 +248,9 @@ static void on_action(lv_event_t *event)
                     action==CD_REPEAT?CD_CMD_REPEAT:action==CD_SHUFFLE?CD_CMD_SHUFFLE:
                     CD_CMD_EJECT;
                 if(action==CD_EJECT && v->player->source==RADIO_CD)
-                    player_stop(v->player,lv_tick_get());
-                (void)v->cd.command(v->cd.context,cmd);
+                    (void)app_runtime_media_after_stop(v->application,v->cd.context,
+                        v->cd.command,cmd,lv_tick_get());
+                else (void)app_runtime_media(v->application,v->cd.context,v->cd.command,cmd);
             }
             break;
         case WEB_ITALIA: case WEB_ROMA:
@@ -273,9 +274,10 @@ static void on_action(lv_event_t *event)
             break;
         case GO_RADIO: v->page=PAGE_RADIO; break;
         case GO_MUSIC: v->page=PAGE_MUSIC;
-            if(v->music_tab==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE) v->sd.scan(v->sd.context);
+            if(v->music_tab==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE)
+                (void)app_runtime_signal(v->application,v->sd.context,v->sd.scan,false);
             if(v->cd.command && v->cd_status.state==CD_IDLE)
-                (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
+                (void)app_runtime_media(v->application,v->cd.context,v->cd.command,CD_CMD_REFRESH);
             break;
         case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
         case DISPLAY_TIMEOUT_NEXT:
@@ -284,23 +286,22 @@ static void on_action(lv_event_t *event)
             if(v->display_change) v->display_change(v->display_context,v->brightness,v->timeout_seconds);
             break;
         case TIME_ZONE_NEXT:
-            if(!v->time_zone || v->time_zone(v->time_context,v->timezone?0:1))
+            if(app_runtime_time(v->application,APP_TIME_ZONE,v->timezone?0:1,NULL))
                 v->timezone=v->timezone?0:1;
             else snprintf(v->time_status.error,sizeof(v->time_status.error),"Operazione occupata: riprova.");
-            if(v->time_read) v->time_status=v->time_read(v->time_context);
             break;
         case TIME_EDIT:
             ui_form_open(&v->form,FORM_DATETIME,v->timezone?"Ora UTC: AAAA-MM-GG HH:MM":"Ora italiana: AAAA-MM-GG HH:MM",time_result,v);
             break;
         case TIME_REFRESH:
-            if(v->time_read) v->time_status=v->time_read(v->time_context);
+            (void)app_runtime_time(v->application,APP_TIME_READ,0,NULL);
             break;
         case TIME_ATTEST:
-            if(v->time_attest && !v->time_attest(v->time_context,&v->time_status))
+            if(!app_runtime_time(v->application,APP_TIME_ATTEST,0,NULL))
                 snprintf(v->time_status.error,sizeof(v->time_status.error),"Operazione occupata: riprova.");
             break;
         case TIME_NETWORK:
-            if(v->time_network && !v->time_network(v->time_context,&v->time_status))
+            if(!app_runtime_time(v->application,APP_TIME_NETWORK,0,NULL))
                 snprintf(v->time_status.error,sizeof(v->time_status.error),"Operazione occupata: riprova.");
             break;
         case WIFI_ADD:
@@ -334,18 +335,18 @@ static void on_action(lv_event_t *event)
                 "Chiave WEP: 5/13 ASCII o 10/26 hex":"Password Wi-Fi",password_result,v);
             break;
         case WIFI_SEARCH:
-            if(v->wifi_available) (void)v->wifi_port.request(v->wifi_port.context,WIFI_SCAN,NULL,NULL);
+            if(v->wifi_available) (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_SCAN,NULL,NULL);
             break;
         case WIFI_REMOVE: v->wifi_forget_confirm=true; break;
         case WIFI_CANCEL: v->wifi_forget_confirm=false; break;
         case WIFI_CONFIRM:
             v->wifi_forget_confirm=false;
-            if(v->wifi_available) (void)v->wifi_port.request(v->wifi_port.context,WIFI_FORGET,NULL,NULL);
+            if(v->wifi_available) (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_FORGET,NULL,NULL);
             break;
         case EDIT_PASSWORD:
             ui_form_open(&v->form,FORM_PASSWORD,"Password Wi-Fi - prova",password_result,v);
             break;
-        case STOP: player_stop(v->player,lv_tick_get()); break;
+        case STOP: app_runtime_stop(v->application,lv_tick_get()); break;
         case FM_DOWN:
             if(v->fm_draft>FM_MIN_KHZ) v->fm_draft-=FM_STEP_KHZ;
             break;
@@ -360,11 +361,11 @@ static void on_action(lv_event_t *event)
             break;
         case FM_RESCAN:
             v->scan_requested=true;
-            player_stop(v->player,lv_tick_get());
+            app_runtime_stop(v->application,lv_tick_get());
             break;
         case WAKE:
 #ifndef RADIO_UI_LINUX
-            controls_wake(v->controls);
+            app_runtime_wake(v->application);
 #endif
             break;
         case GO_PLAYING:
@@ -402,13 +403,23 @@ static void sd_fill(radio_view_t *v)
 {
     if(!v->sd_list) return;
     int32_t y=lv_obj_get_scroll_y(v->sd_list); unsigned first=y>0?(unsigned)y/64:0;
+    sd_snapshot_t catalog;
+    sd_item_t page[7];
+    if(!sd_catalog_page_try(v->sd_catalog,first,&catalog,page,7)) return;
+    v->sd_status=catalog;
     for(unsigned i=0;i<7;++i) {
         lv_obj_t *row=lv_obj_get_child(v->sd_list,(int32_t)i+1);
-        unsigned item=first+i; char path[SD_PATH_SIZE];
-        if(item>=v->sd_status.count || !sd_catalog_item(v->sd_catalog,item,path,sizeof(path))) { lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN); continue; }
+        unsigned item=first+i; const char *path=page[i].path;
+        if(!path[0]) { lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(row,0,(int32_t)item*64);
         lv_obj_set_user_data(row,(void *)(uintptr_t)item);
         bool playing=v->player->source==RADIO_SD && v->player->owned && v->sd_play.item==item;
+        if(playing) {
+            memcpy(v->sd_play_path,page[i].path,sizeof(v->sd_play_path));
+            v->sd_play_path[sizeof(v->sd_play_path)-1]=0;
+            v->sd_play_path_item=item;
+            v->sd_play_path_generation=catalog.generation;
+        }
         lv_obj_set_style_bg_color(row,lv_color_hex(playing?UI_ACCENT:UI_SURFACE),0);
         const char *name=strrchr(path,'/'); name=name?name+1:path;
         lv_label_set_text(lv_obj_get_child(row,0),name); lv_label_set_text(lv_obj_get_child(row,1),path);
@@ -895,7 +906,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
                 0,294,976,&radio_font_18,UI_MUTED);
             return;
         }
-        if(v->detail==1 && v->time_read) {
+        if(v->detail==1 && app_runtime_time_available(v->application)) {
             char line[200];
             snprintf(line,sizeof(line),"%s: %s\nLinux: %s",v->timezone?"UTC":"Italia",v->time_status.local,v->time_status.os);
             ui_text(body,line,0,50,976,&radio_font_18,UI_INK);
@@ -914,7 +925,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             btn(body,v->timezone?"Fuso orario: UTC":"Fuso orario: Italia",0,394,470,52,false,TIME_ZONE_NEXT);
             return;
         }
-        if(v->detail==5 && v->time_read) {
+        if(v->detail==5 && app_runtime_time_available(v->application)) {
             char line[240];
             snprintf(line,sizeof(line),"Ora: %s | %s",v->time_status.source,v->time_status.validity);
             ui_text(body,line,0,50,976,&radio_font_18,UI_INK);
@@ -952,13 +963,16 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         }
     }
 }
-void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, const radio_catalog_t *catalog)
+void radio_view_init(radio_view_t *v, app_runtime_t *application,
+                     const radio_catalog_t *catalog)
 {
     memset(v,0,sizeof(*v));
-    browser_view_init(&v->browser);
+    browser_view_init(&v->browser,application);
+    app_runtime_bind_external(application,APP_EXTERNAL_BROWSER,v,browser_operation);
     v->browser_resources_safe=true;
-    v->player=player;
-    v->controls=controls;
+    v->application=application;
+    v->player=application->player;
+    v->controls=application->controls;
     v->catalog=catalog;
     v->radio_tab=RADIO_FM;
     v->fm_draft=98700;
@@ -973,7 +987,7 @@ void radio_view_init(radio_view_t *v, player_t *player, controls_t *controls, co
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now)
 {
     radio_view_t *v=context;
-    controls_apply(v->controls,v->player,action,value,now);
+    app_runtime_control(v->application,action,value,now);
     if(v->controls->power!=CONTROL_AWAKE) ui_form_close(&v->form);
     if(v->form.root) return;
     if(action!=INPUT_NAVIGATE || v->controls->power!=CONTROL_AWAKE) return;
@@ -1032,26 +1046,22 @@ static void overlays(radio_view_t *v)
 }
 void radio_view_refresh(radio_view_t *v)
 {
+    bool cellular_pending=app_runtime_cellular_pending(v->application);
+    if(v->cellular_requested!=cellular_pending) {
+        v->cellular_requested=cellular_pending;
+        v->dirty=true;
+    }
     if(v->page==PAGE_BROWSER || v->browser.root || v->browser.observed.active) {
         if(v->controls->power!=CONTROL_AWAKE) browser_view_stop(&v->browser,lv_tick_get());
         if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested)
             browser_view_open(&v->browser,v->screen);
         bool resources=v->browser_resources_safe;
-        if(v->browser_audio_enabled && !v->browser.close_requested) {
-            if(!v->browser_audio_requested && resources && v->player->status==PLAYER_STOPPED &&
-               !v->player->owned && !v->player->queued) {
-                v->browser_audio_requested=true;
-                player_request(v->player,RADIO_BROWSER,0,lv_tick_get());
-            }
-            if(v->browser_audio_requested &&
-               (v->player->source!=RADIO_BROWSER || v->player->status==PLAYER_ERROR ||
-                v->player->status==PLAYER_FAULT || v->player->status==PLAYER_STOPPED ||
-                v->player->status==PLAYER_STOPPING)) browser_view_stop(&v->browser,lv_tick_get());
-        }
-        bool audio_ready=v->browser_audio_enabled?
-            (v->player->source==RADIO_BROWSER && v->player->status==PLAYER_PLAYING && v->player->owned):
-            (v->player->status==PLAYER_STOPPED && !v->player->owned && !v->player->queued);
-        browser_view_poll(&v->browser,lv_tick_get(),resources && audio_ready);
+        app_browser_decision_t browser_decision=app_runtime_browser_audio_step(v->application,
+            v->browser_audio_enabled,resources,v->browser.close_requested,
+            v->browser.observed.failed,v->browser.observed.active,lv_tick_get());
+        if(browser_decision.stop_browser) browser_view_stop(&v->browser,lv_tick_get());
+        v->browser_audio_requested=browser_decision.audio_requested;
+        browser_view_poll(&v->browser,lv_tick_get(),resources && browser_decision.audio_ready);
         if(v->browser.root) {
             const char *output=v->browser.output?
                 (v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"Audio: BT":
@@ -1068,22 +1078,26 @@ void radio_view_refresh(radio_view_t *v)
         }
         if(v->browser_audio_enabled && v->browser.observed.failed && !v->browser.observed.active)
             browser_view_stop(&v->browser,lv_tick_get());
-        if(v->browser_audio_enabled && v->browser.close_requested && !v->browser.observed.active &&
-           v->player->source==RADIO_BROWSER && v->player->owned) player_stop(v->player,lv_tick_get());
         if(v->browser.close_requested && (!v->browser_audio_enabled || !v->player->owned) &&
            browser_view_cleanup(&v->browser)) {
             v->browser_audio_requested=false;
+            app_runtime_browser_audio_reset(v->application);
             v->page=PAGE_SETTINGS; v->dirty=true;
         } else return;
     }
     if(v->sd_catalog && lv_tick_get()-v->sd_render_at>=250) {
-        sd_snapshot_t next=sd_catalog_snapshot(v->sd_catalog);
-        sd_play_snapshot_t play=v->sd.snapshot?v->sd.snapshot(v->sd.context):(sd_play_snapshot_t){0};
+        sd_snapshot_t next=v->sd_status;
+        (void)sd_catalog_snapshot_try(v->sd_catalog,&next);
+        sd_play_snapshot_t play=v->sd_play;
+        if(v->sd.snapshot_try) (void)v->sd.snapshot_try(v->sd.context,&play);
+        else if(v->sd.snapshot) play=v->sd.snapshot(v->sd.context);
         if(next.revision!=v->sd_status.revision || play.revision!=v->sd_play.revision) { v->sd_status=next; v->sd_play=play; v->dirty=true; }
         v->sd_render_at=lv_tick_get();
     }
-    if(v->cd.snapshot) {
-        cd_snapshot_t next=v->cd.snapshot(v->cd.context);
+    if(v->cd.snapshot || v->cd.snapshot_try) {
+        cd_snapshot_t next=v->cd_status;
+        if(v->cd.snapshot_try) (void)v->cd.snapshot_try(v->cd.context,&next);
+        else next=v->cd.snapshot(v->cd.context);
         if(next.revision!=v->cd_status.revision) { v->cd_status=next; v->dirty=true; }
     }
     /* Preserve the pointer target and scroll animation across async updates.
@@ -1237,6 +1251,7 @@ void radio_view_refresh(radio_view_t *v)
 }
 void radio_view_destroy(radio_view_t *v)
 {
+    app_runtime_bind_external(v->application,APP_EXTERNAL_BROWSER,NULL,NULL);
     ui_form_close(&v->form);
     lv_obj_clean(v->screen);
     lv_obj_set_user_data(v->screen,NULL);
