@@ -38,7 +38,7 @@ preferiti/preset/coda modificabile e Bluetooth ricevente non sono impegni v1.
 | DAB | Radio1 verificata in RAM e app persistente | Non qualificata dalla UI | Non qualificata |
 | Web | Verificato | Coppie non abilitate | Beats Fit Pro, anche collegamento durante Play |
 | CD | Verificato | Coppie non abilitate | Beats Fit Pro, link prima di Play; switch durante Play aperto |
-| microSD WAV/MP3 | WAV udibile sulla nuova radio; MP3 non qualificato | Non abilitate | Non abilitata |
+| microSD WAV/MP3 | WAV e un MP3 di 30 s udibili sulla nuova radio scroll7 | Non abilitate | Non abilitata |
 | Browser | Implementato offline, non ascoltato sulla nuova radio | Non abilitate | Selezione e cleanup offline; ascolto/reconnect live aperti |
 
 Web/CD danno priorita al Bluetooth connesso; perdita link senza fallback
@@ -46,6 +46,170 @@ automatico agli speaker. CD 44,1 kHz S16 stereo viene convertito a 48 kHz
 A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
+
+### Triage8: DAB, elenco FM e Browser dopo scroll7
+
+Lavoro offline del 20 ottobre, baseline installata `p4-e26bcf787feff28d`,
+p10 `3272704/4194304`, p4 `7475200/7405568`, marker
+`radio4g-u28a-v2-2gib`. Le descrizioni v15/geometria iniziale nelle sezioni
+storiche sottostanti non sono lo stato corrente. Foto e WAV sulla nuova
+radio hanno superato i percorsi scroll7 documentati; Camera dopo POR resta
+un difetto separato. Nessuna connessione seriale o scrittura live in questa
+fase: ultimo stato osservato rimane `System halted`, p4/p10 smontate,
+audio sicuro e `tainted=0`, nella cattura scroll7 del 20 ottobre.
+
+Audit dei manifesti delle tre catture `2026-10-19-scroll7-2gib-live`,
+`2026-10-20-scroll7-2gib-transfer` e `2026-10-20-scroll7-2gib-boot`: 15/15
+file coincidenti. Evidenze offline, test contro il sorgente precedente e
+build sono conservati sotto `firmware/ui-prototype/triage8-work/`.
+
+| Problema / ipotesi falsificabile | Evidenza e modifica circoscritta | Test discriminante live |
+| --- | --- | --- |
+| DAB: indice del catalogo estraneo al DB tuner | Primo errore `STREAM_Play 1/0`, indice 3, NAK `fe`, dopo ACK Reset/Ready/versione/stereo/volume; passo 10 del vecchio sorgente. Aggiunta lettura `GetTotalProgram 1/0x13` prima del Play; zero, indice fuori intervallo o query fallita impediscono Play/unmute. Non ricostruisce il DB | Da silenzio, leggere totale e metadati dell'indice senza scansione; confrontare con catalogo. Un totale valido non prova che indice/nome coincidano. Se Play ancora NAK, confrontare stato e risposta con FM->DAB. Nessun ClearDB/AutoSearch automatico |
+| FM: cancellazione ripetuta interrompe anche Stop | Elenco solo RAM; cattura con `complete=0 cancelled=1 failed=1`. Test riproduce errore sul sorgente precedente: Camera/Browser possono reiterare cancel durante Stop. Ora Stop ignora cancel ma conserva timeout UART/NAK e cleanup. UI distingue elenco vuoto, attesa, errore e scansione completa senza risultati | Boot da silenzio, interrompere una scansione con Camera, poi separatamente Microfono, tornare FM; verificare Stop ACK, rilascio e ripresa. Ripetere dopo POR. Il nesso causale con l'episodio utente non e ancora dimostrato |
+| Browser: errore trasporto/coda/JPEG distinto da timeout JS | Dopo `Runtime.evaluate` scaduto a 2086 ms arrivano altri frame/ACK; quindi il timeout non dimostra la causa della chiusura. Log precedente conserva solo il tipo. Aggiunte categorie fisse di fase/trasporto/code/codice CDP, senza contenuti pagina; nessuna modifica di recupero/rendering | Stessa navigazione e resize con cattura completa di diagnostica e campione cgroup finale, prima pipe/local poi rete stabile. Separare `event_queue_full`, `frame_ack_limit`, EOF, errore CDP, JPEG e deadline UI; intervenire sul comportamento solo dopo il discriminante |
+
+Confidenza alta sui difetti software riprodotti e sul primo comando DAB
+fallito; causa del NAK e della chiusura Browser sul target ancora aperte.
+Il test Chromium host documento crescente/scroll/resize/navigazione passa;
+il test sintetico di 140 eventi satura la coda da 128 e riproduce una
+chiusura senza crash Chromium. Non dimostra che sia successo sulla radio.
+I frame live riportano ACK UI circa 432..676 ms nei campioni citati, mentre
+base64/pipe richiedono pochi ms: misurare decode JPEG/LVGL, CPU e memoria
+durante lo stesso percorso, senza attribuire il collo di bottiglia al solo
+trasporto o aumentare la memoria in assenza di OOM.
+
+**Cache FM implementata offline; formato DAB separato.** Due record
+indipendenti `fm-catalog.v1` e `dab-catalog.v1` sotto
+`/persist/radio4g-data/v1`, condivisi fra release compatibili, senza toccare
+il TSV storico. Header canonico di 192 byte con magic/versione, lunghezza,
+SHA-256 dell'intero record e impronta di CID/UUID p10/marker/geometria,
+versione MCU `0.0.8.10`; sorgente `scan-complete` per FM e
+`tuner-enumeration` per DAB. Entry fisse da 196 byte, massimo 411 FM/64 DAB.
+Generazione monotona, boot-id, tempo monotono di acquisizione e UTC solo
+se attestato; indicare eta sconosciuta con ora non valida o tornata indietro.
+L'eta non equivale a ricezione: anche una cache recente resta "da verificare"
+dopo POR. Nessun nome RDS attribuito a frequenze mai osservate same-tune.
+
+FM: frequenze ordinate/uniche entro banda e passo validati; nessun nome RDS
+persistito senza PI/frequenza e provenienza. Snapshot parziale non viene
+salvato e non sostituisce l'ultima scansione completa: conservate due
+generazioni, stato dell'ultimo tentativo per ora solo RAM (`in attesa`,
+`in corso`, `errore`, `completa`). Persistenza dello stato dei tentativi e
+dei parziali resta un'estensione separata, non inclusa.
+Soltanto completa con zero risultati permette "nessuna stazione trovata";
+file mancante/corrotto o lista vuota non attestano assenza RF. Cache valida
+caricata senza autoplay e senza scansione automatica; "Aggiorna stazioni FM"
+avvia una nuova scansione esplicita. Senza cache rimane la scansione iniziale
+precedente. Durante aggiornamento si conserva l'elenco completo precedente;
+fallimento non lo cancella. Il formato conserva entrambe le generazioni ma
+non recupera automaticamente un record corrente corrotto: viene segnalato
+e preservato, senza sovrascriverlo o nascondere versioni future.
+
+DAB: formato con indice, nome, ensemble e impronta SHA dei metadati raw del
+servizio obbligatoria, piu SHA dell'intero record ordinato e totale. Writer e
+reader sono testati su fixture, ma non collegati a un'enumerazione live:
+non generano da soli una cache DAB nuova. Identificatori di servizio/componente
+andranno decodificati soltanto dopo verifica del protocollo. Un indice da
+solo non e identita stabile: prima del Play
+confrontare DB tuner e servizio selezionato, invalidare la mappatura se
+cambiano; nessun Play di un'altra stazione per indice riutilizzato. Il TSV
+ereditato da 57 voci non ha CID/generazione e resta `legacy-unverified`:
+non assegnargli retroattivamente l'identita della nuova radio. Enumerazione
+del DB non significa scansione RF fresca; AutoSearch e una transazione
+distinta esplicita, poiche modifica il DB anche senza ClearDB.
+
+Writer FM fuori dal thread LVGL: snapshot immutabile dopo cleanup,
+limite di dimensione/count, lock della persistenza esistente, preflight
+CID/UUID p10/geometria p10/marker e spazio, temporaneo esclusivo 0600, fsync file,
+rename, fsync directory, sync e ritorno RO. Un commit per generazione,
+riserva minima dati 1 MiB, nessun retry RW ogni tick; errore visibile, conservazione del record vecchio
+e del corrotto. Versione ignota read-only, rollback non la riscrive.
+Verifiche host: checksum/identita/versione, temporaneo residuo, fsync fallito
+prima e dopo rename, spazio insufficiente, generazione duplicata, vuoto
+completo, ora sconosciuta, frequenze fuori banda/duplicate, symlink/permessi,
+separazione DAB e rilettura in un processo nuovo. Non sono tagli di corrente.
+`radio4g-ui --station-cache-info fm|dab` legge stato/generazione/count,
+UTC/monotono/boot-id senza scritture; `--device-identity` attesta il profilo.
+POR, reattivita durante commit e ciclo Camera/Microfono->FM rimangono gate
+live aperti. Il piano da approvare deve includere anche i soli record
+cache FM su p10; l'esistenza della variante non autorizza scritture.
+
+**UX Browser da misurare:** mantenere frame progressivi e ultimo frame
+valido, un frame pendente/ACK, feedback caricamento/pagina lenta e Back
+indipendente. Confrontare normale/diagnostico e profilo baseline/adattivo
+allo stesso budget 768 MiB. Registrare frame presentati, latenze ACK p50/p95,
+CPU, `memory.current/peak/events`, pressione e tempi navigazione/resize;
+campione finale prima del cleanup. Stop se UI non risponde o memoria
+disponibile sotto 256 MiB persistente. Navigazione, ricerca con risultati,
+scroll lista crescente e video sono quattro gate distinti; consenso da
+solo non ne chiude nessuno eccetto lo scroll osservato su quella pagina.
+Prima clip locale controllata, poi YouTube pubblico 144/240p e audio/AV
+sync. Eventuale recupero della pagina deve essere limitato e senza replay
+dei click; EOF/crash richiedono cleanup completo, senza processi residui.
+
+**Variante revisionata offline:** `p4-cc6bf0e2f9fe8b75`, directory
+`firmware/ui-prototype/v1-browser-r8-triage8-cache-2gib-reviewed/`.
+Le directory triage8 senza suffisso `reviewed` sono intermedie conservate;
+alcune condividono ID/binari ma hanno snapshot dei test precedente.
+Usare soltanto il manifesto della directory revisionata:
+
+| Artefatto | Byte / SHA-256 |
+| --- | --- |
+| Payload | 35.119.186; `2fd00a59517c5c538d284bd262722ae2c03273f2898558bcf4e7d1cf06f31202` |
+| Initramfs | `01cc0d9b69c220d48970ed208554c2f0786d57ece5ad27d6ca69c9f2d3f55115` |
+| UI ARM | `80103d3be12e0438a04482ca2eedfa2d245dcd9be1bb3b8aa8811c1cd262e96d` |
+
+Due build UI ARM e due confezioni indipendenti identiche. 59/59 CTest host;
+test cache mirato ripetuto dopo estensione dei fault, anche in QEMU ARM
+(file sintetici, non eMMC). Otto test CDP; Chromium host scrollbar/resize
+riuscito. Nove test degli script effettivi di staging/scambio/rollback su
+filesystem isolato, con comandi di sistema simulati e `boot-exchange` reale
+compilato host. Manifesti, payload, snapshot sorgenti, API/identita di tre
+binari e shell BusyBox ARM verificati in QEMU. Cambiano solo quattro voci
+initramfs: boot, UI, bridge e CDP. Kernel/config/DTB, runtime, Camera e
+Microfono sono byte-identici a scroll7. Nessuna nuova funzione live qualificata.
+
+**Piano concreto da approvare, non eseguito:**
+
+1. Aprire cattura COM8 prima di ogni POR concordato. Preflight read-only:
+   CID/UUID/start/size/marker esatti sopra, p4/p10 RO, `tainted=0`, app/boot
+   scroll7 e runtime SHA, ponte preservato. Il percorso U-Boot resta
+   `/bundles/p4-e49c0872ee18733a/boot`; nessun `saveenv`.
+2. Payload in RAM `/tmp/triage8`, confronto SHA host/target, estrazione e
+   `sha256sum -c SHA256SUMS`. Gate spazio: `df -k /persist` maggiore di
+   `sum(du -sk system app browser)+16384` KiB; stima host **52212 KiB**,
+   da ricalcolare sul target. Runtime esistente riusato per hard link solo
+   dopo SHA; nessuna cancellazione per liberare spazio. Cache FM massimo
+   80.748 byte per generazione, due generazioni, riserva dati 1 MiB.
+3. Solo dopo approvazione: `sh /tmp/triage8/stage-p10.sh /tmp/triage8`.
+   Ferma UI, verifica anche il ponte, pubblica nuova directory e torna RO.
+   Controllare RC/hash/mount, poi
+   `sh /tmp/triage8/switch-boot.sh /tmp/triage8 activate`. Scambio atomico
+   del solo boot; verifica hash dei due slot/app, sync e ritorno RO.
+   La cache FM e i suoi temporanei/previous su p10 sono le sole nuove
+   scritture dati previste; nessun nuovo scatto/WAV o cambio p4.
+4. `radio4g-app shutdown`, conferma cleanup audio/servizi, sync e p4/p10
+   smontate, `tainted=0`, `halt -f` e `System halted`. POR soltanto dopo
+   accordo e con cattura gia aperta. Controllare identita/app/RO; completare
+   scan FM, commit cache, Stop/audio, poi POR e reload senza nuova scan.
+   Camera preview/cancel e WAV gia presente->FM sono prove separate;
+   una nuova registrazione/scatto richiede il relativo gate p4.
+5. DAB: totale DB e metadati correnti prima di interpretare il vecchio
+   indice 3; nessuna ClearDB/AutoSearch. Browser: diagnostica completa
+   conservata prima del cleanup, non soltanto grep delle ultime righe.
+   Confermare Wi-Fi/IP/DNS/ora dopo ogni stop/start UI prima dei probe di
+   rete: lo stop UI puo arrestare Wi-Fi. Pipe/local, navigazione, risultati
+   ricerca, scroll e video restano gate separati; registrare per ciascuno
+   incluso, test eseguito, risultato osservato e limite residuo.
+6. Rollback immediato: stesso `switch-boot.sh /tmp/triage8 rollback`, con
+   hash/sync/RO e arresto prima del POR; riporta **scroll7**, lasciando i
+   dati cache ignorati dal vecchio software. Ponte compatibile indipendente
+   ancora in `/bundles/p4-e26bcf787feff28d/boot`, app `p4-497eb99b5e6c3249`;
+   boot temporaneo di recupero senza saveenv. Se Linux non avvia, usare il
+   rescue RAM di manutenzione gia provato senza UUID persistente: non dipende
+   da p10 e non usa p6. Nessun backup esterno p4/p10, nessuna modifica a
+   boot areas/tabella/hardware e nessun uso del release manager host.
 
 ### Nuova radio in uso dal 15 ottobre 2026
 

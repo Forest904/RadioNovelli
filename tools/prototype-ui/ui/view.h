@@ -35,6 +35,7 @@ typedef struct {
     unsigned detail, settings_focus, focus[RADIO_SOURCE_COUNT];
     unsigned fm_draft;
     bool scan_requested,scan_running,scan_complete,scan_failed;
+    bool fm_cache_loaded,fm_cache_error;
     uint32_t rendered_revision, rendered_controls;
     bool dirty, password_tested;
     bool fm_real;

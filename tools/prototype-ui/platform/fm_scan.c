@@ -40,13 +40,16 @@ static bool command(fm_scan_t *scan,t4b_uart_t *uart,uint8_t type,uint8_t messag
                     uint8_t reply_message,size_t min,size_t max)
 {
     t4b_frame_t request={.type=type,.message=message,.length=length};
+    /* Cleanup Stop is bounded by the UART deadline, not by UI cancellation.
+     * Camera/Browser may request cancellation on every UI tick. */
+    bool cleanup_stop=type==1 && message==2;
     if(length) memcpy(request.payload,data,length);
     if(!t4b_uart_begin(uart,&request,reply_type,reply_message,min,max,clock_ms(),4000)) return false;
-    while(uart->transaction.status==T4B_WAITING && !atomic_load(&scan->cancel)) {
+    while(uart->transaction.status==T4B_WAITING && (cleanup_stop || !atomic_load(&scan->cancel))) {
         t4b_uart_poll(uart,clock_ms());
         pause_tick();
     }
-    return !atomic_load(&scan->cancel) && !uart->failed && uart->transaction.status==T4B_DONE;
+    return (cleanup_stop || !atomic_load(&scan->cancel)) && !uart->failed && uart->transaction.status==T4B_DONE;
 }
 static bool ack(fm_scan_t *s,t4b_uart_t *u,uint8_t type,uint8_t message,
                 const uint8_t *data,size_t length)
@@ -114,7 +117,6 @@ cleanup:
     cancelled=atomic_load(&s->cancel);
     if(uart.fd>=0 && !uart.failed) {
         t4b_uart_cancel(&uart);
-        atomic_store(&s->cancel,false);
         stop_confirmed=ack(s,&uart,1,2,NULL,0);
         if(!stop_confirmed) fprintf(stderr,"FM_SCAN_STOP_UNCONFIRMED\n");
     }

@@ -204,6 +204,12 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
             break;
         case FM_TUNER_VOLUME: request.type=1; request.message=0x22;
             request.length=1; request.payload[0]=2; break;
+        case FM_DAB_DATABASE:
+            if(!f->dab_mode) return FM_OP_DONE;
+            /* Read stored database, never AutoSearch/ClearDB. A host catalog
+             * is not evidence that this unit contains the selected index. */
+            request.type=type=1; request.message=message=0x13;
+            minimum=maximum=4; break;
         case FM_TUNE:
             request.type=1; request.length=5; request.payload[0]=f->dab_mode?0:1;
             for(unsigned i=0;i<4;++i) request.payload[i+1]=
@@ -235,6 +241,13 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         default: return FM_OP_FAILED;
     }
     fm_operation_result_t result=command(f,first,now,request,type,message,minimum,maximum);
+    if(op==FM_DAB_DATABASE && result==FM_OP_DONE) {
+        unsigned total=reply_value(&f->uart.transaction.reply);
+        bool present=total<=64 && f->dab_index<total;
+        fprintf(stderr,"DAB_DATABASE stored_total=%u requested_index=%u present=%u fresh=0\n",
+                total,f->dab_index,present);
+        if(!present) return FM_OP_FAILED;
+    }
     if(op==FM_VERSION && result==FM_OP_DONE) {
         const uint8_t expected[]={0,0,8,10};
         if(memcmp(f->uart.transaction.reply.payload,expected,sizeof(expected)))

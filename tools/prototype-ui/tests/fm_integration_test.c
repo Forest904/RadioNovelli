@@ -14,6 +14,8 @@ static unsigned codec_count;
 static unsigned tuned=87900,search_count,search_result=98800;
 static bool tuned_dab;
 static unsigned stereo_count;
+static unsigned stored_total=3, database_reads;
+static bool database_nak;
 static int expected_direction;
 static bool searched,search_nak,search_hang,bad_mode;
 static bool rds_available,rds_nak,rds_change_ps, text_nak, quality_nak;
@@ -82,6 +84,11 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
     }
     if(request->type==1 && request->message==2) ++stop_count;
     if(request->type==1 && request->message==0x22) CHECK(request->payload[0]==2);
+    if(request->type==1 && request->message==0x13) {
+        ++database_reads;
+        CHECK(!request->length && minimum==4 && maximum==4);
+        if(database_nak) u->transaction.status=T4B_NAK;
+    }
     if(request->type==1 && request->message==0x2d && rds_nak)
         u->transaction.status=T4B_NAK;
     if(request->type==1 && ((request->message==0x2e && text_nak) ||
@@ -108,6 +115,8 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
         for(unsigned i=0;i<4;++i) u->transaction.reply.payload[i]=(uint8_t)(khz>>(24-i*8));
     }
     if(message==0x15) u->transaction.reply.payload[0]=42;
+    if(message==0x13)
+        for(unsigned i=0;i<4;++i) u->transaction.reply.payload[i]=(uint8_t)(stored_total>>(24-i*8));
     if(message==0x48) u->transaction.reply.payload[0]=0; /* Zero is a valid measurement. */
     if(rds_available && message==0x68) {
         u->transaction.reply.length=2;
@@ -287,6 +296,20 @@ int main(void)
     for(uint32_t now=90000;now<95000;++now) player_poll(&player,now);
     atomic_store(&scan.released,false);
     CHECK(!player_request(&player,RADIO_DAB,1,95000));
+    /* Host catalog present, but target DB empty/out-of-range/unreadable:
+     * no Play and no amplifier unmute; Stop/power-off still required. */
+    for(unsigned scenario=0;scenario<3;++scenario) {
+        port=linux_audio_port(&adapter); player_init(&player,port);
+        linux_audio_set_dab_count(&adapter,57);
+        stored_total=scenario==0?0:scenario==1?3:57;
+        database_nak=scenario==2;
+        unsigned before_tunes=tune_count, before_unmute=unmute_count;
+        CHECK(player_request(&player,RADIO_DAB,3,0));
+        for(uint32_t now=0;now<40000;++now) player_poll(&player,now);
+        CHECK(tune_count==before_tunes && unmute_count==before_unmute);
+        CHECK(!levels[BOARD_TUNER_POWER] && !levels[BOARD_AMP_POWER]);
+    }
+    CHECK(database_reads>=5);
     puts("PASS FM integration: tune/verify, RDS valid/unstable/NAK, release before Web, early stop, GPIO fault");
     return 0;
 }

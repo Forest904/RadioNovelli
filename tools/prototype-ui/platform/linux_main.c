@@ -22,6 +22,7 @@
 #include "ui/touch_probe.h"
 #include "platform/time_status.h"
 #include "platform/persistent_state.h"
+#include "platform/station_cache.h"
 #include "device_identity.h"
 #include "platform/cellular_linux.h"
 #include <signal.h>
@@ -201,6 +202,16 @@ static bool ui_time_network(void *context,time_status_t *status)
 int main(int argc, char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
+    if(argc==3 && !strcmp(argv[1],"--station-cache-info") &&
+       (!strcmp(argv[2],"fm") || !strcmp(argv[2],"dab"))) {
+        static station_cache_t info;
+        station_kind_t kind=!strcmp(argv[2],"fm")?STATION_FM:STATION_DAB;
+        station_cache_status_t result=station_cache_load("/persist/radio4g-data/v1",kind,&info);
+        printf("STATION_CACHE_INFO kind=%u status=%u generation=%llu count=%u utc=%llu mono=%llu boot=%s reception_verified=0\n",
+            kind,result,(unsigned long long)info.generation,info.count,
+            (unsigned long long)info.utc_seconds,(unsigned long long)info.monotonic_seconds,info.boot_id);
+        return result==CACHE_VALID?0:1;
+    }
     if(argc==2 && !strcmp(argv[1],"--storage-check")) {
         bool ready=radio_media_ready(); printf("RADIO4G_MEDIA_READY %u\n",ready); return ready?0:1;
     }
@@ -344,7 +355,28 @@ int main(int argc, char **argv)
     unsigned displayed=0;
     bool scanning=persistent && fm_real && !probing;
     fm_scan_init(&scan);
+    static station_cache_t fm_cache;
+    static station_cache_writer_t cache_writer;
+    station_cache_writer_init(&cache_writer);
+    station_cache_status_t cache_status=scanning?station_cache_load("/persist/radio4g-data/v1",STATION_FM,&fm_cache):CACHE_MISSING;
+    bool have_cache=cache_status==CACHE_VALID;
+    bool cache_blocked=cache_status!=CACHE_VALID && cache_status!=CACHE_MISSING;
+    bool scan_enabled=!have_cache, scan_recorded=false;
+    uint64_t cache_generation=have_cache?fm_cache.generation:0;
+    printf("STATION_CACHE_LOAD kind=1 status=%u count=%u generation=%llu reception_verified=0\n",
+        cache_status,have_cache?fm_cache.count:0,(unsigned long long)cache_generation);
     if(scanning) catalog.sources[RADIO_FM]=(radio_collection_t){fm_items,0};
+    if(have_cache) {
+        for(unsigned i=0;i<fm_cache.count;i++) {
+            unsigned khz=fm_cache.entries[i].key;
+            snprintf(fm_titles[i],sizeof(fm_titles[i]),"FM %u,%02u",khz/1000,(khz%1000)/10);
+            snprintf(fm_details[i],sizeof(fm_details[i]),"%u,%02u MHz - salvata",khz/1000,(khz%1000)/10);
+            fm_items[i]=(radio_item_t){fm_titles[i],fm_details[i],khz};
+        }
+        catalog.sources[RADIO_FM].count=displayed=fm_cache.count;
+        /* This scanner has never acquired the tuner in this process. */
+        atomic_store(&scan.released,true);
+    }
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
     if(fm_real) linux_audio_set_dab_count(&real_audio,dab_loaded?dab_catalog.count:0);
     if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
@@ -366,6 +398,7 @@ int main(int argc, char **argv)
     if(probing) touch_probe_init(&probe,probe_report);
     else {
         radio_view_init(&view,&player,&controls,&catalog); view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
+        view.fm_cache_loaded=have_cache; view.fm_cache_error=cache_blocked;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
         if(fm_real) view.microphone=mic_start(persistent);
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
@@ -411,7 +444,7 @@ int main(int argc, char **argv)
     printf("UI_READY U25 shutdown=ordered time_source=%s time_validity=%s sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",probing?"probe":view.time_status.source,probing?"probe":view.time_status.validity,seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
         (void)backlight_set(&display_policy,view.brightness); }
-    if(scanning && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
+    if(scanning && scan_enabled && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
     uint32_t start=tick(),metrics_at=start,loop_max=0;
     uint32_t cd_refresh_at=0;
     uint32_t time_refresh_at=0;
@@ -528,25 +561,38 @@ int main(int argc, char **argv)
             }
         }
         if(scanning) {
+            if(station_cache_writer_poll(&cache_writer)) {
+                view.fm_cache_error=!cache_writer.success;
+                if(cache_writer.success) cache_generation=cache_writer.snapshot.generation;
+                else cache_blocked=true; /* No repeated remounts after failure. */
+                view.dirty=true;
+            }
             bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.client.active;
             if(controls.power!=CONTROL_AWAKE || browser_open || view.camera_request || camera_client_busy(view.camera) || microphone_view_blocks(&view)) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
             if(view.scan_requested) {
                 fm_scan_cancel(&scan);
-                if(!scan.running && !player.owned) {
+                if(!scan.running && !player.owned && !cache_writer.running) {
                     fm_scan_reset(&scan);
-                    displayed=0;
-                    catalog.sources[RADIO_FM].count=0;
+                    scan_enabled=true; scan_recorded=false;
+                    if(!have_cache) { displayed=0; catalog.sources[RADIO_FM].count=0; }
                     view.scan_requested=false; view.dirty=true;
                 }
             }
-            if(controls.power==CONTROL_AWAKE && !view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
+            if(scan_enabled && controls.power==CONTROL_AWAKE && !view.scan_requested && !scan.running && !scan.complete && !scan.failed &&
                !browser_open && !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
                !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
-                (void)fm_scan_start(&scan);
+                if(fm_scan_start(&scan)) scan_recorded=false;
             unsigned available=atomic_load(&scan.count);
-            while(displayed<available) {
+            bool finished=!scan.running && atomic_load(&scan.done) && !scan_recorded;
+            bool complete=finished && scan.complete && !scan.failed && atomic_load(&scan.released);
+            if(complete) {
+                displayed=0; catalog.sources[RADIO_FM].count=0;
+                view.fm_cache_loaded=false; view.dirty=true;
+                have_cache=true; /* Retain this complete catalog if a rescan fails. */
+            }
+            while((!have_cache || complete) && displayed<available) {
                 unsigned khz=scan.frequencies[displayed];
                 snprintf(fm_titles[displayed],sizeof(fm_titles[displayed]),"FM %u,%02u",
                          khz/1000,(khz%1000)/10);
@@ -555,6 +601,25 @@ int main(int argc, char **argv)
                 fm_items[displayed]=(radio_item_t){fm_titles[displayed],fm_details[displayed],khz};
                 catalog.sources[RADIO_FM].count=++displayed;
                 view.dirty=true;
+            }
+            if(finished) {
+                scan_recorded=true;
+                if(complete && !cache_blocked && cache_generation<UINT64_MAX) {
+                    memset(&fm_cache,0,sizeof(fm_cache)); fm_cache.kind=STATION_FM;
+                    fm_cache.count=available; fm_cache.generation=cache_generation+1;
+                    struct timespec mono; clock_gettime(CLOCK_MONOTONIC,&mono);
+                    fm_cache.monotonic_seconds=(uint64_t)mono.tv_sec;
+                    if(view.time_status.trusted && time(NULL)>0) fm_cache.utc_seconds=(uint64_t)time(NULL);
+                    FILE *boot=fopen("/proc/sys/kernel/random/boot_id","r");
+                    if(boot) {
+                        if(!fgets(fm_cache.boot_id,sizeof(fm_cache.boot_id),boot)) fm_cache.boot_id[0]=0;
+                        fclose(boot);
+                    }
+                    for(unsigned i=0;i<available;i++) fm_cache.entries[i].key=scan.frequencies[i];
+                    if(!station_cache_writer_start(&cache_writer,&fm_cache)) {
+                        cache_blocked=view.fm_cache_error=true; view.dirty=true;
+                    }
+                }
             }
             if(view.scan_running!=scan.running || view.scan_complete!=scan.complete ||
                view.scan_failed!=scan.failed) {
@@ -621,7 +686,7 @@ int main(int argc, char **argv)
                 if(memcmp(&current,&pending_preferences,sizeof(current))) {
                     pending_preferences=current; preferences_changed_at=tick();
                 }
-                if(tick()-preferences_changed_at>=2000 && radio_persist_begin()) {
+                if(tick()-preferences_changed_at>=2000 && !cache_writer.running && radio_persist_begin()) {
                     bool saved=radio_preferences_save("/persist/radio4g-data/v1",&current);
                     if(!radio_persist_end()) saved=false;
                     printf("U27_PREFERENCES_SAVE committed=%u\n",saved);
@@ -679,6 +744,7 @@ int main(int argc, char **argv)
     if(!probing) mic_cancel(view.microphone);
     if(!probing && view.camera && (camera_final || camera_client_busy(view.camera)))
         camera_client_command(view.camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
+    station_cache_writer_close(&cache_writer);
     if(persistent && !probing) {
         radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
             .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,

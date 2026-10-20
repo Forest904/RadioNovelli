@@ -70,7 +70,7 @@ void carousel_create(carousel_t *c,lv_obj_t *parent,const radio_collection_t *co
         lv_obj_add_event_cb(card,select_card,LV_EVENT_CLICKED,c);
     }
     if(!collection->count)
-        ui_text(c->track,"Nessuna stazione disponibile",100,80,776,&radio_font_21,UI_MUTED);
+        ui_text(c->track,"Elenco stazioni vuoto",100,80,776,&radio_font_21,UI_MUTED);
     lv_obj_update_layout(c->track);
     carousel_focus(c,focus);
     lv_obj_add_event_cb(c->track,scrolled,LV_EVENT_SCROLL_END,c);

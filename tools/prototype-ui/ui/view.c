@@ -687,6 +687,12 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             }
             else if(v->fm_real && v->scan_running)
                 ui_text(body,"Catalogo FM in aggiornamento",400,278,576,&radio_font_18,UI_MUTED);
+            else if(v->fm_real)
+                ui_text(body,v->scan_failed?"Errore scansione: riprova da Info":
+                    v->fm_cache_loaded?"Elenco salvato; ricezione da verificare":
+                    v->scan_complete?(v->catalog->sources[RADIO_FM].count?
+                        "Scansione completata":"Scansione completa: nessuna stazione trovata"):
+                    "Scansione non completata / in attesa",400,278,576,&radio_font_18,UI_MUTED);
         } else ui_text(body,"Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
         return;
     }
@@ -918,7 +924,9 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         if(v->detail==5 && v->fm_real) {
             btn(body,"Aggiorna stazioni FM",0,194,500,56,false,FM_RESCAN);
             ui_text(body,v->scan_running?"Scansione silenziosa in corso":
+                v->fm_cache_error?"Cache non salvata/valida: dati precedenti conservati":
                 v->scan_failed?"Scansione interrotta da un errore":
+                v->fm_cache_loaded?"Elenco salvato. Aggiorna per verificare la ricezione":
                 v->scan_complete?"Catalogo FM aggiornato":"Scansione FM in attesa",
                 0,272,976,&radio_font_18,UI_MUTED);
         }

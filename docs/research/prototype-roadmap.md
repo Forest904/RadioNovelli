@@ -5,8 +5,10 @@ sono collaudati. Non occorre ripetere l'installazione iniziale. Lo stato
 puntuale delle funzioni e nella [matrice](peripheral-status.md).
 
 La nuova radio con CID `150100384753443452137d1358903400` e ora il target
-di lavoro. Ha Linux v15 e Home in autoboot da p10, ma Camera e Microfono
-non salvano su p4. Le prove v14/v15 di foto e WAV riportate sotto sono della
+di lavoro. Al primo avvio aveva Linux v15 e Home in autoboot da p10, ma Camera e Microfono
+non salvavano su p4 al primo avvio del 15 ottobre. Ora scroll7 avvia sulla
+geometria 2 GiB/3616 MiB e foto/WAV sono riusciti nei percorsi della matrice.
+Le prove v14/v15 di foto e WAV riportate sotto sono della
 radio precedente; non sono gate chiusi sulla nuova. Stato e identita in
 [sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
@@ -19,6 +21,19 @@ standby, ora e arresto Linux. DAB Radio1 e stato ascoltato anche dalla app
 persistente. Camera VGA, galleria persistente e microfoni hanno prove dedicate.
 
 ## Lavoro aperto
+
+**Triage8 offline:** primo NAK DAB isolato a Play, aggiunto gate read-only
+del totale DB; bug cancel durante Stop scanner riprodotto e corretto sul
+PC, da verificare nel ciclo Camera/Microfono->FM. Browser: timeout JS
+seguito da altri frame, causa finale ancora indeterminata; aggiunta
+classificazione errori, senza modificare il recupero prima del discriminante
+ARM. Cache FM con identita/versione/freschezza implementata e verificata
+offline: commit solo dopo scansione completa e cleanup, reload senza autoplay.
+Formato DAB separato implementato; enumerazione del tuner e importazione
+del catalogo ereditato non attivate senza provenienza verificata.
+Preparare transazione dal launcher corrente, preservare scroll7 e ponte;
+prima di scritture approvare hash/spazio/preflight/rollback, prima di POR
+concordare e aprire la cattura. [Dettagli](ram-test-6.18/prototype_ui.md#triage8-dab-elenco-fm-e-browser-dopo-scroll7).
 
 **Spazio e release, 19 ottobre:** migrazione autorizzata ed eseguita:
 p10 da 2 GiB, p4 ricreata da 3616 MiB, UUID conservati. Due POR del ponte
@@ -85,11 +100,11 @@ solo dopo ripristino della geometria iniziale. [Hash, gate e limiti](ram-test-6.
 | Browser r8 | Nuova radio scroll7: `pipe`/`local` riusciti; scroll sulla pagina consenso YouTube riuscito, poi Browser chiuso spontaneamente due volte durante il caricamento/resize; gate YouTube6 fallito, nessun video qualificato | Riprodurre il `ProtocolError` diagnostico con frame/ACK e rete stabile; qualificare risultati, video e scrollbar solo dopo sessione stabile. [Evidenze](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
 | Wi-Fi r7 | Personal, Enterprise, Open/OWE e legacy inclusi offline; nessun nuovo metodo qualificato | WPA2 poi SAE-only/PMF nel boot integrato; successivamente OWE/EAP/legacy, profili dopo POR e rollback. [Gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
 | microSD U18-U20 | Nuova radio scroll7: exFAT RO, 54 file, WAV e un MP3 di 30 s udibili con Stop; preferenze `committed=1` e `loaded=1` dopo POR | Identificare `item=3` fallito con zero frame; confrontare i valori delle preferenze dopo POR e provare seek/rimozione |
-| Camera | V15 installata e avviata da POR; un bind, anteprima, record 27/28 scena e 29 barre salvati/verificati, nuova foto vista; 29 record validi alla scansione dopo POR | Riaprire visivamente un nuovo record dopo POR; audit CSI finale ancora non disponibile |
-| Storage p4 | 26 foto originali conservate, v15 attivata; tre nuove foto e nuovo WAV con hash/sidecar, p4/p10 smontate clean dopo la prova | Riapertura nuova foto/WAV dopo POR, quote, fault volume/identita e rollback v15->v14 conservativo |
+| Camera | Nuova radio scroll7: anteprima/scatto 00000001, foto riaperta dopo POR; una nuova anteprima ha fallito Runtime PM/CSI | Isolare ripetibilita preview dopo POR; foto persistente non qualifica quel riavvio |
+| Storage p4 | Nuova geometria: foto 00000001 e WAV con hash invariati e riaperti dopo POR; nessun backup esterno | Quote e fault volume/identita; conservare i file nel collaudo triage8 |
 | Microfoni | Nuova radio: WAV stereo 10 s salvato su p4, riprodotto e riascoltato dopo POR con audio speaker e SHA invariato | Dopo FM/DAB controllare MIC Bias senza correzione manuale; associare J18/J19 ai lati fisici |
-| DAB | Bundle finale sulla nuova radio mostra `Errore DAB` | Isolare il primo comando di startup e il servizio Radio1; nessuna ClearDB |
-| FM/RDS | Nome UI positivo same-tune e filtro di ascoltabilita | Cattura PCM riconoscibile e confronto con solo fruscio; strength/stereo non bastano |
+| DAB | Nuova radio scroll7: Play indice 3 NAK fe; triage8 aggiunge offline gate del totale DB | Confrontare indice/metadati attuali e catalogo, poi Play; nessuna ClearDB |
+| FM/RDS | Audio scroll7 qualificato; cache e cancel/Stop corretti offline in triage8 | Cache dopo POR e Camera/Microfono->FM; nomi same-tune/qualita restano separati, strength/stereo non bastano |
 | Bluetooth: stato UI | Aggiornare lo stato cuffie nelle Impostazioni; intermittenze audio chiuse sulla conferma utente del 15 ottobre (ultimo ascolto fluido) | Connettere/disconnettere con Impostazioni aperte e confrontare testo UI e stato reale. [Dettagli](ram-test-6.18/bluetooth-status.md#bug-attuali-segnalati) |
 | Bluetooth: copertura | Cambio CD speaker->Beats durante Play e casi di errore UI | Confermare anche routing FM/DAB->BT, non qualificato nelle prove precedenti |
 | Arresto U24/U28b | Arresto integrato con Web/CD/BT e servizi attivi | Cleanup, sync, smontaggio p10 e halt dalla UI; poweroff elettrico ancora non dimostrato |

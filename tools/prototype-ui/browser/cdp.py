@@ -45,6 +45,8 @@ class Chromium:
         self.failure = None
         self.failure_kind = None
         self.call_phase = 'idle'
+        self.last_method = 'none'
+        self.last_error_code = 0
         self.diagnostics = os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1'
         # Move all pipe endpoints above reserved Chromium descriptors 3 and 4.
         endpoints = []
@@ -93,10 +95,12 @@ class Chromium:
                 while 0 in buffer:
                     end = buffer.index(0)
                     if end > MAX_MESSAGE:
+                        self.failure_kind = 'message_limit'
                         raise ProtocolError('Chromium message exceeds limit')
                     message = json.loads(buffer[:end])
                     del buffer[:end + 1]
                     if not isinstance(message, dict):
+                        self.failure_kind = 'invalid_message'
                         raise ProtocolError('Invalid Chromium message')
                     method = message.get('method', '')
                     if method.startswith('Media.') or method.startswith('Network.'):
@@ -128,15 +132,17 @@ class Chromium:
                             self.frame_acks.append((message.get('sessionId'),
                                 message.get('params', {}).get('sessionId')))
                             if len(self.frame_acks) > 16:
+                                self.failure_kind = 'frame_ack_limit'
                                 raise ProtocolError('Too many outstanding frames')
                         continue
                     target = self.responses if 'id' in message else self.events
                     try:
                         target.put_nowait(message)
                     except queue.Full:
-                        self.failure_kind = 'queue_full'
+                        self.failure_kind = 'response_queue_full' if 'id' in message else 'event_queue_full'
                         raise ProtocolError('Chromium event queue exceeds limit')
                 if len(buffer) > MAX_MESSAGE:
+                    self.failure_kind = 'message_limit'
                     raise ProtocolError('Chromium message exceeds limit')
         except (OSError, ValueError, ProtocolError) as exc:
             if self.failure_kind is None:
@@ -151,6 +157,12 @@ class Chromium:
 
     def call(self, method, params=None, session=None, timeout=10):
         started = time.monotonic()
+        # Store only a fixed vocabulary, never caller/page strings.
+        self.last_method = method if method in ('Runtime.evaluate', 'Page.navigate',
+            'Page.startScreencast', 'Page.stopScreencast', 'Page.screencastFrameAck',
+            'Emulation.setDeviceMetricsOverride', 'Input.dispatchMouseEvent',
+            'Input.dispatchTouchEvent', 'Browser.getVersion') else 'other'
+        self.last_error_code = 0
         outcome = 'ok'
         try:
             return self._call(method, params, session, timeout)
@@ -205,6 +217,8 @@ class Chromium:
             if result.get('id') != self.sequence:
                 continue
             if 'error' in result:
+                code = result['error'].get('code', 0)
+                self.last_error_code = code if type(code) is int else 0
                 raise ProtocolError(str(result['error'].get('message', 'Chromium error')))
             return result.get('result', {})
         raise ReplyTimeout('Chromium command timed out')

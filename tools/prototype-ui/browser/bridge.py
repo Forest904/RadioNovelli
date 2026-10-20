@@ -199,6 +199,7 @@ def main():
     args.runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     session_dir = Path(tempfile.mkdtemp(prefix='session-', dir=args.runtime))
     browser = None
+    phase = 'startup'
     command_reader = threading.Thread(target=read_commands)
     command_reader.start()
     try:
@@ -257,6 +258,7 @@ def main():
         if os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe':
             browser.call('Page.startScreencast', {'format': 'jpeg', 'quality': quality, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1}, session=session, timeout=30)
         while not stop.is_set():
+            phase = 'health'
             if browser.failure:
                 raise ProtocolError('Browser terminato')
             if not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
@@ -297,6 +299,7 @@ def main():
                     command = pending_scrollbar[0] or {}
                     pending_scrollbar[0] = None
             action = command.get('command')
+            phase = 'command'
             try:
                 if action == 'frame_ready':
                     if awaiting_ui:
@@ -385,6 +388,7 @@ def main():
                 health_failed = True
                 next_health = float('inf')
             # Drain events even while idle; never expose page messages in logs.
+            phase = 'events'
             while not browser.events.empty():
                 event = browser.events.get_nowait()
                 method = event.get('method')
@@ -434,6 +438,7 @@ def main():
             # A cross-document navigation can temporarily have no active page.
             # Resize only after its load event, retaining the latest keyboard intent.
             if desired_height != viewport_height and loading_since is None:
+                phase = 'resize'
                 try:
                     # A reply timeout does not undo the written resize. Track
                     # the intended size so late matching frames can recover.
@@ -457,6 +462,7 @@ def main():
             # ACK only after the UI has consumed the preceding frame. Thus a
             # slow decode reduces FPS instead of accumulating stale images.
             if not awaiting_ui and time.monotonic() >= next_frame:
+                phase = 'frame'
                 event, acknowledgements = browser.take_frame()
                 if event:
                     encoded = event.get('params', {}).get('data', '')
@@ -483,8 +489,16 @@ def main():
                         except ReplyTimeout:
                             pass  # ACK written fully; never duplicate it.
     except (OSError, ValueError, KeyError, ProtocolError) as exc:
-        if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and not graceful_stop.is_set():
-            print('BROWSER_BRIDGE_FAILURE type=' + type(exc).__name__, file=sys.stderr, flush=True)
+        if not graceful_stop.is_set():
+            # No raw exception text: CDP errors can contain private page data.
+            reason = {'UI unavailable': 'ui_write_deadline', 'Invalid JPEG': 'jpeg_header',
+                'Invalid JPEG dimensions': 'jpeg_dimensions', 'Frame exceeds limit': 'frame_limit',
+                'Pagina terminata. Chiudi e riapri Browser.': 'renderer_crash'}.get(str(exc), 'protocol')
+            print('BROWSER_BRIDGE_FAILURE type=%s phase=%s reason=%s transport=%s method=%s code=%d events=%d responses=%d' %
+                (type(exc).__name__, phase, reason, browser.failure_kind or 'none' if browser else 'none',
+                 browser.last_method if browser else 'none', browser.last_error_code if browser else 0,
+                 browser.events.qsize() if browser else 0, browser.responses.qsize() if browser else 0),
+                file=sys.stderr, flush=True)
         if not stop.is_set():
             try:
                 send(b'S', 'Browser non disponibile. Chiudi e riapri per riprovare.')

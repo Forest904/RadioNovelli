@@ -12,6 +12,14 @@ L'ambiente editor WSL dispone di profili C/C++ host/ARM; anche questi sono
 strumenti offline e non cambiano i risultati delle periferiche.
 
 **Unita corrente dal 15 ottobre 2026:** CID eMMC
+`150100384753443452137d1358903400`. Stato attuale: scroll7 sulla geometria
+p10 2 GiB/p4 3616 MiB, foto e WAV riusciti nei percorsi sotto. Triage8
+aggiunge offline gate DB DAB, correzione cancel/Stop scanner FM e diagnostica
+Browser; cache FM implementata offline, formato DAB separato senza importazione
+del TSV ereditato. Nessuna nuova qualifica live.
+[Ipotesi e test discriminanti](ram-test-6.18/prototype_ui.md#triage8-dab-elenco-fm-e-browser-dopo-scroll7).
+
+**Stato iniziale del 15 ottobre, superato dai collaudi scroll7:** CID
 `150100384753443452137d1358903400`. Linux 6.18/v15 e Home avviano
 automaticamente da p10; l'utente ha confermato il display. Anteprima Camera
 funziona, ma scatto e registrazione Microfono sono bloccati dalla verifica
@@ -120,7 +128,7 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack automatico bloccato: JACK_SENSE_OLD separato dal codec; transizione da verificare sulla nuova unita |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
-| FM U10-U12 | Nuova radio scroll7: T4B conferma 90,7/101,8/101,9 MHz, audio reale speaker, volume e Stop; al POR seguente lista UI «Nessuna stazione disponibile» senza nuova ricerca | Cache persistente stazioni FM da progettare, distinta dalla ricezione live; retry RDS/strength raw offline, SNR non disponibile |
+| FM U10-U12 | Nuova radio scroll7: T4B conferma 90,7/101,8/101,9 MHz, audio reale speaker, volume e Stop; al POR seguente lista UI «Nessuna stazione disponibile» senza nuova ricerca | Triage8: cache persistente e fix cancel/Stop verificati offline; POR e Camera/Microfono->FM da provare. Cache distinta dalla ricezione live; SNR non disponibile |
 | RDS | Baseline same-tune 87,6 MHz; fallback UI U12 alla frequenza senza nomi inventati | Nessun nome positivo UI nelle 46 misure U12; seconda stazione e freschezza buffer aperte |
 | DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con scroll7: `DAB_START index=3`, NAK T4B `status=3 nak=fe` allo startup, UI «Errore DAB» senza audio | Gate fallito sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |

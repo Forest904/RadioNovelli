@@ -20,6 +20,9 @@ while True:
   end=buffer.index(0); m=json.loads(buffer[:end]); del buffer[:end+1]
   if m['method']=='crash': os._exit(19)
   if m['method']=='hang': time.sleep(10)
+  if m['method']=='event_flood':
+   for i in range(140):
+    os.write(4,json.dumps({'method':'Page.frameNavigated','params':{'url':'secret'}}).encode()+b'\\0')
   if m['method']=='network_flood':
    for i in range(300):
     os.write(4,json.dumps({'method':'Network.requestWillBeSent',
@@ -89,6 +92,14 @@ class PipeTest(unittest.TestCase):
         for arg in ['--no-sandbox', '--ignore-certificate-errors', '--remote-debugging-port=9222']:
             with self.assertRaises(ProtocolError):
                 Chromium(self.exe, self.temp.name, [arg])
+
+    def test_control_flood_reports_cause_without_chromium_crash(self):
+        with Chromium(self.exe, self.temp.name) as browser:
+            with self.assertRaises(ProtocolError):
+                browser.call('event_flood')
+            self.assertEqual(browser.failure_kind, 'event_queue_full')
+            self.assertIsNone(browser.exit_status())
+            self.assertEqual(browser.events.qsize(), 128)
 
     def test_media_network_flood_is_bounded_and_private(self):
         output = io.StringIO()
