@@ -9,13 +9,18 @@ static int selected(radio_view_t *v)
         if(v->camera->status.records[i].id==v->camera->status.selected) return (int)i;
     return -1;
 }
+static bool archive_command(radio_view_t *v,unsigned command,unsigned id)
+{
+    if(v->archive_command) return v->archive_command(v->archive_context,command,id);
+    return camera_client_command(v->camera,command,id);
+}
 static void action(lv_event_t *e)
 {
     radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(lv_event_get_target_obj(e)));
     unsigned a=(unsigned)(uintptr_t)lv_event_get_user_data(e); int i=selected(v);
     if(!v->camera) return;
     if(a>=ITEM && a<ITEM+v->camera->status.count) {
-        camera_client_command(v->camera,CAM_LOAD,v->camera->status.records[a-ITEM].id); v->page=PAGE_PHOTO;
+        if(archive_command(v,CAM_LOAD,v->camera->status.records[a-ITEM].id)) v->page=PAGE_PHOTO;
     } else switch(a) {
     case SHOOT: case BARS:
         if(!v->camera_request && !camera_client_busy(v->camera)) {
@@ -30,14 +35,15 @@ static void action(lv_event_t *e)
     case ZOOM: v->camera_zoom=!v->camera_zoom; break;
     case PREVIOUS: case NEXT:
         i+=a==PREVIOUS?-1:1;
-        if(i>=0 && (unsigned)i<v->camera->status.count) camera_client_command(v->camera,CAM_LOAD,v->camera->status.records[i].id);
+        if(i>=0 && (unsigned)i<v->camera->status.count)
+            (void)archive_command(v,CAM_LOAD,v->camera->status.records[i].id);
         break;
     case DETAILS: v->page=PAGE_CAMERA_DETAILS; break;
     case BACK_CAMERA: v->page=PAGE_CAMERA; break;
     case REMOVE: v->camera_delete_confirm=true; break;
     case NO: v->camera_delete_confirm=false; break;
     case YES:
-        if(i>=0) camera_client_command(v->camera,CAM_DELETE,v->camera->status.records[i].id);
+        if(i>=0) (void)archive_command(v,CAM_DELETE,v->camera->status.records[i].id);
         v->camera_delete_confirm=false; v->page=PAGE_GALLERY; break;
     }
     v->dirty=true;

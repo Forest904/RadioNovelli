@@ -17,7 +17,13 @@
 #include "camera/client.h"
 #include "microphone/microphone.h"
 #include "browser/view.h"
-typedef struct { void *context; bool (*command)(void *,cd_command_t); sd_play_snapshot_t (*snapshot)(void *); } sd_view_port_t;
+typedef struct {
+    void *context;
+    bool (*command)(void *,cd_command_t);
+    sd_play_snapshot_t (*snapshot)(void *);
+    void (*scan)(void *);
+    void (*cancel)(void *);
+} sd_view_port_t;
 typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
     PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE, PAGE_BROWSER } ui_page_t;
@@ -96,6 +102,8 @@ typedef struct {
     lv_obj_t *fm_slider_label,*fm_slider;
     lv_obj_t *display_slider_label;
     camera_client_t *camera;
+    bool (*archive_command)(void *,unsigned,unsigned);
+    void *archive_context;
     unsigned camera_request;
     unsigned camera_power_request;
     uint32_t camera_wait_at;
@@ -105,6 +113,8 @@ typedef struct {
     lv_obj_t *settings_list;
     lv_obj_t *camera_scroll;
     mic_service_t *microphone;
+    bool (*microphone_refresh)(void *);
+    void *microphone_refresh_context;
     mic_snapshot_t microphone_status;
     unsigned microphone_source, microphone_boost, microphone_filter, microphone_selected;
     unsigned microphone_request, microphone_power_request;

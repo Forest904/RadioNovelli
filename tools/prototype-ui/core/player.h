@@ -2,6 +2,7 @@
 #define RADIO_PLAYER_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "core/resources.h"
 
 typedef enum { RADIO_FM, RADIO_DAB, RADIO_WEB, RADIO_CD, RADIO_SD, RADIO_BROWSER, RADIO_SOURCE_COUNT } radio_source_t;
 typedef enum { PLAYER_STOPPED, PLAYER_STARTING, PLAYER_PLAYING, PLAYER_ERROR, PLAYER_STOPPING, PLAYER_FAULT } player_status_t;
@@ -39,8 +40,13 @@ typedef struct {
     unsigned next_item;
     player_error_t error;
     audio_event_t progress; /* Confirmed Web transport/buffering, not playback intent. */
+    resource_arbiter_t *resources;
+    uint64_t lease_token;
+    bool lease_waiting;
 } player_t;
 void player_init(player_t *player, audio_port_t audio);
+void player_bind_resources(player_t *player,resource_arbiter_t *resources);
+resource_mask_t player_resource_mask(radio_source_t source);
 bool player_request(player_t *player, radio_source_t source, unsigned item, uint32_t now);
 void player_stop(player_t *player, uint32_t now);
 void player_poll(player_t *player, uint32_t now);

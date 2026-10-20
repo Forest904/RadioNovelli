@@ -65,6 +65,11 @@ nel dominio. La golden baseline resta requisito, non materiale da riscrivere.
 
 ### R02 - Proprieta delle risorse e coordinamento dei servizi
 
+**R02 chiusa offline il 20 ottobre 2026:** autorita comune per player,
+scanner, Camera/Microfono, rete e accessi storage applicativi; lease,
+generation, conflitti e rilascio incerto verificati con test host e ARM/QEMU.
+I lock tra processi restano attivi. Nessuna installazione o qualifica live.
+
 Il percorso antenna -> T4B -> MAX98089 -> amplificatore -> speaker e valido;
 cache, scanner e player devono coordinarne l'uso senza confondere RF e lock.
 I fix FM/CD che attendevano diversamente lo scanner mostrano il limite attuale.

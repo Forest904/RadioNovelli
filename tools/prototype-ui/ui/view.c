@@ -40,7 +40,10 @@ static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32
 {
     if(source==RADIO_DAB && v->dab_legacy_unverified) return false;
     if(source==RADIO_WEB && v->cellular && (v->cellular->busy || v->cellular_requested)) return false;
-    if(v->camera_request || camera_client_busy(v->camera) || microphone_view_blocks(v)) return false;
+    if(v->player->resources) {
+        if(resources_active(v->player->resources,SERVICE_CAMERA) ||
+           resources_active(v->player->resources,SERVICE_MICROPHONE)) return false;
+    }
     return player_request(v->player,source,item,now);
 }
 static radio_source_t explored(const radio_view_t *v)
@@ -162,13 +165,15 @@ static void on_action(lv_event_t *event)
             }
         }
     } else if(action == DETAIL_BASE+9) {
-        if(v->camera_request || camera_client_busy(v->camera) || microphone_view_blocks(v)) return;
+        if(v->player->resources &&
+           (resources_active(v->player->resources,SERVICE_CAMERA) ||
+            resources_active(v->player->resources,SERVICE_MICROPHONE))) return;
         player_stop(v->player,lv_tick_get());
         v->page=PAGE_BROWSER;
     } else if(action == DETAIL_BASE+7) {
         v->page=PAGE_MICROPHONE;
     } else if(action == DETAIL_BASE+6) {
-        if(microphone_view_blocks(v)) return;
+        if(v->player->resources && resources_active(v->player->resources,SERVICE_MICROPHONE)) return;
         v->page=PAGE_CAMERA;
     } else if(action >= DETAIL_BASE && action < DETAIL_BASE+6) {
         v->detail = (unsigned)(action-DETAIL_BASE);
@@ -184,7 +189,7 @@ static void on_action(lv_event_t *event)
         radio_source_t source = (radio_source_t)(action-TAB_BASE);
         if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
         else { v->music_tab=source; v->page=PAGE_MUSIC;
-            if(source==RADIO_SD && v->sd_catalog && v->sd_status.state==SD_IDLE) sd_catalog_scan(v->sd_catalog);
+            if(source==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE) v->sd.scan(v->sd.context);
             if(source==RADIO_CD && v->cd.command && v->cd_status.state==CD_IDLE)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
         }
@@ -221,8 +226,8 @@ static void on_action(lv_event_t *event)
             break;
         case BT_REMOVE: v->bluetooth_forget_confirm=true; break;
         case BT_REMOVE_NO: v->bluetooth_forget_confirm=false; break;
-        case SD_SCAN: if(v->sd_catalog) sd_catalog_scan(v->sd_catalog); break;
-        case SD_CANCEL: if(v->sd_catalog) sd_catalog_cancel(v->sd_catalog); break;
+        case SD_SCAN: if(v->sd.scan) v->sd.scan(v->sd.context); break;
+        case SD_CANCEL: if(v->sd.cancel) v->sd.cancel(v->sd.context); break;
         case SD_PAUSE: case SD_RESUME: case SD_PREVIOUS: case SD_NEXT:
         case SD_SEEK_BACK: case SD_SEEK_FORWARD: case SD_REPEAT: case SD_SHUFFLE:
             if(v->sd.command) (void)v->sd.command(v->sd.context,(cd_command_t)(action-SD_PAUSE));
@@ -266,7 +271,7 @@ static void on_action(lv_event_t *event)
             break;
         case GO_RADIO: v->page=PAGE_RADIO; break;
         case GO_MUSIC: v->page=PAGE_MUSIC;
-            if(v->music_tab==RADIO_SD && v->sd_catalog && v->sd_status.state==SD_IDLE) sd_catalog_scan(v->sd_catalog);
+            if(v->music_tab==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE) v->sd.scan(v->sd.context);
             if(v->cd.command && v->cd_status.state==CD_IDLE)
                 (void)v->cd.command(v->cd.context,CD_CMD_REFRESH);
             break;
@@ -1019,7 +1024,7 @@ void radio_view_refresh(radio_view_t *v)
         if(v->controls->power!=CONTROL_AWAKE) browser_view_stop(&v->browser,lv_tick_get());
         if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested)
             browser_view_open(&v->browser,v->screen);
-        bool resources=v->browser_resources_safe && !v->scan_running;
+        bool resources=v->browser_resources_safe;
         if(v->browser_audio_enabled && !v->browser.close_requested) {
             if(!v->browser_audio_requested && resources && v->player->status==PLAYER_STOPPED &&
                !v->player->owned && !v->player->queued) {

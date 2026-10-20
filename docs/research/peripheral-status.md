@@ -11,6 +11,10 @@ procedura di riproduzione della baseline consolidamento9 sono descritti in
 61/61 test host, 12/12 transazioni, tre test ARM/QEMU e doppia build/payload
 superati. I controlli host/ARM non aggiungono risultati live alla matrice.
 
+**R02 chiusa solo offline:** arbitro comune e gate per player/scanner,
+Camera/Microfono, rete, writer p10, Galleria e microSD. Suite host, build ARM,
+ARM/QEMU e transazioni isolate verificate; nessuna nuova qualifica live.
+
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e
 trap transazionali che tentano RO anche dopo sync fallito. TSV DAB persistente

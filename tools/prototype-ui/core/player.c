@@ -2,8 +2,24 @@
 #include <string.h>
 
 static void begin(player_t *p, uint32_t now);
+resource_mask_t player_resource_mask(radio_source_t source)
+{
+    resource_mask_t mask=RESOURCE_AUDIO;
+    if(source==RADIO_FM || source==RADIO_DAB) mask|=RESOURCE_TUNER;
+    if(source==RADIO_SD) mask|=RESOURCE_SD;
+    return mask;
+}
 static void released(player_t *p, uint32_t now)
 {
+    if(p->resources && p->lease_token) {
+        (void)resources_release_request(p->resources,SERVICE_PLAYER,p->lease_token);
+        (void)resources_release_confirm(p->resources,SERVICE_PLAYER,p->lease_token);
+        p->lease_token=0;
+    }
+    if(p->resources && p->lease_waiting) {
+        resources_cancel_pending(p->resources,SERVICE_PLAYER,p->request);
+        p->lease_waiting=false;
+    }
     p->owned=false;
     p->status=p->error==PLAYER_OK?PLAYER_STOPPED:PLAYER_ERROR;
     ++p->revision;
@@ -15,7 +31,21 @@ static void release(player_t *p, uint32_t now)
     if(p->status==PLAYER_STOPPING) return;
     ++p->request;
     p->status=PLAYER_STOPPING; p->since=now; ++p->revision;
+    if(p->resources && p->lease_waiting) {
+        resources_cancel_pending(p->resources,SERVICE_PLAYER,p->request-1);
+        p->lease_waiting=false;
+        released(p,now); return;
+    }
+    if(p->resources && p->lease_token)
+        (void)resources_release_request(p->resources,SERVICE_PLAYER,p->lease_token);
     if(p->audio.stop(p->audio.context,p->request)) released(p,now);
+}
+static void start_audio(player_t *p,uint32_t now)
+{
+    if(!p->audio.start(p->audio.context,p->source,p->item,p->request,now)) {
+        p->error=PLAYER_START_FAILED;
+        release(p,now);
+    }
 }
 static void begin(player_t *p, uint32_t now)
 {
@@ -25,15 +55,24 @@ static void begin(player_t *p, uint32_t now)
     p->status=PLAYER_STARTING; p->since=now;
     p->progress=AUDIO_RELEASED;
     ++p->request; ++p->revision;
-    if(!p->audio.start(p->audio.context,p->source,p->item,p->request,now)) {
-        p->error=PLAYER_START_FAILED;
-        release(p,now);
+    if(p->resources) {
+        resource_mask_t mask=player_resource_mask(p->source);
+        resource_grant_t grant=resources_request(p->resources,SERVICE_PLAYER,p->request,mask,true);
+        if(grant.result!=RESOURCE_GRANTED) {
+            p->lease_waiting=grant.result==RESOURCE_PENDING;
+            if(!p->lease_waiting) { p->error=PLAYER_START_FAILED; released(p,now); }
+            return;
+        }
+        p->lease_token=grant.token;
     }
+    start_audio(p,now);
 }
 void player_init(player_t *p, audio_port_t audio)
 {
     memset(p,0,sizeof(*p)); p->audio=audio; p->status=PLAYER_STOPPED;
 }
+void player_bind_resources(player_t *p,resource_arbiter_t *resources)
+{ p->resources=resources; }
 bool player_request(player_t *p, radio_source_t source, unsigned item, uint32_t now)
 {
     if(source<RADIO_FM || source>=RADIO_SOURCE_COUNT || p->status==PLAYER_FAULT)
@@ -50,11 +89,20 @@ void player_stop(player_t *p, uint32_t now)
 }
 static void fault(player_t *p)
 {
+    if(p->resources && p->lease_token)
+        (void)resources_uncertain(p->resources,SERVICE_PLAYER,p->lease_token);
     p->status=PLAYER_FAULT; p->error=PLAYER_RELEASE_FAILED;
     p->queued=false; ++p->revision;
 }
 void player_poll(player_t *p, uint32_t now)
 {
+    if(p->resources && p->lease_waiting && p->status==PLAYER_STARTING) {
+        resource_grant_t grant=resources_retry(p->resources,SERVICE_PLAYER,p->request);
+        if(grant.result==RESOURCE_GRANTED) {
+            p->lease_waiting=false; p->lease_token=grant.token; p->since=now;
+            start_audio(p,now);
+        }
+    }
     audio_result_t result;
     for(unsigned n=0;n<8 && p->audio.poll(p->audio.context,now,&result);++n) {
         if(result.request!=p->request || !p->owned || p->status==PLAYER_FAULT) continue;

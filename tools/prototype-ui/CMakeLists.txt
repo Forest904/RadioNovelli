@@ -92,7 +92,7 @@ if(NOT RADIO_UI_LINUX)
   target_link_libraries(lvgl PUBLIC SDL2-static)
 endif()
 
-add_library(radio_core core/player.c core/input.c core/controls.c core/form.c core/cellular.c core/wifi.c platform/time_status.c)
+add_library(radio_core core/player.c core/resources.c core/input.c core/controls.c core/form.c core/cellular.c core/wifi.c platform/time_status.c)
 add_library(radio_sd_catalog services/sd_catalog.c)
 target_include_directories(radio_sd_catalog PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(radio_sd_catalog PUBLIC pthread)
@@ -173,7 +173,10 @@ foreach(target radio_core radio_mock radio_view ${RADIO_APP})
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endforeach()
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-add_test(NAME r01-domain-boundaries COMMAND ${Python3_EXECUTABLE}
+  add_executable(resources-test tests/resources_test.c)
+  target_link_libraries(resources-test PRIVATE radio_core)
+  add_test(NAME resources-contract COMMAND resources-test)
+  add_test(NAME r01-domain-boundaries COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/r01/check-boundaries.py)
 add_test(NAME browser-pcm-contract COMMAND web-linux-test unused browser-pcm)
 add_test(NAME browser-audio-ownership COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_audio_adapter.py)
@@ -322,7 +325,7 @@ target_compile_options(dab-catalog-test PRIVATE -Wall -Wextra -Wpedantic -Werror
 add_test(NAME dab-catalog-contract COMMAND dab-catalog-test)
 add_executable(fm-integration-test tests/fm_integration_test.c
   platform/linux_audio.c platform/fm_linux.c platform/fm_scan.c platform/fm_board.c
-  services/fm_sequence.c services/fm_rds.c services/mock_audio.c services/mock_catalog.c core/player.c)
+  services/fm_sequence.c services/fm_rds.c services/mock_audio.c services/mock_catalog.c core/player.c core/resources.c)
 target_include_directories(fm-integration-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(fm-integration-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(fm-integration-test PRIVATE pthread)

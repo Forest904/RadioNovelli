@@ -26,6 +26,7 @@
 #include "platform/preferences_writer.h"
 #include "device_identity.h"
 #include "platform/cellular_linux.h"
+#include "core/resources.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -179,6 +180,184 @@ static cd_snapshot_t cd_view_snapshot(void *context)
 { return cd_audio_snapshot(context); }
 static bool sd_view_command(void *context,cd_command_t command) { return sd_audio_command(context,command); }
 static sd_play_snapshot_t sd_view_snapshot(void *context) { return sd_audio_snapshot(context); }
+typedef struct {
+    resource_arbiter_t *resources;
+    sd_catalog_t *catalog;
+    sd_audio_t *audio;
+    uint64_t token,generation;
+    uint32_t start_revision;
+    bool pending;
+} sd_gate_t;
+static void sd_gate_start(sd_gate_t *gate)
+{
+    resource_grant_t grant=resources_request(gate->resources,SERVICE_SD,
+        gate->generation,RESOURCE_SD,true);
+    if(grant.result!=RESOURCE_GRANTED) return;
+    gate->token=grant.token; gate->pending=false;
+    gate->start_revision=sd_catalog_snapshot(gate->catalog).revision;
+    sd_catalog_scan(gate->catalog);
+}
+static void sd_gate_scan(void *context)
+{
+    sd_gate_t *gate=context;
+    if(gate->token || gate->pending) return;
+    ++gate->generation;
+    if(!gate->generation) ++gate->generation;
+    gate->pending=true;
+    sd_gate_start(gate);
+}
+static void sd_gate_cancel(void *context)
+{
+    sd_gate_t *gate=context;
+    if(gate->pending) {
+        resources_cancel_pending(gate->resources,SERVICE_SD,gate->generation);
+        gate->pending=false;
+    }
+    if(gate->token) sd_catalog_cancel(gate->catalog);
+}
+static bool sd_gate_command(void *context,cd_command_t command)
+{ return sd_view_command(((sd_gate_t *)context)->audio,command); }
+static sd_play_snapshot_t sd_gate_snapshot(void *context)
+{ return sd_view_snapshot(((sd_gate_t *)context)->audio); }
+static void sd_gate_poll(sd_gate_t *gate)
+{
+    if(gate->pending) sd_gate_start(gate);
+    if(!gate->token) return;
+    sd_snapshot_t state=sd_catalog_snapshot(gate->catalog);
+    if(state.revision==gate->start_revision || state.state==SD_SCANNING ||
+       atomic_load(&gate->catalog->refresh)) return;
+    (void)resources_release_request(gate->resources,SERVICE_SD,gate->token);
+    (void)resources_release_confirm(gate->resources,SERVICE_SD,gate->token);
+    gate->token=0;
+}
+typedef struct {
+    resource_arbiter_t *resources;
+    cellular_linux_t *cellular;
+    wifi_port_t wifi;
+    cellular_port_t cell;
+    uint64_t token,generation;
+} network_gate_t;
+static bool network_gate_begin(network_gate_t *gate)
+{
+    if(gate->token) return true;
+    resource_grant_t grant=resources_request(gate->resources,SERVICE_NETWORK,
+        ++gate->generation,RESOURCE_NETWORK_CONTROL,true);
+    if(grant.result!=RESOURCE_GRANTED) {
+        resources_cancel_pending(gate->resources,SERVICE_NETWORK,gate->generation);
+        return false;
+    }
+    gate->token=grant.token; return true;
+}
+static void network_gate_poll(network_gate_t *gate)
+{
+    if(!gate->token && (gate->cellular->running || gate->cellular->wifi->running))
+        (void)network_gate_begin(gate);
+    if(!gate->token || gate->cellular->running || gate->cellular->state.busy ||
+       gate->cellular->wifi->running || gate->cellular->wifi->state.busy) return;
+    (void)resources_release_request(gate->resources,SERVICE_NETWORK,gate->token);
+    if(gate->cellular->fault || gate->cellular->wifi->state.fault)
+        (void)resources_uncertain(gate->resources,SERVICE_NETWORK,gate->token);
+    else (void)resources_release_confirm(gate->resources,SERVICE_NETWORK,gate->token);
+    gate->token=0;
+}
+static bool network_gate_wifi(void *context,wifi_action_t action,const wifi_network_t *network,const char *secret)
+{
+    network_gate_t *gate=context;
+    if(!network_gate_begin(gate)) return false;
+    bool accepted=gate->wifi.request(gate->wifi.context,action,network,secret);
+    if(!accepted) network_gate_poll(gate);
+    return accepted;
+}
+static bool network_gate_cell(void *context,cellular_action_t action,const char *value)
+{
+    network_gate_t *gate=context;
+    if(!network_gate_begin(gate)) return false;
+    bool accepted=gate->cell.request(gate->cell.context,action,value);
+    if(!accepted) network_gate_poll(gate);
+    return accepted;
+}
+static void confirmed_release(resource_arbiter_t *resources,resource_service_t service,uint64_t *token)
+{
+    if(!*token) return;
+    (void)resources_release_request(resources,service,*token);
+    (void)resources_release_confirm(resources,service,*token);
+    *token=0;
+}
+typedef struct {
+    resource_arbiter_t *resources;
+    camera_client_t *camera;
+    uint64_t token,generation;
+    uint32_t serial;
+    unsigned operation,id;
+    bool pending;
+} archive_gate_t;
+static bool archive_gate_command(void *context,unsigned operation,unsigned id)
+{
+    archive_gate_t *gate=context;
+    if(!gate->camera || (operation!=CAM_LOAD && operation!=CAM_DELETE)) return false;
+    gate->operation=operation; gate->id=id; gate->pending=true;
+    ++gate->generation; if(!gate->generation) ++gate->generation;
+    return true;
+}
+static void archive_gate_poll(archive_gate_t *gate)
+{
+    if(gate->token) {
+        pthread_mutex_lock(&gate->camera->mutex);
+        bool finished=!gate->camera->queued && gate->camera->acknowledged>=gate->serial;
+        pthread_mutex_unlock(&gate->camera->mutex);
+        if(!finished) return;
+        (void)resources_release_request(gate->resources,SERVICE_GALLERY,gate->token);
+        (void)resources_release_confirm(gate->resources,SERVICE_GALLERY,gate->token);
+        gate->token=0;
+    }
+    if(!gate->pending) return;
+    resource_grant_t grant=resources_request(gate->resources,SERVICE_GALLERY,
+        gate->generation,gate->operation==CAM_LOAD?RESOURCE_P4_READ:RESOURCE_P4,true);
+    if(grant.result!=RESOURCE_GRANTED) return;
+    gate->token=grant.token;
+    if(camera_client_command(gate->camera,gate->operation,gate->id)) {
+        pthread_mutex_lock(&gate->camera->mutex);
+        gate->serial=gate->camera->serial;
+        pthread_mutex_unlock(&gate->camera->mutex);
+        gate->pending=false;
+    } else {
+        confirmed_release(gate->resources,SERVICE_GALLERY,&gate->token);
+    }
+}
+typedef struct {
+    resource_arbiter_t *resources;
+    mic_service_t *microphone;
+    uint64_t token,generation;
+    unsigned revision;
+    bool pending;
+} microphone_archive_gate_t;
+static bool microphone_archive_refresh(void *context)
+{
+    microphone_archive_gate_t *gate=context;
+    if(!gate->microphone) return false;
+    gate->pending=true;
+    ++gate->generation; if(!gate->generation) ++gate->generation;
+    return true;
+}
+static void microphone_archive_poll(microphone_archive_gate_t *gate)
+{
+    if(gate->token) {
+        mic_snapshot_t snapshot=mic_snapshot(gate->microphone);
+        if(snapshot.busy || snapshot.revision==gate->revision) return;
+        (void)resources_release_request(gate->resources,SERVICE_MIC_ARCHIVE,gate->token);
+        if(snapshot.safe) (void)resources_release_confirm(gate->resources,SERVICE_MIC_ARCHIVE,gate->token);
+        else (void)resources_uncertain(gate->resources,SERVICE_MIC_ARCHIVE,gate->token);
+        gate->token=0;
+    }
+    if(!gate->pending) return;
+    resource_grant_t grant=resources_request(gate->resources,SERVICE_MIC_ARCHIVE,
+        gate->generation,RESOURCE_P4_READ,true);
+    if(grant.result!=RESOURCE_GRANTED) return;
+    gate->token=grant.token;
+    gate->revision=mic_snapshot(gate->microphone).revision;
+    if(mic_command(gate->microphone,MIC_REFRESH,0,0,0,0)) gate->pending=false;
+    else confirmed_release(gate->resources,SERVICE_MIC_ARCHIVE,&gate->token);
+}
 static time_status_t ui_time_read(void *context)
 { (void)context; time_status_t status; time_status_read(&status); return status; }
 static bool ui_time_set(void *context,const char *value,time_status_t *status)
@@ -385,20 +564,31 @@ int main(int argc, char **argv)
      * catalogs are produced by the explicit same-session diagnostic workflow. */
     if(fm_real) linux_audio_set_dab_count(&real_audio,dab_loaded && !persistent?dab_catalog.count:0);
     if(persistent && dab_loaded) fprintf(stderr,"DAB_CATALOG_PLAY_BLOCKED reason=legacy_unverified\n");
-    if(fm_real) port=web_audio_port(&web_audio,port,&web,scanning?&scan:NULL);
-    if(fm_real) port=cd_audio_port(&cd_audio,port,scanning?&scan:NULL);
+    if(fm_real) port=web_audio_port(&web_audio,port,&web,NULL);
+    if(fm_real) port=cd_audio_port(&cd_audio,port,NULL);
     if(fm_real) {
         if(!sd_catalog_init(&sd_catalog)) {
             fprintf(stderr,"SD_INIT_FAILED\n");
             if(bluetooth_started) bluetooth_close(&bluetooth);
             return 1;
         }
-        port=sd_audio_port(&sd_audio,port,&sd_catalog,scanning?&scan:NULL);
+        port=sd_audio_port(&sd_audio,port,&sd_catalog,NULL);
     }
     browser_audio_t browser_audio;
     if(fm_real) port=browser_audio_port(&browser_audio,port);
+    resource_arbiter_t resources;
+    resources_init(&resources);
     player_init(&player,port);
-    if(scanning) linux_audio_set_scan(&real_audio,&scan);
+    player_bind_resources(&player,&resources);
+    uint64_t scan_token=0,scan_generation=0;
+    uint64_t camera_token=0,microphone_token=0;
+    uint64_t cache_token=0,cache_request_id=0,preferences_token=0;
+    bool cache_pending=false;
+    network_gate_t network_gate={.resources=&resources,.cellular=&cellular,
+        .wifi=cellular_wifi_port(&cellular),.cell=cellular_linux_port(&cellular)};
+    sd_gate_t sd_gate={.resources=&resources,.catalog=&sd_catalog,.audio=&sd_audio};
+    archive_gate_t archive_gate={.resources=&resources};
+    microphone_archive_gate_t microphone_archive={.resources=&resources};
     controls_init(&controls);
     if(fm_real) { controls.volume=preferences.volume; linux_audio_controls(&real_audio,controls.volume,false); }
     if(probing) touch_probe_init(&probe,probe_report);
@@ -407,7 +597,12 @@ int main(int argc, char **argv)
         view.fm_cache_loaded=have_cache; view.fm_cache_error=cache_blocked;
         view.dab_legacy_unverified=persistent && dab_loaded;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) view.camera=camera_client_start();
+        archive_gate.camera=view.camera;
+        view.archive_command=archive_gate_command; view.archive_context=&archive_gate;
         if(fm_real) view.microphone=mic_start(persistent);
+        microphone_archive.microphone=view.microphone;
+        view.microphone_refresh=microphone_archive_refresh;
+        view.microphone_refresh_context=&microphone_archive;
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
@@ -419,17 +614,21 @@ int main(int argc, char **argv)
             view.page=PAGE_HOME; /* Restored focus never starts playback. */
             view.resume_page=(ui_page_t)preferences.page;
             view.resume_available=preferences_loaded && preferences.page>PAGE_HOME && preferences.page<=PAGE_DETAIL;
-            (void)linux_wifi_autoconnect(&wifi);
+            if(network_gate_begin(&network_gate)) {
+                (void)linux_wifi_autoconnect(&wifi);
+                network_gate_poll(&network_gate);
+            }
         }
-        view.wifi=&wifi.state; view.wifi_port=cellular_wifi_port(&cellular);
-        view.cellular=&cellular.state; view.cellular_port=cellular_linux_port(&cellular);
+        view.wifi=&wifi.state; view.wifi_port=(wifi_port_t){&network_gate,network_gate_wifi};
+        view.cellular=&cellular.state; view.cellular_port=(cellular_port_t){&network_gate,network_gate_cell};
         view.bluetooth=&bluetooth.state; view.bluetooth_port=bluetooth_port(&bluetooth);
         view.time_read=ui_time_read; view.time_set=ui_time_set; view.time_attest=ui_time_attest;
         view.time_network=ui_time_network;
         view.time_status=ui_time_read(NULL);
         view.web=&web; view.web_real=fm_real;
         if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot};
-        if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_audio,sd_view_command,sd_view_snapshot}; }
+        if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_gate,
+            sd_gate_command,sd_gate_snapshot,sd_gate_scan,sd_gate_cancel}; }
         /* Volatile bench shortcut: navigation/selection only, never autoplay. */
         const char *focus_id=getenv("RADIO_WEB_FOCUS_ID");
         for(unsigned i=0;focus_id && i<web.count;++i) if(!strcmp(focus_id,web.stations[i].id)) {
@@ -451,7 +650,18 @@ int main(int argc, char **argv)
     printf("UI_READY U25 shutdown=ordered time_source=%s time_validity=%s sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",probing?"probe":view.time_status.source,probing?"probe":view.time_status.validity,seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
         (void)backlight_set(&display_policy,view.brightness); }
-    if(scanning && scan_enabled && !fm_scan_start(&scan)) fprintf(stderr,"FM_SCAN_START_FAILED\n");
+    if(scanning && scan_enabled) {
+        resource_grant_t grant=resources_request(&resources,SERVICE_SCAN,++scan_generation,RESOURCE_TUNER,false);
+        if(grant.result==RESOURCE_GRANTED) {
+            scan_token=grant.token;
+            if(!fm_scan_start(&scan)) {
+                (void)resources_release_request(&resources,SERVICE_SCAN,scan_token);
+                (void)resources_release_confirm(&resources,SERVICE_SCAN,scan_token);
+                scan_token=0;
+                fprintf(stderr,"FM_SCAN_START_FAILED\n");
+            }
+        }
+    }
     uint32_t start=tick(),metrics_at=start,loop_max=0;
     uint32_t cd_refresh_at=0;
     uint32_t time_refresh_at=0;
@@ -489,7 +699,13 @@ int main(int argc, char **argv)
         }
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
+        if(controls.power==CONTROL_AWAKE) resources_resume(&resources);
+        else if(!resources.suspended) resources_suspend(&resources);
         player_poll(&player,tick());
+        if(fm_real) {
+            if(player.lease_waiting && player.source==RADIO_SD) sd_gate_cancel(&sd_gate);
+            sd_gate_poll(&sd_gate);
+        }
         if(!probing && controls.power==CONTROL_STANDBY && display_policy.wake_pending &&
            !player.owned && (!scanning || !scan.running) &&
            player.status!=PLAYER_STOPPING && player.status!=PLAYER_FAULT) {
@@ -512,7 +728,7 @@ int main(int argc, char **argv)
         if(!probing && view.cellular_requested) {
             if(controls.power!=CONTROL_AWAKE) view.cellular_requested=false;
             else if(!player.owned && player.status!=PLAYER_STARTING && player.status!=PLAYER_STOPPING && player.status!=PLAYER_FAULT) {
-                cellular_port_t cp=cellular_linux_port(&cellular);
+                cellular_port_t cp=(cellular_port_t){&network_gate,network_gate_cell};
                 if(!cp.request(cp.context,view.cellular_action,NULL)) {
                     snprintf(view.cellular_notice,sizeof(view.cellular_notice),"%s",cellular.state.message);
                     fprintf(stderr,"UI_CELLULAR_REJECT action=%u reason=backend\n",(unsigned)view.cellular_action);
@@ -521,9 +737,10 @@ int main(int argc, char **argv)
             }
         }
         if(!probing && cellular_linux_poll(&cellular)) view.dirty=true;
+        network_gate_poll(&network_gate);
         if(!probing && controls.power!=CONTROL_AWAKE && !player.owned &&
            (cellular.running || cellular.owned) && cellular.state.phase!=CELL_FAULT) {
-            cellular_port_t cp=cellular_linux_port(&cellular);
+            cellular_port_t cp=(cellular_port_t){&network_gate,network_gate_cell};
             (void)cp.request(cp.context,cellular.running?CELL_CANCEL:CELL_DISABLE,NULL);
         }
         if(bluetooth_started && bluetooth_poll(&bluetooth) && !probing &&
@@ -542,7 +759,22 @@ int main(int argc, char **argv)
         unsigned output_state=(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(!probing && view.microphone) {
+            microphone_archive_poll(&microphone_archive);
             mic_snapshot_t next=mic_snapshot(view.microphone);
+            if(!view.microphone_request && !microphone_token)
+                resources_cancel_pending(&resources,SERVICE_MICROPHONE,
+                    resources.slots[SERVICE_MICROPHONE].generation);
+            if(view.microphone_request && !microphone_token) {
+                resource_grant_t intent=resources_request(&resources,SERVICE_MICROPHONE,
+                    view.microphone_wait_at?view.microphone_wait_at:1,
+                    RESOURCE_MICROPHONE|RESOURCE_AUDIO|RESOURCE_P4,true);
+                if(intent.result==RESOURCE_GRANTED) microphone_token=intent.token;
+            }
+            if(microphone_token && !next.busy && next.safe && !view.microphone_request) {
+                (void)resources_release_request(&resources,SERVICE_MICROPHONE,microphone_token);
+                (void)resources_release_confirm(&resources,SERVICE_MICROPHONE,microphone_token);
+                microphone_token=0;
+            }
             if(next.revision!=view.microphone_status.revision) {
                 if(next.count>view.microphone_status.count) view.microphone_selected=next.count-1;
                 view.microphone_status=next; view.dirty=true;
@@ -557,11 +789,26 @@ int main(int argc, char **argv)
                 } else if(!player.owned && !player.queued && player.status!=PLAYER_STOPPING &&
                           (!scanning || !scan.running) && !camera_client_busy(view.camera) &&
                           (!view.camera || view.camera->status.safe)) {
-                    unsigned id=view.microphone_selected<next.count?next.records[view.microphone_selected].id:0;
-                    bool started=mic_command(view.microphone,view.microphone_request==1?MIC_RECORD:MIC_PLAY,
-                        view.microphone_source,view.microphone_boost,view.microphone_filter,id);
-                    view.microphone_request=0; view.microphone_status=mic_snapshot(view.microphone); view.dirty=true;
-                    if(!started) snprintf(view.microphone_status.message,sizeof(view.microphone_status.message),"Microfono occupato o non disponibile");
+                    resource_grant_t grant=microphone_token?
+                        (resource_grant_t){.result=RESOURCE_GRANTED,.token=microphone_token}:
+                        resources_retry(&resources,SERVICE_MICROPHONE,
+                            view.microphone_wait_at?view.microphone_wait_at:1);
+                    if(grant.result==RESOURCE_GRANTED) {
+                        bool new_lease=!microphone_token;
+                        microphone_token=grant.token;
+                        unsigned id=view.microphone_selected<next.count?next.records[view.microphone_selected].id:0;
+                        bool started=mic_command(view.microphone,view.microphone_request==1?MIC_RECORD:MIC_PLAY,
+                            view.microphone_source,view.microphone_boost,view.microphone_filter,id);
+                        view.microphone_request=0; view.microphone_status=mic_snapshot(view.microphone); view.dirty=true;
+                        if(!started && new_lease) {
+                            (void)resources_release_request(&resources,SERVICE_MICROPHONE,microphone_token);
+                            (void)resources_release_confirm(&resources,SERVICE_MICROPHONE,microphone_token);
+                            microphone_token=0;
+                        }
+                        if(!started) {
+                            snprintf(view.microphone_status.message,sizeof(view.microphone_status.message),"Microfono occupato o non disponibile");
+                        }
+                    }
                 }
             }
             if(view.microphone_power_request && !view.microphone_status.busy && view.microphone_status.safe) {
@@ -571,17 +818,26 @@ int main(int argc, char **argv)
         }
         if(scanning) {
             if(station_cache_writer_poll(&cache_writer)) {
+                confirmed_release(&resources,SERVICE_CACHE,&cache_token);
                 view.fm_cache_error=!cache_writer.success;
                 if(cache_writer.success) cache_generation=cache_writer.snapshot.generation;
                 else cache_blocked=true; /* No repeated remounts after failure. */
                 view.dirty=true;
             }
             bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.client.active;
-            if(controls.power!=CONTROL_AWAKE || browser_open || view.camera_request || camera_client_busy(view.camera) || microphone_view_blocks(&view)) fm_scan_cancel(&scan);
+            if(controls.power!=CONTROL_AWAKE || browser_open || view.camera_request || camera_client_busy(view.camera) ||
+               microphone_view_blocks(&view) || player.lease_waiting) fm_scan_cancel(&scan);
             fm_scan_poll(&scan);
+            if(scan_token && !scan.running) {
+                (void)resources_release_request(&resources,SERVICE_SCAN,scan_token);
+                if(atomic_load(&scan.released) && !scan.failed)
+                    (void)resources_release_confirm(&resources,SERVICE_SCAN,scan_token);
+                else (void)resources_uncertain(&resources,SERVICE_SCAN,scan_token);
+                scan_token=0;
+            }
             if(view.scan_requested) {
                 fm_scan_cancel(&scan);
-                if(!scan.running && !player.owned && !cache_writer.running) {
+                if(!scan.running && !player.owned && !cache_writer.running && !cache_pending) {
                     fm_scan_reset(&scan);
                     scan_enabled=true; scan_recorded=false;
                     if(!have_cache) { displayed=0; catalog.sources[RADIO_FM].count=0; }
@@ -592,7 +848,18 @@ int main(int argc, char **argv)
                !browser_open && !view.camera_request && !camera_client_busy(view.camera) && !microphone_view_blocks(&view) &&
                !player.owned &&
                player.status!=PLAYER_STOPPING && player.status!=PLAYER_STARTING)
-                if(fm_scan_start(&scan)) scan_recorded=false;
+                {
+                    resource_grant_t grant=resources_request(&resources,SERVICE_SCAN,++scan_generation,RESOURCE_TUNER,false);
+                    if(grant.result==RESOURCE_GRANTED) {
+                        scan_token=grant.token;
+                        if(fm_scan_start(&scan)) scan_recorded=false;
+                        else {
+                            (void)resources_release_request(&resources,SERVICE_SCAN,scan_token);
+                            (void)resources_release_confirm(&resources,SERVICE_SCAN,scan_token);
+                            scan_token=0;
+                        }
+                    } else resources_cancel_pending(&resources,SERVICE_SCAN,scan_generation);
+                }
             unsigned available=atomic_load(&scan.count);
             bool finished=!scan.running && atomic_load(&scan.done) && !scan_recorded;
             bool complete=finished && scan.complete && !scan.failed && atomic_load(&scan.released);
@@ -625,7 +892,18 @@ int main(int argc, char **argv)
                         fclose(boot);
                     }
                     for(unsigned i=0;i<available;i++) fm_cache.entries[i].key=scan.frequencies[i];
+                    cache_pending=true;
+                    ++cache_request_id;
+                }
+            }
+            if(cache_pending && !cache_writer.running) {
+                resource_grant_t grant=resources_request(&resources,SERVICE_CACHE,
+                    cache_request_id,RESOURCE_P10,false);
+                if(grant.result==RESOURCE_GRANTED) {
+                    cache_token=grant.token;
+                    cache_pending=false;
                     if(!station_cache_writer_start(&cache_writer,&fm_cache)) {
+                        confirmed_release(&resources,SERVICE_CACHE,&cache_token);
                         cache_blocked=view.fm_cache_error=true; view.dirty=true;
                     }
                 }
@@ -638,6 +916,21 @@ int main(int argc, char **argv)
         }
         if(!probing && view.camera) {
             if(camera_client_poll(view.camera)) view.dirty=true;
+            archive_gate_poll(&archive_gate);
+            if(!view.camera_request && !camera_token)
+                resources_cancel_pending(&resources,SERVICE_CAMERA,
+                    resources.slots[SERVICE_CAMERA].generation);
+            if(view.camera_request && !camera_token) {
+                resource_grant_t intent=resources_request(&resources,SERVICE_CAMERA,
+                    view.camera_wait_at?view.camera_wait_at:1,RESOURCE_CAMERA|RESOURCE_P4,true);
+                if(intent.result==RESOURCE_GRANTED) camera_token=intent.token;
+            }
+            if(camera_token && !view.camera_request && view.camera->status.safe &&
+               view.camera->status.state!=CAM_PREVIEW && !camera_client_busy(view.camera)) {
+                (void)resources_release_request(&resources,SERVICE_CAMERA,camera_token);
+                (void)resources_release_confirm(&resources,SERVICE_CAMERA,camera_token);
+                camera_token=0;
+            }
             if(view.camera->status.completed>view.camera_last_completed) {
                 view.camera_last_completed=view.camera->status.completed;
                 view.camera_flash_until=tick()+130;
@@ -665,9 +958,17 @@ int main(int argc, char **argv)
                     snprintf(view.camera->status.message,sizeof(view.camera->status.message),"Audio non rilasciato: camera non avviata");
                 } else if(!player.owned && !player.queued && player.status!=PLAYER_STOPPING &&
                           (!scanning || !scan.running)) {
-                    if(camera_client_command(view.camera,view.camera_request,0)) {
+                    resource_grant_t grant=camera_token?
+                        (resource_grant_t){.result=RESOURCE_GRANTED,.token=camera_token}:
+                        resources_retry(&resources,SERVICE_CAMERA,
+                            view.camera_wait_at?view.camera_wait_at:1);
+                    if(grant.result==RESOURCE_GRANTED && camera_client_command(view.camera,view.camera_request,0)) {
+                        camera_token=grant.token;
                         view.camera->status.state=view.camera_request==CAM_PREVIEW_START?CAM_PREVIEW:CAM_CAPTURE;
                         view.camera_request=0; view.dirty=true;
+                    } else if(grant.result==RESOURCE_GRANTED && !camera_token) {
+                        (void)resources_release_request(&resources,SERVICE_CAMERA,grant.token);
+                        (void)resources_release_confirm(&resources,SERVICE_CAMERA,grant.token);
                     }
                 }
             }
@@ -685,8 +986,10 @@ int main(int argc, char **argv)
         if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
         if(persistent && !probing) {
-            if(preferences_writer_poll(&preferences_writer) && preferences_writer.success)
-                committed_preferences=preferences_writer.snapshot;
+            if(preferences_writer_poll(&preferences_writer)) {
+                confirmed_release(&resources,SERVICE_PREFERENCES,&preferences_token);
+                if(preferences_writer.success) committed_preferences=preferences_writer.snapshot;
+            }
             radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
                 .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
                 .last_fm_khz=view.fm_draft,
@@ -697,10 +1000,16 @@ int main(int argc, char **argv)
                 if(memcmp(&current,&pending_preferences,sizeof(current))) {
                     pending_preferences=current; preferences_changed_at=tick();
                 }
-                if(tick()-preferences_changed_at>=2000 && !cache_writer.running &&
-                   !preferences_writer.running && !preferences_writer.blocked) {
-                    (void)preferences_writer_start(&preferences_writer,&current);
-                    preferences_changed_at=tick();
+                if(tick()-preferences_changed_at>=2000 && !preferences_writer.running &&
+                   !preferences_writer.blocked && !cache_pending) {
+                    resource_grant_t grant=resources_request(&resources,SERVICE_PREFERENCES,
+                        preferences_changed_at?preferences_changed_at:1,RESOURCE_P10,true);
+                    if(grant.result==RESOURCE_GRANTED) {
+                        preferences_token=grant.token;
+                        if(!preferences_writer_start(&preferences_writer,&current))
+                            confirmed_release(&resources,SERVICE_PREFERENCES,&preferences_token);
+                        preferences_changed_at=tick();
+                    }
                 }
             } else preferences_changed_at=0;
         }
@@ -714,9 +1023,11 @@ int main(int argc, char **argv)
             }
         }
         if(!probing) {
-            view.browser_resources_safe=(!scanning || (!scan.running && atomic_load(&scan.released))) &&
-                !camera_client_busy(view.camera) && (!view.camera || view.camera->status.safe) &&
-                !microphone_view_blocks(&view);
+            view.browser_resources_safe=!resources_active(&resources,SERVICE_SCAN) &&
+                !resources_active(&resources,SERVICE_CAMERA) &&
+                !resources_active(&resources,SERVICE_MICROPHONE) &&
+                (!view.camera || view.camera->status.safe) &&
+                (!view.microphone || view.microphone_status.safe);
             radio_view_refresh(&view);
         }
         if(!probing && controls.power==CONTROL_SHUTDOWN_PREVIEW &&
@@ -775,26 +1086,76 @@ int main(int argc, char **argv)
             fm_scan_poll(&scan);
             const struct timespec pause={0,10000000}; nanosleep(&pause,NULL);
         }
+        if(scan_token) {
+            (void)resources_release_request(&resources,SERVICE_SCAN,scan_token);
+            if(!scan.running && atomic_load(&scan.released) && !scan.failed)
+                (void)resources_release_confirm(&resources,SERVICE_SCAN,scan_token);
+            else (void)resources_uncertain(&resources,SERVICE_SCAN,scan_token);
+            scan_token=0;
+        }
     }
     bool microphone_safe=mic_close(view.microphone); view.microphone=NULL;
+    if(microphone_archive.pending)
+        resources_cancel_pending(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.generation);
+    if(microphone_archive.token) {
+        (void)resources_release_request(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.token);
+        if(microphone_safe) (void)resources_release_confirm(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.token);
+        else (void)resources_uncertain(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.token);
+    }
+    if(microphone_token) {
+        (void)resources_release_request(&resources,SERVICE_MICROPHONE,microphone_token);
+        if(microphone_safe) (void)resources_release_confirm(&resources,SERVICE_MICROPHONE,microphone_token);
+        else (void)resources_uncertain(&resources,SERVICE_MICROPHONE,microphone_token);
+        microphone_token=0;
+    }
     printf("UI_MICROPHONE_CLEANUP confirmed=%u\n",microphone_safe);
     bool audio_failed=browser_failed || !microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
                       player.status==PLAYER_FAULT ||
                       (scanning && (scan.running || !atomic_load(&scan.released)));
     if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
-    if(fm_real && !sd_catalog_close(&sd_catalog)) audio_failed=true;
+    if(fm_real) {
+        sd_gate_cancel(&sd_gate);
+        if(!sd_catalog_close(&sd_catalog)) audio_failed=true;
+        if(sd_gate.token) {
+            (void)resources_release_request(&resources,SERVICE_SD,sd_gate.token);
+            if(sd_catalog.safe) (void)resources_release_confirm(&resources,SERVICE_SD,sd_gate.token);
+            else (void)resources_uncertain(&resources,SERVICE_SD,sd_gate.token);
+        }
+    }
     if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
     /* Stop and reap Web/SD/CD before dismantling their network dependency. */
     bool wifi_failed=!cellular_linux_close(&cellular);
+    if(network_gate.token) {
+        (void)resources_release_request(&resources,SERVICE_NETWORK,network_gate.token);
+        if(!wifi_failed) (void)resources_release_confirm(&resources,SERVICE_NETWORK,network_gate.token);
+        else (void)resources_uncertain(&resources,SERVICE_NETWORK,network_gate.token);
+    }
     if(audio_failed && fm_real) (void)emergency_audio_safe();
     /* Keep polling audio deadlines before waiting for the independent camera. */
     if(!probing && view.camera) {
         camera_failed=!camera_client_quiesce(view.camera,camera_final);
+        if(archive_gate.pending)
+            resources_cancel_pending(&resources,SERVICE_GALLERY,archive_gate.generation);
+        if(archive_gate.token) {
+            (void)resources_release_request(&resources,SERVICE_GALLERY,archive_gate.token);
+            if(!camera_failed) (void)resources_release_confirm(&resources,SERVICE_GALLERY,archive_gate.token);
+            else (void)resources_uncertain(&resources,SERVICE_GALLERY,archive_gate.token);
+        }
+        if(camera_token) {
+            (void)resources_release_request(&resources,SERVICE_CAMERA,camera_token);
+            if(!camera_failed) (void)resources_release_confirm(&resources,SERVICE_CAMERA,camera_token);
+            else (void)resources_uncertain(&resources,SERVICE_CAMERA,camera_token);
+            camera_token=0;
+        }
         printf("UI_CAMERA_CLEANUP confirmed=%u final=%u\n",!camera_failed,camera_final);
     }
     station_cache_writer_close(&cache_writer);
+    confirmed_release(&resources,SERVICE_CACHE,&cache_token);
+    if(cache_pending) resources_cancel_pending(&resources,SERVICE_CACHE,cache_request_id);
     preferences_writer_close(&preferences_writer);
+    confirmed_release(&resources,SERVICE_PREFERENCES,&preferences_token);
     if(preferences_writer.success) committed_preferences=preferences_writer.snapshot;
+    resources_resume(&resources); /* Final storage commit after service quiescence. */
     if(persistent && !probing) {
         radio_preferences_t current={.volume=controls.volume,.brightness=view.brightness,
             .timeout_seconds=view.timeout_seconds,.timezone=view.timezone,
@@ -802,10 +1163,17 @@ int main(int argc, char **argv)
             .page=view.page>=PAGE_CAMERA?PAGE_SETTINGS:view.page==PAGE_HOME && view.resume_available?view.resume_page:view.page,
             .radio_tab=view.radio_tab,
             .music_tab=view.music_tab,.focus_fm=view.focus[RADIO_FM]};
-        if(memcmp(&current,&committed_preferences,sizeof(current)) &&
-           preferences_writer_start(&preferences_writer,&current)) {
-            preferences_writer_close(&preferences_writer);
-            printf("U27_PREFERENCES_FINAL committed=%u\n",preferences_writer.success);
+        if(memcmp(&current,&committed_preferences,sizeof(current))) {
+            resource_grant_t grant=resources_request(&resources,SERVICE_PREFERENCES,
+                tick()?tick():1,RESOURCE_P10,true);
+            if(grant.result==RESOURCE_GRANTED) {
+                preferences_token=grant.token;
+                if(preferences_writer_start(&preferences_writer,&current)) {
+                    preferences_writer_close(&preferences_writer);
+                    printf("U27_PREFERENCES_FINAL committed=%u\n",preferences_writer.success);
+                }
+                confirmed_release(&resources,SERVICE_PREFERENCES,&preferences_token);
+            }
         }
     }
     if(probing) touch_probe_destroy(&probe);

@@ -20,10 +20,13 @@ static void action(lv_event_t *e)
     case FILTER: v->microphone_filter=!v->microphone_filter; break;
     case PREV: if(v->microphone_selected) --v->microphone_selected; break;
     case NEXT: if(v->microphone_selected+1<v->microphone_status.count) ++v->microphone_selected; break;
-    case REFRESH: mic_command(v->microphone,MIC_REFRESH,0,0,0,0); break;
+    case REFRESH:
+        if(v->microphone_refresh) (void)v->microphone_refresh(v->microphone_refresh_context);
+        else (void)mic_command(v->microphone,MIC_REFRESH,0,0,0,0);
+        break;
     case RECORD: case PLAY:
-        if(!v->microphone || v->camera_request || camera_client_busy(v->camera) ||
-           (v->camera && !v->camera->status.safe)) break;
+        if(!v->microphone || (v->player->resources &&
+           resources_active(v->player->resources,SERVICE_CAMERA))) break;
         if(a==PLAY && !v->microphone_status.count) break;
         v->microphone_request=a==RECORD?1:2; v->microphone_wait_at=lv_tick_get();
         player_stop(v->player,lv_tick_get()); break;

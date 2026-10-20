@@ -20,6 +20,7 @@ typedef struct {
     uint32_t window_id;
     mock_audio_t mock;
     player_t player;
+    resource_arbiter_t resources;
     controls_t controls;
     input_t input;
     sdl_controls_t keys;
@@ -47,6 +48,8 @@ static void step(simulator_t *sim)
     lv_timer_handler();
     sdl_controls_poll(&sim->keys);
     input_tick(&sim->input,lv_tick_get());
+    if(sim->controls.power==CONTROL_AWAKE) resources_resume(&sim->resources);
+    else if(!sim->resources.suspended) resources_suspend(&sim->resources);
     player_poll(&sim->player, lv_tick_get());
     controls_tick(&sim->controls,lv_tick_get());
     if(sim->bluetooth_started && bluetooth_poll(&sim->bluetooth) &&
@@ -659,6 +662,8 @@ static bool sd_fixture_command(void *context,cd_command_t command)
     ++s->snapshot.revision; return true;
 }
 static sd_play_snapshot_t sd_fixture_snapshot(void *context) { return ((sd_fixture_t *)context)->snapshot; }
+static void sd_fixture_scan(void *context) { (void)context; }
+static void sd_fixture_cancel(void *context) { (void)context; }
 static int sd_test(simulator_t *s,const char *directory)
 {
     static sd_catalog_t catalog; static sd_fixture_t fixture; static cd_fixture_t cd;
@@ -666,7 +671,8 @@ static int sd_test(simulator_t *s,const char *directory)
     catalog.snapshot=(sd_snapshot_t){.state=SD_READY,.count=SD_MAX_FILES,.revision=1};
     for(unsigned i=0;i<SD_MAX_FILES;++i) snprintf(catalog.items[i].path,SD_PATH_SIZE,"Cartella %04u/uguale.wav",i);
     fixture.snapshot=(sd_play_snapshot_t){.safe=true,.revision=1,.duration=30};
-    s->view.sd_catalog=&catalog; s->view.sd=(sd_view_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot};
+    s->view.sd_catalog=&catalog; s->view.sd=(sd_view_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot,
+        sd_fixture_scan,sd_fixture_cancel};
     cd.snapshot=(cd_snapshot_t){.state=CD_READY,.count=2,.revision=1};
     s->view.cd=(cd_view_port_t){&cd,cd_fixture_command,cd_fixture_snapshot};
     s->view.web=&s->web; bool selected=s->web.has_selection; unsigned web_index=s->web.selected;
@@ -861,7 +867,9 @@ int main(int argc, char **argv)
     lv_sdl_window_set_resizeable(sim.display,false);
     lv_indev_t *mouse=lv_sdl_mouse_create();
     lv_indev_set_display(mouse,sim.display);
+    resources_init(&sim.resources);
     player_init(&sim.player,mock_audio_port(&sim.mock));
+    player_bind_resources(&sim.player,&sim.resources);
     controls_init(&sim.controls);
     radio_view_init(&sim.view,&sim.player,&sim.controls,mock_catalog());
     if(argc==1 || bt_testing) {

@@ -52,6 +52,30 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R02: proprieta delle risorse, chiusa offline
+
+`core/resources.[ch]` contiene l'arbitro senza dipendenze UI/hardware:
+token, generazione, acquisizione atomica, conflitto esplicito, priorita agli
+intenti pendenti, Stop e rilascio incerto. Il player e lo scanner lo usano
+sia nei percorsi Linux sia nel simulatore; gli adattatori audio Linux non
+attendono piu direttamente lo scanner. Camera e Microfono acquisiscono
+prima di avvio/acquisizione e rilasciano dopo quiescenza; la consultazione
+archivi usa risorsa di lettura distinta dalla scrittura p4. Wi-Fi/LTE
+condividono il controllo rete senza assegnarlo ai consumatori Web/Browser/NTP.
+Cache e preferenze serializzano i writer p10, mentre indice e playback microSD
+coordinano l'accesso conservando il lease del mount nel backend. Standby e
+arresto sospendono nuove acquisizioni; il commit finale delle preferenze
+avviene dopo la quiescenza dei servizi. I lock tra processi restano attivi.
+
+Il test `resources-contract` copre acquisizione, conflitti, Stop pendente,
+token tardivo, cleanup incerto, Camera/Microfono, rete, p4/p10 e risveglio.
+Suite host 62/62, build ARM, QEMU Cortex-A9 per arbitro/player, scanner,
+cache e preferenze e 12 transazioni isolate del bundle di riferimento
+superati. I test offline non dimostrano tempi kernel, cleanup fisico,
+durabilita o ascolto sulla radio. R02 non produce bundle e non promuove
+funzioni live. Primo test target dopo R07: Stop scanner seguito da FM/CD
+con writer attivo, osservando proprietari e latenza UI.
+
 ### R01: contratti, confini e baseline offline
 
 R01 prende come sorgenti la candidata consolidamento9 `p4-ddc9b18f10b98f34`;
@@ -91,7 +115,7 @@ prima di cedere la sorgente. Rete puo alimentare Web/Browser ma non e un lock
 RF. Cache FM, cataloghi e consultazione galleria non acquisiscono il tuner.
 Le transazioni p10 (preferenze/cache/release) e p4 (foto/WAV) hanno identita,
 spazio e commit distinti; non si presume che un comando accettato significhi
-risorsa libera o dato durevole. R02 centralizzera proprieta e conflitti, R04
+risorsa libera o dato durevole. R02 centralizza proprieta e conflitti; R04 definira
 deadline/cleanup, R05 le primitive persistenti.
 
 **Compatibilita.** I profili audio esistenti restano separati: FM/DAB analogico
