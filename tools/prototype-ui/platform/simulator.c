@@ -463,8 +463,8 @@ static int self_test(simulator_t *s, const char *directory)
         if(i==5) {
             s->view.fm_real=true; s->view.dirty=true; pump(s,40);
             click(s,250,300);
-            CHECK(s->view.scan_requested);
-            s->view.scan_requested=false; s->view.fm_real=false;
+            CHECK(app_runtime_scan_rescan_pending(&s->application));
+            app_runtime_scan_rescan_ack(&s->application); s->view.fm_real=false;
             s->view.dirty=true; pump(s,40);
         }
         click(s,46,30);
@@ -609,7 +609,8 @@ static int self_test(simulator_t *s, const char *directory)
     snprintf(bt.devices[1].path,128,"/org/bluez/hci0/dev_01_02_03_04_05_07");
     snprintf(bt.devices[1].name,96,"01:02:03:04:05:07");
     snprintf(bt.message,160,"Stato aggiornato. Solo uscita A2DP; nessun avvio audio.");
-    radio_view_network_state(&s->view,NULL,NULL,&bt); s->view.bluetooth_port=(bt_port_t){&bf,bt_request_fixture};
+    radio_view_network_state(&s->view,NULL,NULL,&bt);
+    app_runtime_bind_bluetooth(&s->application,(bt_port_t){&bf,bt_request_fixture});
     s->view.page=PAGE_SETTINGS; s->view.dirty=true; pump(s,40);
     click(s,300,348); CHECK(s->view.detail==4 && s->view.bluetooth_list);
     unsigned bt_starts=s->mock.starts;
@@ -1015,7 +1016,7 @@ int main(int argc, char **argv)
     if(argc==1 || bt_testing) {
         sim.bluetooth_started=bluetooth_init(&sim.bluetooth,mock_bluetooth_io(&sim.bluetooth_mock));
         radio_view_network_state(&sim.view,NULL,NULL,&sim.bluetooth.state);
-        sim.view.bluetooth_port=bluetooth_port(&sim.bluetooth);
+        app_runtime_bind_bluetooth(&sim.application,bluetooth_port(&sim.bluetooth));
         sim.view.dirty=true;
     }
     web_catalog_open(&sim.web,getenv("RADIO_WEB_CATALOG"));

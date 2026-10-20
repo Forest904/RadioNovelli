@@ -30,8 +30,12 @@ typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapsho
     bool (*snapshot_try)(void *,cd_snapshot_t *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
     PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE, PAGE_BROWSER } ui_page_t;
-typedef enum { UI_SAVE_UNCHANGED, UI_SAVE_DIRTY, UI_SAVE_RUNNING,
-    UI_SAVE_CONFIRMED, UI_SAVE_UNCONFIRMED } ui_save_state_t;
+typedef app_save_state_t ui_save_state_t;
+#define UI_SAVE_UNCHANGED APP_SAVE_UNCHANGED
+#define UI_SAVE_DIRTY APP_SAVE_DIRTY
+#define UI_SAVE_RUNNING APP_SAVE_RUNNING
+#define UI_SAVE_CONFIRMED APP_SAVE_CONFIRMED
+#define UI_SAVE_UNCONFIRMED APP_SAVE_UNCONFIRMED
 typedef struct {
     player_t *player;
     app_runtime_t *application;
@@ -46,8 +50,6 @@ typedef struct {
     radio_source_t radio_tab, music_tab;
     unsigned detail, settings_focus, focus[RADIO_SOURCE_COUNT];
     unsigned fm_draft;
-    bool scan_requested,scan_running,scan_complete,scan_failed;
-    bool fm_cache_loaded,fm_cache_error;
     uint32_t rendered_revision, rendered_controls;
     bool dirty, password_tested;
     bool fm_real;
@@ -77,7 +79,6 @@ typedef struct {
     unsigned wifi_field;
     char wifi_notice[160];
     lv_obj_t *wifi_list;
-    bt_port_t bluetooth_port;
     bt_state_t bluetooth;
     bool bluetooth_available;
     char bluetooth_selected[128];
@@ -112,8 +113,6 @@ typedef struct {
     cam_pixels_t *camera_pixels;
     uint32_t camera_preview_number;
     bool camera_available;
-    bool (*camera_command)(void *,unsigned,unsigned);
-    void *camera_context;
     unsigned camera_request;
     unsigned camera_power_request;
     uint32_t camera_wait_at;
@@ -122,10 +121,7 @@ typedef struct {
     lv_image_dsc_t camera_images[CAM_MAX+2];
     lv_obj_t *settings_list;
     lv_obj_t *camera_scroll;
-    mic_service_t *microphone;
-    void (*microphone_cancel)(void *);
-    bool (*microphone_refresh)(void *);
-    void *microphone_refresh_context;
+    bool microphone_available;
     mic_snapshot_t microphone_status;
     unsigned microphone_source, microphone_boost, microphone_filter, microphone_selected;
     unsigned microphone_request, microphone_power_request;

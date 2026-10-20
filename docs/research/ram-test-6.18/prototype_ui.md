@@ -93,6 +93,24 @@ wake da encoder mentre il rilascio audio e trattenuto; il contratto rete ripete
 le stesse transizioni con il worker Wi-Fi trattenuto da una condition variable.
 Un worker Camera sintetico resta trattenuto mentre il test verifica Stop,
 standby, wake e il veto del token R02 sulla riproduzione.
+Il passo comune ora drena la coda eventi satura prima di pubblicare un esito
+terminale: il test riempie la coda con completamenti obsoleti mentre il rilascio
+audio e trattenuto e verifica che Stop esca solo dopo il rilascio. Suite host
+70/70, build ARM e contratto runtime su ARM/QEMU superati per questa correzione.
+La revisione in corso trasferisce nel runtime i lease R02 di scanner,
+Camera/Microfono e writer p10. Lo scanner e il player FM/DAB usano sempre
+`RESOURCE_TUNER`: il test con tempo virtuale verifica attesa durante la
+scansione, blocco dopo rilascio incerto e passaggio FM->DAB soltanto dopo
+`AUDIO_RELEASED`. Una nuova scansione richiesta blocca FM e DAB finche il
+reset e stato accettato; un rilascio scanner incerto impedisce il reset.
+Le viste Camera, Microfono e Bluetooth inviano richieste a
+porte legate al runtime; la vista FM legge uno snapshot copiato di scansione e
+cache. Un commit p10 fallito lascia il lease incerto e il feedback di
+salvataggio non confermato, bloccando un secondo writer; il token incerto non
+viene riutilizzato. Il timeout dell'avviso
+shutdown e nel runtime, mentre il render segue il passo LVGL normale. Il marker
+di cleanup shutdown richiede ora anche l'assenza di lease p10 pendenti o
+incerti e di un writer preferenze bloccato.
 Il test UI aggiunto invia `LV_EVENT_CLICKED` al vero pulsante Stop e press/release
 all'encoder; ripete Stop con encoder e wake con touch. Il runner Wi-Fi resta
 fermo su condition variable e il rilascio audio usa clock virtuale. Verifica
@@ -100,12 +118,22 @@ Stop ripetuto, standby, wake e assenza di autoplay senza attese temporali del
 consumatore. Non ci sono misure di latenza sulla radio o prova Browser con
 Chromium reale.
 
-R03 non e chiusa: policy operative Camera/Microfono, scanner, rete, writer,
-standby e shutdown sono ancora distribuite tra loop Linux e viste. CD/microSD,
-Microfono e Bluetooth espongono ancora porte o stati operativi nelle viste.
-Nessuna nuova qualifica live o release candidata. Il prossimo discriminante e
-spostare la policy residua dal loop Linux, poi ripetere i percorsi integrati
-ARM/QEMU e UI prima di dichiarare R03 chiusa.
+R03 non e chiusa: CD/microSD espongono ancora porte operative nelle viste e
+il cleanup complessivo resta nel punto di composizione Linux. I test di lease
+non dimostrano latenza del loop o funzionamento hardware. Nessuna nuova
+qualifica live o release candidata.
+
+La revisione offline successiva estrae dal loop Linux i runner per catalogo FM
+e cache p10, preferenze, catture Camera/Microfono e Bluetooth. Il runtime
+decide avvio e annullamento scanner, conserva i token R02 e vieta una nuova
+scansione mentre il player FM/DAB attende il tuner. Il contratto del runner
+simula rilascio confermato e incerto: il player parte solo dopo il rilascio
+del lease. Lo shutdown richiede ora tutti i lease R02 liberi oltre agli esiti
+di cleanup dei servizi. La sequenza di cleanup complessiva resta nel punto di
+composizione Linux; i runner di rete e ora preesistenti restano separati.
+Questa estrazione passa 71/71 test host, build ARM, contratti runtime e runner
+FM su QEMU, confini transitivi e simulatori UI 1024x600. La qualifica live
+rimane assente.
 
 ### R02: proprieta delle risorse, chiusa offline
 

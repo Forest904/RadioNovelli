@@ -218,10 +218,10 @@ static void on_action(lv_event_t *event)
             }
             break;
         case BT_SEARCH: case BT_ASSOCIATE: case BT_LINK: case BT_UNLINK: case BT_REMOVE_YES: case BT_ABORT:
-            if(v->bluetooth_port.request) {
+            if(app_runtime_bluetooth_available(v->application)) {
                 bt_action_t a=action==BT_SEARCH?BT_SCAN:action==BT_ASSOCIATE?BT_PAIR:action==BT_LINK?BT_CONNECT:
                     action==BT_UNLINK?BT_DISCONNECT:action==BT_REMOVE_YES?BT_FORGET:BT_CANCEL;
-                (void)app_runtime_bluetooth(v->application,v->bluetooth_port,a,v->bluetooth_selected);
+                (void)app_runtime_bluetooth(v->application,a,v->bluetooth_selected);
                 v->bluetooth_forget_confirm=false;
             }
             break;
@@ -360,8 +360,7 @@ static void on_action(lv_event_t *event)
                 fm_request(v->fm_draft,action==FM_SEEK_DOWN?-1:action==FM_SEEK_UP?1:0),lv_tick_get());
             break;
         case FM_RESCAN:
-            v->scan_requested=true;
-            app_runtime_stop(v->application,lv_tick_get());
+            app_runtime_scan_rescan(v->application,lv_tick_get());
             break;
         case WAKE:
 #ifndef RADIO_UI_LINUX
@@ -693,6 +692,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         carousel_create(&v->carousel,body,&v->catalog->sources[source],v->focus[source],
                         playing,rds_name,quality,unknown,carousel_action,v);
         if(source==RADIO_FM) {
+            app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
             v->fm_slider_label=ui_text(body,"",8,278,960,&radio_font_21,UI_INK);
             lv_label_set_text_fmt(v->fm_slider_label,"%u,%02u MHz",v->fm_draft/1000,(v->fm_draft%1000)/10);
             lv_obj_t *slider=radio_slider(body,324,(FM_MAX_KHZ-FM_MIN_KHZ)/FM_STEP_KHZ,
@@ -707,12 +707,12 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
                 lv_label_set_long_mode(text,LV_LABEL_LONG_SCROLL_CIRCULAR);
                 lv_obj_set_height(text,26);
             }
-            else if(v->fm_real && v->scan_running)
+            else if(v->fm_real && scan.running)
                 ui_text(body,"Catalogo FM in aggiornamento",400,278,576,&radio_font_18,UI_MUTED);
             else if(v->fm_real)
-                ui_text(body,v->scan_failed?"Errore scansione: riprova da Info":
-                    v->fm_cache_loaded?"Elenco salvato; ricezione da verificare":
-                    v->scan_complete?(v->catalog->sources[RADIO_FM].count?
+                ui_text(body,scan.failed?"Errore scansione: riprova da Info":
+                    scan.cache_loaded?"Elenco salvato; ricezione da verificare":
+                    scan.complete?(v->catalog->sources[RADIO_FM].count?
                         "Scansione completata":"Scansione completa: nessuna stazione trovata"):
                     "Scansione non completata / in attesa",400,278,576,&radio_font_18,UI_MUTED);
         } else ui_text(body,source==RADIO_DAB && v->dab_legacy_unverified?
@@ -953,12 +953,13 @@ static void settings(radio_view_t *v, lv_obj_t *body)
                 "Prova tastiera: nessuna connessione o salvataggio.",0,272,976,&radio_font_18,UI_MUTED);
         }
         if(v->detail==5 && v->fm_real) {
+            app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
             btn(body,"Aggiorna stazioni FM",0,194,500,56,false,FM_RESCAN);
-            ui_text(body,v->scan_running?"Scansione silenziosa in corso":
-                v->fm_cache_error?"Cache non salvata/valida: dati precedenti conservati":
-                v->scan_failed?"Scansione interrotta da un errore":
-                v->fm_cache_loaded?"Elenco salvato. Aggiorna per verificare la ricezione":
-                v->scan_complete?"Catalogo FM aggiornato":"Scansione FM in attesa",
+            ui_text(body,scan.running?"Scansione silenziosa in corso":
+                scan.cache_error?"Cache non salvata/valida: dati precedenti conservati":
+                scan.failed?"Scansione interrotta da un errore":
+                scan.cache_loaded?"Elenco salvato. Aggiorna per verificare la ricezione":
+                scan.complete?"Catalogo FM aggiornato":"Scansione FM in attesa",
                 0,272,976,&radio_font_18,UI_MUTED);
         }
     }

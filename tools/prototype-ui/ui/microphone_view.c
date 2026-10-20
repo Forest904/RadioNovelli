@@ -8,7 +8,7 @@ bool microphone_view_blocks(const radio_view_t *v)
 void microphone_view_stop(radio_view_t *v)
 {
     v->microphone_request=0;
-    app_runtime_microphone_cancel(v->application,v->microphone,v->microphone_cancel);
+    app_runtime_microphone_cancel(v->application);
     v->dirty=true;
 }
 static void action(lv_event_t *e)
@@ -25,11 +25,10 @@ static void action(lv_event_t *e)
     case PREV: if(v->microphone_selected) --v->microphone_selected; break;
     case NEXT: if(v->microphone_selected+1<v->microphone_status.count) ++v->microphone_selected; break;
     case REFRESH:
-        (void)app_runtime_microphone(v->application,v->microphone_refresh_context,
-                                     v->microphone_refresh);
+        (void)app_runtime_microphone_refresh(v->application);
         break;
     case RECORD: case PLAY:
-        if(!v->microphone || app_runtime_resource_active(v->application,SERVICE_CAMERA)) break;
+        if(!v->microphone_available || app_runtime_resource_active(v->application,SERVICE_CAMERA)) break;
         if(a==PLAY && !v->microphone_status.count) break;
         v->microphone_request=a==RECORD?1:2; v->microphone_wait_at=lv_tick_get();
         app_runtime_stop(v->application,lv_tick_get()); break;
@@ -58,7 +57,7 @@ void microphone_view_render(radio_view_t *v,lv_obj_t *body)
         s->elapsed,20*log10(fmax(1,levels[0].peak)/32768),20*log10(fmax(1,levels[1].peak)/32768),
         levels[0].dc,levels[1].dc,levels[0].clipped,levels[1].clipped);
     ui_text(body,text,0,124,976,&radio_font_18,UI_INK);
-    button(body,"Registra 10 secondi",0,158,320,RECORD,busy || !v->microphone || s->count==MIC_MAX);
+    button(body,"Registra 10 secondi",0,158,320,RECORD,busy || !v->microphone_available || s->count==MIC_MAX);
     button(body,"Stop",332,158,210,STOP_MIC,!busy);
     button(body,"Rileggi archivio",554,158,240,REFRESH,busy);
     snprintf(text,sizeof(text),"%u / %u file",s->count,MIC_MAX); ui_text(body,text,810,170,160,&radio_font_18,UI_MUTED);

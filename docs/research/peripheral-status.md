@@ -29,7 +29,23 @@ coordinatore/runtime/Browser/rete su ARM/QEMU e
 simulatore 1024x600 superati. Restano policy operative nel loop Linux e nelle
 viste, quindi R03 non e chiusa. La prova UI esercita Stop/wake con touch ed
 encoder, clock virtuale e runner Wi-Fi trattenuto insieme al rilascio audio.
-Nessuna nuova qualifica live o release candidata.
+Il contratto runtime copre anche l'evento terminale di Stop con coda eventi
+satura di completamenti obsoleti; build ARM e QEMU superati per la correzione.
+La revisione corrente porta nel runtime i lease R02 di scanner, catture e
+writer p10, l'intento di nuova scansione, lo snapshot FM/cache, il target
+Bluetooth e la scadenza dell'avviso shutdown. Il test virtuale copre FM/DAB
+contro scansione e il cambio FM->DAB con rilascio differito; un writer fallito
+mantiene p10 incerto. La policy esecutiva residua nel loop Linux mantiene R03
+aperta. Nessuna prova nuova sulla radio.
+Nessuna release candidata.
+
+Il passo offline seguente estrae in runner scanner/cache FM, preferenze,
+Camera/Microfono e Bluetooth. Il test runner trattiene il lease tuner con
+rilascio sia confermato sia incerto e verifica il veto FM/DAB; il gate finale
+shutdown richiede tutti i lease R02 liberi. Suite host 71/71, build ARM,
+test runtime/runner FM QEMU, confini e simulatore 1024x600 passano,
+senza nuova evidenza sulla radio. R03 resta aperta per il cleanup
+complessivo ancora nel punto di composizione Linux e per la qualifica live.
 
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e

@@ -12,6 +12,18 @@
 #include "application/browser_session.h"
 
 enum { APP_TRANSPORT_CAPACITY=64 };
+typedef struct {
+    uint64_t revision;
+    bool running,complete,failed,cache_loaded,cache_error;
+} app_scan_snapshot_t;
+typedef struct {
+    bool browser_open,camera_pending,camera_busy,microphone_busy;
+    bool player_lease_waiting,player_owned,player_transitioning;
+    bool scan_enabled,scan_running,scan_complete,scan_failed;
+    bool cache_writer_running,cache_pending;
+} app_scan_inputs_t;
+typedef struct { bool cancel,reset,start; } app_scan_plan_t;
+typedef struct { bool expired,ready; } app_capture_plan_t;
 typedef enum { APP_TRANSPORT_MEDIA, APP_TRANSPORT_SCAN, APP_TRANSPORT_CANCEL,
                APP_TRANSPORT_BLUETOOTH, APP_TRANSPORT_WIFI,
                APP_TRANSPORT_CELLULAR, APP_TRANSPORT_CAMERA,
@@ -62,6 +74,23 @@ typedef struct {
     } time;
     browser_session_t *browser;
     bool browser_audio_requested;
+    bt_port_t bluetooth;
+    struct {
+        void *context;
+        bool (*command)(void *,unsigned,unsigned);
+    } camera;
+    struct {
+        void *refresh_context,*cancel_context;
+        bool (*refresh)(void *);
+        void (*cancel)(void *);
+    } microphone;
+    uint32_t shutdown_notice_at;
+    bool shutdown_notice_armed;
+    uint64_t scan_generation,scan_token;
+    bool scan_rescan_requested;
+    app_scan_snapshot_t scan_observed;
+    uint64_t capture_token[2],capture_generation[2];
+    uint64_t writer_token[2],writer_generation[2];
 } app_runtime_t;
 
 typedef struct {
@@ -74,6 +103,11 @@ typedef struct {
     bool dab_legacy_unverified;
     bool web_network_busy;
 } app_play_guard_t;
+typedef enum { APP_SAVE_UNCHANGED, APP_SAVE_DIRTY, APP_SAVE_RUNNING,
+               APP_SAVE_CONFIRMED, APP_SAVE_UNCONFIRMED } app_save_state_t;
+typedef struct {
+    bool touch,controls,audio,wifi,bluetooth,storage,backlight,camera;
+} app_cleanup_report_t;
 
 void app_runtime_init(app_runtime_t *runtime, player_t *player,
                       controls_t *controls, resource_arbiter_t *resources);
@@ -89,13 +123,42 @@ bool app_runtime_display_should_dim(const app_runtime_t *runtime,bool already_di
                                     bool camera_pending,bool camera_busy,bool microphone_busy,
                                     unsigned timeout_seconds,uint32_t now_ms,
                                     uint32_t last_activity_ms);
-bool app_runtime_shutdown_notice_due(const app_runtime_t *runtime,uint32_t now_ms,
-                                     uint32_t notice_started_ms);
+bool app_runtime_shutdown_notice_due(const app_runtime_t *runtime,uint32_t now_ms);
 bool app_runtime_capture_expired(const app_runtime_t *runtime,uint32_t now_ms,
                                  uint32_t requested_at_ms,bool scan_failed_release);
+app_capture_plan_t app_runtime_capture_plan(const app_runtime_t *runtime,
+    uint32_t now_ms,uint32_t requested_at_ms,bool scan_running,
+    bool scan_failed_release,bool other_capture_busy,bool other_safe);
 void app_runtime_bind_external(app_runtime_t *runtime,app_external_kind_t kind,
                                void *context,app_snapshot_t (*observe)(void *,uint32_t));
 bool app_runtime_resource_active(const app_runtime_t *runtime,resource_service_t service);
+bool app_runtime_scan_acquire(app_runtime_t *runtime);
+void app_runtime_scan_rescan(app_runtime_t *runtime,uint32_t now_ms);
+bool app_runtime_scan_rescan_pending(const app_runtime_t *runtime);
+void app_runtime_scan_rescan_ack(app_runtime_t *runtime);
+bool app_runtime_scan_observe(app_runtime_t *runtime,bool running,bool complete,
+                              bool failed,bool cache_loaded,bool cache_error);
+app_scan_snapshot_t app_runtime_scan_snapshot(const app_runtime_t *runtime);
+app_scan_plan_t app_runtime_scan_plan(const app_runtime_t *runtime,app_scan_inputs_t input);
+void app_runtime_scan_finished(app_runtime_t *runtime,bool release_confirmed);
+uint64_t app_runtime_scan_token(const app_runtime_t *runtime);
+uint64_t app_runtime_capture_request(app_runtime_t *runtime,resource_service_t service,
+                                     uint64_t generation);
+uint64_t app_runtime_capture_token(const app_runtime_t *runtime,resource_service_t service);
+void app_runtime_capture_release(app_runtime_t *runtime,resource_service_t service,
+                                 bool release_confirmed);
+void app_runtime_capture_cancel_pending(app_runtime_t *runtime,resource_service_t service);
+uint64_t app_runtime_writer_request(app_runtime_t *runtime,resource_service_t service,
+                                    uint64_t generation);
+void app_runtime_writer_finished(app_runtime_t *runtime,resource_service_t service,
+                                 bool commit_confirmed);
+void app_runtime_writer_cancel_pending(app_runtime_t *runtime,resource_service_t service);
+app_save_state_t app_runtime_save_feedback(const app_runtime_t *runtime,
+    bool writer_running,bool writer_blocked,bool running_matches_current,
+    bool current_differs_from_committed,bool saved_once);
+bool app_runtime_storage_confirmed(const app_runtime_t *runtime,bool preferences_blocked);
+bool app_runtime_shutdown_confirmed(const app_runtime_t *runtime,
+                                    app_cleanup_report_t report);
 void app_runtime_bind_time(app_runtime_t *runtime,void *context,
                            bool (*submit)(void *,app_command_kind_t,unsigned,const char *),
                            time_status_t (*snapshot)(void *));
@@ -128,8 +191,11 @@ bool app_runtime_media_after_stop(app_runtime_t *runtime,void *context,
                                   uint32_t now_ms);
 bool app_runtime_signal(app_runtime_t *runtime,void *context,
                         void (*command)(void *),bool cancel);
-bool app_runtime_bluetooth(app_runtime_t *runtime,bt_port_t port,
-                            bt_action_t action,const char *path);
+void app_runtime_bind_bluetooth(app_runtime_t *runtime,bt_port_t port);
+bool app_runtime_bluetooth_available(const app_runtime_t *runtime);
+bool app_runtime_bluetooth(app_runtime_t *runtime,bt_action_t action,const char *path);
+bool app_runtime_bluetooth_target(const bt_state_t *state,bool preferred_locked,
+                                  const char preferred[18],char address[18]);
 bool app_runtime_wifi(app_runtime_t *runtime,wifi_port_t port,wifi_action_t action,
                       const wifi_network_t *network,const char *text);
 bool app_runtime_cellular(app_runtime_t *runtime,cellular_port_t port,
@@ -137,12 +203,12 @@ bool app_runtime_cellular(app_runtime_t *runtime,cellular_port_t port,
 bool app_runtime_cellular_after_stop(app_runtime_t *runtime,cellular_port_t port,
                                      cellular_action_t action,uint32_t now_ms);
 bool app_runtime_cellular_pending(const app_runtime_t *runtime);
-bool app_runtime_camera(app_runtime_t *runtime,void *context,
-                        bool (*command)(void *,unsigned,unsigned),
-                        unsigned action,unsigned item);
-bool app_runtime_microphone(app_runtime_t *runtime,void *context,
-                            bool (*command)(void *));
-void app_runtime_microphone_cancel(app_runtime_t *runtime,void *context,
-                                   void (*cancel)(void *));
+void app_runtime_bind_camera(app_runtime_t *runtime,void *context,
+                             bool (*command)(void *,unsigned,unsigned));
+bool app_runtime_camera(app_runtime_t *runtime,unsigned action,unsigned item);
+void app_runtime_bind_microphone(app_runtime_t *runtime,void *refresh_context,
+    bool (*refresh)(void *),void *cancel_context,void (*cancel)(void *));
+bool app_runtime_microphone_refresh(app_runtime_t *runtime);
+void app_runtime_microphone_cancel(app_runtime_t *runtime);
 
 #endif

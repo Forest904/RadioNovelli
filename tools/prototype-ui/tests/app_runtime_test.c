@@ -1,5 +1,6 @@
 #include "application/runtime.h"
 #include "services/mock_audio.h"
+#include "core/fm_request.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -77,8 +78,319 @@ static void *camera_worker(void *context)
     return NULL;
 }
 
+typedef struct {
+    unsigned starts,stops;
+    radio_source_t last_source;
+    bool defer_release,releasing,release_clock_set;
+    uint32_t release_request,release_at;
+} tuner_audio_t;
+static bool tuner_start(void *context,radio_source_t source,unsigned item,
+                        uint32_t request,uint32_t now)
+{
+    (void)source; (void)item; (void)request; (void)now;
+    tuner_audio_t *audio=context;
+    ++audio->starts; audio->last_source=source; return true;
+}
+static bool tuner_stop(void *context,uint32_t request)
+{
+    tuner_audio_t *audio=context;
+    ++audio->stops;
+    if(!audio->defer_release) return true;
+    audio->releasing=true; audio->release_clock_set=false;
+    audio->release_request=request; return false;
+}
+static bool tuner_poll(void *context,uint32_t now,audio_result_t *result)
+{
+    tuner_audio_t *audio=context;
+    if(!audio->releasing) return false;
+    if(!audio->release_clock_set) {
+        audio->release_at=now+40; audio->release_clock_set=true;
+    }
+    if(now<audio->release_at) return false;
+    audio->releasing=false;
+    *result=(audio_result_t){audio->release_request,AUDIO_RELEASED};
+    return true;
+}
+static audio_port_t tuner_port(tuner_audio_t *audio)
+{ return (audio_port_t){.context=audio,.start=tuner_start,.stop=tuner_stop,.poll=tuner_poll}; }
+
+static void tuner_ownership(void)
+{
+    for(unsigned source=RADIO_FM;source<=RADIO_DAB;++source) {
+        resource_arbiter_t resources;
+        tuner_audio_t audio={0};
+        player_t player;
+        controls_t controls;
+        app_runtime_t app;
+        resources_init(&resources);
+        player_init(&player,tuner_port(&audio));
+        player_bind_resources(&player,&resources);
+        controls_init(&controls);
+        app_runtime_init(&app,&player,&controls,&resources);
+        assert(app_runtime_scan_acquire(&app));
+        uint64_t token=app_runtime_scan_token(&app);
+        assert(token && resources_valid(&resources,SERVICE_SCAN,
+                                         app.scan_generation,token));
+        ++resources.slots[SERVICE_SCAN].token;
+        app_runtime_scan_finished(&app,true);
+        assert(app_runtime_scan_token(&app)==token);
+        resources.slots[SERVICE_SCAN].token=token;
+        assert(!app_runtime_scan_acquire(&app));
+        assert(app_runtime_play(&app,(radio_source_t)source,
+            source==RADIO_FM?fm_request(94200,0):0,10,(app_play_guard_t){0}));
+        app_runtime_step(&app,11);
+        assert(player.lease_waiting && audio.starts==0);
+        assert(resources_blocker(&resources,SERVICE_PLAYER,
+            player_resource_mask((radio_source_t)source))==SERVICE_SCAN);
+        app_runtime_scan_finished(&app,false);
+        assert(resources.slots[SERVICE_SCAN].state==LEASE_UNCERTAIN);
+        app_runtime_step(&app,12);
+        assert(player.lease_waiting && audio.starts==0);
+        assert(!app_runtime_scan_acquire(&app));
+        assert(resources_release_confirm(&resources,SERVICE_SCAN,token));
+        app_runtime_step(&app,13);
+        assert(!player.lease_waiting && audio.starts==1);
+        app_runtime_stop(&app,14);
+    }
+    resource_arbiter_t resources;
+    tuner_audio_t audio={0};
+    player_t player;
+    controls_t controls;
+    app_runtime_t app;
+    resources_init(&resources);
+    player_init(&player,tuner_port(&audio));
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&app,&player,&controls,&resources);
+    assert(app_runtime_scan_acquire(&app));
+    assert(app_runtime_play(&app,RADIO_DAB,0,20,(app_play_guard_t){0}));
+    app_runtime_step(&app,21);
+    assert(audio.starts==0);
+    app_runtime_scan_finished(&app,true);
+    app_runtime_step(&app,22);
+    assert(audio.starts==1);
+    app_runtime_stop(&app,23);
+}
+
+static void capture_ownership(void)
+{
+    for(unsigned capture=SERVICE_CAMERA;capture<=SERVICE_MICROPHONE;++capture) {
+        resource_arbiter_t resources;
+        tuner_audio_t audio={0};
+        player_t player;
+        controls_t controls;
+        app_runtime_t app;
+        resources_init(&resources);
+        player_init(&player,tuner_port(&audio));
+        player_bind_resources(&player,&resources);
+        controls_init(&controls);
+        app_runtime_init(&app,&player,&controls,&resources);
+        assert(app_runtime_capture_plan(&app,100,1,false,false,false,true).ready);
+        assert(!app_runtime_capture_plan(&app,100,1,true,false,false,true).ready);
+        assert(app_runtime_capture_plan(&app,15002,1,false,false,false,true).expired);
+        assert(app_runtime_capture_plan(&app,100,1,false,true,false,true).expired);
+        assert(app_runtime_capture_request(&app,(resource_service_t)capture,41));
+        uint64_t token=app_runtime_capture_token(&app,(resource_service_t)capture);
+        assert(token && app_runtime_capture_request(&app,(resource_service_t)capture,41)==token);
+        assert(resources_valid(&resources,(resource_service_t)capture,41,token));
+        assert(!app_runtime_play(&app,RADIO_DAB,0,1,(app_play_guard_t){0}));
+        app_runtime_capture_release(&app,(resource_service_t)capture,false);
+        assert(resources.slots[capture].state==LEASE_UNCERTAIN);
+        assert(!app_runtime_capture_request(&app,(resource_service_t)capture,42));
+        assert(!app_runtime_play(&app,RADIO_FM,0,2,(app_play_guard_t){0}));
+        assert(resources_release_confirm(&resources,(resource_service_t)capture,token));
+        assert(app_runtime_capture_request(&app,(resource_service_t)capture,42));
+        app_runtime_capture_release(&app,(resource_service_t)capture,true);
+        assert(resources.slots[capture].state==LEASE_FREE);
+        assert(app_runtime_play(&app,RADIO_DAB,0,3,(app_play_guard_t){0}));
+        assert(audio.starts==1);
+        app_runtime_stop(&app,4);
+    }
+}
+
+static void tuner_source_transition(void)
+{
+    resource_arbiter_t resources;
+    tuner_audio_t audio={.defer_release=true};
+    player_t player;
+    controls_t controls;
+    app_runtime_t app;
+    resources_init(&resources);
+    player_init(&player,tuner_port(&audio));
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&app,&player,&controls,&resources);
+    assert(app_runtime_play(&app,RADIO_FM,fm_request(94200,0),1,(app_play_guard_t){0}));
+    uint64_t old_token=player.lease_token;
+    assert(old_token && audio.starts==1 && audio.last_source==RADIO_FM);
+    assert(app_runtime_play(&app,RADIO_DAB,0,2,(app_play_guard_t){0}));
+    assert(player.status==PLAYER_STOPPING && audio.starts==1);
+    assert(resources.slots[SERVICE_PLAYER].state==LEASE_RELEASING);
+    assert(!app_runtime_scan_acquire(&app));
+    app_runtime_step(&app,3);
+    app_runtime_step(&app,42);
+    assert(audio.starts==1 && resources.slots[SERVICE_PLAYER].token==old_token);
+    app_runtime_step(&app,43);
+    assert(audio.starts==2 && audio.last_source==RADIO_DAB);
+    assert(player.lease_token!=old_token &&
+        resources_valid(&resources,SERVICE_PLAYER,player.request,player.lease_token));
+    assert(!app_runtime_scan_acquire(&app));
+    app_runtime_stop(&app,44);
+    app_runtime_step(&app,45);
+    app_runtime_step(&app,85);
+    assert(player.status==PLAYER_STOPPED && !player.owned);
+    assert(app_runtime_scan_acquire(&app));
+    app_runtime_scan_finished(&app,true);
+}
+
+static void writer_ownership(void)
+{
+    resource_arbiter_t resources;
+    tuner_audio_t audio={0};
+    player_t player;
+    controls_t controls;
+    app_runtime_t app;
+    resources_init(&resources);
+    player_init(&player,tuner_port(&audio));
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&app,&player,&controls,&resources);
+    assert(app_runtime_save_feedback(&app,false,false,false,false,false)==APP_SAVE_UNCHANGED);
+    assert(app_runtime_storage_confirmed(&app,false));
+    assert(!app_runtime_storage_confirmed(&app,true));
+    assert(app_runtime_save_feedback(&app,false,false,false,true,false)==APP_SAVE_DIRTY);
+    assert(app_runtime_save_feedback(&app,true,false,true,true,false)==APP_SAVE_RUNNING);
+    assert(app_runtime_save_feedback(&app,false,false,false,false,true)==APP_SAVE_CONFIRMED);
+    uint64_t cache=app_runtime_writer_request(&app,SERVICE_CACHE,1);
+    assert(cache && !app_runtime_writer_request(&app,SERVICE_PREFERENCES,2));
+    assert(resources.slots[SERVICE_PREFERENCES].state==LEASE_PENDING);
+    app_runtime_writer_finished(&app,SERVICE_CACHE,false);
+    assert(resources.slots[SERVICE_CACHE].state==LEASE_UNCERTAIN);
+    assert(!app_runtime_storage_confirmed(&app,false));
+    assert(app_runtime_save_feedback(&app,false,false,false,true,true)==APP_SAVE_UNCONFIRMED);
+    assert(!app_runtime_writer_request(&app,SERVICE_CACHE,1));
+    assert(!app_runtime_writer_request(&app,SERVICE_PREFERENCES,2));
+    assert(resources_release_confirm(&resources,SERVICE_CACHE,cache));
+    uint64_t preferences=app_runtime_writer_request(&app,SERVICE_PREFERENCES,2);
+    assert(preferences && !app_runtime_writer_request(&app,SERVICE_CACHE,3));
+    app_runtime_writer_finished(&app,SERVICE_PREFERENCES,true);
+    assert(resources.slots[SERVICE_PREFERENCES].state==LEASE_FREE);
+    assert(app_runtime_writer_request(&app,SERVICE_CACHE,3));
+    app_runtime_writer_finished(&app,SERVICE_CACHE,true);
+    assert(resources.slots[SERVICE_CACHE].state==LEASE_FREE);
+    assert(app_runtime_storage_confirmed(&app,false));
+}
+
+static void shutdown_gate(void)
+{
+    resource_arbiter_t resources;
+    tuner_audio_t audio={0};
+    player_t player;
+    controls_t controls;
+    app_runtime_t app;
+    resources_init(&resources);
+    player_init(&player,tuner_port(&audio));
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&app,&player,&controls,&resources);
+    app_cleanup_report_t all={true,true,true,true,true,true,true,true};
+    assert(!app_runtime_shutdown_confirmed(&app,all));
+    assert(app_runtime_scan_acquire(&app));
+    uint64_t token=app_runtime_scan_token(&app);
+    controls.power=CONTROL_SHUTDOWN_PREVIEW;
+    assert(!app_runtime_shutdown_confirmed(&app,all));
+    app_runtime_scan_finished(&app,false);
+    assert(resources.slots[SERVICE_SCAN].state==LEASE_UNCERTAIN);
+    assert(!app_runtime_shutdown_confirmed(&app,all));
+    assert(resources_release_confirm(&resources,SERVICE_SCAN,token));
+    assert(app_runtime_shutdown_confirmed(&app,all));
+    all.storage=false;
+    assert(!app_runtime_shutdown_confirmed(&app,all));
+}
+
+static void scan_rescan_intent(void)
+{
+    resource_arbiter_t resources;
+    tuner_audio_t audio={0};
+    player_t player;
+    controls_t controls;
+    app_runtime_t app;
+    resources_init(&resources);
+    player_init(&player,tuner_port(&audio));
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&app,&player,&controls,&resources);
+    app_scan_inputs_t scan_inputs={.scan_enabled=true};
+    assert(app_runtime_scan_plan(&app,scan_inputs).start);
+    scan_inputs.player_owned=true;
+    assert(!app_runtime_scan_plan(&app,scan_inputs).start);
+    scan_inputs.player_owned=false;
+    scan_inputs.camera_busy=true;
+    assert(app_runtime_scan_plan(&app,scan_inputs).cancel &&
+           !app_runtime_scan_plan(&app,scan_inputs).start);
+    scan_inputs.camera_busy=false;
+    scan_inputs.player_lease_waiting=true;
+    assert(app_runtime_scan_plan(&app,scan_inputs).cancel &&
+           !app_runtime_scan_plan(&app,scan_inputs).start);
+    scan_inputs.player_lease_waiting=false;
+    assert(app_runtime_scan_observe(&app,true,false,false,true,false));
+    app_scan_snapshot_t prior=app_runtime_scan_snapshot(&app);
+    assert(!app_runtime_scan_observe(&app,true,false,false,true,false));
+    assert(app_runtime_scan_observe(&app,false,true,false,false,false));
+    assert(prior.running && prior.cache_loaded && !prior.complete);
+    assert(app_runtime_scan_snapshot(&app).complete &&
+        app_runtime_scan_snapshot(&app).revision>prior.revision);
+    assert(app_runtime_play(&app,RADIO_DAB,0,1,(app_play_guard_t){0}));
+    app_runtime_scan_rescan(&app,2);
+    app_runtime_scan_rescan(&app,2);
+    assert(!app_runtime_play(&app,RADIO_FM,fm_request(94200,0),3,(app_play_guard_t){0}));
+    app_runtime_step(&app,2);
+    assert(app_runtime_scan_rescan_pending(&app));
+    assert(!app_runtime_play(&app,RADIO_FM,fm_request(94200,0),3,(app_play_guard_t){0}));
+    assert(!app_runtime_play(&app,RADIO_DAB,0,3,(app_play_guard_t){0}));
+    scan_inputs.scan_complete=true;
+    assert(app_runtime_scan_acquire(&app));
+    uint64_t scan_token=app_runtime_scan_token(&app);
+    app_runtime_scan_finished(&app,false);
+    assert(!app_runtime_scan_plan(&app,scan_inputs).reset);
+    assert(!app_runtime_scan_plan(&app,scan_inputs).start);
+    assert(resources_release_confirm(&resources,SERVICE_SCAN,scan_token));
+    assert(app_runtime_scan_plan(&app,scan_inputs).reset &&
+           app_runtime_scan_plan(&app,scan_inputs).start);
+    assert(player.status==PLAYER_STOPPED && !player.owned && audio.stops==1);
+    app_runtime_step(&app,3);
+    app_runtime_scan_rescan_ack(&app);
+    assert(!app_runtime_scan_rescan_pending(&app) && audio.starts==1);
+}
+
+static void bluetooth_target_snapshot(void)
+{
+    bt_state_t state={.count=2};
+    char address[18],preferred[18]="AA:BB:CC:DD:EE:02";
+    snprintf(state.devices[0].address,18,"AA:BB:CC:DD:EE:01");
+    snprintf(state.devices[1].address,18,"%s",preferred);
+    state.devices[0].connected=state.devices[0].resolved=
+        state.devices[0].sink=state.devices[0].pcm=true;
+    state.devices[1].connected=state.devices[1].resolved=
+        state.devices[1].sink=state.devices[1].pcm=true;
+    assert(app_runtime_bluetooth_target(&state,false,NULL,address));
+    assert(!strcmp(address,state.devices[0].address));
+    assert(app_runtime_bluetooth_target(&state,true,preferred,address));
+    assert(!strcmp(address,preferred));
+    state.devices[1].pcm=false;
+    assert(!app_runtime_bluetooth_target(&state,true,preferred,address));
+    assert(!address[0]);
+}
+
 int main(void)
 {
+    tuner_ownership();
+    capture_ownership();
+    tuner_source_transition();
+    writer_ownership();
+    shutdown_gate();
+    scan_rescan_intent();
+    bluetooth_target_snapshot();
     resource_arbiter_t resources;
     mock_audio_t mock={0};
     player_t player;
@@ -92,10 +404,13 @@ int main(void)
     assert(!app_runtime_display_should_dim(&app,false,false,false,false,60,59999,0));
     assert(app_runtime_display_should_dim(&app,false,false,false,false,60,60000,0));
     assert(!app_runtime_display_should_dim(&app,false,true,false,false,60,60000,0));
-    assert(!app_runtime_shutdown_notice_due(&app,2000,0));
+    assert(!app_runtime_shutdown_notice_due(&app,2000));
     controls.power=CONTROL_SHUTDOWN_PREVIEW;
-    assert(!app_runtime_shutdown_notice_due(&app,1999,0));
-    assert(app_runtime_shutdown_notice_due(&app,2000,0));
+    assert(!app_runtime_shutdown_notice_due(&app,2000));
+    controls.power=CONTROL_AWAKE;
+    app_runtime_control(&app,INPUT_POWER_LONG,0,3000);
+    assert(!app_runtime_shutdown_notice_due(&app,4999));
+    assert(app_runtime_shutdown_notice_due(&app,5000));
     controls.power=CONTROL_AWAKE;
     time_fixture_t time_fixture={0};
     assert(!app_runtime_time_available(&app));
@@ -168,8 +483,13 @@ int main(void)
     app_runtime_step(&other,305);
     assert(other_controls.power==CONTROL_AWAKE && other_mock.starts==1);
     assert(!app_runtime_play(&other,RADIO_FM,0,306,(app_play_guard_t){0}));
+    /* A full queue of obsolete completions must not discard Stop's release. */
+    for(unsigned i=0;i<APP_EVENT_CAPACITY;++i)
+        assert(app_post_event(&other.coordinator,(app_event_t){
+            APP_EVENT_STARTED,APP_PLAY,UINT64_MAX,UINT64_MAX,0}));
     app_runtime_step(&other,341);
     assert(!app_snapshot(&other.coordinator).stopping);
+    assert(app_snapshot(&other.coordinator).pending_events==0);
     unsigned starts=other_mock.starts;
     app_runtime_control(&other,INPUT_POWER_SHORT,0,342); /* Touch standby. */
     app_runtime_step(&other,343);
@@ -187,7 +507,8 @@ int main(void)
     app_runtime_step(&other,346);
     assert(transport.media==0 && other.transport_count==0);
     char path[128]="device-one";
-    assert(app_runtime_bluetooth(&other,(bt_port_t){&transport,bluetooth_request},BT_CONNECT,path));
+    app_runtime_bind_bluetooth(&other,(bt_port_t){&transport,bluetooth_request});
+    assert(app_runtime_bluetooth(&other,BT_CONNECT,path));
     strcpy(path,"changed-after-submit");
     assert(app_runtime_signal(&other,&transport,scan_request,false));
     assert(transport.bluetooth==0 && transport.signals==0);
@@ -204,8 +525,10 @@ int main(void)
     app_runtime_step(&other,348);
     assert(wifi_calls==1 && !strcmp(captured_network.ssid,"first"));
     assert(!strcmp(captured_secret,"abcdefgh"));
-    assert(app_runtime_camera(&other,&transport,camera_request,7,1234));
-    assert(app_runtime_microphone(&other,&transport,microphone_request));
+    app_runtime_bind_camera(&other,&transport,camera_request);
+    app_runtime_bind_microphone(&other,&transport,microphone_request,NULL,NULL);
+    assert(app_runtime_camera(&other,7,1234));
+    assert(app_runtime_microphone_refresh(&other));
     app_runtime_step(&other,349);
     assert(transport.camera_action==7 && transport.camera_item==1234);
     assert(transport.microphone==1);
@@ -233,7 +556,8 @@ int main(void)
         .changed=PTHREAD_COND_INITIALIZER};
     pthread_t camera_thread;
     assert(!pthread_create(&camera_thread,NULL,camera_worker,&held_camera));
-    assert(app_runtime_camera(&other,&held_camera,camera_queue,9,42));
+    app_runtime_bind_camera(&other,&held_camera,camera_queue);
+    assert(app_runtime_camera(&other,9,42));
     app_runtime_step(&other,654);
     pthread_mutex_lock(&held_camera.lock);
     while(!held_camera.entered) pthread_cond_wait(&held_camera.changed,&held_camera.lock);
