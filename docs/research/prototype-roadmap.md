@@ -37,7 +37,7 @@ connessioni, POR, scritture eMMC, modifiche U-Boot o hardware.
 
 ## Metodo e ordine delle milestone
 
-R01-R03 sono chiuse come contratti offline; le milestone successive restano
+R01-R04 sono chiuse come contratti offline; le milestone successive restano
 aperte/pianificate. R01-R07 costituiscono il percorso obbligatorio offline;
 i test di R06 accompagnano ogni migrazione, non arrivano solo alla fine.
 Le feature F01-F06 si preparano offline sui nuovi contratti; U29 e la parte
@@ -121,7 +121,7 @@ U24 ha verificato arresto durante FM; scroll7 ha concluso con audio sicuro,
 sync, smontaggio e halt. Queste prove non coprono ogni servizio o ioctl bloccato,
 e halt non dimostra lo spegnimento elettrico.
 
-**Incremento offline in corso:** contratto lifecycle con deadline monotona ed
+**R04 chiusa come contratto offline:** contratto lifecycle con deadline monotona ed
 esiti separati per rilascio/commit, runner di shutdown che continua le fasi
 indipendenti e trattiene storage/display quando le dipendenze restano incerte.
 Join dei worker principali e reaping di Wi-Fi/BlueALSA hanno attese limitate;
@@ -131,16 +131,27 @@ supervisionato. Anche gli adattatori servizi, audio, la quiescenza Camera e il
 commit storage sono ora osservati con worker: un fault audio trattenuto lascia
 procedere Camera, preserva il lease incerto e blocca rete, storage, display e
 marker di successo. Display attende anche storage, che legge vista e controlli.
-I preamboli Browser/player avanzano ora un passo per polling; scanner e
-Microfono chiudono nel worker audio e i lease sono confermati solo dopo il
-reaping. Una singola syscall bloccata nel passo UI resta possibile e impedisce
-ancora la chiusura del gate R04.
+Stop/snapshot Browser e `player_poll()` sono eseguiti in worker supervisionati;
+il teardown LVGL locale precede retire/reset Browser nel worker servizi.
+Scanner e Microfono chiudono nel worker audio e i lease sono confermati solo
+dopo il reaping. Una chiamata trattenuta lascia procedere Camera e blocca
+storage, display e marker finale; il timeout non interrompe la syscall.
 La fase display ora controlla anche l'esito della distruzione di vista/Browser,
 Camera, touch e framebuffer: un errore sopprime il marker di cleanup confermato.
 Se il worker Browser termina ma il figlio resta attivo, la sessione rimane
 raggiungibile e Stop ripetuto non libera il suo contesto. Il ripristino dei pixel
 del framebuffer rimane un tentativo osservato dalle syscall, non una verifica
 fisica del pannello.
+
+Verifica offline: 80/80 CTest host, confini architetturali, 12/12 regressioni
+transazionali, build ARM statica con CID/UUID della nuova radio e contratti
+lifecycle/shutdown su QEMU Cortex-A9. Il simulatore conferma Stop, standby,
+wake senza autoplay e feedback di cleanup incompleto. Chromium host reale
+155.0.8059.84 ha superato chiusura/riapertura del bridge e SIGKILL del
+processo con errore CDP, cleanup e riapertura. Questi esiti non qualificano
+syscall kernel, prestazioni o arresto fisico sulla radio; il prossimo test
+discriminante e una chiamata/ioctl trattenuta sul target in diagnostica RAM,
+con osservazione seriale dei lease e dello stato sicuro.
 
 **Lavoro:** esiti distinti per successo, errore con rilascio, rilascio incerto
 e commit incerto; deadline, cancellazione, join/reaping e dipendenze di

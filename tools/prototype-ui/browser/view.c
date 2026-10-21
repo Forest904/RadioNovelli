@@ -228,22 +228,26 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
     }
 }
 
-bool browser_view_cleanup(browser_view_t *v)
+void browser_view_cleanup_local(browser_view_t *v)
 {
-    v->observed=app_runtime_browser_snapshot(v->application,lv_tick_get());
-    if(v->observed.active) return false;
     if(v->frame.data) lv_image_cache_drop(&v->frame);
     if(v->root) {
         lv_display_remove_event_cb_with_user_data(lv_obj_get_display(v->root),frame_presented,v);
         lv_obj_delete(v->root);
     }
     if(v->owns_image_cache) lv_image_cache_resize(0,true);
-    app_runtime_browser_frame_retired(v->application);
-    (void)app_runtime_browser_reset(v->application);
     v->root=v->image=v->status=v->address=v->keyboard=v->output_button=NULL;
     memset(&v->frame,0,sizeof(v->frame));
     v->rendered=0; v->start_requested=false; v->frame_ack_pending=false;
     v->close_requested=false; v->owns_image_cache=false;
+}
+bool browser_view_cleanup(browser_view_t *v)
+{
+    v->observed=app_runtime_browser_snapshot(v->application,lv_tick_get());
+    if(v->observed.active) return false;
+    browser_view_cleanup_local(v);
+    app_runtime_browser_frame_retired(v->application);
+    (void)app_runtime_browser_reset(v->application);
     return true;
 }
 void browser_view_destroy(browser_view_t *v)

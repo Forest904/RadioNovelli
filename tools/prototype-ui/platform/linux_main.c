@@ -342,11 +342,11 @@ static time_status_t runtime_time_snapshot(void *context)
 typedef struct {
     app_runtime_t *application;
     shutdown_runner_t *shutdown_runner;
+    shutdown_worker_t browser_ui_worker,player_ui_worker;
     shutdown_worker_t services_worker,audio_worker,network_worker,camera_worker,storage_worker;
     bool network_safe,cellular_safe,sd_catalog_safe,time_safe;
     bool services_ui_done,audio_ui_done,player_unsafe,scanner_hardware_safe,microphone_safe;
     bool microphone_reaped,camera_hardware_safe;
-    uint32_t browser_stop_at,audio_stop_at;
     radio_view_t *view;
     controls_t *controls;
     player_t *player;
@@ -541,6 +541,10 @@ static bool linux_shutdown_network_work(void *context)
 static bool linux_shutdown_services_work(void *context)
 {
     linux_shutdown_state_t *s=context;
+    if(!s->probing && !s->browser_failed) {
+        app_runtime_browser_frame_retired(s->application);
+        (void)app_runtime_browser_reset(s->application);
+    }
     if(s->brightness_started && !app_runner_close(s->brightness_runner))
         atomic_store(&backlight_failed,true);
     s->time_safe=!s->time_started || time_runner_close(s->time_runner);
@@ -577,6 +581,34 @@ static bool linux_shutdown_camera_work(void *context)
 static bool linux_shutdown_storage_work(void *context)
 { return linux_shutdown_phase(context,SHUTDOWN_STORAGE); }
 
+/* These calls can enter an adapter syscall or wait on the Browser mutex.
+ * Keep the contexts alive until their workers have actually been reaped. */
+static bool linux_shutdown_browser_ui_work(void *context)
+{
+    linux_shutdown_state_t *s=context;
+    if(s->probing) return true;
+    app_runtime_browser_stop(s->application,tick());
+    uint32_t began=tick();
+    do {
+        browser_snapshot_t snapshot=app_runtime_browser_snapshot(s->application,tick());
+        if(!snapshot.active && !snapshot.operation.stopping) return true;
+        const struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
+    } while(tick()-began<8000);
+    return false;
+}
+
+static bool linux_shutdown_player_ui_work(void *context)
+{
+    linux_shutdown_state_t *s=context;
+    uint32_t began=tick();
+    while(s->player->status==PLAYER_STOPPING && tick()-began<15000) {
+        player_poll(s->player,tick());
+        if(s->player->status!=PLAYER_STOPPING) break;
+        const struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
+    }
+    return s->player->status!=PLAYER_STOPPING;
+}
+
 static shutdown_result_t linux_shutdown_poll(void *context,shutdown_phase_t phase,bool first)
 {
     linux_shutdown_state_t *s=context;
@@ -590,23 +622,24 @@ static shutdown_result_t linux_shutdown_poll(void *context,shutdown_phase_t phas
             s->camera_final=!getenv("RADIO_CAMERA_C2") ||
                 s->controls->power==CONTROL_SHUTDOWN_PREVIEW;
             if(!s->probing) {
-                browser_view_stop(&s->view->browser,tick());
-                s->browser_stop_at=tick();
+                s->view->browser.close_requested=true;
                 mic_cancel(s->microphone);
                 if(s->camera && (s->camera_final || camera_client_busy(s->camera)))
                     camera_client_command(s->camera,
                         s->camera_final?CAM_FINISH:CAM_CANCEL,0);
             }
             lv_indev_enable(s->touch->input,false);
+            if(!shutdown_worker_start(&s->browser_ui_worker,
+                                      linux_shutdown_browser_ui_work,s))
+                return SHUTDOWN_UNCERTAIN;
         }
         if(!s->services_ui_done) {
+            bool browser_safe=false;
+            if(!shutdown_worker_poll(&s->browser_ui_worker,&browser_safe))
+                return SHUTDOWN_WAITING;
             if(!s->probing) {
-                if(s->view->browser.observed.active &&
-                   tick()-s->browser_stop_at<8000) {
-                    browser_view_poll(&s->view->browser,tick(),false);
-                    if(s->view->browser.observed.active) return SHUTDOWN_WAITING;
-                }
-                s->browser_failed=!browser_view_cleanup(&s->view->browser);
+                s->browser_failed=!browser_safe;
+                if(browser_safe) browser_view_cleanup_local(&s->view->browser);
                 if(s->view->page==PAGE_BROWSER) s->view->page=PAGE_SETTINGS;
                 printf("UI_BROWSER_CLEANUP confirmed=%u\n",!s->browser_failed);
             }
@@ -623,17 +656,15 @@ static shutdown_result_t linux_shutdown_poll(void *context,shutdown_phase_t phas
             SHUTDOWN_CONFIRMED:SHUTDOWN_UNCERTAIN;
     }
     if(phase==SHUTDOWN_AUDIO) {
-        if(first) s->audio_stop_at=tick();
+        if(first && !shutdown_worker_start(&s->player_ui_worker,
+                                           linux_shutdown_player_ui_work,s))
+            return SHUTDOWN_UNCERTAIN;
         if(!s->audio_ui_done) {
-            if(s->player->status==PLAYER_STOPPING &&
-               tick()-s->audio_stop_at<15000) {
-                player_poll(s->player,tick());
-                if(!s->probing) radio_view_refresh(s->view);
-                lv_timer_handler();
-                if(s->player->status==PLAYER_STOPPING) return SHUTDOWN_WAITING;
-            }
+            bool player_safe=false;
+            if(!shutdown_worker_poll(&s->player_ui_worker,&player_safe))
+                return SHUTDOWN_WAITING;
             s->audio_ui_done=true;
-            s->player_unsafe=s->player->owned ||
+            s->player_unsafe=!player_safe || s->player->owned ||
                 s->player->status==PLAYER_STOPPING ||
                 s->player->status==PLAYER_FAULT;
             s->audio_failed=s->browser_failed || s->player_unsafe;
@@ -1208,6 +1239,8 @@ int main(int argc, char **argv)
             shutdown_runner.result[phase],shutdown_runner.operation[phase].outcome);
     if(!shutdown_safe) printf("UI_SHUTDOWN_REQUEST cleanup=uncertain\n");
     if(!shutdown_safe ||
+       (shutdown_state.browser_ui_worker.started && !shutdown_state.browser_ui_worker.joined) ||
+       (shutdown_state.player_ui_worker.started && !shutdown_state.player_ui_worker.joined) ||
        (shutdown_state.services_worker.started && !shutdown_state.services_worker.joined) ||
        (shutdown_state.audio_worker.started && !shutdown_state.audio_worker.joined) ||
        (shutdown_state.network_worker.started && !shutdown_state.network_worker.joined) ||

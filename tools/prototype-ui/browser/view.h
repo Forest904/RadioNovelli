@@ -21,5 +21,8 @@ void browser_view_open(browser_view_t *view,lv_obj_t *screen);
 void browser_view_poll(browser_view_t *view,uint32_t now,bool audio_safe);
 void browser_view_stop(browser_view_t *view,uint32_t now);
 bool browser_view_cleanup(browser_view_t *view);
+/* Shutdown has already observed an inactive Browser in its reaped worker.
+ * Backend retire/reset is performed by the supervised services worker. */
+void browser_view_cleanup_local(browser_view_t *view);
 void browser_view_destroy(browser_view_t *view);
 #endif

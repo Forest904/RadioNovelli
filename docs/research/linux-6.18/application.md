@@ -93,10 +93,10 @@ vincolata alla copia/ACK e al refresh del consumatore.
 
 R03 e chiusa **solo come contratto offline**. Nessuna nuova misura sulla
 radio, nessuna prova R03 con Chromium reale e nessuna release prodotta.
-R04 deve qualificare deadline, ioctl/join non interrompibili e cleanup
-fisico; i gate hardware, p4/POR e di integrazione restano separati.
+R04 ha chiuso i contratti offline di deadline e ownership; ioctl kernel e
+cleanup fisico restano nei gate hardware separati, come p4/POR e integrazione.
 
-### R04: lifecycle e arresto, incremento offline aperto
+### R04: lifecycle e arresto, chiusa solo offline
 
 `application/lifecycle.[ch]` conserva ID/generation, fase, deadline monotona,
 errore, reaping, conferma del rilascio e conferma del commit. Esiti incerti
@@ -116,8 +116,10 @@ come rilascio incerto; non emette `UI_SHUTDOWN_REQUEST cleanup=confirmed`.
 
 La fase rete Linux separa la chiusura di runner e cellulare in un worker. Anche
 le chiusure degli adattatori servizi/audio, la quiescenza Camera e il commit
-storage sono osservati da worker. I preamboli Browser e player eseguono un
-passo LVGL per polling, senza attesa interna cumulativa. Il worker audio chiude
+storage sono osservati da worker. Il preambolo Stop/snapshot Browser e il
+polling player sono in worker dedicati, osservati senza join bloccante sul
+thread UI. Il teardown LVGL Browser resta sul thread UI dopo il reaping;
+retire/reset della sessione avvengono nel worker servizi. Il worker audio chiude
 scanner, Microfono, async audio, microSD e CD; il thread principale osserva
 scanner, archivi Microfono e lease SD solo dopo il reaping. Il worker Camera
 quiesce il client e il thread principale osserva l'archivio dopo il reaping. Camera
@@ -131,35 +133,43 @@ CLOCK_MONOTONIC. `_Exit` non prova il cleanup fisico.
 
 | Fase Linux | Budget supervisore | Conferma richiesta e limite |
 | --- | ---: | --- |
-| Servizi | 60 s | Browser inattivo, worker luminosita/ora/Bluetooth raccolti e chiusura controlli senza errore; un singolo passo UI puo ancora bloccare. |
+| Servizi | 60 s | Stop e snapshot Browser raccolti, Browser inattivo, retire/reset, worker luminosita/ora/Bluetooth raccolti e chiusura controlli senza errore. |
 | Audio | 65 s | Player quiescente, scanner e Microfono osservati dopo reaping, adattatori audio raccolti e lease SD confermato; ioctl dello scanner non interrompibili. |
 | Rete | 150 s | Runner e cellulare raccolti prima del lease rete; syscall Wi-Fi/LTE non certificate dal timeout. |
 | Camera | 60 s | Client quiescente e archivio osservato dopo reaping; RPC/kernel possono bloccare. |
 | Storage | 30 s | Writer raccolti e commit preferenze/cache osservato; timeout o commit dubbio bloccano la conferma. |
 | Display | Nessuna attesa promessa | Distruzione solo dopo servizi, audio, rete, Camera e storage risolti; esiti di vista/Browser, Camera, touch, `munmap` e `close` controllati. Il ripristino dei pixel non ha conferma fisica. |
 
-Limiti: ogni singolo passo UI Browser/player e le richieste iniziali di Stop
-sono ancora sincroni; una syscall bloccata dentro uno di questi passi puo
-trattenere il thread UI. Le deadline limitano l'attesa del supervisore, non
-interrompono le syscall; isolamento mirato per questi punti e prove reali
-Browser/kernel restano necessari per chiudere R04. Le prove sono solo offline
-e non cambiano la qualifica di scroll7.
+Limiti: le deadline limitano l'attesa del supervisore, non interrompono
+syscall o join bloccati nei worker. Una fase incerta conserva lease e contesti;
+Camera puo proseguire, mentre storage/display non distruggono i buffer e il
+marker di successo non appare. `_Exit` termina il processo con i contesti
+ancora posseduti. Sono contratti offline, senza qualifica kernel o fisica e
+senza cambiamento dello stato live scroll7.
 
-Verifiche R04 correnti: 79/79 CTest host, inclusi worker trattenuto,
+Verifiche R04: 80/80 CTest host, inclusi passi UI trattenuti,
 reaping figlio, dipendenze shutdown, gate p10 e regressioni del simulatore;
 il test Browser conserva il contesto dopo worker raccolto ma figlio ancora
 attivo, anche con Stop ripetuto; i fault di chiusura display/touch negano la
 conferma. La fase display non emette il marker quando una chiusura fallisce.
 build ARM statica con CID/UUID della nuova unita e contratti lifecycle/shutdown
-su QEMU Cortex-A9; il fault servizi/audio passa anche sotto QEMU. Chromium host
-reale e syscall bloccate sul target non sono
-stati provati. Il fault host successivo trattiene l'adattatore della fase rete:
+su QEMU Cortex-A9; il fault servizi/audio e il passo UI trattenuto passano
+anche sotto QEMU. Le 12 regressioni transazionali isolate passano. Chromium
+host reale 155.0.8059.84, trovato in
+`browser-r8-work/host-browser/chrome-headless-shell-linux64/`, ha superato
+`browser/test_bridge.py` (EOF/riapertura), `browser/test_chromium.py` e
+`browser/test_chromium_crash.py` (SIGKILL, errore CDP, cleanup del gruppo
+processi e riapertura). Il simulatore `--browser-test` con lo stesso eseguibile
+ha confermato due aperture, Back, crash del worker e rilascio audio. Il fault host successivo
+trattiene l'adattatore della fase rete:
 Camera prosegue, lease rete incerto, storage/display e marker bloccati. Il
 fault audio e servizi trattiene un adattatore: Camera prosegue, buffer e lease
 restano posseduti e storage/display/marker non avanzano. Il test scanner
 trattenuto mantiene il lease fino al reaping e alla conferma sul thread UI.
-Il prossimo test discriminante trattiene una singola chiamata Browser/player
-nel preambolo UI, oppure un ioctl kernel target.
+Il simulatore conferma Stop touch/encoder, standby, wake senza autoplay e
+feedback di arresto incompleto. Il prossimo test discriminante e un ioctl
+trattenuto sul target in diagnostica RAM, con cattura seriale di lease,
+contesti e stato sicuro. Nessuna release candidata deriva da queste prove.
 
 ### R02: proprieta delle risorse, chiusa offline
 

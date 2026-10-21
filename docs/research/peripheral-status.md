@@ -36,22 +36,25 @@ writer preferenze/cache e shutdown runner su ARM/QEMU, confini transitivi e
 simulatore 1024x600 superati. Touch ed encoder ripetono Stop, standby e wake
 senza autoplay. Sono prove offline: nessuna nuova misura sulla radio, nessuna
 prova R03 con Chromium reale e nessuna release candidata. Il lifecycle di
-ioctl/join non interrompibili e la qualifica hardware restano nei gate R04 e
-successivi.
+ioctl/join non interrompibili sul target e la qualifica hardware restano
+nelle prove live successive.
 
-**R04 aperta, incremento offline:** il supervisore distingue cleanup confermato
+**R04 chiusa solo offline:** il supervisore distingue cleanup confermato
 e incerto; writer p10, worker e figli hanno attese limitate e il salvataggio
 finale preferenze usa un gate dedicato. I worker Linux supervisionano gli
 adattatori servizi, audio, rete, Camera e storage; il fault audio trattenuto consente
 la quiescenza Camera ma blocca rete, storage, display e conferma finale.
-I preamboli Browser/player avanzano un passo per polling; scanner/Microfono
-chiudono nel worker audio e i lease sono osservati dopo il reaping. Una syscall
-bloccata nel singolo passo UI resta possibile. 79/79 test host, build ARM
-e due contratti ARM/QEMU del primo incremento superati. Gli errori di chiusura
+Stop/snapshot Browser e `player_poll()` sono supervisionati in worker;
+scanner/Microfono chiudono nel worker audio e i lease sono osservati dopo il
+reaping. Un passo trattenuto lascia proseguire Camera, conserva lease e buffer
+e nega storage/display e successo. 80/80 test host, 12/12 regressioni
+transazionali, build ARM con identita nuova radio e contratti lifecycle/shutdown
+ARM/QEMU superati. Chromium host reale 155.0.8059.84 ha superato chiusura,
+crash e riapertura. Gli errori di chiusura
 vista/Browser, Camera, touch e framebuffer negano la conferma finale; il
 contesto Browser resta posseduto quando il figlio non ha cleanup confermato.
-Nessuna nuova prova
-live o release candidata.
+Nessuna nuova prova live o release candidata; prossimo test discriminante:
+ioctl trattenuta sul target RAM con cattura seriale e verifica stato sicuro.
 
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e
