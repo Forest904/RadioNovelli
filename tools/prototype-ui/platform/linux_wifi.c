@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/linux_wifi.h"
+#include "platform/child_reap.h"
+#include "application/thread_reap.h"
 #include "platform/persistent_state.h"
 #include "platform/wifi_profiles.h"
 #include <errno.h>
@@ -45,17 +47,7 @@ static pid_t spawn(char *const args[],int output)
 }
 static bool stop_child(pid_t *pid)
 {
-    if(!*pid) return true;
-    kill(-*pid,SIGTERM);
-    unsigned long long end=now_ms()+500; int status;
-    while(now_ms()<end) {
-        pid_t r=waitpid(*pid,&status,WNOHANG);
-        if(r==*pid || (r<0 && errno==ECHILD)) { *pid=0; return true; }
-        pause_ms();
-    }
-    kill(-*pid,SIGKILL);
-    while(waitpid(*pid,&status,0)<0) if(errno!=EINTR) { if(errno!=ECHILD) return false; else break; }
-    *pid=0; return true;
+    return child_reap(pid,true,500,750);
 }
 static int run(linux_wifi_t *w,char *const args[],char *out,size_t cap,unsigned timeout,bool cancellable)
 {
@@ -444,7 +436,10 @@ bool linux_wifi_poll(linux_wifi_t *w)
 bool linux_wifi_close(linux_wifi_t *w)
 {
     atomic_store(&w->cancel,true);
-    if(w->running) { pthread_join(w->thread,NULL); w->running=false; }
+    if(w->running) {
+        if(!radio_thread_reap(w->thread,5000)) return false;
+        w->running=false;
+    }
     bool ok=cleanup(w) && !w->cleanup_failed;
     printf("UI_WIFI_CLEANUP release_confirmed=%u\n",ok); return ok;
 }

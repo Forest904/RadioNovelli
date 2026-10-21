@@ -1,5 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "application/runner.h"
+#include "application/thread_reap.h"
 #include <string.h>
 
 static void *run(void *argument)
@@ -116,7 +117,8 @@ bool app_runner_close(app_runner_t *runner)
         pthread_cond_signal(&runner->wake);
     }
     pthread_mutex_unlock(&runner->mutex);
-    bool joined=pthread_join(runner->thread,NULL)==0;
+    bool joined=radio_thread_reap(runner->thread,5000);
+    if(!joined) return false;
     pthread_cond_destroy(&runner->wake);
     pthread_mutex_destroy(&runner->mutex);
     runner->started=false;

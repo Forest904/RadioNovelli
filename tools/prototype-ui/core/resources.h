@@ -44,6 +44,8 @@ typedef struct {
 void resources_init(resource_arbiter_t *);
 resource_grant_t resources_request(resource_arbiter_t *,resource_service_t,uint64_t generation,
                                    resource_mask_t,bool explicit_intent);
+/* The only acquisition permitted after shutdown suspends ordinary requests. */
+resource_grant_t resources_final_preferences(resource_arbiter_t *,uint64_t generation);
 resource_grant_t resources_retry(resource_arbiter_t *,resource_service_t,uint64_t generation);
 bool resources_release_request(resource_arbiter_t *,resource_service_t,uint64_t token);
 bool resources_release_confirm(resource_arbiter_t *,resource_service_t,uint64_t token);

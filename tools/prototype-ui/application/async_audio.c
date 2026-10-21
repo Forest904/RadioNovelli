@@ -1,5 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "application/async_audio.h"
+#include "application/thread_reap.h"
 #include <string.h>
 #include <time.h>
 
@@ -169,7 +170,8 @@ bool async_audio_close(async_audio_t *a)
     pthread_mutex_lock(&a->mutex);
     a->closing=true; pthread_cond_broadcast(&a->wake);
     pthread_mutex_unlock(&a->mutex);
-    bool okay=pthread_join(a->thread,NULL)==0;
+    bool okay=radio_thread_reap(a->thread,5000);
+    if(!okay) return false;
     pthread_cond_destroy(&a->wake); pthread_mutex_destroy(&a->mutex);
     a->started=false; return okay;
 }

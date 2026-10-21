@@ -1,5 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "application/browser_session.h"
+#include "application/thread_reap.h"
 #include "browser/client.h"
 #include <pthread.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ struct browser_session {
     uint64_t stop_id,stop_generation;
     uint64_t generation;
     uint32_t now;
-    bool started,closing,stop_pending,ack_pending,retire_pending,shutdown_safe;
+    bool started,closing,stop_pending,ack_pending,retire_pending,shutdown_safe,joined;
 };
 
 static void publish(browser_session_t *s)
@@ -239,8 +240,13 @@ bool browser_session_destroy(browser_session_t *s)
     s->closing=true; pthread_cond_broadcast(&s->wake);
     pthread_cond_broadcast(&s->published);
     pthread_mutex_unlock(&s->mutex);
-    bool okay=pthread_join(s->thread,NULL)==0 && s->shutdown_safe;
+    if(!s->joined) {
+        if(!radio_thread_reap(s->thread,5000)) return false;
+        s->joined=true;
+    }
+    /* A reaped worker alone cannot certify the browser child's cleanup. */
+    if(!s->shutdown_safe) return false;
     pthread_cond_destroy(&s->published); pthread_cond_destroy(&s->wake);
     pthread_mutex_destroy(&s->mutex);
-    free(s); return okay;
+    free(s); return true;
 }

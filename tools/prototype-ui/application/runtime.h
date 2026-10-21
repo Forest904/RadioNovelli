@@ -150,6 +150,8 @@ void app_runtime_capture_release(app_runtime_t *runtime,resource_service_t servi
 void app_runtime_capture_cancel_pending(app_runtime_t *runtime,resource_service_t service);
 uint64_t app_runtime_writer_request(app_runtime_t *runtime,resource_service_t service,
                                     uint64_t generation);
+uint64_t app_runtime_final_preferences_request(app_runtime_t *runtime,
+                                               uint64_t generation);
 void app_runtime_writer_finished(app_runtime_t *runtime,resource_service_t service,
                                  bool commit_confirmed);
 void app_runtime_writer_cancel_pending(app_runtime_t *runtime,resource_service_t service);

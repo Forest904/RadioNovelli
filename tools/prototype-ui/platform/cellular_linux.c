@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/cellular_linux.h"
+#include "application/thread_reap.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -222,7 +223,10 @@ bool cellular_linux_poll(cellular_linux_t *c)
 bool cellular_linux_close(cellular_linux_t *c)
 {
     atomic_store(&c->cancel,true);
-    if(c->running) { pthread_join(c->thread,NULL); c->running=false; }
+    if(c->running) {
+        if(!radio_thread_reap(c->thread,5000)) return false;
+        c->running=false;
+    }
     bool ok=cleanup(c); wipe(c->pin,sizeof(c->pin)); wipe(c->apn,sizeof(c->apn));
     bool wifi_ok=linux_wifi_close(c->wifi);
     printf("UI_CELLULAR_CLEANUP confirmed=%u\n",ok);

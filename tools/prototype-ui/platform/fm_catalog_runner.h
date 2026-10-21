@@ -25,6 +25,10 @@ void fm_catalog_runner_start(fm_catalog_runner_t *runner,app_runtime_t *runtime)
 bool fm_catalog_runner_step(fm_catalog_runner_t *runner,app_runtime_t *runtime,
                             app_scan_inputs_t inputs,bool trusted_time);
 bool fm_catalog_runner_close(fm_catalog_runner_t *runner,app_runtime_t *runtime);
+/* Hardware polling may run off the UI thread; observe the lease only after reaping. */
+bool fm_catalog_runner_close_hardware(fm_catalog_runner_t *runner);
+bool fm_catalog_runner_close_observe(fm_catalog_runner_t *runner,app_runtime_t *runtime,
+                                     bool hardware_safe);
 void fm_catalog_runner_close_writer(fm_catalog_runner_t *runner,app_runtime_t *runtime);
 bool fm_catalog_runner_running(const fm_catalog_runner_t *runner);
 bool fm_catalog_runner_released(const fm_catalog_runner_t *runner);

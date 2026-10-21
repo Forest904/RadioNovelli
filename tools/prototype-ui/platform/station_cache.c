@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/station_cache.h"
+#include "application/thread_reap.h"
 #include "platform/persistent_state.h"
 #include "core/fm_request.h"
 #include "device_identity.h"
@@ -206,7 +207,7 @@ bool station_cache_writer_poll(station_cache_writer_t *w)
 bool station_cache_writer_close(station_cache_writer_t *w)
 {
     if(!w->running) return true;
-    if(pthread_join(w->thread,NULL)) return false;
+    if(!radio_thread_reap(w->thread,5000)) return false;
     w->running=false;
     return true;
 }

@@ -12,5 +12,5 @@ typedef struct {
 } linux_touch_t;
 /* Uses kernel single-pointer emulation, observed on the validated ft5x06. */
 bool linux_touch_open(linux_touch_t *state, const char *path, lv_display_t *display);
-void linux_touch_close(linux_touch_t *state);
+bool linux_touch_close(linux_touch_t *state);
 #endif

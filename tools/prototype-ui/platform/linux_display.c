@@ -64,15 +64,18 @@ fail:
     return false;
 }
 
-void linux_display_close(linux_display_t *s)
+bool linux_display_close(linux_display_t *s)
 {
+    bool safe=true;
     if(s->display) lv_display_delete(s->display);
     /* Saved data is valid only after both buffers were allocated. */
     if(s->mapped && s->saved && s->draw) memcpy(s->mapped,s->saved,s->bytes);
-    if(s->mapped) munmap(s->mapped,s->bytes);
+    else if(s->mapped) safe=false;
+    if(s->mapped && munmap(s->mapped,s->bytes)<0) safe=false;
     free(s->draw);
     free(s->saved);
-    if(s->fd>=0) close(s->fd);
+    if(s->fd>=0 && close(s->fd)<0) safe=false;
     memset(s,0,sizeof(*s));
     s->fd=-1;
+    return safe;
 }

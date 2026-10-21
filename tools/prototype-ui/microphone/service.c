@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "microphone/microphone.h"
+#include "application/thread_reap.h"
 #include "platform/persistent_state.h"
 #include <dirent.h>
 #include <errno.h>
@@ -240,9 +241,15 @@ mic_snapshot_t mic_snapshot(mic_service_t *m)
     if(!m) return (mic_snapshot_t){.state=MIC_ERROR,.safe=true,.message="Servizio microfono non disponibile"};
     pthread_mutex_lock(&m->mutex); mic_snapshot_t s=m->status; pthread_mutex_unlock(&m->mutex); return s;
 }
-bool mic_close(mic_service_t *m)
+bool mic_close_observed(mic_service_t *m,bool *reaped)
 {
+    if(reaped) *reaped=false;
     if(!m) return true;
-    mic_cancel(m); if(m->joinable) pthread_join(m->thread,NULL);
-    bool safe=m->status.safe; pthread_mutex_destroy(&m->mutex); free(m); return safe;
+    mic_cancel(m);
+    if(m->joinable && !radio_thread_reap(m->thread,5000)) return false;
+    bool safe=m->status.safe; pthread_mutex_destroy(&m->mutex); free(m);
+    if(reaped) *reaped=true;
+    return safe;
 }
+bool mic_close(mic_service_t *m)
+{ return mic_close_observed(m,NULL); }

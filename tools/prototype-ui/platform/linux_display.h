@@ -11,5 +11,5 @@ typedef struct {
 } linux_display_t;
 /* Accept only the validated 1024x600 RGB565 mode; never change it. */
 bool linux_display_open(linux_display_t *state, const char *path);
-void linux_display_close(linux_display_t *state);
+bool linux_display_close(linux_display_t *state);
 #endif

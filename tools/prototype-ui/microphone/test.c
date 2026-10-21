@@ -80,7 +80,9 @@ int main(void)
     char clean[]="/tmp/radio-mic-safe-test-XXXXXX"; assert(mkdtemp(clean)); assert(!setenv("RADIO_MIC_TEST_ROOT",clean,1));
     m=mic_start(false); wait_done(m); fail_cleanup=true;
     assert(mic_command(m,MIC_RECORD,0,0,0,0)); s=wait_done(m); assert(!s.safe && s.count==0);
-    assert(!mic_command(m,MIC_RECORD,0,0,0,0)); assert(!mic_close(m));
+    bool reaped=false;
+    assert(!mic_command(m,MIC_RECORD,0,0,0,0));
+    assert(!mic_close_observed(m,&reaped) && reaped);
     printf("PASS synthetic offline only: WAV, DC/clip, archive/reopen, hash corruption, overlap, cancel, cleanup failure\n");
     return 0;
 }

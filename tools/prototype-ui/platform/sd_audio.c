@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/sd_audio.h"
+#include "application/thread_reap.h"
 #include "platform/web_pcm.h"
 #include "platform/board_port.h"
 #include "services/sd_decode.h"
@@ -264,6 +265,6 @@ void sd_audio_controls(sd_audio_t *s,unsigned volume,bool muted) { atomic_store(
 bool sd_audio_close(sd_audio_t *s)
 {
     atomic_store(&s->cancel,true);
-    if(s->running) { struct timespec until; clock_gettime(CLOCK_REALTIME,&until); until.tv_sec+=5; if(pthread_timedjoin_np(s->thread,NULL,&until)) return false; s->running=false; }
+    if(s->running) { if(!radio_thread_reap(s->thread,5000)) return false; s->running=false; }
     return sd_audio_snapshot(s).safe;
 }

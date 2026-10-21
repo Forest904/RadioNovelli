@@ -18,6 +18,7 @@ static unsigned char framebuffer[STRIDE*600];
 static struct input_event events[128];
 static unsigned queued, consumed, opened, closed, mapped, unmapped;
 static bool bad_mode, bad_touch;
+static bool fail_close_touch,fail_unmap;
 static int synced_x, synced_y, synced_down;
 static int targets, scroll_y;
 
@@ -27,7 +28,12 @@ int __wrap_open(const char *path, int flags, ...)
     CHECK(strcmp(path,"fake-fb")==0 || strcmp(path,"fake-touch")==0);
     return strcmp(path,"fake-fb")==0?FB:TOUCH;
 }
-int __wrap_close(int fd) { CHECK(fd==FB || fd==TOUCH); ++closed; return 0; }
+int __wrap_close(int fd)
+{
+    CHECK(fd==FB || fd==TOUCH); ++closed;
+    if(fd==TOUCH && fail_close_touch) { errno=EIO; return -1; }
+    return 0;
+}
 void *__wrap_mmap(void *address, size_t length, int protection, int flags, int fd, off_t offset)
 {
     (void)address; (void)protection; (void)flags;
@@ -36,7 +42,9 @@ void *__wrap_mmap(void *address, size_t length, int protection, int flags, int f
 }
 int __wrap_munmap(void *address, size_t length)
 {
-    CHECK(address==framebuffer && length==sizeof(framebuffer)); ++unmapped; return 0;
+    CHECK(address==framebuffer && length==sizeof(framebuffer)); ++unmapped;
+    if(fail_unmap) { errno=EIO; return -1; }
+    return 0;
 }
 int __wrap_ioctl(int fd, unsigned long request, ...)
 {
@@ -143,11 +151,19 @@ int main(void)
     CHECK(lv_obj_get_scroll_y(probe.list)>0 && scroll_y>0);
     lv_refr_now(d.display);
     save_frame("u05-touch-scroll.rgb565");
-    linux_touch_close(&t);
+    CHECK(linux_touch_close(&t));
     touch_probe_destroy(&probe);
-    linux_display_close(&d);
+    CHECK(linux_display_close(&d));
     for(size_t i=0;i<sizeof(framebuffer);++i) CHECK(framebuffer[i]==0xa5);
     CHECK(opened==closed && mapped==unmapped);
+    CHECK(linux_display_open(&d,"fake-fb"));
+    CHECK(linux_touch_open(&t,"fake-touch",d.display));
+    fail_close_touch=true;
+    CHECK(!linux_touch_close(&t));
+    fail_close_touch=false;
+    fail_unmap=true;
+    CHECK(!linux_display_close(&d));
+    fail_unmap=false;
     lv_deinit();
     puts("PASS: RGB565 guard, padded stride, restore, device identity, queued tap, MT isolation, resync, touch scroll, cleanup");
     return 0;

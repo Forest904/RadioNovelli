@@ -22,6 +22,7 @@ void mic_cancel(mic_service_t *);
 void mic_volume(mic_service_t *,unsigned volume,bool muted);
 mic_snapshot_t mic_snapshot(mic_service_t *);
 bool mic_close(mic_service_t *);
+bool mic_close_observed(mic_service_t *,bool *reaped);
 const char *mic_source_name(unsigned source);
 /* Strict, bounded S16_LE stereo/48 kHz WAV contract shared by host tests and target. */
 bool mic_wav_read(const char *path,mic_record_t *record,int16_t **samples);

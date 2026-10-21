@@ -104,6 +104,11 @@ pid_t __wrap_waitpid(pid_t pid,int *status,int options)
 }
 int __wrap_kill(pid_t pid,int signal)
 {
+    if(signal==0) {
+        for(unsigned i=0;i<2;++i)
+            if(-pid==daemon_pid[i]) return 0;
+        errno=ESRCH; return -1;
+    }
     assert(signal==SIGTERM || signal==SIGKILL);
     for(unsigned i=0;i<2;++i) if(-pid==daemon_pid[i]) daemon_killed[i]=true;
     return 0;

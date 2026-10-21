@@ -28,6 +28,7 @@ int main(void)
     app_runtime_init(&runtime,&player,&controls,&resources);
     radio_preferences_t initial={.volume=25}, changed={.volume=30};
     preferences_runner_init(&runner,initial);
+    resources_suspend(&resources);
     preferences_runner_final(&runner,&runtime,changed,1);
     assert(resources.slots[SERVICE_PREFERENCES].state==LEASE_UNCERTAIN);
     assert(!app_runtime_storage_confirmed(&runtime,preferences_runner_blocked(&runner)));

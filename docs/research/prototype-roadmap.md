@@ -121,6 +121,27 @@ U24 ha verificato arresto durante FM; scroll7 ha concluso con audio sicuro,
 sync, smontaggio e halt. Queste prove non coprono ogni servizio o ioctl bloccato,
 e halt non dimostra lo spegnimento elettrico.
 
+**Incremento offline in corso:** contratto lifecycle con deadline monotona ed
+esiti separati per rilascio/commit, runner di shutdown che continua le fasi
+indipendenti e trattiene storage/display quando le dipendenze restano incerte.
+Join dei worker principali e reaping di Wi-Fi/BlueALSA hanno attese limitate;
+un timeout conserva l'ownership. Il commit finale preferenze puo acquisire p10
+senza riaprire globalmente l'arbitro. La chiusura rete Linux ora usa un worker
+supervisionato. Anche gli adattatori servizi, audio, la quiescenza Camera e il
+commit storage sono ora osservati con worker: un fault audio trattenuto lascia
+procedere Camera, preserva il lease incerto e blocca rete, storage, display e
+marker di successo. Display attende anche storage, che legge vista e controlli.
+I preamboli Browser/player avanzano ora un passo per polling; scanner e
+Microfono chiudono nel worker audio e i lease sono confermati solo dopo il
+reaping. Una singola syscall bloccata nel passo UI resta possibile e impedisce
+ancora la chiusura del gate R04.
+La fase display ora controlla anche l'esito della distruzione di vista/Browser,
+Camera, touch e framebuffer: un errore sopprime il marker di cleanup confermato.
+Se il worker Browser termina ma il figlio resta attivo, la sessione rimane
+raggiungibile e Stop ripetuto non libera il suo contesto. Il ripristino dei pixel
+del framebuffer rimane un tentativo osservato dalle syscall, non una verifica
+fisica del pannello.
+
 **Lavoro:** esiti distinti per successo, errore con rilascio, rilascio incerto
 e commit incerto; deadline, cancellazione, join/reaping e dipendenze di
 shutdown comuni. Valutare isolamento in processi per operazioni non interrompibili.

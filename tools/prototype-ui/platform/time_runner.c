@@ -91,6 +91,7 @@ bool time_runner_close(time_runner_t *runner)
 {
     if(!runner || !runner->started) return false;
     bool okay=app_runner_close(&runner->runner);
+    if(!okay) return false; /* The worker can still access this mutex. */
     pthread_mutex_destroy(&runner->mutex);
     runner->started=false;
     return okay;

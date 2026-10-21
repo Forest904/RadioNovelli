@@ -131,7 +131,7 @@ void radio_view_init(radio_view_t *view, app_runtime_t *application,
                      const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);
 void radio_view_refresh(radio_view_t *view);
-void radio_view_destroy(radio_view_t *view);
+bool radio_view_destroy(radio_view_t *view);
 void radio_view_network_state(radio_view_t *view,const cellular_state_t *cellular,
                               const wifi_state_t *wifi,const bt_state_t *bluetooth);
 bool radio_view_camera_state(radio_view_t *view,const cam_snapshot_t *status,

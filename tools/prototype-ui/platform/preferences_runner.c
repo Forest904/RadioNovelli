@@ -65,7 +65,7 @@ void preferences_runner_final(preferences_runner_t *r,app_runtime_t *runtime,
     radio_preferences_t current,uint32_t now_ms)
 {
     if(!memcmp(&current,&r->committed,sizeof(current))) return;
-    if(!app_runtime_writer_request(runtime,SERVICE_PREFERENCES,now_ms?now_ms:1)) return;
+    if(!app_runtime_final_preferences_request(runtime,now_ms?now_ms:1)) return;
     bool started=preferences_writer_start(&r->writer,&current);
     bool joined=false;
     if(started) {

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/cd_audio.h"
+#include "application/thread_reap.h"
 #include "platform/board_port.h"
 #include <tinyalsa/asoundlib.h>
 #include <errno.h>
@@ -529,13 +530,12 @@ bool cd_audio_close(cd_audio_t *c)
 {
     if(c->running) {
         atomic_store(&c->cancel,true); atomic_store(&c->done,true);
-        struct timespec deadline; clock_gettime(CLOCK_REALTIME,&deadline); deadline.tv_sec+=5;
-        if(pthread_timedjoin_np(c->thread,NULL,&deadline)) {
+        if(!radio_thread_reap(c->thread,5000)) {
             (void)safe_audio(); (void)pin(BOARD_DVD_POWER,0);
-            pthread_detach(c->thread);
             fprintf(stderr,"CD_CLOSE_TIMEOUT safe_gpio_attempted=1\n");
             return false;
         }
+        c->running=false;
     }
     bool safe=cd_audio_snapshot(c).safe;
     pthread_mutex_destroy(&c->lock); return safe;

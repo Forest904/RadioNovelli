@@ -10,6 +10,7 @@
 #include <string.h>
 
 static atomic_uint acknowledgements;
+static atomic_bool refuse_stop;
 static pthread_mutex_t hold_mutex=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t hold_cond=PTHREAD_COND_INITIALIZER;
 static bool hold_entered,hold_release;
@@ -42,7 +43,7 @@ bool browser_client_text(browser_client_t *c,const char *command,const char *val
 void browser_client_poll(browser_client_t *c,uint32_t now)
 { (void)c; (void)now; }
 void browser_client_stop(browser_client_t *c,uint32_t now)
-{ (void)now; c->active=false; c->closing=false; ++c->revision; }
+{ (void)now; if(!atomic_load(&refuse_stop)) c->active=false; c->closing=false; ++c->revision; }
 bool browser_client_destroy(browser_client_t *c)
 {
     if(c->active) return false;
@@ -120,5 +121,17 @@ int main(void)
     assert(!runtime.browser_audio_requested);
     assert(app_runtime_browser_destroy(&runtime));
     assert(!runtime.browser);
+    /* An exited session worker does not prove that its child cleaned up.
+     * Keep the session reachable for a later observation rather than leave
+     * app_runtime with a dangling pointer. */
+    atomic_store(&refuse_stop,true);
+    assert(app_runtime_browser_create(&runtime));
+    assert(browser_session_open(runtime.browser));
+    (void)browser_session_wait_revision(runtime.browser,1);
+    browser_session_t *uncertain=runtime.browser;
+    assert(!app_runtime_browser_destroy(&runtime));
+    assert(runtime.browser==uncertain);
+    assert(!app_runtime_browser_destroy(&runtime));
+    assert(runtime.browser==uncertain);
     return 0;
 }

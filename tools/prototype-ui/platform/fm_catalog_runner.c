@@ -149,7 +149,7 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     return dirty;
 }
 
-bool fm_catalog_runner_close(fm_catalog_runner_t *r,app_runtime_t *runtime)
+bool fm_catalog_runner_close_hardware(fm_catalog_runner_t *r)
 {
     if(r->enabled) {
         fm_scan_cancel(&r->scan);
@@ -159,11 +159,23 @@ bool fm_catalog_runner_close(fm_catalog_runner_t *r,app_runtime_t *runtime)
             const struct timespec pause={0,10000000};
             nanosleep(&pause,NULL);
         }
-        app_runtime_scan_finished(runtime,!r->scan.running &&
-            atomic_load(&r->scan.released) && !r->scan.failed);
     }
     return !r->enabled || (!r->scan.running && atomic_load(&r->scan.released) &&
-        !r->scan.failed && !app_runtime_resource_active(runtime,SERVICE_SCAN));
+        !r->scan.failed);
+}
+
+bool fm_catalog_runner_close_observe(fm_catalog_runner_t *r,app_runtime_t *runtime,
+                                     bool hardware_safe)
+{
+    if(r->enabled) app_runtime_scan_finished(runtime,hardware_safe);
+    return !r->enabled || (hardware_safe &&
+        !app_runtime_resource_active(runtime,SERVICE_SCAN));
+}
+
+bool fm_catalog_runner_close(fm_catalog_runner_t *r,app_runtime_t *runtime)
+{
+    bool safe=fm_catalog_runner_close_hardware(r);
+    return fm_catalog_runner_close_observe(r,runtime,safe);
 }
 
 void fm_catalog_runner_close_writer(fm_catalog_runner_t *r,app_runtime_t *runtime)

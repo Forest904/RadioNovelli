@@ -1,11 +1,14 @@
 #include "platform/fm_catalog_runner.h"
+#include "platform/shutdown_worker.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static unsigned starts,cancels;
 static unsigned cache_starts;
 static bool release_safe;
+static atomic_bool hold_poll,poll_entered,release_poll;
 static unsigned audio_starts;
 static bool audio_start(void *context,radio_source_t source,unsigned item,
                         uint32_t request,uint32_t now_ms)
@@ -35,12 +38,20 @@ void fm_scan_cancel(fm_scan_t *s)
 { ++cancels; atomic_store(&s->cancel,true); }
 void fm_scan_poll(fm_scan_t *s)
 {
+    if(atomic_load(&hold_poll)) {
+        atomic_store(&poll_entered,true);
+        while(!atomic_load(&release_poll)) {
+            const struct timespec delay={0,1000000}; nanosleep(&delay,NULL);
+        }
+    }
     if(atomic_load(&s->cancel)) {
         s->running=false;
         atomic_store(&s->done,true);
         atomic_store(&s->released,release_safe);
     }
 }
+static bool close_scanner_worker(void *context)
+{ return fm_catalog_runner_close_hardware(context); }
 void fm_scan_reset(fm_scan_t *s)
 { atomic_store(&s->count,0); s->complete=s->failed=false; }
 station_cache_status_t station_cache_load(const char *path,station_kind_t kind,station_cache_t *out)
@@ -97,10 +108,74 @@ static void scan_to_player(bool safe)
     fm_catalog_runner_close_writer(&runner,&runtime);
 }
 
+static void close_observed_only_after_hardware(void)
+{
+    starts=cancels=0; release_safe=true;
+    resource_arbiter_t resources;
+    player_t player;
+    controls_t controls;
+    app_runtime_t runtime;
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    resources_init(&resources);
+    player_init(&player,(audio_port_t){.start=audio_start,.stop=audio_stop,.poll=audio_poll});
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&runtime,&player,&controls,&resources);
+    fm_catalog_runner_init(&runner,true,&catalog);
+    fm_catalog_runner_start(&runner,&runtime);
+    assert(resources_active(&resources,SERVICE_SCAN));
+    assert(fm_catalog_runner_close_hardware(&runner));
+    assert(resources_active(&resources,SERVICE_SCAN));
+    assert(fm_catalog_runner_close_observe(&runner,&runtime,true));
+    assert(!resources_active(&resources,SERVICE_SCAN));
+}
+
+static void held_scanner_keeps_lease(void)
+{
+    starts=cancels=0; release_safe=true;
+    atomic_store(&hold_poll,true);
+    atomic_store(&poll_entered,false);
+    atomic_store(&release_poll,false);
+    resource_arbiter_t resources;
+    player_t player;
+    controls_t controls;
+    app_runtime_t runtime;
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    resources_init(&resources);
+    player_init(&player,(audio_port_t){.start=audio_start,.stop=audio_stop,.poll=audio_poll});
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&runtime,&player,&controls,&resources);
+    fm_catalog_runner_init(&runner,true,&catalog);
+    fm_catalog_runner_start(&runner,&runtime);
+    shutdown_worker_t worker={0};
+    assert(shutdown_worker_start(&worker,close_scanner_worker,&runner));
+    for(unsigned i=0;i<1000 && !atomic_load(&poll_entered);++i) {
+        const struct timespec delay={0,1000000}; nanosleep(&delay,NULL);
+    }
+    assert(atomic_load(&poll_entered));
+    assert(!shutdown_worker_poll(&worker,NULL));
+    assert(resources_active(&resources,SERVICE_SCAN));
+    atomic_store(&release_poll,true);
+    bool joined=false,safe=false;
+    for(unsigned i=0;i<1000 && !joined;++i) {
+        joined=shutdown_worker_poll(&worker,&safe);
+        if(!joined) { const struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+    }
+    assert(joined && safe && resources_active(&resources,SERVICE_SCAN));
+    assert(fm_catalog_runner_close_observe(&runner,&runtime,safe));
+    assert(!resources_active(&resources,SERVICE_SCAN));
+    atomic_store(&hold_poll,false);
+}
+
 int main(void)
 {
     scan_to_player(true);
     scan_to_player(false);
+    close_observed_only_after_hardware();
+    held_scanner_keeps_lease();
     resource_arbiter_t resources;
     player_t player;
     controls_t controls;

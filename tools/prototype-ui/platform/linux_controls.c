@@ -74,8 +74,12 @@ void linux_controls_poll(linux_controls_t *s)
         }
     }
 }
-void linux_controls_close(linux_controls_t *s)
+bool linux_controls_close(linux_controls_t *s)
 {
     input_cancel(s->input);
-    for(int i=0;i<3;++i) { if(s->fd[i]>=0) close(s->fd[i]); s->fd[i]=-1; }
+    for(int i=0;i<3;++i) {
+        if(s->fd[i]>=0 && close(s->fd[i])<0) s->failed=true;
+        s->fd[i]=-1;
+    }
+    return !s->failed;
 }

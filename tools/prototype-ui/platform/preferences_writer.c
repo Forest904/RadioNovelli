@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/preferences_writer.h"
+#include "application/thread_reap.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,7 +28,7 @@ bool preferences_writer_start(preferences_writer_t *w,const radio_preferences_t 
 bool preferences_writer_close(preferences_writer_t *w)
 {
     if(!w->running) return !w->blocked;
-    if(pthread_join(w->thread,NULL)) { w->blocked=true; return false; }
+    if(!radio_thread_reap(w->thread,5000)) { w->blocked=true; return false; }
     w->running=false;
     /* A failed end may follow a successful rename. Never replay an uncertain
      * transaction or remount on every UI tick; preserve it for inspection. */

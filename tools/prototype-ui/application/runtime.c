@@ -564,6 +564,15 @@ uint64_t app_runtime_writer_request(app_runtime_t *runtime,resource_service_t se
     if(grant.result==RESOURCE_GRANTED) runtime->writer_token[slot]=grant.token;
     return runtime->writer_token[slot];
 }
+uint64_t app_runtime_final_preferences_request(app_runtime_t *runtime,uint64_t generation)
+{
+    if(!runtime || !runtime->resources || runtime->writer_token[1]) return 0;
+    resource_grant_t grant=resources_final_preferences(runtime->resources,generation);
+    if(grant.result!=RESOURCE_GRANTED) return 0;
+    runtime->writer_generation[1]=generation;
+    runtime->writer_token[1]=grant.token;
+    return grant.token;
+}
 
 void app_runtime_writer_finished(app_runtime_t *runtime,resource_service_t service,
                                  bool commit_confirmed)

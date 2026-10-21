@@ -66,6 +66,21 @@ resource_grant_t resources_request(resource_arbiter_t *a,resource_service_t serv
                               .explicit_intent=explicit_intent};
     return acquire(a,service);
 }
+resource_grant_t resources_final_preferences(resource_arbiter_t *a,uint64_t generation)
+{
+    if(!a || !a->suspended || !generation)
+        return answer(RESOURCE_INVALID,0,SERVICE_COUNT,0);
+    for(unsigned i=0;i<SERVICE_COUNT;++i) {
+        if(a->slots[i].state!=LEASE_FREE)
+            return answer(RESOURCE_PENDING,0,(resource_service_t)i,a->slots[i].mask);
+    }
+    resource_lease_t *slot=&a->slots[SERVICE_PREFERENCES];
+    *slot=(resource_lease_t){.generation=generation,.mask=RESOURCE_P10,
+        .state=LEASE_HELD,.explicit_intent=true};
+    slot->token=++a->next_token;
+    if(!slot->token) slot->token=++a->next_token;
+    return answer(RESOURCE_GRANTED,slot->token,SERVICE_COUNT,0);
+}
 resource_grant_t resources_retry(resource_arbiter_t *a,resource_service_t service,uint64_t generation)
 {
     if(service>=SERVICE_COUNT || a->slots[service].state!=LEASE_PENDING ||

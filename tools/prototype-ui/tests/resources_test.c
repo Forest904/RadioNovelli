@@ -78,6 +78,20 @@ int main(void)
     assert(resources_request(&a,SERVICE_NETWORK,1,RESOURCE_NETWORK_CONTROL,true).result==RESOURCE_SUSPENDED);
     resources_resume(&a);
     assert(resources_request(&a,SERVICE_NETWORK,2,RESOURCE_NETWORK_CONTROL,true).result==RESOURCE_GRANTED);
+    resources_init(&a);
+    assert(resources_final_preferences(&a,1).result==RESOURCE_INVALID);
+    resource_grant_t active=resources_request(&a,SERVICE_CAMERA,3,RESOURCE_P4,true);
+    resources_suspend(&a);
+    assert(resources_final_preferences(&a,1).result==RESOURCE_PENDING);
+    assert(resources_release_request(&a,SERVICE_CAMERA,active.token));
+    assert(resources_release_confirm(&a,SERVICE_CAMERA,active.token));
+    resource_grant_t final=resources_final_preferences(&a,4);
+    assert(final.result==RESOURCE_GRANTED);
+    assert(resources_request(&a,SERVICE_PLAYER,5,RESOURCE_AUDIO,true).result==RESOURCE_SUSPENDED);
+    assert(resources_final_preferences(&a,5).result==RESOURCE_PENDING);
+    assert(resources_release_request(&a,SERVICE_PREFERENCES,final.token));
+    assert(resources_release_confirm(&a,SERVICE_PREFERENCES,final.token));
+    assert(a.suspended);
     puts("R02 resource ownership: PASS");
     return 0;
 }

@@ -1,5 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "platform/network_runner.h"
+#include "application/thread_reap.h"
 #include <string.h>
 #include <time.h>
 
@@ -197,7 +198,8 @@ bool network_runner_close(network_runner_t *r)
     pthread_mutex_lock(&r->mutex);
     r->closing=true; pthread_cond_broadcast(&r->wake);
     pthread_mutex_unlock(&r->mutex);
-    bool okay=pthread_join(r->thread,NULL)==0;
+    bool okay=radio_thread_reap(r->thread,5000);
+    if(!okay) return false;
     memset(r->commands,0,sizeof(r->commands));
     pthread_cond_destroy(&r->wake); pthread_mutex_destroy(&r->mutex);
     r->started=false; return okay;

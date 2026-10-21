@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "camera/client.h"
+#include "application/thread_reap.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,10 +145,13 @@ bool camera_client_quiesce(camera_client_t *c,bool final)
     } while(cam_now()<end);
     return false;
 }
-void camera_client_close(camera_client_t *c)
+bool camera_client_close(camera_client_t *c)
 {
-    if(!c) return;
+    if(!c) return true;
     pthread_mutex_lock(&c->mutex); c->stop=true; pthread_mutex_unlock(&c->mutex);
-    if(c->running) pthread_join(c->thread,NULL);
-    pthread_mutex_destroy(&c->mutex); free(c);
+    if(c->running && !radio_thread_reap(c->thread,5000)) {
+        fprintf(stderr,"CAMERA_CLIENT_CLOSE release=uncertain\n");
+        return false;
+    }
+    pthread_mutex_destroy(&c->mutex); free(c); return true;
 }

@@ -87,10 +87,11 @@ fail:
     return false;
 }
 
-void linux_touch_close(linux_touch_t *s)
+bool linux_touch_close(linux_touch_t *s)
 {
     if(s->input) lv_indev_delete(s->input);
-    if(s->fd>=0) close(s->fd);
+    bool safe=s->fd<0 || close(s->fd)==0;
     s->input=NULL;
     s->fd=-1;
+    return safe;
 }

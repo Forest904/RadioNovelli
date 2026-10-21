@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/bt_output.h"
+#include "platform/child_reap.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -59,17 +60,7 @@ bool bt_output_preferred(char address[18])
 }
 static bool reap(pid_t pid)
 {
-    if(pid<=0) return true;
-    if(kill(pid,SIGTERM)<0 && errno!=ESRCH) return false;
-    for(unsigned i=0;i<100;++i) {
-        int status; pid_t n=waitpid(pid,&status,WNOHANG);
-        if(n==pid || (n<0 && errno==ECHILD)) return true;
-        if(n<0 && errno!=EINTR) return false;
-        const struct timespec delay={0,10000000}; nanosleep(&delay,NULL);
-    }
-    if(kill(pid,SIGKILL)<0 && errno!=ESRCH) return false;
-    int status; while(waitpid(pid,&status,0)<0) if(errno!=EINTR) return errno==ECHILD;
-    return true;
+    return child_reap(&pid,false,1000,750);
 }
 bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
 {
@@ -119,7 +110,8 @@ bool bt_output_close(bt_output_t *b)
 {
     if(b->fd>=0) close(b->fd);
     b->fd=-1;
-    bool ok=reap(b->pid); b->pid=0; b->address[0]=0;
+    bool ok=child_reap(&b->pid,false,1000,750);
+    if(ok) b->address[0]=0;
     fprintf(stderr,"BT_AUDIO_CLOSE safe=%u\n",ok);
     return ok;
 }

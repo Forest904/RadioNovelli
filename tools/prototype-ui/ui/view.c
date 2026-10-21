@@ -1250,14 +1250,15 @@ void radio_view_refresh(radio_view_t *v)
     v->rendered_controls=v->controls->revision;
     lv_obj_update_layout(v->screen);
 }
-void radio_view_destroy(radio_view_t *v)
+bool radio_view_destroy(radio_view_t *v)
 {
     app_runtime_bind_external(v->application,APP_EXTERNAL_BROWSER,NULL,NULL);
     ui_form_close(&v->form);
     lv_obj_clean(v->screen);
     lv_obj_set_user_data(v->screen,NULL);
-    browser_view_destroy(&v->browser);
+    bool browser_safe=app_runtime_browser_destroy(v->application);
     free(v->camera_pixels); v->camera_pixels=NULL;
+    return browser_safe;
 }
 bool radio_view_camera_state(radio_view_t *v,const cam_snapshot_t *status,
                              const cam_pixels_t *pixels,uint32_t preview_number)
