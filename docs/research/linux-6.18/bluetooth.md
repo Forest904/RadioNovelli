@@ -1,4 +1,15 @@
-# Bluetooth: stato e procedura RAM
+# Bluetooth
+
+## Stato corrente e lavoro di prodotto
+
+A2DP Source ha prove live dedicate; stato UI, transizioni e reconnect restano
+da qualificare nella release rifattorizzata. A2DP Sink e obiettivo opzionale
+a fine fase Linux (L05); FM/DAB verso Bluetooth richiede prima PCM valido (F09).
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
 
 ## Stato
 
@@ -83,7 +94,7 @@ CD transitorie EIO, recuperate live. U27 qualifica bond e reconnect dopo POR.
 Restano cancel/rifiuto durante Pair, secondo bond, helper indisponibile,
 latenza e errore A2DP persistente. FM->BT richiede prima acquisizione PCM
 T4B riconoscibile a speaker spenti; presenza del PCM BlueALSA non basta.
-[Matrice e contratti UI](prototype_ui.md#matrice-audio).
+[Matrice e contratti UI](application.md#matrice-audio).
 
 Evidenze UI: `firmware/evidence/serial/u21-live/`, `u21-live-interactive/`,
 `u22-live/`, `u22-cd-live/`, `u22-cd-live2/` e `u27-resume/`.
@@ -217,4 +228,13 @@ alias-MAC, nome tardivo e alias personalizzato; non dimostrano i nomi degli
 apparecchi reali. Prima prova: secondo dispositivo con nome noto in modalita
 rilevabile, confronto proprieta/UI e regressione Beats. Un dispositivo che
 non trasmette il nome resta anonimo. Bundle e gate nel
-[documento UI](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+[documento UI](application.md#candidata-integrata-v1-per-la-nuova-radio).
+
+## Percorso di regressione
+
+Per assenza link/audio ripartire da ram13q con gli stessi endpoint: identita
+HCI/firmware, discovery, pairing, SDP, PCM BlueALSA, tono stereo e reconnect.
+Distinguere link connesso da trasporto pronto e da audio ascoltato. Per errore
+UI confrontare snapshot backend e Impostazioni senza riaprire la pagina.
+Solo dopo il tono riprovare Web/CD e coesistenza Wi-Fi, con cleanup della
+procedura sotto. La baseline Source non dimostra Sink o FM/DAB->Bluetooth.

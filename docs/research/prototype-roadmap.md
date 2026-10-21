@@ -1,6 +1,19 @@
-# Verso il prototipo v1
+# Roadmap del prodotto Radio4G
 
 ## Direzione e stato corrente
+
+Obiettivo: un prodotto mantenibile su hardware originale, con sistema Linux
+6.18, app C/LVGL composta da backend locale e frontend, e server Python nella
+stessa repository. I confini sono logici e testabili: nessun obbligo di processi
+separati o API remota fra backend e frontend. La radio conserva le funzioni
+locali senza server e senza account. Il bring-up e patrimonio acquisito, mentre
+LTE, difetti residui e qualifica integrata restano aperti.
+
+La sequenza concordata e: refactoring -> completamento Linux/hardware ->
+funzioni app -> server insieme all'app -> qualifica di produzione. Nessuna
+scadenza prefissata; priorita basate su dipendenze, affidabilita e valore d'uso.
+Gli identificativi R/F/U/V2 esistenti restano riferimenti; v1/v2 nei resoconti
+storici non definiscono piu da soli il perimetro commerciale.
 
 **Priorita concordata: una fase estesa interamente offline di refactoring
 prima di tornare alla radio.** Obiettivo: moduli altamente coesi, dipendenze
@@ -14,7 +27,7 @@ Installato scroll7 `p4-e26bcf787feff28d`; candidato offline consolidamento9
 halted, p4/p10 smontate, audio sicuro, `tainted=0`. Nessun backup esterno
 p4/p10; rollback scroll7, ponte compatibile e rescue RAM indipendente da p10
 vanno preservati. P6 non contiene il rescue precedente.
-[Artefatti, fix ed evidenze](ram-test-6.18/prototype_ui.md#consolidamento9-offline).
+[Artefatti, fix ed evidenze](linux-6.18/application.md#consolidamento9-offline).
 
 U26/U28a e U27 sono risultati acquisiti nei percorsi documentati, non
 milestone da ripetere come installazione iniziale. La [matrice periferiche](peripheral-status.md)
@@ -29,7 +42,11 @@ aperte/pianificate. R01-R07 costituiscono il percorso obbligatorio offline;
 i test di R06 accompagnano ogni migrazione, non arrivano solo alla fine.
 Le feature F01-F06 si preparano offline sui nuovi contratti; U29 e la parte
 hardware di U30 vengono dopo il gate R07 e una successiva fase live concordata.
-V2 ed esplorazioni restano successive e non bloccano il refactoring v1.
+I contratti di aggiornamento, catalogo e telemetria si definiscono in R05/R06;
+il server si implementa dopo la fase app. L01-L04 chiudono la base Linux prima
+del suo congelamento; L05 e opzionale. Le F esistenti restano percorsi funzionali,
+F07-F10 ampliano il prodotto. U29 qualifica gli incrementi integrati; P01 chiude
+la release commerciale, senza promuovere automaticamente tutto il backlog.
 
 Ogni incremento deve dichiarare responsabilita e dipendenze del modulo,
 invarianti preservate, difetto o accoppiamento rimosso, regressioni e limiti.
@@ -46,7 +63,7 @@ soli documenti canonici di modulo e la matrice, senza diari paralleli.
 
 **R01 chiusa offline il 20 ottobre 2026:** controllo snapshot/confini e procedura
 versionata in `tools/prototype-ui/r01/`; contratti e inventario nel documento
-[sistema/UI](ram-test-6.18/prototype_ui.md#r01-contratti-confini-e-baseline-offline).
+[sistema/UI](linux-6.18/application.md#r01-contratti-confini-e-baseline-offline).
 61/61 test host, 12/12 transazioni, tre prove ARM/QEMU e doppia build/payload
 superati. La UI ARM coincide con consolidamento9; il nuovo payload differisce
 solo per lo snapshot dei sorgenti R01 e il manifesto. Nessuna nuova qualifica
@@ -155,7 +172,70 @@ limiti espliciti e candidato distinto. Nessun difetto critico di ownership,
 corruzione dati o falsa conferma di cleanup noto e lasciato senza trattamento.
 Solo dopo questo gate si prepara il piano live minimo, non un ritorno automatico alla radio.
 
-## Milestone funzionali e completamento v1
+## Completamento del sistema Linux
+
+Questa fase segue R07 e comprende preparazione offline e prove target concordate.
+Non spostare indiscriminatamente logica applicativa nel kernel: per ogni limite
+registrare livello responsabile, comportamento atteso, prova minima e regressioni.
+L'obiettivo e il controllo hardware completo ottenibile a cablaggio invariato;
+una capacita non dimostrata resta aperta, anche se attesa dal progetto.
+
+### L01 - Alimentazione, standby, display e batteria
+
+**Lavoro:** completare driver/DTB e servizi per poweroff elettrico, standby/wake,
+backlight realmente spento e livelli utili; INA226/LTC2944 con scaling,
+calibrazione e validita. Distinguere policy applicativa da meccanismi Linux.
+**Chiusura:** misure di tensione/corrente e consumi nei diversi stati, cicli
+ripetuti di wake e spegnimento, cleanup audio/storage e comportamento a batteria
+bassa. Halt e PWM zero non bastano. Eventuali limiti del cablaggio vanno
+esplicitati e risolti nel perimetro di prodotto prima del freeze. F05 usa queste
+misure per la presentazione e le policy, senza inventare percentuali.
+
+### L02 - RTC, Camera e percorsi audio
+
+**Lavoro:** retention RTC a radio realmente spenta e recupero ora invalida;
+Runtime PM/CSI e preview Camera ripetibile; routing, bias microfoni, mute,
+uscite e PCM T4B per valutare FM/DAB verso Bluetooth.
+**Chiusura:** cicli cold boot/acquisizione/Stop, foto e WAV verificabili,
+transizioni FM/DAB/Microfono senza correzioni manuali, regressione golden audio;
+RTC verificato dopo perdita alimentazione. Risoluzione Camera superiore e
+percorsi audio aggiuntivi richiedono prove proprie; vedere F02/F03/F09.
+
+### L03 - LTE e connettivita affidabile
+
+**Lavoro:** completare il percorso LE910-EU V2 da alimentazione/USB/AT a SIM,
+registrazione e PPP/IP/DNS; gestione uplink, disconnessione e cancel con F04.
+**Chiusura:** dati effettivamente instradati su LTE, perdita e ripresa rete,
+cleanup modem, nessun segreto nei log e regressione Wi-Fi/audio. Le sole UI,
+risposte AT o inclusione degli helper non qualificano il 4G.
+
+### L04 - Contratto e congelamento del sistema
+
+**Lavoro:** inventario riproducibile di kernel/config/patch, DTB, firmware,
+runtime/librerie e servizi; separare manifesti sistema e app, ABI e profili
+hardware supportati. Verificare prima del freeze i prerequisiti di tutte le
+feature pianificate: Bluetooth Sink, Camera oltre VGA, DVD e Browser compresi.
+Definire quali dipendenze userspace possono appartenere al bundle app senza
+cambiare l'OS. Nessun cambio di distribuzione implicito.
+**Chiusura:** L01-L03 qualificati, limiti residui espliciti e compatibili con il
+perimetro concordato, recupero verificato, app ricostruibile contro il runtime
+fissato e aggiornabile separatamente. Un requisito irrealizzabile non si chiude
+come superato: richiede una decisione sul prodotto. Gli aggiornamenti ordinari
+non aggiornano kernel/DTB/OS; futuri difetti di sistema richiedono una decisione
+di manutenzione dedicata, non un payload app che li modifichi di nascosto.
+
+### L05 - Bluetooth ricevente opzionale
+
+Da affrontare a fine fase Linux se sostenibile, senza ritardare i problemi
+fondamentali L01-L03. Obiettivo A2DP Sink: telefono o altro trasmettitore invia
+musica alla radio, riprodotta dagli speaker.
+**Lavoro:** verificare supporto stack/runtime, discovery/pairing, routing PCM,
+volume, esclusione con altre sorgenti e ruoli Source/Sink.
+**Chiusura:** ascolto target, Stop, perdita/reconnect, coesistenza Wi-Fi e
+cleanup ripetibili. Nessuna ricezione automatica o supporto dedotto dalle prove
+A2DP Source. Se rinviato, registrare prerequisiti nel freeze L04 e stato aperto.
+
+## Funzioni dell'app e completamento del prodotto
 
 ### F01 - Cataloghi FM/DAB, ricezione e avvio prevedibile
 
@@ -170,7 +250,7 @@ DB, senza ClearDB o scansioni distruttive implicite; Play legacy resta bloccato.
 **Chiusura:** fixture verificano identita, cambi DB, cache vuota/corrotta e cancel;
 poi live reload/cache, cambi FM-DAB e servizio corretto. Totale DB non prova
 identita; strength non e SNR e non giustifica soglie RF inventate.
-[Riferimenti](ram-test-6.18/prototype_ui.md#fm-e-rds).
+[Riferimenti](linux-6.18/application.md#fm-e-rds).
 
 ### F02 - Audio coerente, media e uscite
 
@@ -186,8 +266,8 @@ UI e autorita del volume devono riflettere il backend.
 livelli e latenza, CD speaker->BT e reconnect. FM/DAB->BT richiede prima PCM
 T4B riconoscibile; jack automatico subordinato a segnale fisico dimostrato,
 attualmente non attestato dal cablaggio. Nessuna nuova uscita abilitata per sola simmetria.
-[Audio](ram-test-6.18/audio-fm-validated.md), [media](ram-test-6.18/storage-media-status.md),
-[Bluetooth](ram-test-6.18/bluetooth-status.md).
+[Audio](linux-6.18/audio.md), [media](linux-6.18/storage.md),
+[Bluetooth](linux-6.18/bluetooth.md).
 
 ### F03 - Camera, galleria e Microfono
 
@@ -201,7 +281,7 @@ preservando RAW/metadati. Separare consultazione da acquisizione esclusiva.
 **Chiusura:** contratti servizio/archivio e UI testati; poi preview ripetibile,
 scatto e WAV integri, bias dopo FM/DAB senza correzione manuale, associazione
 J18/J19 ai lati fisici. Nessuna qualifica automatica autofocus/5 MP.
-[Camera](ram-test-6.18/camera-status.md), [Microfono](ram-test-6.18/audio-fm-validated.md#microfono).
+[Camera](linux-6.18/camera.md), [Microfono](linux-6.18/microphone.md#microfono).
 
 ### F04 - Rete Wi-Fi/LTE e ora
 
@@ -215,7 +295,7 @@ SIM/APN/PPP e cancellazione senza segreti nei log, policy ora attendibile.
 **Chiusura:** parser/worker/fault testati; poi WPA2 prima dei metodi estesi,
 LTE PWRMON/USB/AT prima di SIM/PPP/DNS/Web, regressione audio e cleanup;
 retention e recupero dopo perdita alimentazione con prova dedicata.
-[Wi-Fi](ram-test-6.18/wifi-network-validated.md), [LTE](ram-test-6.18/cellular-status.md).
+[Wi-Fi](linux-6.18/wifi-network.md), [LTE](linux-6.18/cellular.md).
 
 ### F05 - Batteria, energia e stati di alimentazione
 
@@ -238,22 +318,62 @@ Il suo errore deve restare confinato, senza compromettere il sistema radio.
 
 **Lavoro/offline:** adattamento ai contratti R02-R04, limiti processi/memoria,
 crash/timeout/Back e cleanup audio/rete; nessun rifacimento Browser nel core.
-**Chiusura del requisito v1:** guasti isolati e ritorno UI sicuro nei test.
+**Chiusura dell'isolamento:** guasti isolati e ritorno UI sicuro nei test.
 La qualifica Browser resta separata: clip locale, navigazione/risultati/scroll,
 poi YouTube 144/240p, audio/AV sync e risorse misurate sul target.
-[Gate](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+[Gate](linux-6.18/application.md#youtube6-con-barra-laterale-scroll7-offline).
+
+### F07 - Uso quotidiano e cataloghi
+
+Prima priorita delle nuove funzioni: preferiti/preset FM/DAB/Web, coda musicale
+modificabile ed editor del catalogo Web. Modelli e persistenza nel backend,
+interazioni nel frontend; separare dati personali locali e catalogo distribuito.
+**Chiusura:** ordine/duplicati, sorgenti non disponibili, riavvio, migrazione e
+rollback dei dati verificati; aggiornamento catalogo non cancella preferiti o
+URL locali e mantiene l'ultima copia valida senza rete. Il trasporto remoto
+si completa con S01/S02.
+
+### F08 - Sveglie, multilingua e temi
+
+Seconda priorita: sveglie affidabili, localizzazione e temi coerenti.
+**Chiusura:** policy esplicite su ora invalida, fuso/cambio ora, sorgente assente,
+volume, snooze e Stop; nessuna promessa di accensione da spento senza supporto
+qualificato L01/L02. Test delle traduzioni, layout 1024x600, focus/contrasto e
+persistenza. Lingue e temi iniziali saranno scelti prima dell'implementazione.
+
+### F09 - Estensioni audio, Camera e DVD
+
+Terza priorita, dopo le funzioni quotidiane: FM/DAB verso Bluetooth e Camera
+oltre VGA; DVD dati/video dopo aver verificato lettore, decoder e risorse.
+Galleria avanzata resta in F03. Bluetooth ricevente segue L05.
+**Chiusura:** PCM T4B identificabile prima dell'invio BT; risoluzioni/formati
+Camera realmente acquisiti e ripetibili, autofocus solo se dimostrato; DVD con
+media controllati, lettura/playback, eject/cancel, audio/video e carico misurati.
+Funzioni desiderate, non compatibilita gia attestata. Masterizzazione non e
+implicita nella richiesta DVD e resta da definire separatamente.
+
+### F10 - Completamento multimediale e priorita di rilascio
+
+Browser/YouTube F06 viene dopo stabilita e funzioni locali, per dipendenze
+esterne e budget di risorse. Tutte le funzioni F07-F09 e Browser/YouTube sono
+obiettivi di prodotto; non sono escluse dal backlog come nella vecchia v1.
+Non sono pero tutte automaticamente bloccanti per la prima release commerciale:
+il perimetro effettivo si fissa con evidenze di fattibilita e qualifica in P01.
+Nessuna feature incompleta viene mostrata come funzionante per aumentare il
+numero delle funzioni. Le dipendenze OS si verificano prima di L04, anche quando
+l'interfaccia applicativa viene realizzata dopo.
 
 ### U30 - Design e interazione coerenti
 
-Home e touch scroll7 sono confermati; i wireframe approvati restano il
-riferimento visivo. Le pagine Camera/Microfono e i nuovi stati di errore
+Home e touch scroll7 sono confermati; tema e componenti LVGL dell'app,
+verificati nel simulatore 1024x600, sono il riferimento visivo mantenuto. Le pagine Camera/Microfono e i nuovi stati di errore
 richiedono la stessa cura, senza introdurre logica hardware nelle viste.
 
 **Lavoro/offline:** componenti coesi, navigazione e feedback uniformi,
 confronto schermata per schermata a 1024x600, nessun testo troncato o controllo
 inaccessibile. Conservare focus distinto da ascolto e assenza di autoplay.
 **Chiusura:** simulatore e confronto visivo, poi RGB565/touch reali e approvazione
-visiva dell'utente; non basta compilare. [Criteri](ram-test-6.18/prototype_ui.md#u30-polishing-ui-del-prototipo-v1).
+visiva dell'utente; non basta compilare. [Criteri](linux-6.18/application.md#u30-polishing-ui-del-prototipo-v1).
 
 ### U29 - Qualifica integrata dopo il refactoring
 
@@ -261,14 +381,16 @@ U26/U28a/U27 e gli ascolti precedenti dimostrano che i percorsi sono possibili;
 non certificano tutte le combinazioni nella nuova release. La qualifica
 integrata deve usare la stessa variante e identificare sempre l'unita.
 
-**Prerequisiti:** R07 chiuso; parti offline F01-F04/U30 pronte e copertura
-v1 dichiarata, senza assorbire F05, qualifica YouTube o V2 nel gate di base.
+**Prerequisiti:** R07 chiuso; parti offline delle funzioni incluse e U30 pronte,
+profilo sistema identificato e copertura dichiarata. U29 puo qualificare un
+incremento intermedio; non sostituisce L04 o P01 e non esclude piu batteria,
+energia e servizi remoti dal percorso di prodotto.
 **Chiusura live futura:** preflight/recupero, boot, transizioni ripetute,
 errori/Stop, persistenza, update/rollback e arresto con hash, mount e cleanup
 osservabili. Bug Camera, DAB e microSD restano gate espliciti; una funzione
 bloccata non va conteggiata come completata. Nessuna nuova connessione in questa fase.
 
-## Prototipo v2: manutenzione e aggiornamenti remoti
+## Server e app: servizi connessi
 
 ### V2.1 - SSH e trasferimento sulla LAN
 
@@ -287,11 +409,63 @@ Il launcher corrente offre staging/scambio/rollback; il gestore release host
 non e qualificato nel boot ARM. Il trasporto remoto non deve aggirare
 identita, spazio, compatibilita dati o recupero.
 
-**Lavoro:** download HTTPS, manifesto firmato, componenti riusabili per hash,
-staging separato dall'attivazione, gestione interruzioni e controllo del boot.
-**Chiusura:** fault injection e riproducibilita offline, poi qualifica target
-dell'aggiornamento e rollback automatico prima di abilitarli; conservare
-rollback compatibile scroll7/ponte, non v15 originale sulla geometria nuova.
+**Lavoro:** aggiornamento della sola app; disponibilita/versione visibile in
+Impostazioni e installazione scelta dall'utente. Download HTTPS, manifesto
+firmato, compatibilita con OS fisso e dati, controllo spazio, staging separato
+dall'attivazione e recupero da interruzione. Nessun aggiornamento OS ordinario.
+**Chiusura:** fault injection, installazione interrotta, rifiuto payload errato,
+rollback manuale alla versione compatibile precedente e qualifica target.
+Conservare recupero indipendente e rollback scroll7/ponte dove applicabile,
+non v15 originale sulla geometria nuova. Il rollback automatico per errori
+funzionali non e un requisito concordato; evitare comunque installazioni parziali.
+
+### S01 - Contratti remoti e server minimo
+
+Definire i contratti durante R05/R06; implementare dopo la fase app. Python
+per server, Cloudflare per DNS/dominio, Hetzner per VPS e DB, GitHub Actions
+per CI/CD. Framework, motore DB e provisioning restano da scegliere.
+**Lavoro:** API versionate per manifesti app, cataloghi/dati e telemetria;
+compatibilita client, limiti richieste, autenticazione del dispositivo dove
+necessaria senza account utente, gestione chiavi e separazione staging/produzione.
+**Chiusura:** contratti provati con client simulato e app, timeout/errori senza
+bloccare la UI; server assente non compromette le funzioni locali. Niente
+account, associazione personale, controllo da app esterna o pannello flotta
+come requisiti impliciti.
+
+### S02 - Distribuzione e dati durante l'uso
+
+**Lavoro:** pipeline riproducibile, test in staging, promozione di artefatti
+identificati e distribuzione graduale dopo i test. Cataloghi/dati aggiornati
+durante normale uso connesso senza richiedere un update app; cache, versioni,
+validazione e sostituzione atomica separati da preferenze e contenuti locali.
+**Chiusura:** server indisponibile, download troncato, schema incompatibile e
+ritorno alla copia valida; nessuna perdita di personalizzazioni. Pubblicazione
+sospendibile su errori segnalati, rollback app manuale e dati retrocompatibili.
+
+### S03 - Salute, crash, prestazioni e poche statistiche
+
+**Lavoro:** diagnostica obbligatoria di prodotto, eventi crash/errori e misure
+prestazionali; poche statistiche aggregate sulle funzioni usate. Definire schema,
+identita tecnica minima, impostazioni di invio, retention e budget prima di
+abilitare la raccolta. Nessuna profilazione personale richiesta.
+**Chiusura:** code e retry limitati, invio differito e perdita rete senza impatto
+sulla radio, log privi di segreti e contenuti privati, test di rotazione e limiti
+storage/banda. Non raccogliere foto, registrazioni o cronologie dettagliate di
+ascolto/navigazione. La telemetria non rende il server necessario all'uso locale.
+
+## Qualifica di produzione
+
+### P01 - Release del prodotto
+
+**Prerequisiti:** R07 e L04 chiusi, U29/U30 superati per il perimetro dichiarato,
+V2.2 e S01-S03 qualificati. L05 ed estensioni multimediali possono restare aperte
+solo con una decisione esplicita sul perimetro di rilascio, non con una falsa
+promozione. I risultati delle vecchie unita non certificano la nuova release.
+**Chiusura:** stessa release identificata nelle prove di avvio, uso prolungato,
+transizioni, perdita rete, spazio esaurito, interruzione alimentazione e update,
+rollback manuale, recupero e arresto. Budget di latenza, memoria, CPU, scritture,
+consumi e stabilita ricavati da misure target, poi usati come soglie di regressione.
+Nessuna scadenza arbitraria o numero di test sostituisce queste evidenze.
 
 ## Perimetro e limiti
 
@@ -300,12 +474,12 @@ SYNC_PTR, Reset/Ready/versione con attese reali, FM Search Forward, T4B 2,
 speaker raw 16/16 per nuovi ascolti, INB1/INB2 e power/fault/unmute con cleanup
 inverso. Cambiare architettura non autorizza a reinterpretarla.
 
-DVD dati/video, masterizzazione, Bluetooth ricevente, autofocus/5 MP,
-sveglie, multilingua/temi, preferiti/preset/coda ed editor catalogo Web restano
-**backlog da definire**, non milestone v1 implicitamente approvate. I documenti
-li citano come limiti o possibilita: servono requisiti e fattibilita separati
-prima di assegnare implementazione e criteri di qualifica. Ethernet fisica
+Preferiti/preset, sveglie, coda, editor/catalogo aggiornabile, multilingua,
+temi, galleria avanzata, Bluetooth ricevente, FM/DAB verso Bluetooth, Camera
+oltre VGA, DVD e Browser/YouTube sono obiettivi ordinati nelle milestone sopra.
+Capacita non dimostrate restano condizionate alla fattibilita. Ethernet fisica
 assente e jack sense non dimostrato non diventano feature tramite refactoring.
+Hardware invariato; eventuali impossibilita richiedono una decisione esplicita.
 
-Stato operativo, hash e procedure restano in [sistema/UI](ram-test-6.18/prototype_ui.md);
+Stato operativo, hash e procedure restano in [sistema/UI](linux-6.18/application.md);
 questa roadmap conserva priorita e criteri, non duplica la cronologia dei bundle.

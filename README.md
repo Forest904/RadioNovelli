@@ -1,22 +1,33 @@
 # Radio4G
 
-Clean engineering baseline for rebuilding the Radio4G software stack on Linux while retaining the original hardware.
+Software product for the Radio4G on its original hardware: Linux 6.18,
+a C/LVGL radio application with local backend and frontend, and a planned
+Python server in the same repository. Current work is offline refactoring;
+hardware completion, application features and connected services follow the
+[product roadmap](docs/research/prototype-roadmap.md).
+
+Local functions remain independent of the server and user accounts. The target
+is a qualified, stable OS with user-initiated application updates; catalogs and
+data refresh during connected use. The server is planned, not implemented.
 
 ## Repository contents
 
 - `hardware/` - original electrical, manufacturing and mechanical evidence. Internal names and layouts are unchanged.
 - `docs/research/` - canonical project notes and per-module Linux RAM procedures.
 - `docs/original-dvd-checksum.pdf` - retained provenance catalogue for the original archive.
-- `tools/` - reproducible RAM-image, diagnostic and serial-capture sources.
+- `tools/` - application, Linux builders, diagnostics and serial-capture sources.
+- `server/` - planned Python service location; not implemented yet.
 - `firmware/` - local-only original firmware, RAM artifacts, selected raw evidence and vendor references; intentionally excluded from Git.
 
-Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/ram-test-6.18/audio-fm-validated.md`](docs/research/ram-test-6.18/audio-fm-validated.md).
+Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/linux-6.18/audio.md`](docs/research/linux-6.18/audio.md).
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
-The current offline browser candidate is YouTube6/scroll7 (`p4-e97ae35e89e71a16`),
-with timeout recovery, adaptive frames and a touch scrollbar. V15 remains the
-saved boot selection; the earlier installed trial is not qualified. See
-[bundle, evidence and live qualification gates](docs/research/ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+The documented installed baseline is scroll7 on the new unit; consolidamento9
+is the offline reference and R01-R03 are complete only as offline contracts.
+Camera photos and microphone WAV files have passed dedicated persistence tests;
+integrated qualification and remaining hardware defects are still open.
+See [current evidence and recovery](docs/research/linux-6.18/application.md)
+and the [peripheral matrix](docs/research/peripheral-status.md).
 Hardware baseline builders are indexed in [`tools/ram-test-6.18/README.md`](tools/ram-test-6.18/README.md);
 `tools/serial/` contains the serial recorder and transfer utilities.
 

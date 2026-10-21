@@ -1,4 +1,4 @@
-# Sistema e UI del prototipo
+# Sistema e applicazione Radio4G
 
 **Fase corrente: refactoring offline prima del ritorno alla radio.** Le
 milestone architetturali e funzionali, con gate di uscita, sono nella
@@ -7,8 +7,9 @@ non il prossimo passo automatico; le qualifiche registrate non cambiano.
 
 Linux 6.18 e LVGL avviano una Home silenziosa dalla eMMC. L'app si aggiorna
 separatamente via seriale; preferenze, reti Wi-Fi e bond Bluetooth sopravvivono
-al POR sulla radio precedente. Sulla nuova unita l'autoboot e la Home sono
-verificati; update/rollback e retention dei dati richiedono nuove prove.
+al POR sulla radio precedente. Sulla nuova unita scroll7, autoboot/Home e
+foto/WAV riletti dopo POR hanno prove dedicate; questo supera il blocco p4 iniziale. Update/rollback della
+release rifattorizzata e retention degli altri dati richiedono proprie prove.
 La [matrice periferiche](../peripheral-status.md) distingue risultati
 live, conferme dell'utente e verifiche solo offline.
 
@@ -32,8 +33,10 @@ live, conferme dell'utente e verifiche solo offline.
 
 L'Italia e il perimetro del catalogo Web preparato sul PC: 1617 voci Italia,
 2 nella selezione Roma iniziale, non esaustiva. Nessun editor di URL nel catalogo Web radio (il Browser ha la propria barra
-indirizzo). Multilingua, temi aggiuntivi, directory Web consultate dalla radio,
-preferiti/preset/coda modificabile e Bluetooth ricevente non sono impegni v1.
+indirizzo). Multilingua, temi, catalogo aggiornabile e preferiti/preset/coda sono ora
+obiettivi della roadmap di prodotto; Bluetooth ricevente e opzionale a fine
+fase Linux. Queste decisioni non aggiungono implementazioni o qualifiche live.
+I riferimenti v1/v2 nelle sezioni storiche descrivono il perimetro di allora.
 
 ## Matrice audio
 
@@ -1846,7 +1849,7 @@ e riproduzione dopo completamento del percorso audio/video.
 La candidata precedente e **r7 `p4-f18f3d3cd80c5b95`**, directory locale
 `firmware/ui-prototype/v1-wifi-r7/`. Estende r6 con WPA/WPA2/WPA3
 Personal, Open/OWE, Enterprise e WEP legacy, profili v2 e importatore
-certificati. [Contenuto, verifiche e limiti Wi-Fi](wifi-network-validated.md#candidata-r7-costruita-offline).
+certificati. [Contenuto, verifiche e limiti Wi-Fi](wifi-network.md#candidata-r7-costruita-offline).
 52/52 CTest, build host/ARM, configurazioni supplicant e importatore ARM,
 identita/API, hash, confronto completo con r6 e pacchetto riprodotto
 byte-identico. Nessun nuovo handshake AP/RADIUS o risultato hardware.
@@ -1936,10 +1939,10 @@ avvio/update/rollback della sola app; le vecchie app incompatibili sono rifiutat
 Integrazioni aggiunte: pagina Dati mobili e servizio SIM/APN/PPP asincrono,
 selezione esclusiva Wi-Fi/LTE, controllo perdita rete e cleanup in standby/
 arresto; modem spento al boot. APN volatile, PIN mascherato senza retry,
-roaming bloccato. [Contratto e limiti LTE](cellular-status.md#integrazione-app-v1-preparata-offline).
+roaming bloccato. [Contratto e limiti LTE](cellular.md#integrazione-app-v1-preparata-offline).
 Volume Bluetooth dalla manopola destra: PCM scalato dalla radio e guadagno
 BlueALSA esplicito ad ogni apertura; overlay Bluetooth. Non forza i controlli
-locali delle cuffie. [Dettagli](bluetooth-status.md#volume-comandato-dalla-radio-candidata-offline).
+locali delle cuffie. [Dettagli](bluetooth.md#volume-comandato-dalla-radio-candidata-offline).
 Batteria/energia e finitura UI restano aperte.
 
 Correzioni incluse: stato Bluetooth osservato e refresh di Impostazioni/
@@ -2319,7 +2322,7 @@ Initramfs SHA-256 `2f85d138ea5269db5e7a7a74f275902783c774b149cf8d3d14d9da322d3b1
 La UI inizializza MAX98089 via PCM/ALSA senza campioni prima del routing:
 registro `0x51` da `0x01` a `0x81`. Sono confermati FM udibile, volume nei
 due versi, mute/unmute, Stop e Home silenziosa. Conservare le
-[invarianti FM/audio](audio-fm-validated.md#invarianti-obbligatorie).
+[invarianti FM/audio](audio.md#invarianti-obbligatorie).
 
 U11 ha verificato ricerca nei due versi e scansioni ordinate 76/79;
 U12 scansioni 66/67 anche dopo POR e fallback alla frequenza. Strength e
@@ -2362,7 +2365,7 @@ a hardware invariato l'automatismo potrebbe non essere realizzabile.
 **Bluetooth:** intermittenze audio chiuse il 15 ottobre 2026 sulla conferma
 utente di ultimo ascolto fluido, senza nuova misura in questa sessione.
 Resta aperto il testo di stato nelle Impostazioni non aggiornato con cuffie
-connesse. [Stato e prossimo test](bluetooth-status.md#bug-attuali-segnalati).
+connesse. [Stato e prossimo test](bluetooth.md#bug-attuali-segnalati).
 Le coppie FM/DAB->BT della segnalazione precedente richiedono ancora
 identificazione della build/routing effettivi e qualifica dedicata.
 
@@ -2390,8 +2393,8 @@ WAV, MP3, controlli, rimozione, cambi sorgente e cleanup. Nessuna scrittura SD.
 U21 ha verificato pairing, disconnessione/reconnect, perdita, Dimentica e
 nuova associazione. Cancel durante Pair, rifiuto/device assente, secondo bond
 e helper indisponibile restano gate di errore. La persistenza e in U27.
-Dettagli e prove: [Wi-Fi](wifi-network-validated.md),
-[storage/CD](storage-media-status.md), [Bluetooth](bluetooth-status.md).
+Dettagli e prove: [Wi-Fi](wifi-network.md),
+[storage/CD](storage.md), [Bluetooth](bluetooth.md).
 Evidenze UI conservate sotto `firmware/evidence/serial/u13-*`, `u14-*`,
 `u15-*`, `u16-*`, `u17-*`, `u18-u20-live/`, `u21-*`, `u22-*`.
 
@@ -2416,13 +2419,13 @@ Evidenze: `rtc-*`, `u23-*`, `u24-*`, `u25-*` sotto `firmware/evidence/serial/`.
 La app DAB persistente ha ricaricato 57 voci dopo stop/start e riprodotto
 Radio1 e FM 94,2 MHz. POR successivo ancora da qualificare. Catalogo in
 `/persist/app/dab-catalog.tsv`, in RAM `/run/dab-catalog.tsv`; frequenze zero
-perche non affidabili. Nessun ClearDB automatico. [Risultati DAB](dab-status.md).
+perche non affidabili. Nessun ClearDB automatico. [Risultati DAB](dab.md).
 
 Camera C2 r16: anteprima, orientamento e galleria da POR con boot temporaneo;
 nessun nuovo scatto per quota. P4 v14 ha mostrato galleria/anteprima, ma
 lo scatto e fallito al controllo CSI finale. V15 ha salvato tre nuovi record
-p4 e la scansione dopo POR li ha trovati validi. [Camera](camera-status.md)
-contiene vincoli, bundle, hardware e prove. [Microfoni](audio-fm-validated.md#microfono):
+p4 e la scansione dopo POR li ha trovati validi. [Camera](camera.md)
+contiene vincoli, bundle, hardware e prove. [Microfoni](microphone.md#microfono):
 voce verificata RAM r4, WAV v14 riaperto dopo POR e nuovo WAV v15
 salvato/riprodotto; riapertura del nuovo WAV dopo POR e bias dopo FM/DAB
 restano aperti.
@@ -2435,25 +2438,21 @@ scheda non avvia audio; selezione touch esplicita. Manopola destra volume e
 mute; sinistra navigazione/sintonia, pressione breve standby e lunga arresto
 senza eseguire anche l'azione breve. Dopo timeout il primo touch risveglia.
 
-Riferimento visivo approvato: [componenti U03](ui-wireframes/v2/components.html)
-e [tema](ui-wireframes/v2/theme.css), utili per mantenere coerenza LVGL.
+Riferimento operativo: componenti e tema LVGL in `tools/prototype-ui/ui/`,
+verificati nel simulatore 1024x600. I criteri visivi da conservare sono:
 Fondo/superficie/selezione `#faf6ef/#fffcf7/#f2d4bc`, testo `#35312d`,
 secondario `#6f675e`, focus `#805334`, errore `#8b392b`. Titolo 28 px,
 testo 21 px, dettagli 18 px; font DejaVu Sans nella build. Touch minimo
 48x48, margini 24, spaziature 8/16/24, angoli 10 px. Focus e ascolto distinti,
-stati comprensibili senza affidarsi al colore. Il mock resta un riferimento
-grafico: comportamenti simulati o superati non sono requisiti hardware.
+stati comprensibili senza affidarsi al colore. Le schermate simulate
+non provano il funzionamento hardware.
 
 ## U30: polishing UI del prototipo v1
 
-Milestone aperta dedicata al design e alla bellezza del prototipo: riprodurre
-fedelmente le immagini in `ui-wireframes/`, andando oltre una UI soltanto
-funzionale. Riferimenti principali: [Home](ui-wireframes/v1/01-home.png),
-[Radio](ui-wireframes/v1/02-radio.png), [Musica](ui-wireframes/v1/03-musica.png)
-e [Impostazioni](ui-wireframes/v1/04-impostazioni.png). Componenti e tema v2
-supportano l'implementazione; le immagini restano il riferimento per la resa
-visiva richiesta. Eventuali differenze necessarie per le funzioni attuali
-vanno rese esplicite nel confronto, senza ripristinare comportamenti superati.
+Milestone aperta di coerenza visiva e usabilita dell'app di prodotto.
+Verificare le schermate del simulatore contro i criteri sopra e i comportamenti
+correnti; non ripristinare interazioni superate. Tema e componenti dell'app sono
+il riferimento mantenuto, insieme all'approvazione visiva dell'utente.
 
 Perimetro: composizione, proporzioni, gerarchia, tipografia, palette, icone,
 card, spaziature, allineamenti, controlli e stati selezionato/attesa/errore.
@@ -2461,8 +2460,8 @@ Estendere la stessa coerenza alle pagine Camera, galleria e Microfono.
 Conservare leggibilita, bersagli touch e reattivita, senza regredire audio,
 navigazione, stato delle connessioni o sequenze di arresto.
 
-Chiusura: confronto affiancato di tutte le schermate principali a 1024x600
-con le immagini, correzione delle differenze visive non motivate, assenza di
+Chiusura: revisione di tutte le schermate principali a 1024x600,
+coerenza di tema/componenti e stati, assenza di
 testi troncati/sovrapposizioni, verifica di resa RGB565 e touch sulla radio,
 poi approvazione visiva dell'utente. Il solo simulatore non chiude la milestone.
 La dimostrazione finale v1 richiede anche i gate funzionali U29; il bug di stato

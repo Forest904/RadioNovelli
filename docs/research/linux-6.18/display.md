@@ -1,4 +1,15 @@
-# Display, touch e controlli validati
+# Display LVDS e backlight
+
+## Stato corrente e lavoro di prodotto
+
+Display, touch ed encoder hanno baseline RAM e app. Backlight a zero non
+significa spento; L01 riapre il completamento energetico oltre il vecchio gate
+di prototipo. U30 verifica UI reale, RGB565, touch e stati di interazione.
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
 
 ## Stato
 
@@ -40,37 +51,19 @@ bootz 0x12000000 0x12c00000:0x004d231a 0x18000000
 - otto barre verticali complete e stabili da vero POR;
 - PWM1 a 20 kHz: variazione dal minimo al livello 8 e ritorno confermati visivamente.
 
-Limite accettato: `brightness=0` lascia la retroilluminazione al minimo mentre la radio e alimentata. Anche PWM disabilitato e GPIO1_IO09 forzato basso non la spengono. Lo spegnimento avviene togliendo alimentazione alla radio; una futura soluzione software richiede verifica elettrica di PWMD e della popolazione reale. Il vecchio progetto e le sue BOM sono soltanto indizi storici.
+Limite accettato nel vecchio gate di prototipo, aperto per L01: `brightness=0` lascia la retroilluminazione al minimo mentre la radio e alimentata. Anche PWM disabilitato e GPIO1_IO09 forzato basso non la spengono. Lo spegnimento avviene togliendo alimentazione alla radio; una futura soluzione software richiede verifica elettrica di PWMD e della popolazione reale. Il vecchio progetto e le sue BOM sono soltanto indizi storici.
 
 ## Touch
 
-- FocalTech su I2C3 `0x38`, driver `edt_ft5x06`;
-- IRQ GPIO2_IO19, reset GPIO1_IO29;
-- assi dichiarati X `0..1023`, Y `0..599`;
-- estremi osservati in ram10: X `64..954`, Y `43..532`;
-- 125 report, cinque contatti simultanei, `five_point=PASS`.
-
-L'orientamento semantico e stato poi verificato nel gate applicativo U05
-descritto sotto; resta distinto dal collaudo raw ram10.
+Dettagli e prove in [Touch](touch.md).
 
 ## Manopole e pulsanti
 
-- encoder sinistro: `REL_DIAL`, 12 conteggi per verso;
-- encoder destro: `REL_DIAL`, 9 positivi e 11 negativi;
-- push sinistro: un solo `KEY_POWER` 116 attivo basso, press/release;
-- push destro: `KEY_MUTE` 113 attivo basso, press/release;
-- nessun duplicato o evento a riposo osservato.
+Dettagli e prove in [Manopole e pulsanti](controls.md).
 
 ## PCA9685 e LED
 
-- PCA9685 identificato all'indirizzo individuale `0x60`;
-- `0x70` confermato alias ALLCALL, non indirizzo individuale;
-- fingerprint: `MODE1=0x01`, `MODE2=0x04`, `SUBADR1..3=0xe2/0xe4/0xe8`, `ALLCALLADR=0xe0`;
-- OE GPIO5_IO05 parte alto;
-- canale 0 a `32/4096` per 10 s accende entrambi gli anelli delle manopole;
-- cleanup verificato: registri ripristinati, anelli spenti, OE alto.
-
-Gli altri canali/colori non sono necessari al gate e saranno mappati con la futura UI.
+Dettagli e prove in [LED PCA9685](led.md).
 
 ## Regressioni e cleanup
 
@@ -94,29 +87,6 @@ Fuori gate:
 
 ## Evidenze e strumenti
 
-### Integrazione UI U05
-
-Il 1 ottobre 2026 la [UI LVGL](prototype_ui.md) e stata avviata da POR
-su una copia ram13q con aggiunta dell'applicazione; kernel e DTB invariati.
-Verificati quattro bersagli touch agli angoli, lista di dodici righe con
-scorrimento, Home e navigazione. L'utente ha confermato resa e risposta.
-Due avvii/uscite nello stesso boot, nessun errore input, framebuffer e
-luminosita ripristinati, GPIO sicuri, eMMC non montata e `tainted=0`.
-L'audio era simulato; nessuna nuova qualifica audio o encoder applicativi.
-Cattura: `firmware/evidence/serial/2026-10-01T-ui-u05-live/`, con
-`SHA256SUMS.txt`. Artefatto e procedura sono nel documento UI.
-
-### Integrazione input U06
-
-Il 1 ottobre 2026, nello stesso boot RAM U05, verificati i due encoder,
-volume visuale, mute e pressioni sinistre breve/lunga (soglia 2 s), con
-backend simulato. Il verso dell'encoder sinistro e invertito nel solo
-adattatore applicativo Linux dopo osservazione dell'utente; riprova e
-approvazione completate. Destra invariata. Nessuna doppia azione al rilascio
-della pressione lunga. Cleanup senza errori, GPIO sicuri e `tainted=0`.
-Cattura: `firmware/evidence/serial/2026-10-01T-ui-u06-live/`, con
-`SHA256SUMS.txt`. Standby e arresto restano simulati in questo gate.
-
 ### Baseline ram10
 
 - cattura: `firmware/evidence/serial/2026-09-22T-module3-ram10-resume/`
@@ -124,3 +94,12 @@ Cattura: `firmware/evidence/serial/2026-10-01T-ui-u06-live/`, con
 - sorgenti riproducibili: `tools/ram-test-6.18/display-touch-controls/`, con infrastruttura condivisa in `tools/ram-test-6.18/common/`
 
 La cattura non contiene la password dell'hotspot.
+
+## Percorso di regressione
+
+Per display assente/distorto ripartire dalle barre ram10 da POR, DRM/LDB,
+1024x600 RGB565 e stride 2048; solo dopo provare LVGL. Pannello su LVDS
+channel 0 J38, famiglia di progetto T070102600; codice esatto non identificato
+fotograficamente. Non sostituire timings con quelli di un DTB vendor diverso.
+Separare [backlight](backlight.md), [touch](touch.md), [controlli](controls.md)
+e [LED](led.md); il loro successo non certifica il framebuffer e viceversa.

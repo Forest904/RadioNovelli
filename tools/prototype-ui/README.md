@@ -1,7 +1,15 @@
 # Applicazione Radio4G
 
-Questa directory contiene l'app LVGL per la radio e il simulatore PC.
-Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-test-6.18/prototype_ui.md).
+Questa directory contiene l'app C/LVGL di prodotto e il simulatore PC.
+Il nome `prototype-ui` resta per compatibilita con builder e packager.
+Backend locale e frontend hanno responsabilita distinte senza obbligo di
+processi separati o API di rete: si continua il refactoring R01-R07.
+Sistema Linux e server remoto sono livelli distinti: vedere la
+[roadmap di prodotto](../../docs/research/prototype-roadmap.md).
+Il futuro `server/` Python non e ancora implementato. L'app conserva le
+funzioni locali senza account/server; gli aggiornamenti remoti ordinari
+riguarderanno solo l'app, sul sistema qualificato e congelato.
+Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux-6.18/application.md).
 
 | Directory | Responsabilita |
 | --- | --- |
@@ -11,7 +19,7 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/ram-t
 | `services/` | Protocolli, cataloghi, decoder e backend simulati |
 | `platform/` | Integrazione Linux/SDL, runner Browser e rete, audio e persistenza |
 | `camera/`, `microphone/` | Acquisizione, archivi, servizi e bundle dedicati |
-| `browser/` | Chromium ARM, kernel sandbox, pipe privata e vista LVGL; r8 originale fallita live, candidata corretta e limiti nel documento UI; baseline installata v15 |
+| `browser/` | Chromium ARM, kernel sandbox, pipe privata e vista LVGL; r8 originale fallita live, candidata corretta e limiti nel documento UI; stato installato e recupero nel documento UI |
 | `persistent/` | Boot, aggiornamento, dati, installazione e recupero |
 | `tests/` | Verifiche applicative e contratti hardware simulati |
 | `cmake/`, `font-tools/` | Configurazione build e strumenti font |
@@ -33,7 +41,7 @@ esegue verifiche ARM/QEMU e transazioni isolate. Output e log restano in
 puo essere eseguito separatamente e fa parte di CTest; segnala ogni
 divergenza rispetto allo snapshot e fallisce per nuove dipendenze UI/LVGL
 nel dominio. La procedura e soltanto offline; i suoi gate e limiti sono nel
-[documento operativo](../../docs/research/ram-test-6.18/prototype_ui.md#r01-contratti-confini-e-baseline-offline).
+[documento operativo](../../docs/research/linux-6.18/application.md#r01-contratti-confini-e-baseline-offline).
 
 Per modificare C/C++ usare **WSL: Reopen Folder in WSL** dalla palette
 (`Ctrl+Shift+P`), scegliendo Ubuntu-24.04. I sorgenti restano nella stessa
@@ -130,15 +138,15 @@ Output, catture e bundle vanno sotto `firmware/`, fuori Git. Conservare
 i percorsi attuali finche builder e packager li usano; una rinomina della
 directory applicativa richiede una migrazione e una build dedicate.
 Le baseline hardware separate restano in [ram-test-6.18](../ram-test-6.18/README.md).
-Immagini e riferimenti per U30 restano in
-[ui-wireframes](../../docs/research/ram-test-6.18/ui-wireframes/).
+I criteri U30 sono nel [documento applicativo](../../docs/research/linux-6.18/application.md#interazione-e-stile-approvati);
+usare tema/componenti LVGL e schermate del simulatore per la verifica visiva.
 
 RDS/telemetria della candidata v1: PS same-tune con retry, RadioText opzionale,
 refresh anche senza cambiare frequenza; strength FM e qualita DAB native
 lette senza retune e mostrate solo sulla card in ascolto. Valori non
 calibrati: nessuna conversione in SNR/percentuale. SNR n/d e jack automatico
 bloccato dal cablaggio documentato; vedere
-[gate e prove](../../docs/research/ram-test-6.18/prototype_ui.md#fm-e-rds).
+[gate e prove](../../docs/research/linux-6.18/application.md#fm-e-rds).
 
 Cellulare v1: pagina Dati mobili, worker asincrono, uplink esclusivo e cleanup
 in standby/arresto; modem spento al boot. APN volatile, PIN una volta per boot,
@@ -168,16 +176,17 @@ di app/Camera mantiene il comportamento precedente e non ha rotazione live.
 ## Browser r8: build e verifiche offline
 
 Stato, architettura, risorse e limiti sono nel
-[documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#r8-browser-confezionato-offline).
+[documento UI](../../docs/research/linux-6.18/application.md#r8-browser-confezionato-offline).
 Bundle locale prodotto: `firmware/ui-prototype/v1-browser-r8/`, ID
 `p4-a32950a9df488be5`. Chromium ARM e il packaging hanno superato i gate
 offline; le prove successive in RAM hanno richiesto fix loop/timeout e
 mostrato limiti di rendering/YouTube. Non installare il bundle originale.
 Stato corrente e distinzione fra unita nel documento UI collegato sopra.
 
-R8 usa un packager separato e conserva `v1-wifi-r7`; la baseline installata
-e il rollback restano v15. Non eseguire i comandi di staging/boot durante
-questa fase offline. La compilazione Chromium deve terminare prima del
+R8 usa un packager separato e conserva `v1-wifi-r7`. Questo e un riferimento
+storico di build: sulla nuova geometria la baseline documentata e scroll7;
+usare il rollback compatibile e il recupero descritti nel documento UI.
+Non eseguire i comandi di staging/boot durante questa fase offline. La compilazione Chromium deve terminare prima del
 confezionamento: una build PC o il solo `gn gen` non sono una qualifica ARM.
 
 In WSL Ubuntu 24.04, con toolchain ARM, dipendenze app gia preparate,
@@ -361,7 +370,7 @@ baseline diagnostica: JPEG 75/200 ms. Nessuna qualifica FPS ARM implicita.
 confronti, clip locale, YouTube pubblico, 30 minuti, dieci aperture/Back,
 audio, memoria e cleanup. Output grafico diretto Chromium resta una decisione
 successiva alle misure, non una funzione inclusa. Stato, hash e limiti in
-[documento UI](../../docs/research/ram-test-6.18/prototype_ui.md#bundle-youtube6-offline).
+[documento UI](../../docs/research/linux-6.18/application.md#bundle-youtube6-offline).
 
 Test host aggiuntivo: `python3 tools/prototype-ui/browser/test_busy_bridge.py
 --executable PERCORSO_CHROMIUM` (su una sola riga). `test_frame_flow.py` accetta
@@ -379,7 +388,7 @@ inviato anche con dito fuori fascia. Toolbar con piu spazio per lo stato.
 Stile installato a ogni documento senza polling JS; siti con scroll container
 speciali/shadow DOM richiedono collaudo dedicato, incluso YouTube live.
 Cambio altezza tastiera riavvia una volta lo screencast per pagine statiche.
-Hash e qualifiche nel [documento operativo](../../docs/research/ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+Hash e qualifiche nel [documento operativo](../../docs/research/linux-6.18/application.md#youtube6-con-barra-laterale-scroll7-offline).
 I bundle sotto `firmware/` sono immutabili e fuori Git: il loro archivio sorgenti
 registra lo snapshot di confezione, precedente a eventuali aggiornamenti
 successivi dei README. Una modifica documentale non rigenera payload o hash.
@@ -429,4 +438,4 @@ namespace di rete isolato, e l'importatore in modalita `--check`. I fixture
 sono generati da `wifi-test <directory>`. Serve root solo nel namespace per
 il socket PF_PACKET; non usare il driver nl80211 del PC. Queste prove non
 sono handshake WPA/EAP con un AP e non qualificano la WL1837.
-Procedura e gate hardware nel [documento Wi-Fi](../../docs/research/ram-test-6.18/wifi-network-validated.md).
+Procedura e gate hardware nel [documento Wi-Fi](../../docs/research/linux-6.18/wifi-network.md).

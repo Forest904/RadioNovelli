@@ -256,7 +256,7 @@ bridge boot directory. No saveenv, p6 write, partition edit or ClearDB.
         'profile': profile, 'identity': identity, 'arm_program_sha256':
         {p: sha(entries['usr/bin/' + p][1]) for p in programs}}, indent=2, sort_keys=True) + '\n').encode()
     files['recovery-ram.txt'] = ('Serial capture before POR; 115200 8N1 in U-Boot. No saveenv.\n'
-        'The independent maintenance rescue is documented in prototype_ui.md; do not substitute this browser initramfs.\n'
+        'The independent maintenance rescue is documented in docs/research/linux-6.18/application.md; do not substitute this browser initramfs.\n'
         'For a temporary candidate boot use boot-temporary.txt; rollback uses boot-rollback.txt.\n').encode()
     files['SHA256SUMS'] = ''.join(f'{sha(data)}  {name}\n' for name, data in sorted(files.items())).encode()
     args.output.mkdir(parents=True)

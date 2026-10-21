@@ -1,19 +1,25 @@
-# Camera OV5640: risultati e vincoli
+# Camera OV5640
+
+## Stato corrente e lavoro di prodotto
+
+La nuova radio scroll7 ha acquisito e salvato foto VGA su p4, visibili dopo POR.
+Una preview successiva ha fallito Runtime PM/CSI: ripetibilita aperta (L02).
+Galleria avanzata e risoluzioni superiori sono obiettivi F03/F09, non qualifiche.
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
 
 ## Percorso verificato
 
-Sulla **nuova radio in uso** (CID
-`150100384753443452137d1358903400`) la v15 installata su p10 avvia la
-Home e produce anteprima OV5640. Lo scatto acquisisce i frame ma il
-salvataggio termina con `CAM_CHILD job=2 status=768` (exit 3/`ENODEV`),
-`Archivio p4 assente, errato o non scrivibile`; nessuna foto su p4. P4 ha
-UUID `436b6660-170a-4ad0-b345-cf950b83b59f`, directory
-`/radio4g/v1/camera/` vuota e remount RW/RO manuale riuscito. Il binario
-`radio4g-camera` nell'initramfs installato contiene ancora una copia
-dell'UUID binario p4 della radio precedente. Correggerlo nel bundle
-coerente, poi provare salvataggio, hash e riapertura dopo POR. Le foto v14/v15
-descritte sotto appartengono alla radio precedente. Dettagli in
-[sistema/UI](prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
+Il blocco iniziale v15 dovuto all'UUID p4 della radio precedente e superato
+sulla nuova unita dalle prove scroll7: foto `00000001`, SHA verificato e
+riapertura dopo POR. Il successivo errore `Runtime PM usage count underflow`
+e `pipeline start failed -6` mantiene aperto il lifecycle Camera.
+[Prove scroll7 e recupero](application.md#youtube6-con-barra-laterale-scroll7-offline).
+Le prove ram24/C1/C2/r12/r16 e v14/v15 sotto appartengono alle rispettive
+sessioni precedenti; quote e selezioni di boot non descrivono la nuova unita.
 
 J56 ospita un sensore identificato live come OV5640. Il percorso DVP/CSI0
 produce scene VGA 640x480 UYVY e barre colore corrette con **HREF invertito
@@ -32,9 +38,10 @@ Le 26 foto occupano 33.061.392 su 33.554.432 byte: 493.040 liberi non bastano
 per un RAW. Nessuna foto eliminata nel collaudo r16. Il messaggio UI di rifiuto
 e ancora generico; la lentezza percepita della preview non e una misura FPS.
 
-Fix d'identita pronto nella [candidata integrata v1](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio):
-Camera/UI/Microfono ricompilati con il medesimo UUID p4, controllato in ARM/QEMU.
-Non installata: primo scatto, hash e riapertura dopo POR restano da verificare.
+La [candidata integrata v1](application.md#candidata-integrata-v1-per-la-nuova-radio)
+documenta la preparazione del fix d'identita comune Camera/UI/Microfono;
+non e piu il prossimo test. Il prossimo gate live, dopo il refactoring, e la
+ripetibilita preview/scatto/Stop da POR, preservando foto e metadati esistenti.
 
 ## Configurazione da preservare
 
@@ -147,8 +154,8 @@ Catture sotto `firmware/evidence/serial/`:
 ## Limiti e prossimo test
 
 Misurare FPS e latenza delle fasi V4L2/conversione/render/salvataggio prima
-di ottimizzare; prima di un nuovo scatto serve quota adeguata preservando le
-26 foto. Schermo intero, swipe, zoom e rotazione sono richiesti ma non
+di ottimizzare; prima di un nuovo scatto verificare quota e inventario reali.
+Le 26 foto citate nei test r16 appartengono alla vecchia unita. Schermo intero, swipe, zoom e rotazione sono richiesti ma non
 collaudati; Elimina esiste con conferma ma non e stato esercitato in r16.
 Zoom/rotazione devono conservare RAW/metadati originali. Eventuale revisione
 delle partizioni richiede inventario, recupero e migrazione espliciti.
@@ -205,3 +212,13 @@ osserva LED flash; il percorso qualificato conserva entrambe le rail.
 Modulo/flat osservati inseriti; INA226 mostra assorbimento sulla 3,3 V.
 Mancano misure dirette di rail, XCLK e singole linee J56: la riuscita dei
 frame non sostituisce una misura elettrica.
+
+## Percorso di regressione
+
+Ripartire da ram24/C1/C2 per isolare sensore/CSI dalla persistenza: identita
+0x5640, clock e rail documentati, HREF invertito solo al CSI, scena e barre
+con lunghezza/hash e ispezione visiva. Non riprendere i raw grigi come baseline.
+Per un errore p4 verificare identita e transazione separatamente dal frame.
+Per Runtime PM/CSI conservare log e stato del primo errore; non tentare rebind
+ripetuti, dato l'Oops storico. Il successivo gate e POR/preview/scatto/Stop
+ripetibile dopo R07, non nuovi tentativi sulla radio in questa fase.

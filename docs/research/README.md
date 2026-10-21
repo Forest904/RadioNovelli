@@ -1,26 +1,31 @@
 # Radio4G: risultati e documentazione
 
-La Radio4G avvia automaticamente Linux 6.18 e la UI LVGL dalla eMMC,
-mantenendo l'hardware originale. FM, DAB Radio1, Web radio, CD audio,
-Wi-Fi e Bluetooth A2DP Source hanno prove funzionali live. Camera VGA e
-microfoni hanno percorsi validati dedicati, con integrazione finale ancora aperta.
-Il prototipo v1 non e ancora qualificato nel suo insieme.
-Dal 15 ottobre 2026 il target e una nuova radio: autoboot Linux/UI da p10
-verificato; scatto Camera e registrazione Microfono bloccati dalla verifica
-p4. [Identita e ripresa](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
-La candidata corrente [YouTube6/scroll7](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline)
-e verificata solo offline: recupero timeout, frame adattivi e barra laterale.
-Conserva runtime/kernel di repair5; YouTube 144/240p e touch sulla nuova radio
-restano da qualificare. Prima di installare: rollback v15 e capacita reale p10.
+La Radio4G entra nella fase di costruzione del prodotto: sistema Linux 6.18,
+backend locale e frontend C/LVGL, futuro server Python nella stessa repository.
+La fase corrente e il refactoring offline R01-R07; R01-R03 sono chiuse solo
+come contratti offline. Seguono completamento Linux/hardware, funzioni app,
+server integrato con l'app e qualifica di produzione, secondo la [roadmap](prototype-roadmap.md).
+
+Molti percorsi periferici hanno prove live, ma LTE e difetti residui restano
+aperti e il sistema integrato non e qualificato per produzione. Sulla nuova
+radio scroll7 sono riusciti foto VGA e WAV, riletti dopo POR: il blocco iniziale
+p4 e superato. La ripetibilita Camera, DAB e Browser hanno ancora limiti.
+Consolidamento9 e il riferimento offline; non e una nuova installazione.
+[Stato per funzione](peripheral-status.md) e [sistema/recupero](linux-6.18/application.md)
+restano le autorita per evidenze, unita, artefatti e procedure.
+
+Il prodotto conserva le funzioni locali senza server/account. Aggiornamenti
+ordinari della sola app, scelti dall'utente in Impostazioni; cataloghi/dati
+aggiornati durante l'uso connesso. Server e telemetria sono pianificati.
 
 | Documento | Contenuto |
 | --- | --- |
 | [Stato periferiche](peripheral-status.md) | Risultati verificati e limiti per funzione |
-| [Roadmap](prototype-roadmap.md) | Lavoro ancora necessario per v1 |
-| [Sistema e UI](ram-test-6.18/prototype_ui.md) | Funzioni, persistenza, aggiornamento e recupero |
+| [Roadmap](prototype-roadmap.md) | Fasi, priorita e gate verso la produzione |
+| [Sistema e UI](linux-6.18/application.md) | Funzioni, persistenza, aggiornamento e recupero |
 | [Hardware](hardware-baseline.md) | Collegamenti, componenti e divergenze fra fonti |
 | [Boot Linux](linux-bringup.md) | Avvio persistente, console e rescue RAM |
-| [Moduli Linux 6.18](ram-test-6.18/README.md) | Baseline, procedure ripetibili ed evidenze |
+| [Moduli Linux 6.18](linux-6.18/README.md) | Baseline, procedure ripetibili ed evidenze |
 
 La baseline da proteggere e `antenna -> Keystone T4B -> MAX98089 ->
 TPA3116D2 -> speaker L/R`. Un limite DAB o di un altro modulo non annulla

@@ -1,5 +1,10 @@
 # Stato delle periferiche
 
+La roadmap ora copre il prodotto: completamento Linux/hardware, app e server.
+Le funzioni desiderate non cambiano questa matrice di evidenze; LTE e limiti
+residui restano aperti. Nessuna nuova prova live deriva dall'aggiornamento
+documentale. Le note dei bundle precedenti sotto conservano il loro contesto.
+
 **Fase corrente: refactoring offline prima del ritorno alla radio.** Le
 milestone architetturali e funzionali, con gate di uscita, sono nella
 [roadmap](prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
@@ -7,7 +12,7 @@ non il prossimo passo automatico; le qualifiche registrate non cambiano.
 
 **R01 chiusa solo offline il 20 ottobre:** contratti, confini, inventario delle risorse e
 procedura di riproduzione della baseline consolidamento9 sono descritti in
-[sistema/UI](ram-test-6.18/prototype_ui.md#r01-contratti-confini-e-baseline-offline).
+[sistema/UI](linux-6.18/application.md#r01-contratti-confini-e-baseline-offline).
 61/61 test host, 12/12 transazioni, tre test ARM/QEMU e doppia build/payload
 superati. I controlli host/ARM non aggiungono risultati live alla matrice.
 
@@ -39,7 +44,7 @@ UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e
 trap transazionali che tentano RO anche dopo sync fallito. TSV DAB persistente
 consultabile ma ascolto sospeso finche manca identita verificata del servizio.
 Nessuna nuova qualifica live; baseline installata scroll7 invariata.
-[Difetti, pipeline, matrice e variante](ram-test-6.18/prototype_ui.md#consolidamento9-offline).
+[Difetti, pipeline, matrice e variante](linux-6.18/application.md#consolidamento9-offline).
 
 
 Risultati delle prove gia svolte, non una nuova verifica della radio.
@@ -59,7 +64,7 @@ p10 2 GiB/p4 3616 MiB, foto e WAV riusciti nei percorsi sotto. Triage8
 aggiunge offline gate DB DAB, correzione cancel/Stop scanner FM e diagnostica
 Browser; cache FM implementata offline, formato DAB separato senza importazione
 del TSV ereditato. Nessuna nuova qualifica live.
-[Ipotesi e test discriminanti](ram-test-6.18/prototype_ui.md#triage8-dab-elenco-fm-e-browser-dopo-scroll7).
+[Ipotesi e test discriminanti](linux-6.18/application.md#triage8-dab-elenco-fm-e-browser-dopo-scroll7).
 
 **Stato iniziale del 15 ottobre, superato dai collaudi scroll7:** CID
 `150100384753443452137d1358903400`. Linux 6.18/v15 e Home avviano
@@ -68,7 +73,7 @@ funziona, ma scatto e registrazione Microfono sono bloccati dalla verifica
 dell'archivio p4: nessun nuovo file osservato. I risultati v14/v15 di foto
 e WAV nelle tabelle seguenti appartengono alla radio precedente. Identita,
 stato e prossimo test della nuova unita sono in
-[sistema/UI](ram-test-6.18/prototype_ui.md#nuova-radio-in-uso-dal-15-ottobre-2026).
+[sistema/UI](linux-6.18/application.md#nuova-radio-in-uso-dal-15-ottobre-2026).
 
 **Bundle finale `p4-dfda89df0e10fa3c` sulla nuova radio, 18 ottobre:**
 trasferito, verificato e installato transazionalmente su p10; boot temporaneo
@@ -80,27 +85,27 @@ con remount p10 RW/RO: bundle non qualificato, UI fermata e radio arrestata
 in stato sicuro. Fix del limite `music_tab` preparato solo offline. Camera e
 Microfono non provati su p4; rollback v15 effettivo osservato nel POR del
 19 ottobre.
-[Comandi, misure e limiti](ram-test-6.18/prototype_ui.md#bundle-integrato-finale-offline).
+[Comandi, misure e limiti](linux-6.18/application.md#bundle-integrato-finale-offline).
 
 Candidata integrata r7 `p4-f18f3d3cd80c5b95` (`v1-wifi-r7`),
 continuazione offline della r6 con sicurezza Wi-Fi estesa; nomi Bluetooth/Wi-Fi leggibili e NTP
 automatico su uplink Wi-Fi/LTE, con retry e rinnovo. R5 conservata.
 Include i fix gia verificati offline:
 identita p4 coerente, stato Bluetooth, bias FM/DAB e cleanup aggiornati.
-Non installata; nessun nuovo risultato live. [Verifiche e gate](ram-test-6.18/prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+Non installata; nessun nuovo risultato live. [Verifiche e gate](linux-6.18/application.md#candidata-integrata-v1-per-la-nuova-radio).
 Include fix Microfono da temporanei residui, selezione Wi-Fi a modem spento,
 avvio PPP con ownership atomica e diagnostica volatile senza segreti.
 52/52 CTest, configurazioni Wi-Fi/importatore ARM e riproduzione del bundle verificati;
 nessuna nuova qualifica live. Le precedenti r4/r5/r6 restano conservate.
 
-**Repair5, solo offline:** fix preferenze microSD, attesa scanner per DAB,
+**Repair5, stato storico precedente a scroll7, solo offline:** fix preferenze microSD, attesa scanner per DAB,
 riapertura CD per Eject e diagnostica Browser/CD. Nessuna nuova qualifica
 hardware. Il precedente bundle resta installato; v15 resta il boot salvato.
-Rollback/POR e capacita p10 sono i primi gate; [piano revisionabile](ram-test-6.18/prototype_ui.md#bundle-integrato-repair5-offline).
+Rollback/POR e capacita p10 sono i primi gate; [piano revisionabile](linux-6.18/application.md#bundle-integrato-repair5-offline).
 
 **YouTube6/scroll7, variante 2 GiB installata:** successore di repair5 con runtime/kernel invariati,
 frame adattivi, recupero timeout e barra laterale al posto di Su/Giu. Test PC e bundle riprodotto; YouTube 144/240p
-resta da collaudare sulla radio. [Hash e gate](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline).
+resta da collaudare sulla radio. [Hash e gate](linux-6.18/application.md#youtube6-con-barra-laterale-scroll7-offline).
 Variante identificata `p4-e26bcf787feff28d` per p10 2 GiB/p4 3616 MiB:
 build ARM, manifesti e QEMU verificati offline. POR read-only ha riconfermato
 il boot ponte, geometria, mount RO, hash runtime e `tainted=0`. Il 20 ottobre
@@ -137,9 +142,9 @@ RAM indipendente da p10 e stato provato anche dopo il resize: boot senza
 mount eMMC, CID/geometria/UUID corretti, `e2fsck -fn` p4/p10 puliti.
 Qualifica funzionale Camera/Microfono ancora aperta. Gestore release con
 14 test host, non integrato nel boot ARM.
-[Piano e limiti](ram-test-6.18/prototype_ui.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
+[Piano e limiti](linux-6.18/application.md#spazio-p10-e-gestore-delle-release-preparazione-offline).
 
-SSH e aggiornamenti remoti sono una [feature pianificata per v2](prototype-roadmap.md#prototipo-v2-manutenzione-e-aggiornamenti-remoti):
+SSH e aggiornamenti remoti sono una [feature pianificata per v2](prototype-roadmap.md#server-e-app-servizi-connessi):
 non implementata, nessuna prova live e nessuna modifica al bundle v1 corrente.
 
 | Periferica | Risultato live | Limite residuo |
@@ -156,9 +161,9 @@ non implementata, nessuna prova live e nessuna modifica al bundle v1 corrente.
 | LED | PCA9685 I2C3 0x60, canale 0 ed entrambi gli anelli, ripristino OE/registri | Altri canali/colori |
 | Arresto U24 | Pressione lunga durante FM, cleanup, sync, p10 smontata e halt; autoboot persistente | Poweroff elettrico non disponibile secondo kernel; Web/CD/BT e fault aperti; un POR con errore PMIC |
 
-Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
-[display e controlli](ram-test-6.18/display-touch-controls-validated.md),
-[baseline RAM](ram-test-6.18/README.md).
+Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
+[display e controlli](linux-6.18/display.md),
+[baseline RAM](linux-6.18/README.md).
 
 ## Audio e sorgenti
 
@@ -175,12 +180,12 @@ Riferimenti: [sistema/UI e recupero](ram-test-6.18/prototype_ui.md),
 | DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con scroll7: `DAB_START index=3`, NAK T4B `status=3 nak=fe` allo startup, UI «Errore DAB» senza audio | Gate fallito sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
-| Browser r8/YouTube6-scroll7 | Nuova radio scroll7: probe pipe/local riusciti, consenso YouTube visualizzato e scroll funzionante; due chiusure spontanee durante caricamento/resize, la seconda con `BROWSER_BRIDGE_FAILURE type=ProtocolError` e cleanup sicuro | Gate Browser/YouTube6 fallito: nessun video/audio qualificato; isolare ProtocolError, poi clip controllata e prove video. [Piano](ram-test-6.18/prototype_ui.md#youtube6-con-barra-laterale-scroll7-offline) |
+| Browser r8/YouTube6-scroll7 | Nuova radio scroll7: probe pipe/local riusciti, consenso YouTube visualizzato e scroll funzionante; due chiusure spontanee durante caricamento/resize, la seconda con `BROWSER_BRIDGE_FAILURE type=ProtocolError` e cleanup sicuro | Gate Browser/YouTube6 fallito: nessun video/audio qualificato; isolare ProtocolError, poi clip controllata e prove video. [Piano](linux-6.18/application.md#youtube6-con-barra-laterale-scroll7-offline) |
 | CD U16/U17 | Nuova radio con scroll7: TOC 14 tracce, Play tracce 1 e 4 con audio speaker confermato, cambio traccia e `CD_EJECT ok=1` con espulsione fisica | Dopo Eject TOC a vassoio vuoto fallisce a `drive_status=2` come atteso; ripetizione dopo POR ancora aperta |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 
-Riferimenti: [audio/FM/microfoni](ram-test-6.18/audio-fm-validated.md),
-[DAB](ram-test-6.18/dab-status.md), [matrice audio UI](ram-test-6.18/prototype_ui.md#matrice-audio).
+Riferimenti: [audio/FM/microfoni](linux-6.18/audio.md),
+[DAB](linux-6.18/dab.md), [matrice audio UI](linux-6.18/application.md#matrice-audio).
 Le riprese FM e CD da 180 s con manopola destra sono verificate separatamente;
 la candidata integrata `ram11l-video-knob` attende ancora il proprio cold boot.
 
@@ -189,13 +194,13 @@ la candidata integrata `ram11l-video-knob` attende ancora il proprio cold boot.
 **Bluetooth:** segnalazione di intermittenze audio chiusa il 15 ottobre 2026
 sulla conferma dell'utente: ultimo ascolto fluido. Resta aperto il testo di
 stato nelle Impostazioni non aggiornato con cuffie connesse.
-[Dettagli e verifica](ram-test-6.18/bluetooth-status.md#bug-attuali-segnalati).
+[Dettagli e verifica](linux-6.18/bluetooth.md#bug-attuali-segnalati).
 Nessuna nuova misura in questa sessione; la conferma non estende la qualifica
 alle coppie FM/DAB->BT, il cui routing resta da verificare.
 
 | Periferica | Risultato live | Limite residuo |
 | --- | --- | --- |
-| Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | R7 Personal/Enterprise/Open/OWE/legacy costruita e verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](ram-test-6.18/wifi-network-validated.md#candidata-r7-costruita-offline) |
+| Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | R7 Personal/Enterprise/Open/OWE/legacy costruita e verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](linux-6.18/wifi-network.md#candidata-r7-costruita-offline) |
 | Bluetooth/BLE | UART3 PIO RTS/CTS 3 Mbit/s, HCI BR/EDR+LE; ram13q A2DP stereo, reconnect, Wi-Fi simultaneo e regressione FM | Solo A2DP Source/Beats Fit Pro; altri profili e RF non qualificati |
 | Pairing UI U21 | Discovery, pairing, link, disconnessione/reconnect, perdita, Dimentica e nuova associazione | Cancel/rifiuto durante Pair, secondo bond e helper indisponibile; POR/bond qualificati separatamente in U27 |
 | microSD J7 | Nuova radio scroll7: exFAT RO, 54 file indicizzati senza scarti, WAV e un MP3 di 30 s udibili dagli speaker, Stop funzionante; `U27_PREFERENCES_SAVE committed=1` e `loaded=1` dopo POR | Secondo `item=3` non decodificato (zero frame), formato da identificare; valori specifici preferenze dopo POR non confrontati |
@@ -204,11 +209,16 @@ alle coppie FM/DAB->BT, il cui routing resta da verificare.
 | Camera OV5640 | Nuova radio scroll7: OV5640 VGA 640x480, anteprima, scatto `00000001`, salvataggio p4 verificato con SHA; foto visibile in galleria anche dopo POR | Un nuovo tentativo di anteprima dopo POR ha dato `Runtime PM usage count underflow` e `pipeline start failed -6`; servizio in stato sicuro, causa da isolare. Audit `CSI_SENS_CONF` aperto |
 | p4 dati | Nuova geometria: foto Camera `00000001` e WAV Microfono con SHA invariati dopo POR, riaperti visivamente/acusticamente dall'utente; file di prova SHA invariato | Nessun backup esterno p4/p10; quote ed errori indotti non qualificati |
 
-Riferimenti: [Wi-Fi](ram-test-6.18/wifi-network-validated.md),
-[Bluetooth](ram-test-6.18/bluetooth-status.md), [storage/media](ram-test-6.18/storage-media-status.md),
-[Camera](ram-test-6.18/camera-status.md).
+Riferimenti: [Wi-Fi](linux-6.18/wifi-network.md),
+[Bluetooth](linux-6.18/bluetooth.md), [storage/media](linux-6.18/storage.md),
+[Camera](linux-6.18/camera.md).
 
 ## Ora, alimentazione e periferiche residue
+
+Dossier dedicati: [RTC](linux-6.18/rtc.md), [alimentazione](linux-6.18/power.md),
+[INA226](linux-6.18/ina226.md), [batteria](linux-6.18/battery.md),
+[Ethernet](linux-6.18/ethernet.md). L'[indice completo](linux-6.18/README.md)
+collega ogni modulo alla propria baseline e ai limiti, anche quando non qualificato.
 
 | Periferica | Risultato | Limite residuo |
 | --- | --- | --- |
@@ -219,8 +229,8 @@ Riferimenti: [Wi-Fi](ram-test-6.18/wifi-network-validated.md),
 | Telit LE910-EU V2 | Servizio/UI v1 SIM/APN/PPP, esclusione Wi-Fi/LTE e cleanup implementati offline | Identita/power/SIM, rete e dati instradati su ppp0, cleanup e regressioni ancora da provare |
 | Ethernet | MAC presente, porta/MagJack assenti | Eventuale adattatore USB non qualificato |
 
-Riferimenti: [ora e arresto](ram-test-6.18/prototype_ui.md#display-standby-ora-e-arresto),
-[LTE](ram-test-6.18/cellular-status.md), [hardware](hardware-baseline.md).
+Riferimenti: [ora e arresto](linux-6.18/application.md#display-standby-ora-e-arresto),
+[LTE](linux-6.18/cellular.md), [hardware](hardware-baseline.md).
 Il prossimo lavoro e nella [roadmap](prototype-roadmap.md); U26/U28a non e
 piu una milestone futura. Nessun nuovo risultato hardware e attribuito
 alla sola riorganizzazione documentale.

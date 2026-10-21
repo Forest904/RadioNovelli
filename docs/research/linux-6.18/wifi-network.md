@@ -1,4 +1,15 @@
-# Wi-Fi e rete validati
+# Wi-Fi e rete
+
+## Stato corrente e lavoro di prodotto
+
+WPA2/DHCP/DNS e NTP hanno prove live; i metodi Wi-Fi estesi restano verificati
+solo offline. L03/F04 governano uplink, reconnect e coesistenza; il server futuro
+non deve condizionare le funzioni locali o la connettivita della radio.
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
 
 ## Percorso qualificato
 
@@ -69,7 +80,7 @@ Il successo end-to-end richiede `wpa_state=COMPLETED`, DHCP, route, ping e DNS. 
 
 ## Integrazione UI U13
 
-La [UI U13](prototype_ui.md#media-rete-e-bluetooth) ha
+La [UI U13](application.md#media-rete-e-bluetooth) ha
 verificato live ricerca e scorrimento delle reti, connessione WPA2 dal touch,
 DHCP, route, DNS e cleanup. Dopo un POR l'app U13 e tornata in Home senza
 autoconnettersi; credenziali e autoconnect dopo POR sono poi stati qualificati in U27. Password errata,
@@ -92,7 +103,7 @@ connessione implicita. Nessun nome dedotto dal MAC. Il parser precedente
 mostrava gia SSID: la segnalazione di alcune reti mostrate come MAC richiede
 confronto live scan/UI, non e una causa dimostrata dal codice.
 Con IP disponibile viene tentato NTP asincrono anche dalla Home; link e DNS
-non sono prova di Internet. Retry e gate nel [documento UI](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+non sono prova di Internet. Retry e gate nel [documento UI](application.md#candidata-integrata-v1-per-la-nuova-radio).
 Prima prova: rete dal nome noto/accentato, rete nascosta, reconnect dopo POR,
 ora automatica e perdita/ripristino Internet. Nessuna nuova qualifica live.
 
@@ -233,7 +244,7 @@ Descrivono componenti e possibilita, non una prova sulla nostra unita.
 
 ## Candidata r7 costruita offline
 
-Il [browser r8](prototype_ui.md#r8-browser-confezionato-offline) usa una
+Il [browser r8](application.md#r8-browser-confezionato-offline) usa una
 connessione gia disponibile e conserva questa pipeline Wi-Fi. Non aggiunge
 captive portal, login Wi-Fi o nuovi metodi di autenticazione. Le sue CA HTTPS
 sono distinte dai certificati Enterprise importati dal supplicant; il nuovo
@@ -306,3 +317,11 @@ WL1837. Le capacita del driver `none` non sono quelle della radio. Confidenza
 alta sull'integrazione offline; compatibilita end-to-end da provare.
 Primo test live resta WPA2-CCMP seguito da SAE-only/PMF in RAM, poi matrice
 completa e persistenza/POR/regressioni secondo la sequenza sopra.
+
+## Percorso di regressione
+
+Ripartire da ram7/WPA2-PSK-CCMP: SDIO/firmware, scan, associazione,
+lease/route, DNS e HTTP in quest'ordine. Distinguere link radio, IP, DNS e
+ora attendibile per HTTPS. Non passare ai metodi estesi r7 per mascherare
+un guasto della baseline WPA2. Conservare segreti fuori dalla cattura e
+ripetere cleanup processi/route/credenziali e regressione audio.

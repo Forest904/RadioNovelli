@@ -1,0 +1,146 @@
+# Microfono
+
+Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
+indicati, non qualificano automaticamente il refactoring. Prima di una riprova
+seguire il [contratto comune](README.md#contratto-comune), identificare target,
+artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
+
+### Microfono
+
+Sulla nuova radio scroll7 il duale J18/J19 ha registrato un WAV stereo 48 kHz
+di 10 s su p4, con SHA concorde e playback udibile anche dopo POR. Il blocco
+iniziale v15 dell'identita p4 e superato. Restano bias dopo FM/DAB e associazione
+dei lati fisici; [prove e limiti](application.md#youtube6-con-barra-laterale-scroll7-offline).
+Le registrazioni r4/v14/v15 sotto documentano le sessioni della radio precedente.
+
+J18/EXTMIC, J19/MIC2 e duale sono verificati per voce, registrazione e
+playback dalla UI RAM r4. L'utente riconosce la voce e distingue singolo/duale;
+lati fisici delle capsule non ancora associati. La prova r4 era in RAM;
+la persistenza successiva e descritta sopra. J18 usa EXTMIC, non il MIC1 ordinario del jack.
+
+#### Schema e unita osservata
+
+Riesaminati visivamente [RN_BOARD](<../../../hardware/10. Board/10.4 rn_board.pdf>)
+rev. 04_00_04 del 17/09/2018, pp. 16 e 23, e
+[RN_CB](<../../../hardware/10. Board/10.6 rn_cb.pdf>) p. 1:
+
+| Sorgente fisica | Collegamento documentato verso U32 MAX98089 | Selezione del candidato |
+| --- | --- | --- |
+| J18, pin 2 segnale/bias, pin 1 massa | L45/C251 -> EXTMICP pin 39; L80/C388 -> EXTMICN pin 38; R275 2,2 kohm da MICBIAS | External MIC Mux = 1, preamplificatore MIC1 |
+| J19, pin 2 segnale/bias, pin 1 massa | L47/C254 -> MIC2P pin 42; L81/C390 -> MIC2N pin 43; R277 2,2 kohm da MICBIAS | External MIC Mux = 0, preamplificatore MIC2 |
+| Jack J8 pin 1 | R13 -> J3 pin 2 -> J26 pin 2, rete MIC -> L42/C239 -> MIC1P pin 40; bias R644 2,2 kohm | MIC1 ordinario, solo diagnostica CLI |
+
+J18/J19 hanno accoppiamento da 1 uF e filtri RF: **J18 e EXTMIC, non il
+MIC1 ordinario del jack**. EXTMIC puo riutilizzare il preamplificatore MIC1;
+questo spiega perche i nomi delle sorgenti fisiche e dei controlli ALSA non
+coincidono. Il [datasheet MAX98089](https://www.analog.com/media/en/technical-documentation/data-sheets/max98089.pdf),
+tabella 3, descrive EXTMIC[1:0], richiede INAEN disabilitato e distingue i
+microfoni analogici dai digitali. MICBIAS nominale e 2,2 V: non e una misura
+sulla radio. Non dedurre bias effettivo o integrita del cablaggio da un ACK I2C.
+
+L'utente riferisce revisione 4 e ha osservato **J18 e J19 entrambi popolati,
+con due microfoni distinti ai lati della radio**. Modello, orientamento e
+associazione lato/connettore restano ignoti. Non sono disponibili multimetro,
+capsula nota o accessorio jack; il prossimo test usa le capsule esistenti.
+Una capsula analogica non si enumera come una periferica USB: ALSA enumera
+il codec. L'identificazione delle due capsule richiede una risposta acustica
+selettiva, non solo probe, registri o PCM non vuoto. Il comando Android vendor
+`SetMic` non e un prerequisito dimostrato del percorso Linux ALSA.
+
+
+#### Configurazione e artefatto qualificato
+
+R4 aggiunge il kcontrol regmap `External MIC Route` (None/MIC1/MIC2);
+il mux DAPM del kernel precedente era orfano. J18 usa il preamplificatore
+MIC1, J19 MIC2; duale WAV L=J18/R=J19, non lati fisici certificati.
+48 kHz stereo S16_LE, 10 s dopo 1 s di assestamento sullo stesso PCM,
+PGA raw 20 (+9 dB), boost 0/+20 dB. Filtro opzionale AVFLT=5 Music:
+non chiamarlo 200 Hz. INAEN, bypass, mux e AGC vanno controllati.
+
+Bundle `firmware/ui-prototype/microphone-bundle-r4/bundle/` con manifesti
+e `boot-ram.txt`; CRC kernel `ffde9e30`, initramfs `598634bf`, DTB `aa56399d`.
+Kernel SHA-256 `eb11745e6b52d87773d2589e029b608a4ad1c133dd9f6ba0a34200facb8773bb`.
+Sorgenti `tools/prototype-ui/microphone/`, `patch-codec.py`,
+`build-codec-kernel.sh`, `build-bundle.sh`, pagina `ui/microphone_view.c`.
+
+Archivio RAM `/tmp/radio4g-microphone`, massimo 24 WAV, circa 46 MB;
+hash verificato prima dell'ascolto, nessuna sovrascrittura automatica.
+Il percorso `/persist/radio4g-data/microphone-v1` esiste nel codice ma non
+e collaudato. Camera/scansione FM/microfono mutuamente esclusivi; nessun
+autoplay. Playback con offset medio rimosso, guadagno 1 e raw massimo 16;
+originale invariato. Amplificatore spento durante cattura.
+
+La candidata p4 offline sposta l'archivio a `/data/radio4g/v1/microphone/`,
+con tetto di 256 MiB e 64 WAV, transazione separata da U27/p10 e rifiuto se
+il volume non e identificato e montato. I WAV r4 provati erano temporanei
+RAM: l'inventario p10 in sola lettura non ha trovato un archivio Microfono
+persistente. Sul bundle p4 v14 la UI ha salvato un WAV stereo di 10 s
+(1.920.044 byte) in `/data/radio4g/v1/microphone/`, con SHA-256
+`1c7e238e65737a6431443d0a9ac52e5d4655c5f216e5d362e322a7879db719a3`
+coincidente con il sidecar; l'utente ha confermato registrazione e playback
+udibili. Il file era ancora presente prima dell'arresto sicuro, ma la
+riapertura dopo POR, i limiti di quota e i fault di volume/identita non
+sono stati provati. Non estendere il risultato ai due bug Bluetooth noti.
+
+Con v15, il WAV v14 e stato riaperto e ascoltato dopo POR. Un nuovo WAV
+stereo di 10 s, `m000002-s2-g0-f0.wav`, 1.920.044 byte, SHA-256
+`885119654f188b06151c6b13cc784ed50ba473d87e2397f8f8ed6cdb06f57084`
+coincidente col sidecar, e stato registrato e ascoltato; l'utente ha
+confermato entrambi. Cleanup Microfono sicuro. Riapertura del nuovo WAV
+dopo POR, quote limite e fault di volume/identita restano aperti.
+
+#### Prove e limite di cleanup
+
+J19 +20 dB: voce chiara su PC e speaker, hash
+`e54b0a516a6627bd7e177f4951f111a8c575969f15e6ebd32a1db7d43e39034b`.
+J18 +20 dB: zero saturazioni, mux `01` durante cattura e `00` dopo;
+hash `1df1cfec4eab70763e66223eafb90cdc10dfaec4029979869b72ad072f78277e`.
+Duale: canali differenti, hash
+`21cfcfe7d72f883e7492c814e694ba97636493abfd611893da725a4e5a2a7c7c`.
+Hash target/host concordi, originali e derivati per canale conservati.
+Per J18 una riga kernel interposta e stata rimossa solo dalla copia di
+decodifica: il log grezzo resta intatto, SHA finale verificato.
+
+Tre WAV UI r4 J18/J19/duale a boost 0 sono stati registrati e riprodotti,
+voce fedele confermata; quei WAV erano ancora in RAM, non esportati.
+FM e DAB ascoltati nella stessa UI, Wi-Fi con IP/DNS; nessun ascolto Web
+concluso prima della finestra 600 s, camera non riprovata.
+
+Cleanup microfono passato dopo cattura/playback. **Dopo FM/DAB MIC Bias
+Switch era ancora On**, pur con UI_AUDIO_CLEANUP e GPIO sicuri. Solo dopo
+spegnimento manuale di bias, Speaker Volume e Speaker Switch il check
+finale e passato con `tainted=0`: correggere il cleanup automatico.
+Il fix successivo di etichetta sorgente in `service.c` non era nel binario live.
+
+Evidenze: `firmware/evidence/serial/2026-10-11-microphone-r2-live/` e
+`2026-10-11-microphone-r2-live-transfer/`; includono anche r3/r4,
+manifesti e WAV esportati. Non eliminarle in base al nome r2.
+
+#### Prossimo controllo ripetibile
+
+Dopo POR RAM e CRC del bundle, `radio4g-microphone-lab 600`.
+Registrare frasi distinte vicino alle due capsule, duale e ingressi isolati;
+ascoltare separatamente i canali per associare connettori e lati.
+Esportare prima di spegnere:
+
+```sh
+radio4g-microphone list
+radio4g-microphone-export NOME.wav
+radio4g-microphone-check final
+python tools/prototype-ui/microphone/analyze.py RX_CAPTURE NUOVA_CARTELLA --serial-name NOME.wav
+```
+
+Usare il nome reale. Il parser verifica lunghezza/hash e conserva originali
+e derivati; per un WAV gia trasferito richiede `--sha256 HASH_TARGET`.
+Ripetere il check finale dopo FM/DAB senza correzioni manuali; bias, ADC,
+preamplificatori, speaker e tuner devono risultare spenti. Il PCM non vuoto
+o due canali correlati non identificano da soli due capsule.
+
+
+## Riferimento per regressioni
+
+Ripartire dal bundle e dalla configurazione qualificati sotto, con acquisizione
+duale e ingressi isolati, export WAV e SHA prima dello spegnimento. Per un
+problema p4 distinguere cattura, commit e rilettura dopo POR; per rumore/silenzio
+controllare routing e bias prima dei decoder. [Codec e cleanup](audio.md)
+sono condivisi. I fix offline non chiudono il bias dopo FM/DAB.

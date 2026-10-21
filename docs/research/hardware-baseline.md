@@ -43,14 +43,14 @@ La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC,
 | --------------- | ------------------------------------------------------------------------------------------ |
 | display         | LVDS channel 0 su J38; progetto corrente annota famiglia`T070102600`                     |
 | touch           | I2C3, indirizzo`0x38`, famiglia FocalTech                                                |
-| camera          | J56 DVP 8 bit, I2C1 `0x3c`, XCLK su GPIO_5/CLKO1; unita osservata OV5640; scena e pattern interno esportati ma entrambi grigi, quindi pixel DVP non validati |
+| camera          | J56 DVP 8 bit, I2C1 `0x3c`, XCLK su GPIO_5/CLKO1; unita osservata OV5640; scene/barre VGA valide con HREF invertito al CSI; ripetibilita Runtime PM aperta |
 | audio           | MAX98089 U32 a`0x10`, MCLK 12,288 MHz, SoM su porta fisica S2/AUD4                       |
 | amplificatore   | TPA3116D2 U33, controllato da GPIO power/fault/mute e rele speaker                         |
 | tuner           | T4B Z23 su J59/J60; UART attraverso R694/R695, opzione I2C non montata                     |
 | antenna radio   | ingresso combinato FM/Band III`CON2`; collegamento seguito visivamente sull'unita        |
 | Wi-Fi/Bluetooth | WL1837 U35; Wi-Fi su USDHC1, enable EIM_A18/GPIO2_IO20 e IRQ GPIO6_IO11; Bluetooth su UART3 e enable GPIO6_IO31; OE attivo basso dei traslatori su segnale SoM separato `TRASLATOR BT_3V3` |
 | cellulare       | Telit LE910V2, USB/UART e SIM; non ancora collaudato nel nuovo Linux                       |
-| microSD         | bridge USB; percorso originale osservato ma non collaudato nel baseline RAM                |
+| microSD         | bridge USB; ram12 RO qualificata; scroll7 WAV/MP3 con limiti documentati                |
 | RTC             | PCF85063 a`0x51`; comunicazione osservata, retention non qualificata                     |
 | batteria        | LTC2944 a`0x64`; scaling e calibrazione ancora da verificare                             |
 | monitor rail    | INA226: U7`0x40` sulla 3,3 V, U8 `0x44` sulla 5 V; vecchie etichette Android invertite |
@@ -65,15 +65,13 @@ antenna -> CON2/T4B -> LOUT/ROUT -> MAX98089 INB1/INB2
         -> mixer -> TPA3116D2 -> rele -> speaker interni
 ```
 
-La prova funzionale completa e in [Golden baseline antenna FM e speaker](ram-test-6.18/audio-fm-validated.md). Il risultato verifica il percorso pratico, non le prestazioni RF o audio assolute.
+La prova funzionale completa e in [Golden baseline antenna FM e speaker](linux-6.18/audio.md). Il risultato verifica il percorso pratico, non le prestazioni RF o audio assolute.
 
-Per la camera, ram17 ha confermato stato iniziale sicuro, identita OV5640 e
-completamenti DMA. Ram19 ha poi esportato e aperto scena e pattern interno con
-hash corretti: entrambi risultano grigi, percio ottica ed esposizione sono
-escluse mentre il percorso/configurazione DVP/CSI resta aperto. Le rail e i GPIO
-restano verifiche dei controller osservati live, non misure elettriche ai pin
-J56; il collaudo fotografico resta separato in
-[Camera](ram-test-6.18/camera-status.md).
+Per la Camera, i frame grigi ram17/ram19 sono superati dalla prova ram24:
+HREF invertito al CSI produce scene e barre VGA valide. Sulla nuova radio
+scroll7 foto e riapertura dopo POR sono riuscite, mentre una preview successiva
+ha fallito Runtime PM/CSI. Rail e GPIO restano verifiche dei controller live,
+non misure elettriche ai pin J56; prove e limiti in [Camera](linux-6.18/camera.md).
 
 ## Contraddizioni da mantenere visibili
 

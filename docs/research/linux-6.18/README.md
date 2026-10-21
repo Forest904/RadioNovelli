@@ -1,18 +1,46 @@
-# Linux 6.18 RAM
+# Linux 6.18: moduli e applicazione
 
-Indice operativo delle baseline avviate interamente in RAM. Le procedure e le evidenze sono separate per modulo:
+Indice dei documenti operativi per modulo: baseline RAM, integrazione app e
+limiti del prodotto. I nomi dei file identificano il modulo, non il suo livello
+di qualifica. Le procedure RAM rimangono congelate con il contratto sotto;
+lo stato corrente e nella [matrice](../peripheral-status.md), le priorita nella
+[roadmap di prodotto](../prototype-roadmap.md). Fase corrente: refactoring offline.
 
-- [Audio, FM e speaker](audio-fm-validated.md)
-- [Wi-Fi e rete](wifi-network-validated.md)
-- [Display, touch e controlli](display-touch-controls-validated.md)
-- [Storage e media: microSD e CD audio](storage-media-status.md)
-- [Bluetooth: risultati e procedura](bluetooth-status.md)
-- [Camera: risultati e vincoli](camera-status.md)
-- [Cellulare LTE: ricerca e piano di collaudo](cellular-status.md)
-- [DAB: stato e gate di ripresa](dab-status.md)
+- [Audio/codec MAX98089](audio.md)
+- [Amplificatore TPA3116D2](amplifier.md)
+- [Speaker interni/esterni](speakers.md)
+- [Cuffie cablate](headphones.md)
+- [Microfoni J18/J19](microphone.md)
+- [Tuner FM/RDS](fm.md)
+- [Tuner DAB](dab.md)
+- [Wi-Fi](wifi-network.md)
+- [Bluetooth](bluetooth.md)
+- [Cellulare LTE](cellular.md)
+- [Display LVDS](display.md)
+- [Backlight](backlight.md)
+- [Touch](touch.md)
+- [Manopole/pulsanti](controls.md)
+- [LED PCA9685](led.md)
+- [Camera](camera.md)
+- [microSD](microsd.md)
+- [Lettore ottico CD/DVD](optical.md)
+- [eMMC](emmc.md)
+- [USB/hub](usb.md)
+- [Console UART](console.md)
+- [RTC](rtc.md)
+- [Monitor INA226](ina226.md)
+- [Batteria LTC2944](battery.md)
+- [Alimentazione/arresto](power.md)
+- [Ethernet (non disponibile)](ethernet.md)
 
-Sistema e app: [UI, persistenza e recupero](prototype_ui.md).
-La candidata [browser r8](prototype_ui.md#r8-browser-confezionato-offline)
+[Storage](storage.md) raccoglie solo strumenti/evidenze condivisi; i documenti
+di periferica sono i punti di ingresso per diagnosi e regressioni. I record
+di release in application.md restano comuni per non duplicare comandi/hash
+dipendenti dall'unita. I link fanno parte del dossier di ciascun modulo.
+Le capacita non provate riportano esplicitamente l'assenza di baseline live.
+
+Sistema e app: [UI, persistenza e recupero](application.md).
+Il riferimento storico [browser r8](application.md#r8-browser-confezionato-offline)
 prevede un kernel separato con sandbox e runtime RO; non appartiene alle
 baseline RAM qualificate nella tabella seguente.
 U26/U28a e U27 sono collaudate; lo stato delle funzioni e nella
@@ -50,7 +78,7 @@ Gli artefatti sono locali sotto `firmware/ram-test-6.18/`, esclusi da Git.
 | ram13q | Bluetooth A2DP Source | `1a80f534` | `ad71a53c` | `e76bbac1` |
 
 Camera VGA e integrazione C1/C2 hanno bundle dedicati nel
-[documento Camera](camera-status.md). I vecchi raw grigi sono superati dal
+[documento Camera](camera.md). I vecchi raw grigi sono superati dal
 fix HREF qualificato; non usarli come descrizione del risultato corrente.
 
 `ram11l-video-knob` e una candidata per riprese FM/CD e volume speaker

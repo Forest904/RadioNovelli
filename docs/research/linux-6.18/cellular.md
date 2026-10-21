@@ -1,4 +1,15 @@
-# Cellulare LTE: ricerca e piano RAM
+# Cellulare LTE
+
+## Stato corrente e lavoro di prodotto
+
+Servizio e UI sono preparati offline; identita modem, SIM, PPP e traffico
+Internet restano da qualificare live. L03/F04 richiedono percorso completo,
+perdita/ripresa rete, cleanup e regressione audio; nessun modem avviato in questa fase.
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
 
 ## Stato e obiettivo
 
@@ -77,7 +88,7 @@ Prova live sulla nuova unita: SIM J9 a radio disalimentata; prima PWRMON/USB,
 poi AT/identita/SIM/registrazione. Dopo questi gate: APN, PPP e unica route
 `ppp0`, DNS/HTTP e Web radio; Stop, Wi-Fi/LTE, annullamento, standby,
 riavvio e regressione FM/BT/Camera/microSD. Nessun aggiornamento firmware
-modem o composizione USB. [Bundle e recupero](prototype_ui.md#candidata-integrata-v1-per-la-nuova-radio).
+modem o composizione USB. [Bundle e recupero](application.md#candidata-integrata-v1-per-la-nuova-radio).
 
 ## Evidenza consolidata
 

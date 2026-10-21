@@ -1,0 +1,150 @@
+# Audio: MAX98089 e percorso condiviso
+
+## Stato corrente e lavoro di prodotto
+
+FM/speaker e WAV hanno percorsi live qualificati; sulla nuova radio scroll7 il WAV
+stereo e stato salvato e riascoltato dopo POR. Restano bias dopo FM/DAB, lati
+fisici dei microfoni e uscite aggiuntive: roadmap L02/F02/F03/F09.
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
+
+## Percorso qualificato
+
+```text
+antenna -> Keystone T4B -> LOUT/ROUT -> MAX98089 INB1/INB2
+        -> mixer speaker -> TPA3116D2 -> rele -> speaker L/R
+```
+
+Sono verificati da cold boot RAM:
+
+- reset, Ready e versione T4B su UART5 PIO;
+- ricerca FM con 78 risultati unici fra 87,6 e 107,4 MHz;
+- RDS same-tune a 87,6 MHz: PI `0x5201`, PS `R1`, radiotext coerente;
+- segnale T4B separato su INB1/INB2;
+- speaker interni ed esterni L/R separati;
+- cuffie L/R e percorso analogico T4B verso il jack;
+- cleanup completo con `tainted=0`.
+
+Quella baseline FM non qualificava prestazioni RF/audio assolute, DAB o
+microfoni; le prove successive dei microfoni sono documentate sotto.
+
+## Artefatto ram6b
+
+Directory locale: `firmware/ram-test-6.18/artifacts-ram6b-time32-pio-capture/`.
+
+| File | Byte | SHA-256 | CRC32 U-Boot |
+| --- | ---: | --- | --- |
+| `zImage` | 3.499.472 | `75903c4349490c027c40a47c35095f830868f6e0387ce176a4d28b3306cdc011` | `d1a63470` |
+| `initramfs.cpio.gz` | 2.939.548 | `c121cee8fb706aa861a615b33149be1ff1a8b31f171f7df33ff869b401de29cc` | `8a539637` |
+| `board.dtb` | 33.762 | `8206e24cb5cecdbfa97038be67d1aa87f8b05a219be83059a28998928a77e237` | `7894ba43` |
+| `kernel.config` | 69.543 | `ae37d979bd610b1a14e940ed8cece243bf0e8a1a04cf0d7f6a5a3f5b084365af` | `c2f8cd8e` |
+
+Kernel: `6.18.52-radionovelli-ram6-time32`.
+
+## Invarianti obbligatorie
+
+- `CONFIG_COMPAT_32BIT_TIME=y`: rende reali le attese BusyBox/musl;
+- UART5 `/dev/ttymxc4`, 115200 8N1, in PIO senza `dmas` e `dma-names`;
+- patch TinyALSA `SYNC_PTR` con `SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN`;
+- un solo `boardctl` proprietario dei GPIO;
+- DAI1/MAX98089 sulla porta fisica S2 e routing AUDMUX/SSI1 verificato.
+
+Rimuovere una di queste condizioni invalida la baseline.
+
+## Avvio T4B e controllo FM
+
+Protocollo, sequenza e prove in [FM](fm.md).
+
+## Routing e livelli audio
+
+```text
+T4B LOUT -> MAX98089 INB1 -> Left SPK Mixer
+T4B ROUT -> MAX98089 INB2 -> Right SPK Mixer
+```
+
+Livelli per nuove prove:
+
+- T4B volume 2;
+- speaker interni raw 16/16;
+- speaker esterni raw 12/31;
+- cuffie raw 15/31;
+- rele speaker L/R a 0 selezionano gli interni.
+
+Non superare raw 16 sugli speaker interni senza richiesta esplicita. T4B volume 8 clippa gia all'ADC.
+
+Sequenza e vincoli in [amplificatore](amplifier.md).
+
+## Endpoint
+
+### Speaker interni
+
+Dettagli in [Speaker interni ed esterni](speakers.md).
+
+### Cuffie
+
+Dettagli in [Cuffie cablate](headphones.md).
+
+### Microfono
+
+Configurazione, prove WAV, artefatti e diagnosi sono in [Microfono](microphone.md).
+
+## Stato sicuro
+
+Verificare a fine prova:
+
+```text
+un solo boardctl e FIFO /run/board.fifo
+amp_power=0 amp_fault=1 amp_unmute=0
+speaker_l=0 speaker_r=0
+dab_enable=0 dab_power=0 dab_reset_n=1
+Speaker Volume=0/0 e route non usate Off
+nessun lettore UART o processo audio residuo
+nessuna eMMC montata
+tainted=0
+```
+
+## Riprese FM e controllo volume
+
+Prove e artefatti in [FM](fm.md#riprese-fm-e-controllo-volume).
+
+## Evidenze
+
+- `firmware/evidence/serial/2026-09-29-video180-coldboot/`: CRC/boot, FM
+  98,7/87,6 silenziose, stazione 87,9 udibile, riprese e manopola; include
+  `MANIFEST.sha256` e le clip CD verificate.
+- `firmware/evidence/serial/2026-09-16-lr-scale-audiofix2/`
+- `firmware/evidence/serial/2026-09-17T-ram6-time32-capture/`
+- `firmware/evidence/serial/2026-09-17T15-16-00-coldboot-final-radio/`
+- `firmware/evidence/serial/2026-09-22T10-42-16-headphone-jack-reconnect/`
+- `firmware/evidence/serial/2026-09-22T-microphone-bringup/`
+- `firmware/evidence/serial/2026-09-22T-microphone-pc-playback-reconnect/`
+- schema `hardware/10. Board/10.4 rn_board.pdf`, pp. 16-18 e 24
+- strumenti in `tools/ram-test-6.18/audio-fm/`, con infrastruttura condivisa in `tools/ram-test-6.18/common/`
+
+La [candidata integrata v1](application.md#candidata-integrata-v1-per-la-nuova-radio)
+aggiunge `MIC Bias Switch=0` con readback nel routing e cleanup FM/DAB,
+senza cambiare T4B/INB1-INB2, livelli o sequenza amplificatore. Test mixer
+con guasto e cleanup passati offline; bias reale e passaggio al Microfono
+sulla nuova radio ancora da collaudare. Identita p4 del Microfono corretta
+nella stessa build; nessun nuovo WAV live attribuito alla candidata.
+
+La candidata UI offline aggiunge letture periodiche RDS e strength native,
+con identita di sintonia verificata; RadioText opzionale non blocca il PS.
+SNR non identificato nel protocollo disponibile: strength non va convertito
+in SNR. Il jack automatico resta disabilitato: la netlist RN_BOARD V4 separa
+J26-9/TP154-1 (`JACK_SENSE_OLD`) da R647-1/U32-45 (`JACK_SENSE`). Verificare
+la revisione e una transizione del sensore sulla nuova unita prima di
+progettare una commutazione attiva. Dettagli e gate in [UI](application.md#fm-e-rds).
+
+## Hardware e diagnosi del codec
+
+MAX98089 U32 a `0x10`, MCLK 12,288 MHz; SoM sulla porta fisica S2/AUD4,
+DAI1 e AUDMUX/SSI1. ALSA playback/capture 48 kHz e mixer speaker/cuffie
+hanno prove live; non tutte le route sono qualificate. In caso di regressione
+ripartire dal tono PCM ram6b con TinyALSA SYNC_PTR e controllo del routing,
+poi ingresso analogico T4B; separare guasto codec, amplificatore e decoder.
+Microfono, speaker e cuffie hanno dossier separati, con gli endpoint non
+intercambiabili. Cleanup MIC Bias dopo FM/DAB resta un gate live aperto.

@@ -5,11 +5,12 @@ caricata in RAM; p10 e montata su `/persist` in sola lettura fuori dalle
 transazioni. App e dati sono separati dagli artefatti di boot.
 
 Identita del target, layout, comandi di aggiornamento e ripristino U-Boot
-sono nel [documento del sistema](ram-test-6.18/prototype_ui.md#sistema-persistente-e-recupero).
-La p6 rescue e il bootloader sono conservati. Il pacchetto di aggiornamento
+sono nel [documento del sistema](linux-6.18/application.md#sistema-persistente-e-recupero).
+P6 e bootloader sono conservati; sulla nuova unita p6 non contiene il rescue
+Linux precedente. Il recupero RAM indipendente va identificato nel documento operativo. Il pacchetto di aggiornamento
 del firmware di produzione non e una procedura di recupero del nuovo Linux.
 
-Le [baseline RAM](ram-test-6.18/README.md) restano disponibili per isolare
+Le [baseline RAM](linux-6.18/README.md) restano disponibili per isolare
 problemi senza montare la eMMC. La numerazione di un artefatto non ne prova
 la copertura funzionale: scegliere il bundle coerente con la periferica.
 

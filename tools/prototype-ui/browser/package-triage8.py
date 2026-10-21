@@ -123,7 +123,7 @@ def main():
     files['boot-rollback.txt']=f'# AFTER activation only; no saveenv.\nsetenv radio4g_path /bundles/{bundle_id}/boot\nrun bootcmd_radio4g\n'.encode()
     files['recovery-ram.txt']=f'''Capture serial BEFORE every agreed POR. No saveenv.
 Independent maintenance RAM rescue: use the preserved storage-maintenance artifacts,
-without radio4g.uuid and without eMMC mounts. See prototype_ui.md.
+without radio4g.uuid and without eMMC mounts. See docs/research/linux-6.18/application.md.
 Compatible bridge remains /bundles/{OLD_ID}/boot, app {base.BRIDGE_ID}.
 Temporary U-Boot bridge recovery: setenv radio4g_path /bundles/{OLD_ID}/boot
 then run bootcmd_radio4g. Do not save the environment.

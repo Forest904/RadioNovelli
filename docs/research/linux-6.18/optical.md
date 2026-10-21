@@ -1,92 +1,19 @@
-# Storage: microSD e CD audio
+# Lettore ottico CD/DVD
 
-## Integrazione applicativa
+Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
+indicati, non qualificano automaticamente il refactoring. Prima di una riprova
+seguire il [contratto comune](README.md#contratto-comune), identificare target,
+artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
 
-Sistema eMMC e recupero sono nel [documento UI](prototype_ui.md#sistema-persistente-e-recupero).
-U16/U17 CD sono chiuse per v1; U18-U20 indice/WAV/MP3 sono implementate e
-incluse nelle app successive ma non collaudate sulla radio. Il preflight
-persistente non enumerava USB2244 `0424:2240`: identificarlo prima del mount.
-La lettura RAM gia qualificata non prova il player UI. Nessuna scrittura SD.
-[Limiti e gate applicativi](prototype_ui.md#media-rete-e-bluetooth).
-Le procedure RAM sotto conservano il vincolo eMMC non montata.
+## Stato corrente e regressione
 
-## Stato qualificato microSD
-
-Il lettore microSD e verificato live in sola lettura da Linux 6.18 avviato
-interamente in RAM. Il percorso corretto e:
-
-```text
-J7 -> USB2244 U3 -> USB2514B U13 downstream 4
-   -> 2184200.usb -> USB/SCSI removable block -> /dev/sdN
-```
-
-Nell'unita provata il disco e `/dev/sda` e la partizione e `/dev/sda1`.
-Non usare `/dev/mmcblkN`: l'eMMC saldata e un dispositivo nativo USDHC3,
-osservato separatamente come `/dev/mmcblk2`, e non e mai stata montata.
-
-L'identita live del reader e Microchip `0424:2240`, `Generic Ultra Fast
-Media`, seriale `000000225001`; il target SCSI e `Generic Ultra HS-COMBO
-1.98`. Lo schema e la BOM associano J7 (`DM3BT-DSF-PEJS`) al bridge USB2244
-e alla porta 4 di U13. Sysfs colloca il reader in
-`2184200.usb/ci_hdrc.1/usb2/2-1/2-1.4`, sotto hub `0424:2514`.
-
-J7 riceve `3V3` direttamente; il reset del bridge dipende dal ramo USB. Il
-cleanup disabilita controller, reset/hub e `5V_USB`; la `3V3` dello slot resta
-presente per progetto fino allo spegnimento della radio.
-
-## Prova live microSD del 24 settembre 2026
-
-Da POR, inizialmente senza scheda, il reader ha enumerato come disco rimovibile
-`/dev/sda` con zero settori. Dopo inserimento push-push, senza riavvio:
-
-- il kernel ha rilevato 125.042.688 settori da 512 byte, 64,0 GB/59,6 GiB,
-  GPT e `/dev/sda1` `Main Data Partition`;
-- il bridge ha riportato `Write Protect is on`; `BLKROSET` ha confermato
-  `ro=1` sia sul disco sia sulla partizione prima di leggere metadati;
-- `/dev/sda1` e exFAT, label `UBUNTU 24_0`, UUID `1C79-C6AC`;
-- il mount esplicito `ro,nosuid,nodev,noexec,noatime` e stato verificato in
-  `/proc/mounts`;
-- il WAV presente, 40.904.354 byte, e stato letto due volte con SHA-256
-  identico `7b48cb89f7ac54ccc7776b9259a186abbd1e50e8a0efdc2daf1dd36a5cd3822d`;
-- 34.523.901 byte del WAV sono stati trasferiti sul PC via COM8; la copia
-  normalizzata e PCM S16_LE stereo, 48 kHz, dura 179,8 s, viene decodificata
-  interamente da FFmpeg ed ha SHA-256
-  `2f608a322410df4b32b4bedbc07a05b958a7ac7acc88f68e58b4594bdf190173`;
-- dopo smontaggio e cleanup: nessun mount `/dev/sd*` o `/dev/mmcblk*`, entrambi
-  i controller USB rimossi, `5V_USB=0`, `usb_devices=0` e `tainted=0`.
-
-Il secondo POR e stato osservato e fermato in U-Boot, ma il trasferimento del
-kernel e stato interrotto su indicazione dell'utente: non e una seconda prova
-Linux. La chiusura del Modulo 4 e stata accettata sulla prova funzionale, sulla
-doppia lettura con hash, sul trasferimento audio e sul cleanup sopra riportati.
-
-## Procedura microSD mantenuta
-
-La procedura individua il reader tramite VID/PID e topologia sysfs; non assume
-che il nome `/dev/sda` resti stabile:
-
-1. eseguire `microsd-probe.sh`; deve identificare `0424:2240`, hub
-   `0424:2514`, controller `2184200.usb`, un solo disco `/dev/sdN` rimovibile,
-   e deve rifiutare qualsiasi mount eMMC;
-2. eseguire `microsd-read-test.sh RELATIVE_FILE [EXPECTED_SHA256]`; lo script
-   forza disco e partizione read-only prima dei metadati, riconosce
-   FAT/exFAT/ext senza affidarsi al `blkid` ridotto della rescue, monta con
-   opzioni read-only restrittive, legge e verifica due hash, poi smonta;
-3. eseguire `microsd-cleanup.sh`; richiedere `NO_STORAGE_MOUNTS`, controller e
-   rail USB disabilitati e `tainted=0`.
-
-`block-readonly` implementa `BLKROSET`/`BLKROGET`. Non montare mai
-`/dev/mmcblk2`, non usare auto-mount e non scrivere sulla microSD.
-
-## Artefatto microSD ram12
-
-Il boot live ha verificato zImage `85be501c`, initramfs `1a105df3` e DTB
-`9aa4e98e` in U-Boot, quindi Linux con `rdinit=/init`. Le correzioni post-prova
-alla topologia (`2184200.usb`) e al riconoscimento exFAT sono incorporate nel
-manifesto locale corrente sotto
-`firmware/ram-test-6.18/artifacts-ram12-microsd-readonly/` e verificate offline;
-non sono state rieseguite in un secondo boot per la rinuncia esplicita sopra
-registrata.
+Scroll7 nuova radio: TOC 14 tracce, ascolto tracce 1 e 4, cambio traccia e
+`CD_EJECT ok=1` con espulsione fisica. TOC fallisce a vassoio vuoto con
+`drive_status=2`, come atteso. Ripetizione dopo POR ancora aperta.
+Ripartire da ram11l: identita e TOC, WAV RAM/export con ascolto PC, dry-run,
+poi speaker ai livelli qualificati. Non riprendere il byte-swap errato ram11k.
+Sorgenti e catture in [storage](storage.md); DVD dati/video e masterizzazione
+non hanno un percorso live qualificato. F09 pianifica i primi due.
 
 ## Stato qualificato lettore ottico
 
@@ -246,7 +173,7 @@ approvazione d'ascolto o dry-run non sono riusciti nella stessa sessione.
 ## Ripresa CD e manopola
 
 Il 29 settembre 2026, nello stesso boot RAM della
-[ripresa FM](audio-fm-validated.md#riprese-fm-e-controllo-volume),
+[ripresa FM](fm.md#riprese-fm-e-controllo-volume),
 il drive collegato e stato identificato come Initio `13fd:1140` e MATSHITA
 UJ-85JS su `/dev/sr0`; il disco inserito era CD audio. La traccia 2 ha superato
 il controllo TOC per 180 s. L'export di 2 s su PC ha SHA-256
@@ -274,57 +201,3 @@ La candidata integrata `artifacts-ram11l-video-knob` e descritta nel documento
 FM: i sorgenti e il controllo live in `/tmp` sono verificati, il boot del nuovo
 initramfs integrato resta da ripetere.
 
-## Sorgenti mantenuti
-
-- `block-readonly.c`: impone e verifica il flag kernel read-only;
-- `microsd-probe.sh`: identita, topologia e metadati senza mount;
-- `microsd-read-test.sh`: mount restrittivo, doppio SHA-256 e smontaggio;
-- `microsd-cleanup.sh`: cleanup storage/USB e verifica finale;
-- `optical-control.c`: status, eject e close MMC;
-- `optical-probe.sh`: identita e topologia read-only;
-- `cd-audio-extract.c` e `cd-audio-export.sh`: WAV RAM e trasporto seriale;
-- `cd-audio-approve.sh`: gate umano dopo ascolto PC;
-- `cd-audio-pcm.c`: lettura CD-DA e scrittura TinyALSA diretta;
-- `cd-audio-dry-run.sh`: route con amplificatore spento;
-- `cd-audio-play.sh`: playback speaker fail-closed;
-- `dvd-read-test.sh`: futura lettura DVD dati, read-only;
-- `optical-cleanup.sh`: stato sicuro completo.
-
-Il vecchio `cd-audio-read.c` e stato eliminato: duplicava l'estrazione raw ed e
-stato sostituito dal WAV verificabile. Gli artefatti e le catture precedenti
-restano sotto `firmware/` come evidenza, non come procedura corrente.
-
-## Estensioni fuori dal collaudo fondamentale
-
-I percorsi microSD e CD audio richiesti sono chiusi. Restano separati, fuori
-scope e non qualificati:
-
-- lettura di un DVD dati ISO9660/UDF con `dvd-read-test.sh`;
-- scrittura CD-R/RW o DVD registrabile;
-- DVD-Video sul display, da tentare soltanto dopo la lettura DVD dati.
-
-## Evidenze
-
-- `firmware/evidence/serial/2026-09-23T-module4-ram11j-optical-1v8/`:
-  enumerazione J8, inserimento/eject/reinserimento e lettura CD-DA;
-- `firmware/evidence/serial/2026-09-24T-module4-ram11k-optical-direct-pcm-resume/`:
-  byte-swap errato e statico forte, chiuso con power-cycle manuale;
-- `firmware/evidence/serial/2026-09-24T-module4-ram11l-optical-safe-cdda-coldboot/`:
-  cold boot, WAV, tre gate, playback su entrambi gli speaker e cleanup; include
-  `MANIFEST.sha256` e il WAV verificato.
-- `firmware/evidence/serial/2026-09-24T-module4-ram12-microsd-readonly-coldboot/`:
-  cold boot RAM, reader assente/presente, lettura exFAT e doppio hash;
-- `firmware/evidence/serial/2026-09-24T-module4-ram12-microsd-readonly/`:
-  trasferimento seriale, WAV PC, cleanup e secondo POR interrotto in U-Boot;
-  include `MANIFEST.sha256`.
-
-## Nuova radio: CD e microSD nel bundle integrato
-
-Il 18 ottobre microSD exFAT RO, 54 file e WAV 48 kHz sono stati osservati;
-ascolto confermato dall'utente. Il salvataggio preferenze falliva per music_tab=4:
-repair5 conserva il fix <=4 e verifica rilettura da processo nuovo e corruzione.
-Persistenza dopo POR ancora aperta. CD inserito: stato 7 senza TOC; Eject
-non apriva il fd chiuso dal refresh fallito, errno=0 non era un errore ioctl.
-Repair5 riapre il drive per Eject senza dipendere dal TOC e registra la fase
-precisa del fallimento TOC. Test host passato; causa TOC, eject fisico e
-ascolto richiedono prova live. [Piano](prototype_ui.md#bundle-integrato-repair5-offline).

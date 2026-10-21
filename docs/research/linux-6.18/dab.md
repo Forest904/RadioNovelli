@@ -1,4 +1,15 @@
-# DAB: ricezione e ascolto verificati
+# DAB
+
+## Stato corrente e lavoro di prodotto
+
+Radio1 e stata ascoltata sulla radio precedente. Sulla nuova radio scroll7
+Play ha ricevuto NAK fe; il catalogo ereditato non prova identita dei servizi.
+F01 richiede diagnosi startup/servizio e catalogo verificato, senza ClearDB implicito.
+
+Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
+non autorizzano nuove connessioni o promozioni hardware.
 
 La T4B ha trovato tre servizi freschi in due scansioni a Roma e 57 nel nuovo
 luogo: DABVatic 3, DAB+ RAI 12, SPACEDAB 16, EMMEDAB 26. Sono conteggi e
@@ -15,7 +26,7 @@ ne spiegano la causa RF; nessuna modifica hardware e giustificata.
 
 T4B-6D60CDB-1.2, MCU `0.0.8.10`, antenna seguita fino a CON2 FM/Band III.
 UART5 PIO 115200 8N1, Reset payload `00`, attese Ready/versione e livelli
-T4B 2/speaker raw 16/16 della [baseline audio](audio-fm-validated.md).
+T4B 2/speaker raw 16/16 della [baseline audio](audio.md).
 
 AutoSearch 0..40 ricostruisce il database interno anche senza ClearDB.
 Non avviare scansioni senza scopo; mai ClearDB automatico. I nomi gia
@@ -91,7 +102,7 @@ o soglie arbitrarie. Riferimenti di protocollo locali:
 `firmware/ram-test-6.18/dab-research/pidab/oceanus.h` e API vendor
 `firmware/reference/keystone/demo-source/Module1.vb`. Prova discriminante:
 Radio1 udibile, letture ripetute, variazione ricezione e Stop/cambio servizio
-senza dati della stazione precedente. [UI](prototype_ui.md#fm-e-rds).
+senza dati della stazione precedente. [UI](application.md#fm-e-rds).
 
 ## Nuova radio: difetto integrato e fix offline repair5
 
@@ -102,4 +113,13 @@ nomi non prova il database interno corrente. Repair5 attende rilascio sicuro
 dello scanner FM anche per DAB; test host passato, causa live del NAK non
 dimostrata. Antenna condivisa, ownership UART e stato T4B sono distinti.
 Prossimo gate: inspect database senza scansione, indice presente, poi confronto
-avvio da silenzio e FM->DAB. Nessun ClearDB. [Piano](prototype_ui.md#bundle-integrato-repair5-offline).
+avvio da silenzio e FM->DAB. Nessun ClearDB. [Piano](application.md#bundle-integrato-repair5-offline).
+
+## Percorso di regressione
+
+La golden DAB ascoltata e Radio1 su unita precedente, artefatto r9 e app
+identificati sotto; non trasferire l'indice 3 come identita universale.
+Sulla nuova unita prima inspect non distruttivo, stato startup e identita
+servizio; separare NAK fe, lock tuner e database ereditato da problemi RF.
+Qualsiasi ricostruzione database richiede una prova esplicita. FM ram6b e
+il controllo audio indipendente; una scansione negativa non lo invalida.

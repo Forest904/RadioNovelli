@@ -1,88 +1,40 @@
-# Radio4G Agent Instructions
+# Radio4G: istruzioni operative
 
-## Obiettivo
+## Obiettivo e priorita
 
-Portare rapidamente la Radio4G a un prototipo Linux con tutte le periferiche utili funzionanti, mantenendo invariato l'hardware. Il lavoro deve partire dalle prove gia riuscite e aggiungere una periferica alla volta senza regredire i percorsi validati.
+- Prodotto su hardware originale invariato: Linux 6.18, app C/LVGL (backend locale e frontend), futuro server Python nella stessa repo.
+- Funzioni locali indipendenti da server/account. Aggiornamenti ordinari della sola app scelti dall'utente, rollback manuale; cataloghi aggiornati durante l'uso connesso.
+- Fase attuale: refactoring offline R01-R07, R01-R03 chiuse solo offline. Poi Linux/hardware, feature app, server e qualifica di produzione.
+- Seguire [roadmap](docs/research/prototype-roadmap.md) per priorita, gate, stack server e requisiti; non riproporre installazione iniziale o bring-up gia riusciti.
 
-La baseline RAM Linux 6.18 per antenna FM, Keystone T4B, MAX98089, amplificatore e speaker e patrimonio operativo, non un tentativo storico. Leggere prima:
+## Fonti da consultare
 
-1. `README.md`;
-2. `docs/research/README.md`;
-3. `docs/research/peripheral-status.md`;
-4. `docs/research/prototype-roadmap.md`;
-5. l'indice `docs/research/ram-test-6.18/README.md` e il documento del modulo interessato.
+- Partire da [README](README.md), [indice ricerca](docs/research/README.md) e [matrice periferiche](docs/research/peripheral-status.md).
+- Per identita, geometria, installato/candidato e recupero: [sistema/UI](docs/research/linux-6.18/application.md); non dedurli dal nome del bundle.
+- Per sviluppo: [app e comandi](tools/prototype-ui/README.md); per hardware: [indice Linux](docs/research/linux-6.18/README.md) e documento del modulo.
+- `hardware/` e invariato; `firmware/` contiene firmware, dipendenze, build, identificativi e catture fuori Git. Non alterarlo senza uno scopo esplicito.
 
-## Base persistente e priorita
+## Architettura e metodo
 
-Sulla radio precedente U26/U28a sono completate: Linux 6.18/UI si avviano da eMMC p10,
-con app aggiornabile via seriale e rollback; U27 e collaudata per v1.
-Non riproporre l'installazione iniziale come prossimo lavoro. Seguire
-`docs/research/prototype-roadmap.md` e i limiti del modulo interessato.
-Identita p10, layout e recupero sono in
-`docs/research/ram-test-6.18/prototype_ui.md`.
+- Linux: `tools/ram-test-6.18/` e integrazione persistente; app: `tools/prototype-ui/`; futuro server: `server/`. Conservare i percorsi finche una migrazione aggiorna builder e packager.
+- Nell'app: `core/` dominio, `application/` coordinamento, `services/` protocolli, `platform/` adattatori/runner, `ui/` viste. Separazione logica, senza obbligo di processi distinti o API di rete.
+- UI: intenzioni e snapshot, niente I/O hardware/storage o join. Dominio/coordinamento indipendenti da LVGL/piattaforma; `linux_main.c` compone senza accentrare policy.
+- Ownership, generation, Stop/cancel e cleanup comuni; distinguere accettazione, completamento, commit e rilascio. Timeout non significa worker terminato.
+- Migrare un percorso alla volta, separando refactoring e feature; attribuire i difetti al livello corretto e preservare i comportamenti validati.
+- Usare WSL Ubuntu 24.04, builder canonici e `RADIONOVELLI_BUILD_ROOT`; test pertinenti, confini, host/ARM/QEMU e fault transazionali secondo il rischio.
+- UI 1024x600: Home silenziosa, focus distinto dall'ascolto, Stop prioritario, wake senza autoplay. Test offline/probe/bundle non qualificano hardware o durabilita.
 
-Dal 15 ottobre 2026 il target e una nuova radio, CID eMMC
-`150100384753443452137d1358903400`: Linux v15/Home avviano in autoboot
-da p10, ma scatto Camera e registrazione Microfono sono bloccati dalla
-verifica d'identita p4. L'initramfs installato conserva l'UUID binario p4
-della radio precedente in UI, Camera e Microfono. Preparare e verificare il
-fix coerente offline prima della prossima connessione; dettagli e stato
-sicuro in `docs/research/ram-test-6.18/prototype_ui.md`. I collaudi U27 e
-v15 di foto/WAV appartengono alla radio precedente, salvo indicazione
-esplicita. Sulla nuova unita p6 non contiene il rescue Linux precedente.
+## Radio e invarianti
 
-Le autorizzazioni della fase persistente riguardano solo la partizione app
-identificata e modifiche mirate all'ambiente U-Boot, con configurazione
-precedente registrata. Conservare bootloader, p6 e altre aree;
-nessun ridimensionamento o cancellazione estesa impliciti. Le procedure
-RAM congelate restano senza mount/scritture eMMC; il sistema persistente
-richiede transazioni, sync e arresto sicuro. Non promuovere nuove funzioni
-per il solo fatto che siano incluse in un bundle installato.
+- Fase offline: nessuna connessione, POR, flash, `saveenv` o scrittura eMMC senza richiesta esplicita; nessuna estensione implicita a partizioni o ridimensionamenti.
+- Per prove autorizzate verificare unita, layout e recupero; preferire diagnostica RAM con cattura seriale e storage non montato. Le baseline RAM restano senza scritture eMMC.
+- Persistenza: identita, lock, spazio, commit, sync, ritorno RO e arresto sicuro; registrare U-Boot precedente. Preservare bootloader, p6, dati e rescue indipendente da p10.
+- Sulla nuova unita p6 non contiene il vecchio rescue; v15 originale non e rollback presunto compatibile. Il blocco p4 Camera/Microfono iniziale e superato: consultare le prove scroll7.
+- Golden audio: `CONFIG_COMPAT_32BIT_TIME=y`, UART5 PIO 115200 8N1 senza DMA, TinyALSA SYNC_PTR, T4B Reset/Ready/versione con attese reali e FM `STREAM_Search Forward`.
+- T4B volume 2, speaker raw 16/16 per nuovi ascolti, INB1/INB2, power/fault/unmute e cleanup inverso; stato sicuro e `tainted=0`. Non reinterpretare senza nuove prove contrarie.
+- Mai DAB ClearDB automatico; un limite DAB non annulla FM/audio. Hardware atteso, probe, conferma utente e misura live sono evidenze distinte: non inventare supporto.
 
-## Autorita delle fonti
+## Documentazione e chiusura
 
-- `hardware/`: schemi, BOM, fabbricazione e meccanica originali; non rinominare o modificare.
-- `firmware/`: firmware originale, artefatti RAM, riferimenti vendor e catture live locali; escluso da Git e da non alterare senza uno scopo esplicito.
-- `firmware/evidence/serial/`: sessioni selezionate con manifesto SHA-256.
-- `docs/research/`: documenti canonici sintetici e procedure RAM separate per modulo.
-- `tools/`: sorgenti riproducibili per build, diagnostica e cattura.
-
-Separare sempre progetto, popolazione prevista, unita osservata, descrizione firmware e comportamento live. Se le fonti non rispondono, segnare l'incognita; non inventare compatibilita o fatti hardware.
-
-## Golden baseline FM e speaker
-
-Non modificare o reinterpretare senza una nuova prova contraria:
-
-- `CONFIG_COMPAT_32BIT_TIME=y`;
-- UART5 a 115200 8N1 in PIO, senza `dmas` e `dma-names`;
-- patch TinyALSA SYNC_PTR;
-- sequenza T4B Reset/Ready/versione con attese reali;
-- FM tramite `STREAM_Search Forward`, non `DABAutoSearch`;
-- T4B volume 2, speaker raw 16/16 per nuovi ascolti;
-- routing T4B INB1/INB2 verso i mixer speaker;
-- sequenza power/fault/unmute e cleanup inverso;
-- stato sicuro e `tainted=0` a fine prova.
-
-I risultati DAB negativi non svalutano il percorso FM/audio gia verificato.
-
-## Metodo di bring-up
-
-- Partire dall'ultima baseline che preserva i percorsi gia verificati. Usare modifiche circoscritte o, per moduli interdipendenti, una patch integrata preparata offline con stati sicuri.
-- Preferire boot interamente in RAM, cattura seriale attiva e storage interno non montato.
-- Verificare identita, driver, funzione minima, ripetibilita e cleanup.
-- Promuovere una periferica soltanto dopo output osservabile live; DTB o probe non bastano.
-- Non flashare, non usare `saveenv`, non scrivere eMMC e non cambiare hardware senza richiesta esplicita.
-- Non eseguire automaticamente la sonda DAB ClearDB: modifica il database interno del tuner.
-- Conservare firmware, log, build, identificativi e materiale riservato sotto `firmware/`, fuori Git.
-
-## Disciplina documentale
-
-I cinque Markdown al primo livello di `docs/research/` restano sintetici; `docs/research/ram-test-6.18/` contiene un indice e un documento operativo per modulo. Aggiornare il documento pertinente e la matrice periferiche; non creare diari, handoff, review datate o documenti paralleli.
-
-Prima di concludere:
-
-- riesaminare il diff completo;
-- controllare link e riferimenti eliminati;
-- eseguire verifiche proporzionate al rischio;
-- dichiarare cosa e stato verificato live e cosa no;
-- riportare contraddizioni, confidenza e prossimo test discriminante piu semplice.
+- Aggiornare documenti canonici di modulo e matrice; riepiloghi sintetici, niente diari/handoff paralleli. Preservare il contesto delle prove storiche.
+- Riesaminare diff e link, verificare in proporzione al rischio; dichiarare risultati offline/live, incognite, contraddizioni e prossimo test discriminante.
