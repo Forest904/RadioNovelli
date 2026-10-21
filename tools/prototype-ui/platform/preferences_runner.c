@@ -42,7 +42,7 @@ app_save_state_t preferences_runner_step(preferences_runner_t *r,app_runtime_t *
             if(app_runtime_writer_request(runtime,SERVICE_PREFERENCES,
                r->changed_at?r->changed_at:1)) {
                 if(!preferences_writer_start(&r->writer,&current))
-                    app_runtime_writer_finished(runtime,SERVICE_PREFERENCES,true);
+                    app_runtime_writer_finished(runtime,SERVICE_PREFERENCES,false);
                 r->changed_at=now_ms;
             }
         }
@@ -54,10 +54,11 @@ app_save_state_t preferences_runner_step(preferences_runner_t *r,app_runtime_t *
 
 void preferences_runner_drain(preferences_runner_t *r,app_runtime_t *runtime)
 {
-    preferences_writer_close(&r->writer);
+    bool joined=preferences_writer_close(&r->writer);
     app_runtime_writer_finished(runtime,SERVICE_PREFERENCES,
-        r->writer.success && !r->writer.blocked);
-    if(r->writer.success) r->committed=r->writer.snapshot;
+        joined && r->writer.success && !r->writer.blocked);
+    if(joined && r->writer.success && !r->writer.blocked)
+        r->committed=r->writer.snapshot;
 }
 
 void preferences_runner_final(preferences_runner_t *r,app_runtime_t *runtime,
@@ -66,12 +67,13 @@ void preferences_runner_final(preferences_runner_t *r,app_runtime_t *runtime,
     if(!memcmp(&current,&r->committed,sizeof(current))) return;
     if(!app_runtime_writer_request(runtime,SERVICE_PREFERENCES,now_ms?now_ms:1)) return;
     bool started=preferences_writer_start(&r->writer,&current);
+    bool joined=false;
     if(started) {
-        preferences_writer_close(&r->writer);
+        joined=preferences_writer_close(&r->writer);
         printf("U27_PREFERENCES_FINAL committed=%u\n",r->writer.success);
     }
     app_runtime_writer_finished(runtime,SERVICE_PREFERENCES,
-        !started || (r->writer.success && !r->writer.blocked));
+        started && joined && r->writer.success && !r->writer.blocked);
 }
 
 bool preferences_runner_blocked(const preferences_runner_t *r)

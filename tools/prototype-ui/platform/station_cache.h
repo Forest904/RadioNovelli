@@ -35,5 +35,5 @@ typedef struct {
 void station_cache_writer_init(station_cache_writer_t *writer);
 bool station_cache_writer_start(station_cache_writer_t *writer,const station_cache_t *snapshot);
 bool station_cache_writer_poll(station_cache_writer_t *writer);
-void station_cache_writer_close(station_cache_writer_t *writer);
+bool station_cache_writer_close(station_cache_writer_t *writer);
 #endif

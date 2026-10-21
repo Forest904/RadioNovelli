@@ -139,7 +139,7 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
        app_runtime_writer_request(runtime,SERVICE_CACHE,r->cache_request_id)) {
         r->cache_pending=false;
         if(!station_cache_writer_start(&r->writer,&r->cache)) {
-            app_runtime_writer_finished(runtime,SERVICE_CACHE,true);
+            app_runtime_writer_finished(runtime,SERVICE_CACHE,false);
             r->cache_blocked=r->cache_error_display=true;
             dirty=true;
         }
@@ -168,8 +168,8 @@ bool fm_catalog_runner_close(fm_catalog_runner_t *r,app_runtime_t *runtime)
 
 void fm_catalog_runner_close_writer(fm_catalog_runner_t *r,app_runtime_t *runtime)
 {
-    station_cache_writer_close(&r->writer);
-    app_runtime_writer_finished(runtime,SERVICE_CACHE,r->writer.success);
+    bool joined=station_cache_writer_close(&r->writer);
+    app_runtime_writer_finished(runtime,SERVICE_CACHE,joined && r->writer.success);
     if(r->cache_pending) app_runtime_writer_cancel_pending(runtime,SERVICE_CACHE);
 }
 

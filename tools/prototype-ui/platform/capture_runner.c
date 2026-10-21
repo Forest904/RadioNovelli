@@ -1,6 +1,123 @@
 #include "platform/capture_runner.h"
 #include "ui/microphone_view.h"
 #include <stdio.h>
+#include <time.h>
+
+static uint32_t capture_now_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    return (uint32_t)((uint64_t)now.tv_sec*1000+now.tv_nsec/1000000);
+}
+
+static void archive_release(resource_arbiter_t *resources,resource_service_t service,
+                            uint64_t *token,bool safe)
+{
+    if(!*token) return;
+    (void)resources_release_request(resources,service,*token);
+    if(safe) (void)resources_release_confirm(resources,service,*token);
+    else (void)resources_uncertain(resources,service,*token);
+    *token=0;
+}
+
+bool capture_runner_camera_intent(void *context,unsigned operation,unsigned id)
+{
+    camera_archive_runner_t *r=context;
+    if(!r->camera) return false;
+    if(operation==CAM_LOAD || operation==CAM_DELETE) {
+        if(r->pending || r->token) return false;
+        r->operation=operation; r->id=id; r->pending=true;
+        if(!++r->generation) ++r->generation;
+        return true;
+    }
+    if(operation==CAM_SCENE || operation==CAM_PATTERN) {
+        if(!r->view || r->view->camera_request) return false;
+        r->view->camera_request=operation;
+        r->view->camera_wait_at=capture_now_ms();
+        app_runtime_stop(r->application,r->view->camera_wait_at);
+        r->view->dirty=true;
+        return true;
+    }
+    if((operation==CAM_CANCEL || operation==CAM_FINISH) && r->view) {
+        r->view->camera_request=0; r->view->dirty=true;
+    }
+    return camera_client_command(r->camera,operation,id);
+}
+
+void capture_runner_camera_archive_poll(void *context)
+{
+    camera_archive_runner_t *r=context;
+    if(r->token) {
+        pthread_mutex_lock(&r->camera->mutex);
+        bool finished=!r->camera->queued && r->camera->acknowledged>=r->serial;
+        pthread_mutex_unlock(&r->camera->mutex);
+        if(!finished) return;
+        (void)camera_client_poll(r->camera);
+        if(r->operation==CAM_DELETE && r->camera->status.state==CAM_SAVE) return;
+        bool safe=r->operation==CAM_LOAD ||
+            (r->camera->status.safe && !r->camera->status.error &&
+             r->camera->status.state!=CAM_BLOCKED && r->camera->status.state!=CAM_ERROR);
+        archive_release(r->resources,SERVICE_GALLERY,&r->token,safe);
+    }
+    if(!r->pending) return;
+    resource_grant_t grant=resources_request(r->resources,SERVICE_GALLERY,
+        r->generation,r->operation==CAM_LOAD?RESOURCE_P4_READ:RESOURCE_P4,true);
+    if(grant.result!=RESOURCE_GRANTED) return;
+    r->token=grant.token;
+    if(camera_client_command(r->camera,r->operation,r->id)) {
+        pthread_mutex_lock(&r->camera->mutex);
+        r->serial=r->camera->serial;
+        pthread_mutex_unlock(&r->camera->mutex);
+        r->pending=false;
+    } else {
+        archive_release(r->resources,SERVICE_GALLERY,&r->token,true);
+    }
+}
+
+void capture_runner_camera_archive_close(camera_archive_runner_t *r,bool safe)
+{
+    if(r->pending) resources_cancel_pending(r->resources,SERVICE_GALLERY,r->generation);
+    r->pending=false;
+    if(r->token && r->operation==CAM_DELETE)
+        safe=safe && r->camera->status.safe && !r->camera->status.error &&
+            r->camera->status.state!=CAM_SAVE && r->camera->status.state!=CAM_BLOCKED &&
+            r->camera->status.state!=CAM_ERROR;
+    archive_release(r->resources,SERVICE_GALLERY,&r->token,safe);
+}
+
+bool capture_runner_microphone_refresh(void *context)
+{
+    microphone_archive_runner_t *r=context;
+    if(!r->microphone || r->pending || r->token) return false;
+    r->pending=true;
+    if(!++r->generation) ++r->generation;
+    return true;
+}
+
+void capture_runner_microphone_archive_poll(void *context)
+{
+    microphone_archive_runner_t *r=context;
+    if(r->token) {
+        mic_snapshot_t snapshot=mic_snapshot(r->microphone);
+        if(snapshot.busy || snapshot.revision==r->revision) return;
+        archive_release(r->resources,SERVICE_MIC_ARCHIVE,&r->token,snapshot.safe);
+    }
+    if(!r->pending) return;
+    resource_grant_t grant=resources_request(r->resources,SERVICE_MIC_ARCHIVE,
+        r->generation,RESOURCE_P4_READ,true);
+    if(grant.result!=RESOURCE_GRANTED) return;
+    r->token=grant.token;
+    r->revision=mic_snapshot(r->microphone).revision;
+    if(mic_command(r->microphone,MIC_REFRESH,0,0,0,0)) r->pending=false;
+    else archive_release(r->resources,SERVICE_MIC_ARCHIVE,&r->token,true);
+}
+
+void capture_runner_microphone_archive_close(microphone_archive_runner_t *r,bool safe)
+{
+    if(r->pending) resources_cancel_pending(r->resources,SERVICE_MIC_ARCHIVE,r->generation);
+    r->pending=false;
+    archive_release(r->resources,SERVICE_MIC_ARCHIVE,&r->token,safe);
+}
 
 void capture_runner_microphone_step(app_runtime_t *runtime,radio_view_t *view,
     mic_service_t *microphone,camera_client_t *camera,bool scan_running,

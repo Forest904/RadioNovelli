@@ -55,9 +55,6 @@ static void *worker(void *arg)
                     pixels->preview[right]=value;
                 }
         }
-        pthread_mutex_lock(&c->mutex);
-        if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME && ok) c->acknowledged=r.request;
-        pthread_mutex_unlock(&c->mutex);
         bool changed=(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME) ||
             s.revision!=previous.revision || s.state!=previous.state || s.safe!=previous.safe;
         if(r.op==CAM_PREVIEW_FRAME && frame_number && frame_number!=preview_number) changed=true;
@@ -91,7 +88,10 @@ static void *worker(void *arg)
         s.selected=selected;
         if(changed) {
             pthread_mutex_lock(&c->mutex); c->pending=s; c->pending_preview_number=preview_number;
-            memcpy(&c->pending_pixels,pixels,sizeof(*pixels)); c->changed=true; pthread_mutex_unlock(&c->mutex);
+            memcpy(&c->pending_pixels,pixels,sizeof(*pixels)); c->changed=true;
+            if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME && ok)
+                c->acknowledged=r.request;
+            pthread_mutex_unlock(&c->mutex);
         }
         previous=s;
         struct timespec pause={0,150000000}; nanosleep(&pause,NULL);

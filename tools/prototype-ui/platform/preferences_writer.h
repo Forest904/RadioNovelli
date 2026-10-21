@@ -12,5 +12,5 @@ typedef struct {
 void preferences_writer_init(preferences_writer_t *writer);
 bool preferences_writer_start(preferences_writer_t *writer,const radio_preferences_t *value);
 bool preferences_writer_poll(preferences_writer_t *writer);
-void preferences_writer_close(preferences_writer_t *writer);
+bool preferences_writer_close(preferences_writer_t *writer);
 #endif

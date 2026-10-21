@@ -42,10 +42,22 @@ def main():
         for item in sources:
             if item.endswith('.c') and not (APP / item).is_file():
                 errors.append(f'radio_core: missing source {item}')
-    for target in ('radio_core', 'radio_mock'):
-        for link in re.findall(r'target_link_libraries\(' + target + r'\s+(.*?)\)', cmake, re.S):
-            if any(name in link.split() for name in ('lvgl', 'radio_view')):
-                errors.append(f'{target}: forbidden transitive UI link')
+    links = {}
+    for target, body in re.findall(r'target_link_libraries\((\w+)\s+(.*?)\)', cmake, re.S):
+        links.setdefault(target, set()).update(body.split())
+    for root in ('radio_core', 'radio_mock', 'radio_application'):
+        pending = [root]
+        seen = set()
+        while pending:
+            target = pending.pop()
+            if target in seen:
+                continue
+            seen.add(target)
+            for dependency in links.get(target, ()):
+                if dependency in ('lvgl', 'radio_view', 'SDL2-static'):
+                    errors.append(f'{root}: forbidden transitive UI link via {target} -> {dependency}')
+                if dependency in links:
+                    pending.append(dependency)
     snapshot = args.baseline / 'sources.tar.gz'
     if not snapshot.is_file():
         errors.append(f'baseline snapshot missing: {snapshot}')

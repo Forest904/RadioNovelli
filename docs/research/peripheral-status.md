@@ -15,37 +15,24 @@ superati. I controlli host/ARM non aggiungono risultati live alla matrice.
 Camera/Microfono, rete, writer p10, Galleria e microSD. Suite host, build ARM,
 ARM/QEMU e transazioni isolate verificate; nessuna nuova qualifica live.
 
-**R03 in corso solo offline:** il coordinatore comune gestisce code limitate,
-priorita Stop/Cancel e gate puri; Linux e simulatore condividono il passo
-player/controlli/arbitro e una coda di intenzioni per media, scansione,
-Bluetooth e rete. Stop resta in corso fino al rilascio confermato dal player;
-Eject CD attende quel rilascio. Browser e rete usano il contratto del
-coordinatore in istanze separate; il passo applicativo copia i loro stati
-operativi nel proprio snapshot. Comandi Browser e Ora attraversano porte
-applicative; l'ACK Browser segue il refresh LVGL. Camera copia stato e pixel.
-I test trattengono worker e frame con sincronizzazione esplicita, senza attese
-temporizzate del consumatore. Suite host 70/70, build ARM, contratti
-coordinatore/runtime/Browser/rete su ARM/QEMU e
-simulatore 1024x600 superati. Restano policy operative nel loop Linux e nelle
-viste, quindi R03 non e chiusa. La prova UI esercita Stop/wake con touch ed
-encoder, clock virtuale e runner Wi-Fi trattenuto insieme al rilascio audio.
-Il contratto runtime copre anche l'evento terminale di Stop con coda eventi
-satura di completamenti obsoleti; build ARM e QEMU superati per la correzione.
-La revisione corrente porta nel runtime i lease R02 di scanner, catture e
-writer p10, l'intento di nuova scansione, lo snapshot FM/cache, il target
-Bluetooth e la scadenza dell'avviso shutdown. Il test virtuale copre FM/DAB
-contro scansione e il cambio FM->DAB con rilascio differito; un writer fallito
-mantiene p10 incerto. La policy esecutiva residua nel loop Linux mantiene R03
-aperta. Nessuna prova nuova sulla radio.
-Nessuna release candidata.
+**R03 chiusa solo offline:** il coordinatore riceve le intenzioni UI e conserva
+l'arbitro R02 come unica autorita sui lease. Lo shutdown percorre nel runner
+servizi, audio, rete, Camera, storage e display; continua il cleanup dopo un
+errore ma non emette conferma se una fase, un rilascio o un commit resta
+incerto. Gli archivi p4 Camera/Microfono usano runner dedicati. Per
+`CAM_DELETE`, l'ACK RPC non vale come commit: il lease resta trattenuto durante
+`CAM_SAVE` e un esito d'errore resta incerto. Preferenze e cache FM non
+confermano piu il lease se l'avvio o il join del writer fallisce. Le snapshot
+CD/microSD sono copiate con tentativi non bloccanti; Camera pubblica stato e
+pixel prima dell'ACK e Browser ritira il frame solo dopo il refresh LVGL.
 
-Il passo offline seguente estrae in runner scanner/cache FM, preferenze,
-Camera/Microfono e Bluetooth. Il test runner trattiene il lease tuner con
-rilascio sia confermato sia incerto e verifica il veto FM/DAB; il gate finale
-shutdown richiede tutti i lease R02 liberi. Suite host 71/71, build ARM,
-test runtime/runner FM QEMU, confini e simulatore 1024x600 passano,
-senza nuova evidenza sulla radio. R03 resta aperta per il cleanup
-complessivo ancora nel punto di composizione Linux e per la qualifica live.
+Suite host 74/74, build ARM con identita della nuova radio, runtime/runner FM,
+writer preferenze/cache e shutdown runner su ARM/QEMU, confini transitivi e
+simulatore 1024x600 superati. Touch ed encoder ripetono Stop, standby e wake
+senza autoplay. Sono prove offline: nessuna nuova misura sulla radio, nessuna
+prova R03 con Chromium reale e nessuna release candidata. Il lifecycle di
+ioctl/join non interrompibili e la qualifica hardware restano nei gate R04 e
+successivi.
 
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e

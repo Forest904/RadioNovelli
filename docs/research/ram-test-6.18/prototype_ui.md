@@ -52,88 +52,46 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
-### R03: coordinamento e UI, in corso offline
+### R03: coordinamento e UI, chiusa solo offline
 
-`application/coordinator.[ch]` definisce ID/generation, code limitate,
-Stop/Cancel/shutdown prioritari, eventi tardivi e snapshot per valore. I gate
-puri di wake, Browser, Camera/Microfono, scanner, rete, CD e preferenze sono
-usati dal loop Linux; l'arbitro e i token R02 restano l'autorita sulle risorse.
-`application/runtime.[ch]` condivide tra Linux e simulatore il passo
-player/controlli e una coda limitata per intenzioni CD/microSD, scansione,
-Bluetooth e rete. Stop resta pendente fino al rilascio osservato del player;
-Eject CD e i cambi LTE seguono quel rilascio. La pagina microSD copia le sette
-righe visibili e la generation sotto un solo lock con tentativo non bloccante.
-La porta `application/async_audio.[ch]`
-serializza i backend sul worker e consegna gli esiti al player.
+`application/coordinator.[ch]` conserva ID/generation, code limitate,
+Stop/Cancel prioritari, eventi tardivi e snapshot per valore. Il runtime
+Linux/simulatore inoltra le intenzioni di player, controlli, CD/microSD,
+scanner, Bluetooth, rete, Browser, Ora e catture. I lease R02 restano
+l'autorita: scanner e player FM/DAB condividono `RESOURCE_TUNER`; un rilascio
+incerto blocca un nuovo avvio e lo scanner non riparte mentre il player
+attende il tuner. Stop attende il rilascio osservato; Eject CD segue Stop.
+Home resta silenziosa e wake consuma il primo gesto senza autoplay.
 
-`platform/browser_session.c` e `platform/network_runner.[ch]` usano worker
-specializzati e il contratto del coordinatore in istanze separate; il passo
-applicativo copia i loro stati operativi nello snapshot comune. Browser mantiene
-il frame precedente fino all'invalidazione della cache LVGL e invia
-`frame_ready` solo dopo `LV_EVENT_REFR_READY`.
-Le azioni Browser e Ora passano per porte in `application/`; la vista Browser
-conserva soltanto l'assegnazione del frame a LVGL e il segnale di consumo dopo
-refresh/invalida cache. La policy di richiesta audio Browser e risveglio
-condizionato e nel runtime comune. Rete e Camera pubblicano snapshot copiati;
-la vista Camera possiede un buffer pixel limitato. Le viste
-Camera e Microfono inoltrano scatto/archivio e refresh come intenzioni al passo
-applicativo; il cancel Microfono imposta soltanto un flag atomico. Le viste
-Linux leggono snapshot CD/microSD con tentativi non bloccanti. La pagina
-Display distingue salvataggio in attesa, in corso, confermato e incerto.
-Il backlight e l'ora usano runner; i writer e lo scanner usano polling senza
-attendere la terminazione del thread nel loop UI. L'ID di boot per la cache FM
-e letto prima del loop interattivo.
+`platform/shutdown_runner.[ch]` governa l'ordine servizi -> audio -> rete ->
+Camera -> storage -> display fuori dal loop LVGL. Un errore non impedisce il
+cleanup delle fasi indipendenti, ma invalida la conferma finale. Il marker
+richiede ogni report positivo, player fermo e tutti i lease R02 liberi.
+I runner Camera/Microfono gestiscono le intenzioni degli archivi p4: un ACK
+Camera pubblica prima lo snapshot copiato; per `CAM_DELETE` l'ACK RPC non
+prova il commit. Il lease resta attivo durante `CAM_SAVE`; errore, blocco o
+cleanup incerto lo lasciano incerto. I writer preferenze/cache FM marcano
+incerto un avvio o join fallito. Lo snapshot microSD nel gate Linux usa
+`trylock`; CD/microSD nelle viste espongono solo porte di intenzione e
+snapshot. Browser mantiene i byte del frame fino al refresh/invalida cache
+LVGL. Rete e Camera pubblicano snapshot copiati; la vista Camera possiede
+pixel stabili sul thread LVGL.
 
-La suite host completa passa 70/70 dopo la correzione del percorso Eject CD.
-Build ARM, contratti coordinatore/runtime/Browser/rete su ARM/QEMU, confini R01 e
-simulatore Camera/CD/microSD 1024x600 passano offline. I test trattengono
-worker e frame con condition variable o ACK esplicito, senza ritardi reali del
-consumatore. Il test runtime usa un clock virtuale per Stop touch, standby e
-wake da encoder mentre il rilascio audio e trattenuto; il contratto rete ripete
-le stesse transizioni con il worker Wi-Fi trattenuto da una condition variable.
-Un worker Camera sintetico resta trattenuto mentre il test verifica Stop,
-standby, wake e il veto del token R02 sulla riproduzione.
-Il passo comune ora drena la coda eventi satura prima di pubblicare un esito
-terminale: il test riempie la coda con completamenti obsoleti mentre il rilascio
-audio e trattenuto e verifica che Stop esca solo dopo il rilascio. Suite host
-70/70, build ARM e contratto runtime su ARM/QEMU superati per questa correzione.
-La revisione in corso trasferisce nel runtime i lease R02 di scanner,
-Camera/Microfono e writer p10. Lo scanner e il player FM/DAB usano sempre
-`RESOURCE_TUNER`: il test con tempo virtuale verifica attesa durante la
-scansione, blocco dopo rilascio incerto e passaggio FM->DAB soltanto dopo
-`AUDIO_RELEASED`. Una nuova scansione richiesta blocca FM e DAB finche il
-reset e stato accettato; un rilascio scanner incerto impedisce il reset.
-Le viste Camera, Microfono e Bluetooth inviano richieste a
-porte legate al runtime; la vista FM legge uno snapshot copiato di scansione e
-cache. Un commit p10 fallito lascia il lease incerto e il feedback di
-salvataggio non confermato, bloccando un secondo writer; il token incerto non
-viene riutilizzato. Il timeout dell'avviso
-shutdown e nel runtime, mentre il render segue il passo LVGL normale. Il marker
-di cleanup shutdown richiede ora anche l'assenza di lease p10 pendenti o
-incerti e di un writer preferenze bloccato.
-Il test UI aggiunto invia `LV_EVENT_CLICKED` al vero pulsante Stop e press/release
-all'encoder; ripete Stop con encoder e wake con touch. Il runner Wi-Fi resta
-fermo su condition variable e il rilascio audio usa clock virtuale. Verifica
-Stop ripetuto, standby, wake e assenza di autoplay senza attese temporali del
-consumatore. Non ci sono misure di latenza sulla radio o prova Browser con
-Chromium reale.
+Verifiche offline: 74/74 CTest host; build ARM statica con CID e UUID della
+nuova radio; contratti runtime, runner FM, preferenze/cache e ordine di
+shutdown su ARM/QEMU; confini di include/link transitivi; 50 schermate BMP
+1024x600, incluse Home, arresto e rilascio incerto. Test deterministici
+coprono ACK anticipato Camera, completamento o chiusura durante delete, refresh
+Microfono, Stop ripetuti, worker trattenuti, errori di cleanup e feedback
+persistenza. La revisione delle chiamate residue trova nel loop interattivo
+richieste a worker, letture di snapshot o operazioni LVGL; join e I/O
+hardware/storage avvengono fuori dal loop. La durata di Camera/Browser e
+vincolata alla copia/ACK e al refresh del consumatore.
 
-R03 non e chiusa: CD/microSD espongono ancora porte operative nelle viste e
-il cleanup complessivo resta nel punto di composizione Linux. I test di lease
-non dimostrano latenza del loop o funzionamento hardware. Nessuna nuova
-qualifica live o release candidata.
-
-La revisione offline successiva estrae dal loop Linux i runner per catalogo FM
-e cache p10, preferenze, catture Camera/Microfono e Bluetooth. Il runtime
-decide avvio e annullamento scanner, conserva i token R02 e vieta una nuova
-scansione mentre il player FM/DAB attende il tuner. Il contratto del runner
-simula rilascio confermato e incerto: il player parte solo dopo il rilascio
-del lease. Lo shutdown richiede ora tutti i lease R02 liberi oltre agli esiti
-di cleanup dei servizi. La sequenza di cleanup complessiva resta nel punto di
-composizione Linux; i runner di rete e ora preesistenti restano separati.
-Questa estrazione passa 71/71 test host, build ARM, contratti runtime e runner
-FM su QEMU, confini transitivi e simulatori UI 1024x600. La qualifica live
-rimane assente.
+R03 e chiusa **solo come contratto offline**. Nessuna nuova misura sulla
+radio, nessuna prova R03 con Chromium reale e nessuna release prodotta.
+R04 deve qualificare deadline, ioctl/join non interrompibili e cleanup
+fisico; i gate hardware, p4/POR e di integrazione restano separati.
 
 ### R02: proprieta delle risorse, chiusa offline
 
@@ -170,8 +128,9 @@ strumenti, test e documentazione. Le prove sotto sono soltanto offline.
 **Mappa attuale.** `ui/` presenta lo stato ed emette intenzioni; `core/`
 contiene player, input e modelli; `services/` contiene protocolli T4B,
 cataloghi, decoder e mock; `platform/` integra Linux, periferiche e
-persistenza. `linux_main.c` compone questi elementi e decide anche precedenze,
-attese e arresto. `simulator.c` compone la variante host; Camera, Microfono,
+persistenza. `linux_main.c` compone questi elementi; runtime e runner
+governano precedenze, lease e ordine di arresto. `simulator.c` compone la
+variante host; Camera, Microfono,
 Browser, FFmpeg e servizi di rete usano anche processi separati. La direzione
 prevista dopo R01 e UI -> coordinamento applicativo -> dominio/contratti,
 con adattatori e servizi come implementazioni dei contratti. La separazione
@@ -182,7 +141,7 @@ nel dominio e nell'applicazione.
 
 | Modulo | Responsabilita, confine e ciclo effettivo | Copertura/limite |
 | --- | --- | --- |
-| UI e composizione Linux | `linux_main.c` legge input, comanda player, scanner, Camera/Microfono, Browser, reti e writer; render LVGL sul thread interattivo. Stop/shutdown attende servizi e poi storage. | Simulator navigation/fault; coordinamento ancora nel loop (R03), join/kernel non limitabili (R04). |
+| UI e composizione Linux | `linux_main.c` collega input, runtime, porte e runner; il loop LVGL inoltra intenzioni e legge snapshot. Il runner shutdown ordina servizi, audio, rete, Camera, storage e display fuori dal loop. | Simulator navigation/fault e contratti R03 offline; join/kernel non limitabili (R04). |
 | Player e adattatori audio | `player_request` accetta intento, `AUDIO_STARTED` conferma ascolto; request ID scarta eventi vecchi. `stop` puo differire il rilascio: solo `AUDIO_RELEASED` della nuova request o ritorno true conferma; timeout porta `PLAYER_FAULT` con proprieta non risolta. | `player-contract`, `player-async-contract`; release incerta non promossa a successo. Ownership comune fra servizi in R02. |
 | Tuner FM/DAB e scanner | Scanner worker possiede T4B/UART fino a `released`; cancel vieta nuovo lavoro e aspetta la transazione gia trasmessa entro deadline. FM/CD attendono rilascio; cache legge p10 senza tuner. DAB legacy TSV consultabile ma Play bloccato. | `fm-scan-cancel`, `cd-audio`, cache, sequenza e UART; NAK DAB live ancora senza causa. |
 | CD/Web/microSD/Browser | Worker/processi e player mediano PCM, decoder e output; Stop richiede conferma di cleanup, Browser ha isolamento e bridge separati. | Test CD, Web, SD, Browser; ioctl, sync e crash target restano limiti R04/F06. |

@@ -203,6 +203,11 @@ bool station_cache_writer_poll(station_cache_writer_t *w)
     if(pthread_tryjoin_np(w->thread,NULL)) return false;
     w->running=false; return true;
 }
-void station_cache_writer_close(station_cache_writer_t *w)
-{ if(w->running) { pthread_join(w->thread,NULL); w->running=false; } }
+bool station_cache_writer_close(station_cache_writer_t *w)
+{
+    if(!w->running) return true;
+    if(pthread_join(w->thread,NULL)) return false;
+    w->running=false;
+    return true;
+}
 #endif

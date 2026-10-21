@@ -4,6 +4,7 @@
 #include <string.h>
 
 static unsigned starts,cancels;
+static unsigned cache_starts;
 static bool release_safe;
 static unsigned audio_starts;
 static bool audio_start(void *context,radio_source_t source,unsigned item,
@@ -49,9 +50,9 @@ void station_cache_writer_init(station_cache_writer_t *w)
 bool station_cache_writer_poll(station_cache_writer_t *w)
 { (void)w; return false; }
 bool station_cache_writer_start(station_cache_writer_t *w,const station_cache_t *s)
-{ (void)w; (void)s; assert(!"unexpected cache write"); return false; }
-void station_cache_writer_close(station_cache_writer_t *w)
-{ (void)w; }
+{ (void)w; (void)s; ++cache_starts; return false; }
+bool station_cache_writer_close(station_cache_writer_t *w)
+{ (void)w; return true; }
 
 static void scan_to_player(bool safe)
 {
@@ -100,6 +101,26 @@ int main(void)
 {
     scan_to_player(true);
     scan_to_player(false);
+    resource_arbiter_t resources;
+    player_t player;
+    controls_t controls;
+    app_runtime_t runtime;
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    resources_init(&resources);
+    player_init(&player,(audio_port_t){.start=audio_start,.stop=audio_stop,.poll=audio_poll});
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&runtime,&player,&controls,&resources);
+    fm_catalog_runner_init(&runner,true,&catalog);
+    runner.scan_enabled=false;
+    runner.scan_recorded=true;
+    runner.cache_pending=true;
+    runner.cache_request_id=1;
+    (void)fm_catalog_runner_step(&runner,&runtime,(app_scan_inputs_t){0},false);
+    assert(cache_starts==1 && runner.cache_blocked && runner.cache_error_display);
+    assert(resources.slots[SERVICE_CACHE].state==LEASE_UNCERTAIN);
+    assert(!app_runtime_storage_confirmed(&runtime,false));
     puts("FM runner tuner ownership passed");
     return 0;
 }

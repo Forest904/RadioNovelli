@@ -24,13 +24,15 @@ bool preferences_writer_start(preferences_writer_t *w,const radio_preferences_t 
     if(pthread_create(&w->thread,NULL,commit,w)) { w->blocked=true; return false; }
     w->running=true; return true;
 }
-void preferences_writer_close(preferences_writer_t *w)
+bool preferences_writer_close(preferences_writer_t *w)
 {
-    if(!w->running) return;
-    pthread_join(w->thread,NULL); w->running=false;
+    if(!w->running) return !w->blocked;
+    if(pthread_join(w->thread,NULL)) { w->blocked=true; return false; }
+    w->running=false;
     /* A failed end may follow a successful rename. Never replay an uncertain
      * transaction or remount on every UI tick; preserve it for inspection. */
     if(!w->success) w->blocked=true;
+    return !w->blocked;
 }
 bool preferences_writer_poll(preferences_writer_t *w)
 {

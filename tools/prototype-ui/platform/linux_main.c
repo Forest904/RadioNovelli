@@ -30,6 +30,7 @@
 #include "platform/preferences_writer.h"
 #include "platform/preferences_runner.h"
 #include "platform/capture_runner.h"
+#include "platform/shutdown_runner.h"
 #include "platform/bluetooth_runner.h"
 #include "device_identity.h"
 #include "platform/cellular_linux.h"
@@ -219,11 +220,16 @@ typedef struct {
 } sd_gate_t;
 static void sd_gate_start(sd_gate_t *gate)
 {
-    resource_grant_t grant=resources_request(gate->resources,SERVICE_SD,
-        gate->generation,RESOURCE_SD,true);
-    if(grant.result!=RESOURCE_GRANTED) return;
-    gate->token=grant.token; gate->pending=false;
-    gate->start_revision=sd_catalog_snapshot(gate->catalog).revision;
+    if(!gate->token) {
+        resource_grant_t grant=resources_request(gate->resources,SERVICE_SD,
+            gate->generation,RESOURCE_SD,true);
+        if(grant.result!=RESOURCE_GRANTED) return;
+        gate->token=grant.token;
+    }
+    sd_snapshot_t state;
+    if(!sd_catalog_snapshot_try(gate->catalog,&state)) return;
+    gate->pending=false;
+    gate->start_revision=state.revision;
     sd_catalog_scan(gate->catalog);
 }
 static void sd_gate_scan(void *context)
@@ -239,8 +245,13 @@ static void sd_gate_cancel(void *context)
 {
     sd_gate_t *gate=context;
     if(gate->pending) {
-        resources_cancel_pending(gate->resources,SERVICE_SD,gate->generation);
+        if(gate->token) {
+            (void)resources_release_request(gate->resources,SERVICE_SD,gate->token);
+            (void)resources_release_confirm(gate->resources,SERVICE_SD,gate->token);
+            gate->token=0;
+        } else resources_cancel_pending(gate->resources,SERVICE_SD,gate->generation);
         gate->pending=false;
+        return;
     }
     if(gate->token) sd_catalog_cancel(gate->catalog);
 }
@@ -259,9 +270,13 @@ static bool sd_gate_snapshot_try(void *context,sd_play_snapshot_t *snapshot)
 { return sd_audio_snapshot_try(((sd_gate_t *)context)->audio,snapshot); }
 static void sd_gate_poll(sd_gate_t *gate)
 {
-    if(gate->pending) sd_gate_start(gate);
+    if(gate->pending) {
+        sd_gate_start(gate);
+        if(gate->pending) return;
+    }
     if(!gate->token) return;
-    sd_snapshot_t state=sd_catalog_snapshot(gate->catalog);
+    sd_snapshot_t state;
+    if(!sd_catalog_snapshot_try(gate->catalog,&state)) return;
     if(state.revision==gate->start_revision || state.state==SD_SCANNING ||
        atomic_load(&gate->catalog->refresh)) return;
     (void)resources_release_request(gate->resources,SERVICE_SD,gate->token);
@@ -313,113 +328,6 @@ static bool network_gate_cell(void *context,cellular_action_t action,const char 
     if(!accepted) network_gate_poll(gate);
     return accepted;
 }
-static void confirmed_release(resource_arbiter_t *resources,resource_service_t service,uint64_t *token)
-{
-    if(!*token) return;
-    (void)resources_release_request(resources,service,*token);
-    (void)resources_release_confirm(resources,service,*token);
-    *token=0;
-}
-typedef struct {
-    resource_arbiter_t *resources;
-    camera_client_t *camera;
-    radio_view_t *view;
-    player_t *player;
-    app_runtime_t *application;
-    uint64_t token,generation;
-    uint32_t serial;
-    unsigned operation,id;
-    bool pending;
-} archive_gate_t;
-static bool archive_gate_command(void *context,unsigned operation,unsigned id)
-{
-    archive_gate_t *gate=context;
-    if(!gate->camera || (operation!=CAM_LOAD && operation!=CAM_DELETE)) return false;
-    gate->operation=operation; gate->id=id; gate->pending=true;
-    ++gate->generation; if(!gate->generation) ++gate->generation;
-    return true;
-}
-static bool camera_intent(void *context,unsigned operation,unsigned id)
-{
-    archive_gate_t *gate=context;
-    if(operation==CAM_LOAD || operation==CAM_DELETE)
-        return archive_gate_command(context,operation,id);
-    if(operation==CAM_SCENE || operation==CAM_PATTERN) {
-        if(!gate->camera || !gate->view || gate->view->camera_request) return false;
-        gate->view->camera_request=operation;
-        gate->view->camera_wait_at=tick();
-        app_runtime_stop(gate->application,gate->view->camera_wait_at);
-        gate->view->dirty=true;
-        return true;
-    }
-    if(operation==CAM_CANCEL || operation==CAM_FINISH) {
-        if(gate->view) { gate->view->camera_request=0; gate->view->dirty=true; }
-    }
-    return gate->camera && camera_client_command(gate->camera,operation,id);
-}
-static void archive_gate_poll(archive_gate_t *gate)
-{
-    if(gate->token) {
-        pthread_mutex_lock(&gate->camera->mutex);
-        bool finished=!gate->camera->queued && gate->camera->acknowledged>=gate->serial;
-        pthread_mutex_unlock(&gate->camera->mutex);
-        if(!finished) return;
-        (void)resources_release_request(gate->resources,SERVICE_GALLERY,gate->token);
-        (void)resources_release_confirm(gate->resources,SERVICE_GALLERY,gate->token);
-        gate->token=0;
-    }
-    if(!gate->pending) return;
-    resource_grant_t grant=resources_request(gate->resources,SERVICE_GALLERY,
-        gate->generation,gate->operation==CAM_LOAD?RESOURCE_P4_READ:RESOURCE_P4,true);
-    if(grant.result!=RESOURCE_GRANTED) return;
-    gate->token=grant.token;
-    if(camera_client_command(gate->camera,gate->operation,gate->id)) {
-        pthread_mutex_lock(&gate->camera->mutex);
-        gate->serial=gate->camera->serial;
-        pthread_mutex_unlock(&gate->camera->mutex);
-        gate->pending=false;
-    } else {
-        confirmed_release(gate->resources,SERVICE_GALLERY,&gate->token);
-    }
-}
-static void archive_gate_poll_intent(void *context)
-{ archive_gate_poll(context); }
-typedef struct {
-    resource_arbiter_t *resources;
-    mic_service_t *microphone;
-    uint64_t token,generation;
-    unsigned revision;
-    bool pending;
-} microphone_archive_gate_t;
-static bool microphone_archive_refresh(void *context)
-{
-    microphone_archive_gate_t *gate=context;
-    if(!gate->microphone) return false;
-    gate->pending=true;
-    ++gate->generation; if(!gate->generation) ++gate->generation;
-    return true;
-}
-static void microphone_archive_poll(microphone_archive_gate_t *gate)
-{
-    if(gate->token) {
-        mic_snapshot_t snapshot=mic_snapshot(gate->microphone);
-        if(snapshot.busy || snapshot.revision==gate->revision) return;
-        (void)resources_release_request(gate->resources,SERVICE_MIC_ARCHIVE,gate->token);
-        if(snapshot.safe) (void)resources_release_confirm(gate->resources,SERVICE_MIC_ARCHIVE,gate->token);
-        else (void)resources_uncertain(gate->resources,SERVICE_MIC_ARCHIVE,gate->token);
-        gate->token=0;
-    }
-    if(!gate->pending) return;
-    resource_grant_t grant=resources_request(gate->resources,SERVICE_MIC_ARCHIVE,
-        gate->generation,RESOURCE_P4_READ,true);
-    if(grant.result!=RESOURCE_GRANTED) return;
-    gate->token=grant.token;
-    gate->revision=mic_snapshot(gate->microphone).revision;
-    if(mic_command(gate->microphone,MIC_REFRESH,0,0,0,0)) gate->pending=false;
-    else confirmed_release(gate->resources,SERVICE_MIC_ARCHIVE,&gate->token);
-}
-static void microphone_archive_poll_intent(void *context)
-{ microphone_archive_poll(context); }
 static bool runtime_time_submit(void *context,app_command_kind_t kind,unsigned value,
                                 const char *text)
 {
@@ -429,6 +337,261 @@ static bool runtime_time_submit(void *context,app_command_kind_t kind,unsigned v
 }
 static time_status_t runtime_time_snapshot(void *context)
 { return time_runner_snapshot(context).status; }
+
+typedef struct {
+    app_runtime_t *application;
+    radio_view_t *view;
+    controls_t *controls;
+    player_t *player;
+    resource_arbiter_t *resources;
+    linux_touch_t *touch;
+    linux_display_t *display;
+    linux_controls_t *keys;
+    touch_probe_t *probe;
+    fm_catalog_runner_t *fm_runner;
+    microphone_archive_runner_t *microphone_archive;
+    camera_archive_runner_t *archive_gate;
+    bluetooth_runner_t *bluetooth_runner;
+    app_runner_t *brightness_runner;
+    time_runner_t *time_runner;
+    async_audio_t *audio_executor;
+    sd_audio_t *sd_audio;
+    sd_catalog_t *sd_catalog;
+    sd_gate_t *sd_gate;
+    cd_audio_t *cd_audio;
+    network_runner_t *network_runner;
+    network_gate_t *network_gate;
+    cellular_linux_t *cellular;
+    preferences_runner_t *preferences_runner;
+    web_catalog_t *web;
+    mic_service_t *microphone;
+    camera_client_t *camera;
+    bool probing,fm_real,persistent,brightness_started,time_started,network_started;
+    bool browser_failed,bluetooth_failed,controls_failed,audio_failed,wifi_failed;
+    bool camera_failed,camera_final,storage_failed;
+} linux_shutdown_state_t;
+
+static bool linux_shutdown_phase(void *context,shutdown_phase_t phase)
+{
+    linux_shutdown_state_t *s=context;
+#define application (*s->application)
+#define view (*s->view)
+#define controls (*s->controls)
+#define player (*s->player)
+#define resources (*s->resources)
+#define shutdown_touch (*s->touch)
+#define display (*s->display)
+#define keys (*s->keys)
+#define probe (*s->probe)
+#define fm_runner (*s->fm_runner)
+#define microphone_archive (*s->microphone_archive)
+#define archive_gate (*s->archive_gate)
+#define bluetooth_runner (*s->bluetooth_runner)
+#define shutdown_brightness_runner (*s->brightness_runner)
+#define time_runner (*s->time_runner)
+#define audio_executor (*s->audio_executor)
+#define sd_audio (*s->sd_audio)
+#define sd_catalog (*s->sd_catalog)
+#define sd_gate (*s->sd_gate)
+#define cd_audio (*s->cd_audio)
+#define network_runner (*s->network_runner)
+#define network_gate (*s->network_gate)
+#define cellular (*s->cellular)
+#define preferences_runner (*s->preferences_runner)
+#define web (*s->web)
+#define microphone (s->microphone)
+#define camera (s->camera)
+#define probing (s->probing)
+#define fm_real (s->fm_real)
+#define persistent (s->persistent)
+#define brightness_started (s->brightness_started)
+#define time_started (s->time_started)
+#define network_started (s->network_started)
+#define browser_failed (s->browser_failed)
+#define bluetooth_failed (s->bluetooth_failed)
+#define controls_failed (s->controls_failed)
+#define audio_failed (s->audio_failed)
+#define wifi_failed (s->wifi_failed)
+#define camera_failed (s->camera_failed)
+#define camera_final (s->camera_final)
+#define storage_failed (s->storage_failed)
+    switch(phase) {
+    case SHUTDOWN_SERVICES: {
+    app_runtime_stop(&application,tick());
+    browser_failed=false;
+    if(!probing) {
+        browser_view_stop(&view.browser,tick());
+        uint32_t browser_stop_at=tick();
+        while(view.browser.observed.active && tick()-browser_stop_at<8000) {
+            browser_view_poll(&view.browser,tick(),false);
+            const struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
+        }
+        browser_failed=!browser_view_cleanup(&view.browser);
+        if(view.page==PAGE_BROWSER) view.page=PAGE_SETTINGS;
+        printf("UI_BROWSER_CLEANUP confirmed=%u\n",!browser_failed);
+    }
+    camera_failed=false;
+    camera_final=!getenv("RADIO_CAMERA_C2") || controls.power==CONTROL_SHUTDOWN_PREVIEW;
+    if(!probing) mic_cancel(microphone);
+    if(!probing && camera && (camera_final || camera_client_busy(camera)))
+        camera_client_command(camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
+    if(brightness_started) {
+        if(!app_runner_close(&shutdown_brightness_runner)) atomic_store(&backlight_failed,true);
+        display_policy.brightness_runner=NULL;
+    }
+    bool time_failed=false;
+    if(time_started) {
+        time_failed=!time_runner_close(&time_runner);
+        app_runtime_bind_time(&application,NULL,NULL,NULL);
+    }
+    if(!probing) (void)backlight_set(&display_policy,0);
+    bluetooth_failed=!bluetooth_runner_close(&bluetooth_runner);
+    controls_failed=time_failed || (!probing && keys.failed);
+    if(!probing) linux_controls_close(&keys);
+    lv_indev_enable(shutdown_touch.input,false);
+        return !browser_failed && !bluetooth_failed && !controls_failed && !atomic_load(&backlight_failed);
+    }
+    case SHUTDOWN_AUDIO: {
+
+    uint32_t cleanup_started=tick();
+    while(player.status==PLAYER_STOPPING && tick()-cleanup_started<15000) {
+        player_poll(&player,tick());
+        if(!probing) radio_view_refresh(&view);
+        lv_timer_handler();
+        const struct timespec delay={0,5000000};
+        nanosleep(&delay,NULL);
+    }
+    bool scanner_safe=fm_catalog_runner_close(&fm_runner,&application);
+    bool microphone_safe=mic_close(microphone); microphone=NULL;
+    capture_runner_microphone_archive_close(&microphone_archive,microphone_safe);
+    app_runtime_capture_release(&application,SERVICE_MICROPHONE,microphone_safe);
+    printf("UI_MICROPHONE_CLEANUP confirmed=%u\n",microphone_safe);
+    audio_failed=browser_failed || !microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
+                      player.status==PLAYER_FAULT ||
+                      !scanner_safe;
+    if(!async_audio_close(&audio_executor)) audio_failed=true;
+    if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
+    if(fm_real) {
+        sd_gate_cancel(&sd_gate);
+        bool sd_catalog_safe=sd_catalog_close(&sd_catalog);
+        if(!sd_catalog_safe) audio_failed=true;
+        if(sd_gate.token) {
+            (void)resources_release_request(&resources,SERVICE_SD,sd_gate.token);
+            if(sd_catalog_safe && sd_catalog.safe)
+                (void)resources_release_confirm(&resources,SERVICE_SD,sd_gate.token);
+            else (void)resources_uncertain(&resources,SERVICE_SD,sd_gate.token);
+        }
+    }
+    if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
+        return !audio_failed;
+    }
+    case SHUTDOWN_NETWORK: {
+
+    /* Stop and reap Web/SD/CD before dismantling their network dependency. */
+    app_runtime_bind_external(&application,APP_EXTERNAL_NETWORK,NULL,NULL);
+    bool network_safe=!network_started || network_runner_close(&network_runner);
+    if(!network_safe) audio_failed=true;
+    wifi_failed=!cellular_linux_close(&cellular);
+    if(network_gate.token) {
+        (void)resources_release_request(&resources,SERVICE_NETWORK,network_gate.token);
+        if(!wifi_failed && network_safe)
+            (void)resources_release_confirm(&resources,SERVICE_NETWORK,network_gate.token);
+        else (void)resources_uncertain(&resources,SERVICE_NETWORK,network_gate.token);
+    }
+    if(audio_failed && fm_real) (void)emergency_audio_safe();
+        return !wifi_failed && !audio_failed;
+    }
+    case SHUTDOWN_CAMERA: {
+
+    /* Keep polling audio deadlines before waiting for the independent camera. */
+    if(!probing && camera) {
+        camera_failed=!camera_client_quiesce(camera,camera_final);
+        capture_runner_camera_archive_close(&archive_gate,!camera_failed);
+        app_runtime_capture_release(&application,SERVICE_CAMERA,!camera_failed);
+        printf("UI_CAMERA_CLEANUP confirmed=%u final=%u\n",!camera_failed,camera_final);
+    }
+        return !camera_failed;
+    }
+    case SHUTDOWN_STORAGE: {
+    fm_catalog_runner_close_writer(&fm_runner,&application);
+    preferences_runner_drain(&preferences_runner,&application);
+    resources_resume(&resources); /* Final storage commit after service quiescence. */
+    if(persistent && !probing)
+        preferences_runner_final(&preferences_runner,&application,
+            preferences_runner_snapshot(&view,&controls),tick());
+    storage_failed=!app_runtime_storage_confirmed(&application,
+        preferences_runner_blocked(&preferences_runner));
+    printf("UI_STORAGE_CLEANUP confirmed=%u\n",!storage_failed);
+        return !storage_failed;
+    }
+    case SHUTDOWN_DISPLAY: {
+
+    if(probing) touch_probe_destroy(&probe);
+    else { radio_view_destroy(&view); camera_client_close(camera); }
+    linux_touch_close(&shutdown_touch);
+    linux_display_close(&display);
+    lv_deinit();
+    web_catalog_close(&web);
+    printf("UI_CLEANUP reports=%u presses=%u releases=%u resyncs=%u input_error=%u framebuffer=restored audio=%s\n",
+           shutdown_touch.reports,shutdown_touch.presses,shutdown_touch.releases,shutdown_touch.resyncs,shutdown_touch.failed,fm_real?"fm-real":"mock");
+    printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
+    printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
+    app_cleanup_report_t report={
+        !shutdown_touch.failed,!controls_failed,!audio_failed,!wifi_failed,
+        !bluetooth_failed,!storage_failed,!atomic_load(&backlight_failed),!camera_failed
+    };
+    bool shutdown_confirmed=!probing && app_runtime_shutdown_confirmed(&application,report);
+    if(shutdown_confirmed)
+        printf("UI_SHUTDOWN_REQUEST cleanup=confirmed\n");
+
+    return !shutdown_touch.failed &&
+            (probing || controls.power!=CONTROL_SHUTDOWN_PREVIEW || shutdown_confirmed);
+    }
+    default: return false;
+    }
+}
+
+#undef application
+#undef view
+#undef controls
+#undef player
+#undef resources
+#undef shutdown_touch
+#undef display
+#undef keys
+#undef probe
+#undef fm_runner
+#undef microphone_archive
+#undef archive_gate
+#undef bluetooth_runner
+#undef shutdown_brightness_runner
+#undef time_runner
+#undef audio_executor
+#undef sd_audio
+#undef sd_catalog
+#undef sd_gate
+#undef cd_audio
+#undef network_runner
+#undef network_gate
+#undef cellular
+#undef preferences_runner
+#undef web
+#undef microphone
+#undef camera
+#undef probing
+#undef fm_real
+#undef persistent
+#undef brightness_started
+#undef time_started
+#undef network_started
+#undef browser_failed
+#undef bluetooth_failed
+#undef controls_failed
+#undef audio_failed
+#undef wifi_failed
+#undef camera_failed
+#undef camera_final
+#undef storage_failed
 
 int main(int argc, char **argv)
 {
@@ -614,9 +777,9 @@ int main(int argc, char **argv)
     bool network_started=network_runner_start(&network_runner,&cellular,&wifi);
     network_gate_t network_gate={.resources=&resources,.runner=network_started?&network_runner:NULL};
     sd_gate_t sd_gate={.resources=&resources,.catalog=&sd_catalog,.audio=&sd_audio};
-    archive_gate_t archive_gate={.resources=&resources,.view=&view,.player=&player};
+    camera_archive_runner_t archive_gate={.resources=&resources,.view=&view};
     camera_client_t *camera=NULL;
-    microphone_archive_gate_t microphone_archive={.resources=&resources};
+    microphone_archive_runner_t microphone_archive={.resources=&resources};
     controls_init(&controls);
     app_runtime_t application;
     app_runtime_init(&application,&player,&controls,&resources);
@@ -633,14 +796,14 @@ int main(int argc, char **argv)
         view.dab_legacy_unverified=persistent && dab_loaded;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) camera=camera_client_start();
         archive_gate.camera=camera;
-        app_runtime_bind_camera(&application,&archive_gate,camera_intent);
+        app_runtime_bind_camera(&application,&archive_gate,capture_runner_camera_intent);
         if(camera && !radio_view_camera_state(&view,&camera->status,&camera->pixels,
                                               camera->preview_number)) stopping=1;
         if(fm_real) microphone=mic_start(persistent);
         view.microphone_available=microphone!=NULL;
         microphone_archive.microphone=microphone;
         app_runtime_bind_microphone(&application,&microphone_archive,
-            microphone_archive_refresh,microphone,microphone_cancel_intent);
+            capture_runner_microphone_refresh,microphone,microphone_cancel_intent);
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
@@ -827,7 +990,7 @@ int main(int argc, char **argv)
                 fm_catalog_runner_running(&fm_runner),
                 scanning && !fm_catalog_runner_released(&fm_runner),tick(),
                 &display_policy,control_action,&microphone_archive,
-                microphone_archive_poll_intent);
+                capture_runner_microphone_archive_poll);
         }
         if(scanning) {
             bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.observed.active;
@@ -846,7 +1009,7 @@ int main(int argc, char **argv)
                 fm_catalog_runner_running(&fm_runner),
                 scanning && !fm_catalog_runner_released(&fm_runner),tick(),
                 &display_policy,control_action,&archive_gate,
-                archive_gate_poll_intent)) stopping=1;
+                capture_runner_camera_archive_poll)) stopping=1;
         }
         if(fm_real && (!async_audio_controls(&audio_executor,controls.volume,controls.muted) ||
                        async_audio_controls_failed(&audio_executor)))
@@ -905,118 +1068,20 @@ int main(int argc, char **argv)
         const struct timespec delay={0,5000000};
         nanosleep(&delay,NULL);
     }
-    app_runtime_stop(&application,tick());
-    bool browser_failed=false;
-    if(!probing) {
-        browser_view_stop(&view.browser,tick());
-        uint32_t browser_stop_at=tick();
-        while(view.browser.observed.active && tick()-browser_stop_at<8000) {
-            browser_view_poll(&view.browser,tick(),false);
-            const struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
-        }
-        browser_failed=!browser_view_cleanup(&view.browser);
-        if(view.page==PAGE_BROWSER) view.page=PAGE_SETTINGS;
-        printf("UI_BROWSER_CLEANUP confirmed=%u\n",!browser_failed);
-    }
-    bool camera_failed=false;
-    bool camera_final=!getenv("RADIO_CAMERA_C2") || controls.power==CONTROL_SHUTDOWN_PREVIEW;
-    if(!probing) mic_cancel(microphone);
-    if(!probing && camera && (camera_final || camera_client_busy(camera)))
-        camera_client_command(camera,camera_final?CAM_FINISH:CAM_CANCEL,0);
-    if(brightness_started) {
-        (void)app_runner_close(&brightness_runner);
-        display_policy.brightness_runner=NULL;
-    }
-    if(time_started) {
-        (void)time_runner_close(&time_runner);
-        app_runtime_bind_time(&application,NULL,NULL,NULL);
-    }
-    if(!probing) (void)backlight_set(&display_policy,0);
-    bool bluetooth_failed=!bluetooth_runner_close(&bluetooth_runner);
-    bool controls_failed=!probing && keys.failed;
-    if(!probing) linux_controls_close(&keys);
-    lv_indev_enable(touch.input,false);
-    uint32_t cleanup_started=tick();
-    while(player.status==PLAYER_STOPPING && tick()-cleanup_started<15000) {
-        player_poll(&player,tick());
-        if(!probing) radio_view_refresh(&view);
-        lv_timer_handler();
-        const struct timespec delay={0,5000000};
-        nanosleep(&delay,NULL);
-    }
-    bool scanner_safe=fm_catalog_runner_close(&fm_runner,&application);
-    bool microphone_safe=mic_close(microphone); microphone=NULL;
-    if(microphone_archive.pending)
-        resources_cancel_pending(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.generation);
-    if(microphone_archive.token) {
-        (void)resources_release_request(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.token);
-        if(microphone_safe) (void)resources_release_confirm(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.token);
-        else (void)resources_uncertain(&resources,SERVICE_MIC_ARCHIVE,microphone_archive.token);
-    }
-    app_runtime_capture_release(&application,SERVICE_MICROPHONE,microphone_safe);
-    printf("UI_MICROPHONE_CLEANUP confirmed=%u\n",microphone_safe);
-    bool audio_failed=browser_failed || !microphone_safe || player.owned || player.status==PLAYER_STOPPING ||
-                      player.status==PLAYER_FAULT ||
-                      !scanner_safe;
-    if(!async_audio_close(&audio_executor)) audio_failed=true;
-    if(fm_real && !sd_audio_close(&sd_audio)) audio_failed=true;
-    if(fm_real) {
-        sd_gate_cancel(&sd_gate);
-        if(!sd_catalog_close(&sd_catalog)) audio_failed=true;
-        if(sd_gate.token) {
-            (void)resources_release_request(&resources,SERVICE_SD,sd_gate.token);
-            if(sd_catalog.safe) (void)resources_release_confirm(&resources,SERVICE_SD,sd_gate.token);
-            else (void)resources_uncertain(&resources,SERVICE_SD,sd_gate.token);
-        }
-    }
-    if(fm_real && !cd_audio_close(&cd_audio)) audio_failed=true;
-    /* Stop and reap Web/SD/CD before dismantling their network dependency. */
-    app_runtime_bind_external(&application,APP_EXTERNAL_NETWORK,NULL,NULL);
-    if(network_started && !network_runner_close(&network_runner)) audio_failed=true;
-    bool wifi_failed=!cellular_linux_close(&cellular);
-    if(network_gate.token) {
-        (void)resources_release_request(&resources,SERVICE_NETWORK,network_gate.token);
-        if(!wifi_failed) (void)resources_release_confirm(&resources,SERVICE_NETWORK,network_gate.token);
-        else (void)resources_uncertain(&resources,SERVICE_NETWORK,network_gate.token);
-    }
-    if(audio_failed && fm_real) (void)emergency_audio_safe();
-    /* Keep polling audio deadlines before waiting for the independent camera. */
-    if(!probing && camera) {
-        camera_failed=!camera_client_quiesce(camera,camera_final);
-        if(archive_gate.pending)
-            resources_cancel_pending(&resources,SERVICE_GALLERY,archive_gate.generation);
-        if(archive_gate.token) {
-            (void)resources_release_request(&resources,SERVICE_GALLERY,archive_gate.token);
-            if(!camera_failed) (void)resources_release_confirm(&resources,SERVICE_GALLERY,archive_gate.token);
-            else (void)resources_uncertain(&resources,SERVICE_GALLERY,archive_gate.token);
-        }
-        app_runtime_capture_release(&application,SERVICE_CAMERA,!camera_failed);
-        printf("UI_CAMERA_CLEANUP confirmed=%u final=%u\n",!camera_failed,camera_final);
-    }
-    fm_catalog_runner_close_writer(&fm_runner,&application);
-    preferences_runner_drain(&preferences_runner,&application);
-    resources_resume(&resources); /* Final storage commit after service quiescence. */
-    if(persistent && !probing)
-        preferences_runner_final(&preferences_runner,&application,
-            preferences_runner_snapshot(&view,&controls),tick());
-    bool storage_failed=!app_runtime_storage_confirmed(&application,
-        preferences_runner_blocked(&preferences_runner));
-    printf("UI_STORAGE_CLEANUP confirmed=%u\n",!storage_failed);
-    if(probing) touch_probe_destroy(&probe);
-    else { radio_view_destroy(&view); camera_client_close(camera); }
-    linux_touch_close(&touch);
-    linux_display_close(&display);
-    lv_deinit();
-    web_catalog_close(&web);
-    printf("UI_CLEANUP reports=%u presses=%u releases=%u resyncs=%u input_error=%u framebuffer=restored audio=%s\n",
-           touch.reports,touch.presses,touch.releases,touch.resyncs,touch.failed,fm_real?"fm-real":"mock");
-    printf("UI_CONTROLS_CLEANUP error=%u\n",controls_failed);
-    printf("UI_AUDIO_CLEANUP release_confirmed=%u\n",!audio_failed);
-    if(!probing && app_runtime_shutdown_confirmed(&application,(app_cleanup_report_t){
-        .touch=!touch.failed,.controls=!controls_failed,.audio=!audio_failed,
-        .wifi=!wifi_failed,.bluetooth=!bluetooth_failed,.storage=!storage_failed,
-        .backlight=!atomic_load(&backlight_failed),.camera=!camera_failed}))
-        printf("UI_SHUTDOWN_REQUEST cleanup=confirmed\n");
-    return touch.failed || controls_failed || audio_failed || wifi_failed || bluetooth_failed ||
-        storage_failed || atomic_load(&backlight_failed) || camera_failed?1:0;
+    linux_shutdown_state_t shutdown_state={
+        .application=&application,.view=&view,.controls=&controls,.player=&player,
+        .resources=&resources,.touch=&touch,.display=&display,.keys=&keys,.probe=&probe,
+        .fm_runner=&fm_runner,.microphone_archive=&microphone_archive,
+        .archive_gate=&archive_gate,.bluetooth_runner=&bluetooth_runner,
+        .brightness_runner=&brightness_runner,.time_runner=&time_runner,
+        .audio_executor=&audio_executor,.sd_audio=&sd_audio,.sd_catalog=&sd_catalog,
+        .sd_gate=&sd_gate,.cd_audio=&cd_audio,.network_runner=&network_runner,
+        .network_gate=&network_gate,.cellular=&cellular,
+        .preferences_runner=&preferences_runner,.web=&web,
+        .microphone=microphone,.camera=camera,.probing=probing,.fm_real=fm_real,
+        .persistent=persistent,.brightness_started=brightness_started,
+        .time_started=time_started,.network_started=network_started
+    };
+    shutdown_runner_t shutdown_runner={.context=&shutdown_state,.action=linux_shutdown_phase};
+    return shutdown_runner_run(&shutdown_runner)?0:1;
 }

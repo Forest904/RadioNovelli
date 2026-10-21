@@ -24,8 +24,8 @@ connessioni, POR, scritture eMMC, modifiche U-Boot o hardware.
 
 ## Metodo e ordine delle milestone
 
-Tutte le milestone sotto sono **aperte/pianificate**, salvo le baseline
-citate come contesto. R01-R07 costituiscono il percorso obbligatorio offline;
+R01-R03 sono chiuse come contratti offline; le milestone successive restano
+aperte/pianificate. R01-R07 costituiscono il percorso obbligatorio offline;
 i test di R06 accompagnano ogni migrazione, non arrivano solo alla fine.
 Le feature F01-F06 si preparano offline sui nuovi contratti; U29 e la parte
 hardware di U30 vengono dopo il gate R07 e una successiva fase live concordata.
@@ -83,30 +83,20 @@ servizio usa lo stesso contratto senza ricopiare esclusioni nella UI.
 
 ### R03 - Applicazione separata dalla UI e stato osservabile
 
-**In corso solo offline:** coordinatore con ID/generation, code limitate,
-snapshot per valore, Stop/Cancel prioritari e gate puri. Il passo applicativo
-Linux/simulatore riceve intenzioni di player, controlli, CD/microSD, scansione,
-Bluetooth e rete. Stop attende il rilascio osservato e Eject CD segue Stop;
-Browser e rete usano istanze separate del coordinatore nei propri runner;
-il passo applicativo osserva i loro stati in un unico snapshot. La porta audio Linux
-usa un worker; i snapshot Camera/rete e il frame Browser hanno vita esplicita.
-Test host 70/70, build ARM, contratti coordinatore/runtime/Browser/rete su ARM/QEMU e
-simulatore 1024x600 superati. La policy Camera/Microfono, scanner, Browser,
-writer, standby e shutdown resta in parte nel loop Linux o nelle viste;
-Browser e Ora inviano ora le richieste tramite porte applicative e la prova UI
-Stop/wake con worker trattenuti usa tempo virtuale. I gate di chiusura R03
-restano aperti.
-
-Home/touch, encoder, volume, standby e risveglio senza autoplay sono gia
-stati provati. Il loro comportamento va conservato mentre si alleggerisce
-`linux_main.c`, oggi responsabile anche di molte decisioni di sistema.
-
-**Lavoro:** estrarre coordinamento e policy dal loop LVGL; comandi/eventi e
-snapshot immutabili con generation, code limitate e stato desiderato distinto
-da quello osservato. La UI presenta lo stato e invia intenzioni.
-**Chiusura offline:** nessun I/O hardware/storage o join nel loop interattivo,
-test del coordinamento senza display, controlli touch/encoder equivalenti,
-stati di errore e salvataggio comprensibili senza consultare i log.
+**Chiusa solo offline:** coordinatore con ID/generation, code limitate,
+snapshot per valore, Stop/Cancel prioritari e gate R02 per ogni risorsa. Il
+passo applicativo Linux/simulatore riceve intenzioni di player, controlli,
+CD/microSD, scansione, Bluetooth, rete, Camera e Microfono. Le viste non
+eseguono I/O hardware/storage o join; l'ordine di cleanup e in un runner
+separato dal loop LVGL. CD/microSD passano da porte di intenzione e snapshot
+copiate; la consultazione microSD usa tentativi non bloccanti. Camera pubblica
+stato e pixel prima dell'ACK; Browser mantiene il frame fino al refresh LVGL.
+`CAM_DELETE` trattiene il lease fino all'esito del commit; uno stato
+incerto impedisce la conferma di shutdown. Il writer p10 fallito resta
+incerto. Test senza display, worker trattenuti, Stop ripetuti, touch/encoder,
+feedback di salvataggio, suite host 74/74, build ARM, ARM/QEMU e schermate
+1024x600 superati. Nessuna prova R03 live o con Chromium reale; nessuna
+release. I tempi e i blocchi di ioctl/join target appartengono a R04.
 
 ### R04 - Lifecycle, errori e arresto ordinato
 
