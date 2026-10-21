@@ -15,6 +15,7 @@ int main(void)
     assert(mkdtemp(directory));
     radio_preferences_t defaults,loaded;
     radio_preferences_default(&defaults);
+    assert(radio_preferences_load_status(directory,&loaded)==PERSIST_READ_MISSING);
     assert(!radio_preferences_load(directory,&loaded));
     assert(radio_preferences_save(directory,&defaults));
     assert(radio_preferences_load(directory,&loaded));
@@ -41,7 +42,12 @@ int main(void)
     assert(write(fd,"X",1)==1); assert(!close(fd));
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&defaults,&loaded,sizeof(defaults))); /* prior generation */
+    assert(radio_preferences_load_status(directory,&loaded)==PERSIST_READ_PREVIOUS);
     assert(!radio_preferences_save(directory,&changed)); /* corrupt current preserved */
+    fd=open(path,O_WRONLY|O_TRUNC|O_NOFOLLOW); assert(fd>=0);
+    assert(write(fd,"R4G27V2",8)==8); assert(!close(fd));
+    assert(radio_preferences_load_status(directory,&loaded)==PERSIST_READ_FUTURE);
+    assert(!radio_preferences_save(directory,&changed)); /* future data preserved */
     radio_wifi_secret_t wifi={0},restored={0};
     assert(radio_wifi_secret_put(&wifi,"546573744e6574","correcthorse"));
     assert(radio_wifi_secret_save(directory,&wifi));

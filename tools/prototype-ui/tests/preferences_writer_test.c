@@ -22,6 +22,10 @@ bool radio_persist_begin(void)
 bool radio_preferences_save(const char *path,const radio_preferences_t *value)
 { (void)path; ++saves; observed=*value; return failure!=2; }
 bool radio_persist_end(void) { ++ends; return failure!=3; }
+void radio_persist_published(bool published) { (void)published; }
+persist_result_t radio_persist_last_result(void)
+{ return (persist_result_t){.phase=PERSIST_PHASE_READONLY,.commit_confirmed=failure!=2 && failure!=3,
+    .release_confirmed=failure!=3}; }
 int main(void)
 {
     for(failure=0;failure<4;++failure) {

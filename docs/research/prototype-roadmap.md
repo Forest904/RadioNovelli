@@ -162,18 +162,31 @@ incerto. Documentare le attese kernel non limitabili, senza inventare timeout ef
 
 ### R05 - Persistenza e release con contratti comuni
 
+**Chiusa solo offline (21 ottobre 2026):** p10 verifica anche UUID/spazio e trattiene il lock
+fra processi dopo sync o ritorno RO incerto; p4 trattiene il lock dopo rilascio
+incerto. I writer preferenze, cache, Wi-Fi e bond distinguono il risultato del
+worker dal commit/rilascio. Le letture U27 espongono assente, corrotto, futuro,
+estraneo, errore I/O e fallback alla copia precedente; le scritture Wi-Fi non
+rimpiazzano un file illeggibile. Il manager host prova compatibilita dati e
+predecessore in manifesti v2. Il packager triage8 emette il descrittore v2
+con hash e dimensioni dei componenti reali; Camera e Microfono ARM sono
+ricompilati e il comando `radio4g-recover discard` elimina soltanto residui
+indicati esplicitamente dopo i controlli di identita e lock. Stage, switch e
+launcher sono generati da template espliciti con valori del manifesto e del
+profilo identificato; l'ordine operativo e invariato. Suite host 81/81,
+manager 15/15, script reali 16/16,
+ARM/QEMU e due build/payload identici verificati offline. Il digest del
+manifesto v2 e fissato negli script: modifiche a schema, predecessore o
+compatibilita dati sono rifiutate prima di remount e scritture anche con
+`SHA256SUMS` rigenerato.
+
 U27 ha provato preferenze/reti/bond; sulla nuova unita foto e WAV scroll7
 sono stati riletti dopo POR. I fix cache, worker preferenze e trap sync/RO
 sono una base, non una dimostrazione di resistenza a guasti eMMC.
 
-**Lavoro:** primitive comuni per identita, lock, spazio, temporanei, commit,
-ritorno RO e recupero esplicito; policy di retry limitate e gestione versioni
-future. Descrizione dichiarativa della release con componenti/hash, profilo
-dispositivo, compatibilita dati e predecessore, riducendo sostituzioni testuali.
-**Chiusura offline:** staging/attivazione/rollback e fault intermedi verificati,
-due build/payload identici, nessuna perdita silenziosa o riscrittura di formati
-ignoti. Conservare il launcher qualificato: il release manager host non e
-promosso nel boot ARM. Nessuna migrazione dati o geometria implicita.
+**Limite della chiusura:** fault simulati, QEMU e payload identici non provano
+durabilita eMMC o comportamento fisico della radio. Il release manager rimane
+host; nessuna migrazione dati, modifica geometrica o connessione alla radio.
 
 ### R06 - Test delle transizioni e osservabilita
 

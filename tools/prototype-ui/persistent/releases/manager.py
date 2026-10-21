@@ -20,6 +20,8 @@ HASH = re.compile(r'[0-9a-f]{64}\Z')
 ID = re.compile(r'[a-z0-9][a-z0-9-]{0,79}\Z')
 COMPONENTS = {'boot/zImage', 'boot/board.dtb', 'boot/initramfs.cpio.gz',
               'app/radio4g-ui', 'browser/runtime.squashfs'}
+DATA_STORES = {'preferences', 'wifi', 'bluetooth', 'fm-catalog', 'dab-catalog',
+               'camera', 'microphone'}
 MARKER = 'radio4g-offline-release-store-v1'
 
 
@@ -143,7 +145,7 @@ class Store:
         return m
 
     def validate_manifest(self, m, state):
-        if m.get('schema') != 1 or not ID.fullmatch(m.get('id', '')):
+        if m.get('schema') not in (1, 2) or not ID.fullmatch(m.get('id', '')):
             raise ValueError('Invalid manifest')
         if m.get('identity') != state['identity'] or m.get('layout') != state['layout']:
             raise ValueError('Identity or geometry contract mismatch')
@@ -153,6 +155,36 @@ class Store:
             if (set(component) != {'sha256', 'bytes'} or not HASH.fullmatch(component['sha256'])
                     or type(component['bytes']) is not int or component['bytes'] <= 0):
                 raise ValueError('Invalid object descriptor')
+        if m['schema'] == 2:
+            if set(m) != {'schema', 'id', 'identity', 'layout', 'browser_api',
+                          'components', 'predecessor', 'data', 'system'}:
+                raise ValueError('Unknown release field')
+            predecessor = m['predecessor']
+            if predecessor is not None and not ID.fullmatch(predecessor):
+                raise ValueError('Invalid predecessor')
+            if set(m['data']) != DATA_STORES:
+                raise ValueError('Incomplete data compatibility contract')
+            for entry in m['data'].values():
+                if set(entry) != {'reads', 'writes'} or not isinstance(entry['reads'], list):
+                    raise ValueError('Invalid data compatibility')
+                if not entry['reads'] or any(type(v) is not int or v < 1 for v in entry['reads']):
+                    raise ValueError('Invalid readable versions')
+                if len(set(entry['reads'])) != len(entry['reads']) or type(entry['writes']) is not int or entry['writes'] not in entry['reads']:
+                    raise ValueError('Invalid written version')
+            if m['system'] != {name: m['components']['boot/' + name]['sha256']
+                               for name in ('zImage', 'board.dtb', 'initramfs.cpio.gz')}:
+                raise ValueError('System reference mismatch')
+
+    @staticmethod
+    def compatible(previous, incoming):
+        if previous['schema'] != 2 or incoming['schema'] != 2:
+            raise ValueError('Versioned data contracts required for transition')
+        if incoming['predecessor'] != previous['id']:
+            raise ValueError('Predecessor mismatch')
+        for name in DATA_STORES:
+            if previous['data'][name]['writes'] not in incoming['data'][name]['reads'] or \
+               incoming['data'][name]['writes'] not in previous['data'][name]['reads']:
+                raise ValueError('Data format incompatible with update or rollback: ' + name)
 
     def verify_object(self, desc):
         path = self.root / 'objects' / desc['sha256']
@@ -171,6 +203,11 @@ class Store:
         """Sources maps each component to an explicit host file; no archive extraction."""
         with self.locked() as state:
             self.validate_manifest(manifest, state)
+            if manifest['schema'] == 2:
+                if state['active']:
+                    self.compatible(self.manifest(state['active'], state), manifest)
+                elif manifest['predecessor'] is not None:
+                    raise ValueError('Unexpected predecessor for empty store')
             rid = manifest['id']
             if state['candidate'] or rid in state['releases']:
                 raise ValueError('Candidate slot occupied or release already registered')
@@ -225,11 +262,17 @@ class Store:
                 if not rid or not evidence or not HASH.fullmatch(evidence):
                     raise ValueError('Candidate and qualification receipt SHA-256 required')
                 self.verify_release(rid, state)
+                if state['active'] and self.manifest(rid, state)['schema'] == 2:
+                    self.compatible(self.manifest(state['active'], state), self.manifest(rid, state))
                 state['previous'], state['active'], state['candidate'] = state['active'], rid, None
                 state.setdefault('receipts', {})[rid] = evidence
             elif action == 'rollback':
                 if not state['previous']: raise ValueError('No previous release')
                 self.verify_release(state['previous'], state)
+                current = self.manifest(state['active'], state)
+                previous = self.manifest(state['previous'], state)
+                if current['schema'] == 2 or previous['schema'] == 2:
+                    self.compatible(previous, current)
                 state['active'], state['previous'] = state['previous'], state['active']
             elif action == 'reject':
                 if not state['candidate']: raise ValueError('No candidate')

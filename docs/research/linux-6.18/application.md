@@ -55,6 +55,32 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R05: persistenza e release, chiusa solo offline
+
+Le transazioni p10 verificano CID, geometria, UUID, layout, mount RO e una
+riserva minima prima del remount. Dopo la pubblicazione, `syncfs` e il ritorno
+RO sono esiti separati: un errore conserva il lock fra processi sino all'uscita
+e non conferma il writer. Anche p4 conserva il lock se il ritorno RO resta
+incerto. I temporanei di un'operazione incompleta restano disponibili per
+ispezione esplicita; nessun recupero automatico li promuove o elimina.
+
+I record U27 espongono l'esito della lettura e segnalano il fallback delle
+preferenze alla copia precedente. Versioni future o file estranei non sono
+riscritti; `wifi.v2` corrotto richiede intervento esplicito. Il release manager
+resta host-only: i test del manifesto v2 rifiutano predecessore errato o
+formati dati incompatibili con aggiornamento e rollback. Il packager triage8
+emette il manifesto v2 dai componenti reali e include i binari Camera e
+Microfono ricompilati e `radio4g-recover`. Quest'ultimo scarta solo un
+temporaneo nominato dall'operatore dopo i controlli p10/p4 di identita e lock;
+nessun residuo viene modificato al boot. Gli script di staging e switch
+conservano il launcher e le verifiche esistenti; fissano anche il digest del
+manifesto v2 e rifiutano un descrittore alterato prima del remount. Stage,
+switch e launcher sono renderizzati da template espliciti: il launcher
+risultante ha gli stessi byte della versione con sostituzione testuale.
+Suite host 81/81, manager 15/15, script reali 16/16, ARM/QEMU e doppia
+build/payload identici sono verificati offline. Nessuna nuova evidenza live,
+durabilita eMMC qualificata o candidata installabile.
+
 ### R03: coordinamento e UI, chiusa solo offline
 
 `application/coordinator.[ch]` conserva ID/generation, code limitate,

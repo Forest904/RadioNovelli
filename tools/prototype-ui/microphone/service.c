@@ -2,6 +2,7 @@
 #include "microphone/microphone.h"
 #include "application/thread_reap.h"
 #include "platform/persistent_state.h"
+#include "platform/persist_file.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -58,14 +59,14 @@ static bool scan(mic_service_t *m,mic_snapshot_t *s)
 static bool write_text(const char *path,const char *text)
 {
     int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600); if(fd<0) return false;
-    size_t n=strlen(text); bool ok=write(fd,text,n)==(ssize_t)n;
+    size_t n=strlen(text); bool ok=persist_write_all(fd,text,n);
     if(fsync(fd)) ok=false;
     if(close(fd)) ok=false;
     return ok;
 }
 static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
 {
-    bool mounted=false,ok=false;
+    bool mounted=false,ok=false,published=false;
     const char *stage="media-begin"; unsigned id=0,partial=0;
     if(s->persistent) { if(!radio_media_begin()) { errno=ENODEV; goto done; } mounted=true; }
     stage="directories";
@@ -76,10 +77,7 @@ static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
     if(mkdir(m->root,0700) && errno!=EEXIST) goto done;
     struct stat st; if(lstat(m->root,&st) || !S_ISDIR(st.st_mode)) goto done;
     stage="space";
-    struct statvfs fs;
-    if(statvfs(m->root,&fs)) goto done;
-    uint64_t free_bytes=(uint64_t)fs.f_bavail*fs.f_frsize;
-    if(free_bytes<(s->persistent?512u*1024u*1024u+8u*1024u*1024u:8u*1024u*1024u)) {
+    if(!persist_has_space(m->root,s->persistent?512u*1024u*1024u+8u*1024u*1024u:8u*1024u*1024u)) {
         errno=ENOSPC; goto done;
     }
     uint64_t used=0; DIR *listing=opendir(m->root); if(!listing) goto done;
@@ -131,14 +129,21 @@ static bool save(mic_service_t *m,const int16_t *data,mic_snapshot_t *s)
     stage="hash-write";
     if(!write_text(hash_tmp,hash)) goto done;
     stage="publish";
-    if(rename(report_tmp,reportpath) || rename(hash_tmp,hashpath) || rename(temporary,path)) goto done;
+#ifdef MIC_TESTING
+    if(getenv("MIC_TEST_FAIL") && !strcmp(getenv("MIC_TEST_FAIL"),"rename")) { errno=EIO; goto done; }
+#endif
+    if(rename(report_tmp,reportpath)) goto done;
+    published=true;
+    if(rename(hash_tmp,hashpath) || rename(temporary,path)) goto done;
     stage="directory-sync";
-    int dir=open(m->root,O_DIRECTORY|O_RDONLY|O_CLOEXEC);
-    if(dir<0) goto done;
-    ok=fsync(dir)==0; close(dir);
+#ifdef MIC_TESTING
+    if(getenv("MIC_TEST_FAIL") && !strcmp(getenv("MIC_TEST_FAIL"),"sync")) { errno=EIO; goto done; }
+#endif
+    ok=persist_sync_directory(m->root);
     if(ok) fprintf(stderr,"MIC_SAVED path=%s sha256=%s voice=unverified\n",path,r.hash);
 done:;
     int failure_errno=ok?0:errno;
+    if(mounted && published) radio_media_published(ok);
     if(mounted && !radio_media_end()) { ok=false; s->safe=false; failure_errno=EIO; stage="media-end"; }
     struct timespec timestamp; clock_gettime(CLOCK_MONOTONIC,&timestamp);
     fprintf(stderr,"MIC_SAVE_RESULT mono_s=%lld stage=%s ok=%u errno=%d id=%u partial_preserved=%u safe=%u\n",

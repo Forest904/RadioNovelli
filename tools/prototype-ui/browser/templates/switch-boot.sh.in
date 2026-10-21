@@ -1,0 +1,59 @@
+#!/bin/sh
+# Switch only the two identified boot directories; never changes U-Boot env.
+set -eu
+source=${1:?verified bundle in /tmp required}
+phase=${2:?activate or rollback required}
+case "$source" in /tmp/*) ;; *) exit 2;; esac
+case "$phase" in activate|rollback) ;; *) exit 2;; esac
+[ ! -L "$source" ]
+[ "$(cat /sys/class/block/mmcblk2/device/cid)" = {{CID}} ]
+[ "$(cat /sys/class/block/mmcblk2p10/start)" = {{P10_START}} ]
+[ "$(cat /sys/class/block/mmcblk2p10/size)" = {{P10_SECTORS}} ]
+[ "$(cat /sys/class/block/mmcblk2p4/start)" = {{P4_START}} ]
+[ "$(cat /sys/class/block/mmcblk2p4/size)" = {{P4_SECTORS}} ]
+blkid /dev/mmcblk2p10 | grep -Fq 'UUID="{{P10_UUID}}"'
+blkid /dev/mmcblk2p4 | grep -Fq 'UUID="{{P4_UUID}}"'
+[ "$(cat /persist/radio4g-layout)" = {{LAYOUT_MARKER}} ]
+grep -q '^/dev/mmcblk2p10 /persist ext4 ro,' /proc/mounts
+grep -q '^/dev/mmcblk2p4 /data ext4 ro,' /proc/mounts
+[ "$(cat /proc/sys/kernel/tainted)" = 0 ]
+(cd "$source" && sha256sum -c SHA256SUMS)
+echo "{{MANIFEST_SHA}}  $source/release-manifest.json" | sha256sum -c -
+echo '{{EXCHANGE_SHA}}  '$source'/boot-exchange' | sha256sum -c -
+active=/persist/bundles/{{ACTIVE_BOOT_ID}}/boot
+candidate=/persist/bundles/{{BUNDLE_ID}}/boot
+[ ! -L "$active" ] && [ ! -L "$candidate" ]
+if [ "$phase" = activate ]; then
+  active_hash={{ACTIVE_INIT_SHA}}
+  candidate_hash={{NEW_INIT_SHA}}
+else
+  active_hash={{NEW_INIT_SHA}}
+  candidate_hash={{ACTIVE_INIT_SHA}}
+fi
+echo "$active_hash  $active/initramfs.cpio.gz" | sha256sum -c -
+echo "$candidate_hash  $candidate/initramfs.cpio.gz" | sha256sum -c -
+echo "{{BOARD_SHA}}  /persist/bundles/{{OLD_ID}}/boot/board.dtb" | sha256sum -c -
+echo "{{PREVIOUS_INIT_SHA}}  /persist/bundles/{{OLD_ID}}/boot/initramfs.cpio.gz" | sha256sum -c -
+echo "{{PREVIOUS_KERNEL_SHA}}  /persist/bundles/{{OLD_ID}}/boot/zImage" | sha256sum -c -
+echo "{{BRIDGE_APP_SHA}}  /persist/bundles/{{BRIDGE_ID}}/app/current/radio4g-ui" | sha256sum -c -
+echo "{{KERNEL_SHA}}  $active/zImage" | sha256sum -c -
+echo "{{BOARD_SHA}}  $active/board.dtb" | sha256sum -c -
+echo "{{KERNEL_SHA}}  $candidate/zImage" | sha256sum -c -
+echo "{{BOARD_SHA}}  $candidate/board.dtb" | sha256sum -c -
+echo "{{OLD_APP_SHA}}  /persist/bundles/{{OLD_ID}}/app/current/radio4g-ui" | sha256sum -c -
+echo "{{APP_SHA}}  /persist/bundles/{{BUNDLE_ID}}/app/current/radio4g-ui" | sha256sum -c -
+radio4g-app stop
+[ "$(cat /proc/sys/kernel/tainted)" = 0 ]
+chmod 755 "$source/boot-exchange"
+finish() { result=0; sync || result=1; mount -o remount,ro /persist || result=1; return "$result"; }
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+mount -o remount,rw /persist
+"$source/boot-exchange" "$active" "$candidate"
+finish
+trap - EXIT HUP INT TERM
+echo "$candidate_hash  $active/initramfs.cpio.gz" | sha256sum -c -
+echo "$active_hash  $candidate/initramfs.cpio.gz" | sha256sum -c -
+grep -q '^/dev/mmcblk2p10 /persist ext4 ro,' /proc/mounts
+grep -q '^/dev/mmcblk2p4 /data ext4 ro,' /proc/mounts
+echo "SCROLL7_2GIB_BOOT_SWITCH_SYNCED phase=$phase"

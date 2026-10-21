@@ -268,7 +268,9 @@ static bool command(void *context,const char *path,const char *method,unsigned t
                     _exit(127);
                 }
                 bool stored=child>0 && waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0;
-                if(!radio_persist_end()) stored=false;
+                radio_persist_published(stored);
+                bool ended=radio_persist_end();
+                stored=stored && ended && persist_result_success(radio_persist_last_result());
                 printf("U27_BOND_SAVE committed=%u\n",stored);
                 if(!stored) ok=false;
             } else ok=false;

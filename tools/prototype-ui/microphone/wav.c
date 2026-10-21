@@ -1,5 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "microphone/microphone.h"
+#include "platform/persist_file.h"
 #include <mbedtls/sha256.h>
 #include <math.h>
 #include <fcntl.h>
@@ -37,8 +38,7 @@ bool mic_wav_read(const char *path,mic_record_t *r,int16_t **samples)
     bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size>=48 && st.st_size<=44+MIC_RATE*MIC_SECONDS*4;
     unsigned n=ok?(unsigned)st.st_size:0; unsigned char *data=ok?malloc(n):NULL;
     if(!data) ok=false;
-    unsigned pos=0;
-    while(ok && pos<n) { ssize_t got=read(fd,data+pos,n-pos); if(got<=0) ok=false; else pos+=(unsigned)got; }
+    if(ok) ok=persist_read_all(fd,data,n);
     close(fd);
     if(ok) ok=!memcmp(data,"RIFF",4) && get(data+4,4)==n-8 && !memcmp(data+8,"WAVEfmt ",8) &&
         get(data+16,4)==16 && get(data+20,2)==1 && get(data+22,2)==2 && get(data+24,4)==MIC_RATE &&
@@ -60,9 +60,7 @@ bool mic_wav_write(const char *path,const int16_t *samples,unsigned frames)
     put(data+32,4,2); put(data+34,16,2); memcpy(data+36,"data",4); put(data+40,frames*4,4);
     memcpy(data+44,samples,frames*4);
     int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600); bool ok=fd>=0;
-    unsigned pos=0;
-    while(ok && pos<n) { ssize_t written=write(fd,data+pos,n-pos); if(written<=0) ok=false; else pos+=(unsigned)written; }
+    if(ok) ok=persist_write_all(fd,data,n);
     if(fd>=0) { if(fsync(fd)) ok=false; if(close(fd)) ok=false; }
-    if(!ok && fd>=0) unlink(path);
     free(data); return ok;
 }

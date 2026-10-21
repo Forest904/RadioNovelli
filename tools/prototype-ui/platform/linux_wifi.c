@@ -279,7 +279,9 @@ static void *worker(void *context)
             wifi_profiles_t saved={0};
             if(wifi_profiles_load("/persist/radio4g-data/v1",&saved) && radio_persist_begin()) {
                 removed=wifi_profiles_forget("/persist/radio4g-data/v1",&saved,w->network.hex);
-                if(!radio_persist_end()) removed=false;
+                radio_persist_published(removed);
+                bool ended=radio_persist_end();
+                removed=removed && ended && persist_result_success(radio_persist_last_result());
             }
             wipe(&saved,sizeof(saved));
             snprintf(w->result.message,sizeof(w->result.message),"%s",removed?
@@ -345,7 +347,9 @@ static void *worker(void *context)
                         bool committed=false;
                         if(loaded && wifi_profiles_put(&saved,&w->network,w->password) && radio_persist_begin()) {
                             committed=wifi_profiles_save("/persist/radio4g-data/v1",&saved);
-                            if(!radio_persist_end()) committed=false;
+                            radio_persist_published(committed);
+                            bool ended=radio_persist_end();
+                            committed=committed && ended && persist_result_success(radio_persist_last_result());
                         }
                         printf("WIFI_PERSIST committed=%u\n",committed);
                         if(!committed) snprintf(w->result.message,sizeof(w->result.message),"%s",dns==0?

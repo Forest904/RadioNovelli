@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/persistent_state.h"
+#include "platform/persist_file.h"
 #include "device_identity.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -11,14 +12,21 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
 #define DATA_DIR "/persist/radio4g-data/v1"
 static int commit_lock=-1;
+static persist_result_t commit_result;
+static _Thread_local persist_result_t commit_thread_result;
+static bool commit_uncertain=false;
+static bool commit_published=false;
 static pthread_mutex_t commit_mutex=PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t media_mutex=PTHREAD_MUTEX_INITIALIZER;
 static int media_lock=-1;
+static bool media_uncertain=false;
+static bool media_commit_uncertain=false;
 static bool file_equals(const char *path,const char *expected)
 {
     char value[128]; FILE *f=fopen(path,"r");
@@ -28,6 +36,17 @@ static bool file_equals(const char *path,const char *expected)
     if(!good) return false;
     value[strcspn(value,"\r\n")]=0;
     return good && !strcmp(value,expected);
+}
+static bool p10_uuid_ok(void)
+{
+    static const unsigned char expected[16]={0x0d,0x52,0xe7,0x3e,0xcf,0x1f,0x43,0xd0,
+        0xa5,0x74,0xae,0x29,0xaa,0xb6,0xfb,0x90};
+    unsigned char actual[16];
+    int fd=open("/dev/mmcblk2p10",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    bool good=fd>=0 && pread(fd,actual,sizeof(actual),1024+104)==(ssize_t)sizeof(actual) &&
+        !memcmp(actual,expected,sizeof(actual));
+    if(fd>=0) close(fd);
+    return good;
 }
 static uint32_t checksum(const unsigned char *bytes,size_t size)
 {
@@ -46,21 +65,31 @@ static bool directory_ok(const char *directory,bool create)
     return !lstat(directory,&st) && S_ISDIR(st.st_mode) && st.st_uid==geteuid() &&
         !(st.st_mode&077);
 }
-static bool read_record(const char *directory,const char *name,unsigned char *body,size_t size)
+static persist_read_status_t read_record(const char *directory,const char *name,unsigned char *body,size_t size)
 {
-    if(!directory_ok(directory,false)) return false;
+    if(!directory_ok(directory,false)) {
+        struct stat check;
+        return lstat(directory,&check) && errno==ENOENT?PERSIST_READ_MISSING:PERSIST_READ_IO;
+    }
     int dir=open(directory,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
-    if(dir<0) return false;
-    int fd=openat(dir,name,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if(dir<0) return PERSIST_READ_IO;
+    int fd=openat(dir,name,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+    int open_error=errno;
+    if(fd<0) { close(dir); return open_error==ENOENT?PERSIST_READ_MISSING:PERSIST_READ_IO; }
     struct stat st; unsigned char header[16],extra;
-    bool good=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
-        !(st.st_mode&077) && st.st_size==(off_t)(sizeof(header)+size) &&
-        read(fd,header,sizeof(header))==(ssize_t)sizeof(header) &&
-        !memcmp(header,"R4G27V1\0",8) && get32(header+8)==size &&
-        read(fd,body,size)==(ssize_t)size && read(fd,&extra,1)==0 &&
-        get32(header+12)==checksum(body,size);
-    if(fd>=0) close(fd);
-    close(dir); return good;
+    persist_read_status_t result=PERSIST_READ_CORRUPT;
+    if(fstat(fd,&st)) result=PERSIST_READ_IO;
+    else if(!S_ISREG(st.st_mode) || st.st_uid!=geteuid() || (st.st_mode&077)) result=PERSIST_READ_FOREIGN;
+    else if(st.st_size>=8 && persist_read_all(fd,header,8)) {
+        if(memcmp(header,"R4G27V1\0",8))
+            result=!memcmp(header,"R4G27V",6)?PERSIST_READ_FUTURE:PERSIST_READ_CORRUPT;
+        else if(st.st_size==(off_t)(sizeof(header)+size) &&
+                persist_read_all(fd,header+8,8) && get32(header+8)==size &&
+                persist_read_all(fd,body,size) && read(fd,&extra,1)==0 &&
+                get32(header+12)==checksum(body,size)) result=PERSIST_READ_VALID;
+    }
+    close(fd);
+    close(dir); return result;
 }
 static bool write_record(const char *directory,const char *name,const unsigned char *body,size_t size,bool backup_old)
 {
@@ -71,14 +100,14 @@ static bool write_record(const char *directory,const char *name,const unsigned c
     struct stat old;
     bool existed=fstatat(dir,name,&old,AT_SYMLINK_NOFOLLOW)==0;
     if(existed && (old.st_size!=(off_t)(16+size) ||
-       !read_record(directory,name,previous,size))) { close(dir); return false; }
+       read_record(directory,name,previous,size)!=PERSIST_READ_VALID)) { close(dir); return false; }
     char temp[48]; snprintf(temp,sizeof(temp),".%s.%ld.tmp",name,(long)getpid());
     int fd=openat(dir,temp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
     unsigned char header[16]={0}; memcpy(header,"R4G27V1\0",8);
     put32(header+8,(uint32_t)size); put32(header+12,checksum(body,size));
     bool good=fd>=0 && fchmod(fd,0600)==0 &&
-        write(fd,header,sizeof(header))==(ssize_t)sizeof(header) &&
-        write(fd,body,size)==(ssize_t)size && fsync(fd)==0;
+        persist_write_all(fd,header,sizeof(header)) &&
+        persist_write_all(fd,body,size) && fsync(fd)==0;
     if(fd>=0 && close(fd)) good=false;
     if(good && existed && backup_old) {
         char backup[48],backup_temp[48];
@@ -90,7 +119,8 @@ static bool write_record(const char *directory,const char *name,const unsigned c
         if(!good) unlinkat(dir,backup_temp,0);
     }
     if(good) good=renameat(dir,temp,dir,name)==0 && fsync(dir)==0;
-    if(!good) unlinkat(dir,temp,0);
+    /* An incomplete write or uncertain publish is evidence for explicit
+     * recovery. A later writer cannot silently reuse this transaction name. */
     close(dir); return good;
 }
 void radio_preferences_default(radio_preferences_t *v)
@@ -102,18 +132,29 @@ static bool preferences_valid(const radio_preferences_t *v)
         v->timezone<=1 && (!v->last_fm_khz || (v->last_fm_khz>=87500 && v->last_fm_khz<=108000)) &&
         v->page<=4 && v->radio_tab<=3 && v->music_tab<=4 && v->focus_fm<=100;
 }
-bool radio_preferences_load(const char *directory,radio_preferences_t *v)
+persist_read_status_t radio_preferences_load_status(const char *directory,radio_preferences_t *v)
 {
     unsigned char data[36];
     static const char *names[]={"preferences.v1","preferences.v1.previous"};
+    persist_read_status_t primary=PERSIST_READ_MISSING;
     for(unsigned generation=0;generation<2;++generation) {
-        if(!read_record(directory,names[generation],data,sizeof(data))) continue;
+        persist_read_status_t status=read_record(directory,names[generation],data,sizeof(data));
+        if(!generation) primary=status;
+        if(status==PERSIST_READ_FUTURE || status==PERSIST_READ_FOREIGN || status==PERSIST_READ_IO)
+            return status;
+        if(status!=PERSIST_READ_VALID) continue;
         radio_preferences_t copy={0}; unsigned *fields[]={&copy.volume,&copy.brightness,&copy.timeout_seconds,
             &copy.timezone,&copy.last_fm_khz,&copy.page,&copy.radio_tab,&copy.music_tab,&copy.focus_fm};
         for(unsigned i=0;i<9;++i) *fields[i]=get32(data+i*4);
-        if(preferences_valid(&copy)) { *v=copy; return true; }
+        if(preferences_valid(&copy)) { *v=copy; return generation?PERSIST_READ_PREVIOUS:PERSIST_READ_VALID; }
+        if(!generation) primary=PERSIST_READ_CORRUPT;
     }
-    return false;
+    return primary;
+}
+bool radio_preferences_load(const char *directory,radio_preferences_t *v)
+{
+    persist_read_status_t result=radio_preferences_load_status(directory,v);
+    return result==PERSIST_READ_VALID || result==PERSIST_READ_PREVIOUS;
 }
 bool radio_preferences_save(const char *directory,const radio_preferences_t *v)
 {
@@ -141,14 +182,17 @@ static bool secret_valid(const radio_wifi_secret_t *v)
     }
     return true;
 }
-bool radio_wifi_secret_load(const char *directory,radio_wifi_secret_t *v)
+persist_read_status_t radio_wifi_secret_load_status(const char *directory,radio_wifi_secret_t *v)
 {
     radio_wifi_secret_t copy={0};
     /* A forgotten network must never reappear from a stale backup. */
-    if(!read_record(directory,"wifi.v1",(unsigned char *)&copy,sizeof(copy))) return false;
-    if(!secret_valid(&copy)) return false;
-    *v=copy; return true;
+    persist_read_status_t status=read_record(directory,"wifi.v1",(unsigned char *)&copy,sizeof(copy));
+    if(status!=PERSIST_READ_VALID) return status;
+    if(!secret_valid(&copy)) return PERSIST_READ_CORRUPT;
+    *v=copy; return PERSIST_READ_VALID;
 }
+bool radio_wifi_secret_load(const char *directory,radio_wifi_secret_t *v)
+{ return radio_wifi_secret_load_status(directory,v)==PERSIST_READ_VALID; }
 bool radio_wifi_secret_save(const char *directory,const radio_wifi_secret_t *v)
 {
     return secret_valid(v) && write_record(directory,"wifi.v1",(const unsigned char *)v,sizeof(*v),false);
@@ -184,10 +228,11 @@ bool radio_wifi_secret_forget(const char *directory)
 }
 bool radio_persist_begin(void)
 {
-    if(pthread_mutex_lock(&commit_mutex)) return false;
+    if(pthread_mutex_trylock(&commit_mutex)) return false;
+    if(commit_uncertain) { pthread_mutex_unlock(&commit_mutex); return false; }
     if(commit_lock>=0) { pthread_mutex_unlock(&commit_mutex); return false; }
     int fd=open("/run/radio4g-data.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
-    if(fd<0 || flock(fd,LOCK_EX)) { if(fd>=0) close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
+    if(fd<0 || flock(fd,LOCK_EX|LOCK_NB)) { if(fd>=0) close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
     char source[80],mountpoint[80],kind[20],options[160];
     FILE *f=fopen("/proc/mounts","r"); bool found=false;
     if(!f) { flock(fd,LOCK_UN); close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
@@ -195,25 +240,65 @@ bool radio_persist_begin(void)
         if(!strcmp(mountpoint,"/persist")) { found=!strcmp(source,"/dev/mmcblk2p10") && !strcmp(kind,"ext4") &&
             !strncmp(options,"ro,",3); break; }
     fclose(f);
+    struct statvfs space;
     if(!found || !file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID) ||
        !file_equals("/sys/class/block/mmcblk2p10/start",RADIO_P10_START) ||
        !file_equals("/sys/class/block/mmcblk2p10/size",RADIO_P10_SECTORS) ||
+       !p10_uuid_ok() ||
        !file_equals("/persist/radio4g-layout",RADIO_LAYOUT_MARKER) ||
+       statvfs("/persist",&space) || (uint64_t)space.f_bavail*space.f_frsize<1048576u ||
        mount(NULL,"/persist",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV,NULL)) {
         flock(fd,LOCK_UN); close(fd); pthread_mutex_unlock(&commit_mutex); return false;
     }
     commit_lock=fd;
+    commit_result=(persist_result_t){.phase=PERSIST_PHASE_WRITABLE};
+    commit_published=false;
     if(mkdir("/persist/radio4g-data",0700) && errno!=EEXIST) { radio_persist_end(); return false; }
     return true;
 }
 bool radio_persist_end(void)
 {
-    sync();
+    int data_fd=open("/persist",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    bool synced=data_fd>=0 && syncfs(data_fd)==0;
+    if(data_fd>=0) close(data_fd);
     bool good=mount(NULL,"/persist",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0;
-    if(commit_lock>=0) { flock(commit_lock,LOCK_UN); close(commit_lock); commit_lock=-1; }
+    if(good) {
+        char source[80],mountpoint[80],kind[20],options[160];
+        FILE *f=fopen("/proc/mounts","r"); bool ro=false;
+        if(f) {
+            while(fscanf(f,"%79s %79s %19s %159s %*d %*d",source,mountpoint,kind,options)==4)
+                if(!strcmp(mountpoint,"/persist")) {
+                    ro=!strcmp(source,"/dev/mmcblk2p10") && !strcmp(kind,"ext4") && !strncmp(options,"ro,",3);
+                    break;
+                }
+            fclose(f);
+        }
+        good=ro;
+    }
+    commit_result.phase=good?PERSIST_PHASE_READONLY:(synced?PERSIST_PHASE_SYNCED:commit_result.phase);
+    if(!good) commit_result.error=PERSIST_ERROR_READONLY;
+    else if(!synced) commit_result.error=PERSIST_ERROR_SYNC;
+    commit_result.release_confirmed=good;
+    commit_result.commit_confirmed=good && synced && commit_published && !commit_uncertain;
+    if(!good || !synced) commit_uncertain=true;
+    commit_thread_result=commit_result;
+    /* Keep the interprocess lock until process exit when RO/durability is
+     * uncertain. A second process must not reopen the same volume for write. */
+    if(commit_lock>=0 && !commit_uncertain) {
+        flock(commit_lock,LOCK_UN); close(commit_lock); commit_lock=-1;
+    }
     pthread_mutex_unlock(&commit_mutex);
-    return good;
+    return good && synced;
 }
+void radio_persist_published(bool published)
+{
+    if(commit_lock>=0 && published) { commit_published=true; commit_result.phase=PERSIST_PHASE_PUBLISHED; }
+    else if(commit_lock>=0) {
+        commit_result.error=PERSIST_ERROR_IO;
+        commit_uncertain=true;
+    }
+}
+persist_result_t radio_persist_last_result(void) { return commit_thread_result; }
 static bool media_failure(const char *check,int error)
 {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
@@ -251,17 +336,23 @@ static bool media_identity(bool readonly)
 bool radio_media_ready(void) { return media_identity(true); }
 bool radio_media_begin(void)
 {
-    if(pthread_mutex_lock(&media_mutex)) return false;
+    if(pthread_mutex_trylock(&media_mutex)) return false;
+    if(media_uncertain) { pthread_mutex_unlock(&media_mutex); return false; }
     int fd=open("/run/radio4g-media.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
-    if(fd<0 || flock(fd,LOCK_EX) || !media_identity(true) ||
+    if(fd<0 || flock(fd,LOCK_EX|LOCK_NB) || !media_identity(true) ||
        mount(NULL,"/data",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)) {
         int failure=errno;
         if(fd>=0) { flock(fd,LOCK_UN); close(fd); }
         pthread_mutex_unlock(&media_mutex); return media_failure("transaction-begin",failure);
     }
     media_lock=fd;
+    media_commit_uncertain=false;
     if(!media_identity(false)) { radio_media_end(); return false; }
     return true;
+}
+void radio_media_published(bool confirmed)
+{
+    if(!confirmed) media_commit_uncertain=true;
 }
 bool radio_media_end(void)
 {
@@ -269,7 +360,8 @@ bool radio_media_end(void)
     bool good=mount(NULL,"/data",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)==0 &&
         media_identity(true);
     int failure=errno;
-    if(media_lock>=0) { flock(media_lock,LOCK_UN); close(media_lock); media_lock=-1; }
+    if(!good || media_commit_uncertain) media_uncertain=true;
+    if(media_lock>=0 && !media_uncertain) { flock(media_lock,LOCK_UN); close(media_lock); media_lock=-1; }
     pthread_mutex_unlock(&media_mutex);
-    return good || media_failure("transaction-end",failure);
+    return (good && !media_commit_uncertain) || media_failure("transaction-end",good?EIO:failure);
 }

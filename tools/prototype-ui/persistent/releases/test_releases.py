@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from manager import Store, COMPONENTS, encode, digest
+from manager import Store, COMPONENTS, DATA_STORES, encode, digest
 from layout import propose, budget
 from audit_plan import assess
 from layout import CID, P4_UUID, P10_UUID
@@ -43,6 +43,34 @@ class Releases(unittest.TestCase):
         return m
 
     def state(self): return json.loads((self.store.root / 'state.json').read_text())
+
+    def versioned(self, rid, predecessor=None, wifi_write=1, wifi_reads=(1,)):
+        manifest, sources = self.fixture(rid)
+        manifest['schema'] = 2
+        manifest['predecessor'] = predecessor
+        manifest['data'] = {name: {'reads': [1], 'writes': 1} for name in DATA_STORES}
+        manifest['data']['wifi'] = {'reads': list(wifi_reads), 'writes': wifi_write}
+        manifest['system'] = {name: manifest['components']['boot/' + name]['sha256']
+                              for name in ('zImage', 'board.dtb', 'initramfs.cpio.gz')}
+        return manifest, sources
+
+    def test_versioned_predecessor_and_rollback_data_contract(self):
+        first, sources = self.versioned('first')
+        self.store.stage(first, sources)
+        self.store.transition('promote', 'a' * 64)
+        second, sources = self.versioned('second', 'first', wifi_write=2, wifi_reads=(1, 2))
+        before = self.state()
+        with self.assertRaisesRegex(ValueError, 'Data format incompatible'):
+            self.store.stage(second, sources)
+        self.assertEqual(self.state(), before)
+        with self.assertRaisesRegex(ValueError, 'Predecessor mismatch'):
+            wrong = copy.deepcopy(second); wrong['predecessor'] = 'other'
+            self.store.stage(wrong, sources)
+        compatible, sources = self.versioned('compatible', 'first')
+        self.store.stage(compatible, sources)
+        self.store.transition('promote', 'b' * 64)
+        self.store.transition('rollback')
+        self.assertEqual(self.state()['active'], 'first')
 
     def test_three_releases_and_shared_runtime(self):
         self.add('z-old'); self.add('a-current'); self.add('b-candidate', False)

@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "camera/camera.h"
 #include "platform/persistent_state.h"
+#include "platform/persist_file.h"
 #include <mbedtls/sha256.h>
 #include <dirent.h>
 #include <errno.h>
@@ -34,22 +35,20 @@ static bool read_bytes(const char *name,void *data,size_t size)
 {
     int fd=open(name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW); struct stat st;
     bool ok=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size==(off_t)size;
-    size_t done=0;
-    while(ok && done<size) { ssize_t n=read(fd,(char *)data+done,size-done); if(n<=0) ok=false; else done+=(size_t)n; }
+    if(ok) ok=persist_read_all(fd,data,size);
     if(fd>=0) close(fd);
     return ok;
 }
 static bool write_bytes(const char *name,const void *data,size_t size)
 {
     int fd=open(name,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
-    bool ok=fd>=0; size_t done=0;
-    while(ok && done<size) { ssize_t n=write(fd,(const char *)data+done,size-done); if(n<=0) ok=false; else done+=(size_t)n; }
+    bool ok=fd>=0 && persist_write_all(fd,data,size);
     if(ok && fsync(fd)) ok=false;
     if(fd>=0 && close(fd)) ok=false;
     return ok;
 }
 static bool sync_dir(const char *name)
-{ int fd=open(name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC); bool ok=fd>=0 && !fsync(fd); if(fd>=0) close(fd); return ok; }
+{ return persist_sync_directory(name); }
 static bool end_transaction(void)
 {
     bool ok=radio_media_end();
@@ -146,7 +145,7 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
         errno=ENOSPC; return false;
     }
     uint8_t *raw=malloc(CAM_BYTES),*first=malloc(CAM_BYTES); uint16_t *rgb=malloc(CAM_BYTES),*thumb=malloc(CAM_THUMB_BYTES);
-    char name[600],temp[512],final[512]; bool begun=false,ok=false; cam_record_t r={0};
+    char name[600],temp[512],final[512]; bool begun=false,ok=false,published=false; cam_record_t r={0};
     const char *stage="capture-read";
     snprintf(name,sizeof(name),"%s/last.uyvy",capture);
     if(!raw || !first || !rgb || !thumb || !read_bytes(name,raw,CAM_BYTES)) goto done;
@@ -168,8 +167,7 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
         if(getenv("CAM_TEST_VOLUME")) volume=getenv("CAM_TEST_VOLUME");
 #endif
         stage="space";
-        struct statvfs v; if(statvfs(volume,&v)) goto done;
-        if((uint64_t)v.f_bavail*v.f_frsize<512u*1024u*1024u+CAM_BYTES*2+CAM_THUMB_BYTES) {
+        if(!persist_has_space(volume,512u*1024u*1024u+CAM_BYTES*2+CAM_THUMB_BYTES)) {
             errno=ENOSPC; goto done;
         }
 #ifdef CAMERA_TESTING
@@ -183,6 +181,9 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     snprintf(temp,sizeof(temp),"%s/.%08u.tmp",root,id); snprintf(final,sizeof(final),"%s/%08u",root,id);
     if(access(final,F_OK)==0 || mkdir(temp,0700)) goto done;
     stage="record-write";
+#ifdef CAMERA_TESTING
+    if(getenv("CAM_TEST_FAIL") && !strcmp(getenv("CAM_TEST_FAIL"),"write")) { errno=EIO; goto done; }
+#endif
     snprintf(name,sizeof(name),"%s/raw.uyvy",temp); ok=write_bytes(name,raw,CAM_BYTES);
     snprintf(name,sizeof(name),"%s/first.uyvy",temp); ok=ok && write_bytes(name,first,CAM_BYTES);
     snprintf(name,sizeof(name),"%s/thumb.rgb565",temp); ok=ok && write_bytes(name,thumb,CAM_THUMB_BYTES);
@@ -192,15 +193,27 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     if(ok && getenv("CAM_TEST_CRASH") && !strcmp(getenv("CAM_TEST_CRASH"),"before-rename")) _exit(77);
 #endif
     if(ok) stage="publish-sync";
-    ok=ok && !rename(temp,final) && sync_dir(root);
+#ifdef CAMERA_TESTING
+    if(ok && getenv("CAM_TEST_FAIL") && !strcmp(getenv("CAM_TEST_FAIL"),"rename")) {
+        errno=EIO; ok=false;
+    }
+#endif
+    if(ok) { ok=rename(temp,final)==0; published=ok; }
+#ifdef CAMERA_TESTING
+    if(ok && getenv("CAM_TEST_FAIL") && !strcmp(getenv("CAM_TEST_FAIL"),"sync")) {
+        errno=EIO; ok=false;
+    }
+#endif
+    if(ok) ok=sync_dir(root);
     if(ok) stage="record-verify";
     if(ok) { cam_record_t verified; ok=record_read(root,id,&verified) && !memcmp(&verified,&r,sizeof(r)); }
 #ifdef CAMERA_TESTING
     if(ok && getenv("CAM_TEST_CRASH") && !strcmp(getenv("CAM_TEST_CRASH"),"after-rename")) _exit(77);
 #endif
-    if(!ok) { int saved_errno=errno; remove_partial(temp); errno=saved_errno; }
+    /* Keep a failed multi-file transaction for explicit recovery. */
 done:;
     int failure_errno=ok?0:errno;
+    if(begun && published) radio_media_published(ok);
     if(begun && !end_transaction()) { ok=false; failure_errno=EIO; stage="media-end"; }
     fprintf(stderr,"CAM_SAVE_RESULT mono_ms=%llu id=%u stage=%s ok=%u errno=%d\n",
         (unsigned long long)cam_now(),id,stage,ok,failure_errno);
@@ -213,8 +226,10 @@ bool cam_gallery_delete(const char *root,uint32_t id,bool persistent)
     cam_record_t r; if(!record_read(root,id,&r)) return false;
     if(persistent && !radio_media_begin()) return false;
     char dir[512],tomb[512]; snprintf(dir,sizeof(dir),"%s/%08u",root,id); snprintf(tomb,sizeof(tomb),"%s/.%08u.deleted",root,id);
-    bool ok=!rename(dir,tomb) && sync_dir(root);
+    bool published=!rename(dir,tomb);
+    bool ok=published && sync_dir(root);
     if(ok) { remove_partial(tomb); ok=access(tomb,F_OK)!=0 && sync_dir(root); }
+    if(persistent && published) radio_media_published(ok);
     if(persistent && !end_transaction()) ok=false;
     return ok;
 }

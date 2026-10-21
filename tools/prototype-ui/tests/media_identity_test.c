@@ -71,6 +71,11 @@ int main(void)
     assert(radio_media_end() && radio_media_ready());
     put("/sys/class/block/mmcblk2/device/cid","wrong",5);
     assert(!radio_media_begin() && rw_count==1);
-    puts("MEDIA_IDENTITY_PASS wrong UUID/CID/dirty volume refused; locked RW/RO transaction verified");
+    put("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID,32);
+    assert(radio_media_begin() && rw_count==2);
+    radio_media_published(false);
+    assert(!radio_media_end());
+    assert(!radio_media_begin() && rw_count==2);
+    puts("MEDIA_IDENTITY_PASS wrong UUID/CID/dirty volume refused; uncertain p4 commit bars new writers");
     return 0;
 }

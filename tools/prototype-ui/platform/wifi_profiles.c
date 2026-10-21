@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/wifi_profiles.h"
 #include "platform/persistent_state.h"
+#include "platform/persist_file.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -62,7 +63,7 @@ bool wifi_profiles_load(const char *directory,wifi_profiles_t *v)
     }
     unsigned char bytes[STORE]; struct stat st;
     bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() && !(st.st_mode&077) &&
-        st.st_size==STORE && read(fd,bytes,STORE)==STORE;
+        st.st_size==STORE && persist_read_all(fd,bytes,STORE);
     close(fd);
     if(!ok) { wipe(bytes,sizeof(bytes)); return false; }
     unsigned h=checksum(bytes+8,4)^checksum(bytes+16,STORE-16),stored=0;
@@ -90,6 +91,10 @@ bool wifi_profiles_save(const char *directory,const wifi_profiles_t *v)
 {
     if(!valid(v)) return false;
     int dir=dir_open(directory,true); if(dir<0) return false;
+    /* A caller-supplied snapshot must not replace an unknown on-disk schema. */
+    wifi_profiles_t existing={0};
+    if(!wifi_profiles_load(directory,&existing)) { close(dir); return false; }
+    wipe(&existing,sizeof(existing));
     unsigned char bytes[STORE]={0}; memcpy(bytes,"R4GWIFI2",8); bytes[8]=v->count; bytes[9]=v->preferred;
     for(unsigned i=0;i<v->count;++i) {
         unsigned char *b=bytes+16+i*ENTRY; const wifi_profile_t *p=&v->entries[i];
@@ -107,10 +112,10 @@ bool wifi_profiles_save(const char *directory,const wifi_profiles_t *v)
     struct stat st; bool ok=fstatat(dir,"wifi.v2",&st,AT_SYMLINK_NOFOLLOW)!=0?errno==ENOENT:
         S_ISREG(st.st_mode) && st.st_uid==geteuid() && !(st.st_mode&077);
     int fd=ok?openat(dir,temp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600):-1;
-    ok=fd>=0 && write(fd,bytes,STORE)==STORE && fsync(fd)==0;
+    ok=fd>=0 && persist_write_all(fd,bytes,STORE) && fsync(fd)==0;
     if(fd>=0 && close(fd)) ok=false;
     if(ok) ok=renameat(dir,temp,dir,"wifi.v2")==0 && fsync(dir)==0;
-    if(!ok && fd>=0) unlinkat(dir,temp,0);
+    /* Preserve incomplete transactions for explicit recovery. */
     close(dir); wipe(bytes,sizeof(bytes)); return ok;
 }
 bool wifi_profiles_put(wifi_profiles_t *v,const wifi_network_t *n,const char *password)

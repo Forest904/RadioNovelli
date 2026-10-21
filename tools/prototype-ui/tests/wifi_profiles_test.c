@@ -31,9 +31,11 @@ int main(void)
     int header=open(file,O_WRONLY); assert(header>=0);
     unsigned char zero=0; assert(pwrite(header,&zero,1,8)==1); close(header);
     assert(!wifi_profiles_load(dir,&v)); /* count/preference metadata are covered too */
-    assert(wifi_profiles_save(dir,&readback));
+    assert(!wifi_profiles_save(dir,&readback)); /* explicit recovery required */
+    assert(!unlink(file)); assert(wifi_profiles_save(dir,&readback));
     int fd=open(file,O_WRONLY); assert(fd>=0); assert(write(fd,"!",1)==1); close(fd);
     assert(!wifi_profiles_load(dir,&v)); /* Never resurrect v1 on corruption. */
+    assert(!wifi_profiles_save(dir,&readback));
     assert(!unlink(file)); assert(!symlink("/dev/null",file));
     assert(!wifi_profiles_load(dir,&v)); assert(!wifi_profiles_save(dir,&readback));
     assert(!unlink(file)); assert(wifi_profiles_save(dir,&readback));

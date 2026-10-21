@@ -10,7 +10,9 @@ static void *commit(void *context)
     w->success=false;
     if(radio_persist_begin()) {
         w->success=radio_preferences_save("/persist/radio4g-data/v1",&w->snapshot);
-        if(!radio_persist_end()) w->success=false;
+        radio_persist_published(w->success);
+        bool ended=radio_persist_end();
+        w->success=w->success && ended && persist_result_success(radio_persist_last_result());
     }
     fprintf(stderr,"U27_PREFERENCES_SAVE committed=%u\n",w->success);
     atomic_store(&w->done,true);

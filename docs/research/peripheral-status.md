@@ -10,6 +10,13 @@ milestone architetturali e funzionali, con gate di uscita, sono nella
 [roadmap](prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
 non il prossimo passo automatico; le qualifiche registrate non cambiano.
 
+**R05 chiusa solo offline:** il packager emette il manifesto v2 e include
+Camera, Microfono e recupero esplicito dei temporanei p4/p10. I fault su
+rename/sync/RO trattengono il lock dopo commit incerto. Suite host 81/81,
+manager 15/15, script di staging/attivazione/rollback 16/16, QEMU e doppia
+build/payload identici. Stage, switch e launcher derivano da template espliciti.
+Nessuna misura di durabilita eMMC o nuova prova radio.
+
 **R01 chiusa solo offline il 20 ottobre:** contratti, confini, inventario delle risorse e
 procedura di riproduzione della baseline consolidamento9 sono descritti in
 [sistema/UI](linux-6.18/application.md#r01-contratti-confini-e-baseline-offline).
@@ -55,6 +62,10 @@ vista/Browser, Camera, touch e framebuffer negano la conferma finale; il
 contesto Browser resta posseduto quando il figlio non ha cleanup confermato.
 Nessuna nuova prova live o release candidata; prossimo test discriminante:
 ioctl trattenuta sul target RAM con cattura seriale e verifica stato sicuro.
+
+**R05 in corso, solo offline:** contratti di commit/rilascio p10, lettura U27
+e compatibilita release host hanno test mirati; packager, archivio p4, recupero
+esplicito e gate completi restano aperti. Nessuna nuova qualifica live.
 
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e

@@ -14,6 +14,7 @@ bool radio_persist_begin(void) { begin_count++; return begin_ok; }
 bool radio_persist_end(void) { end_count++; return end_ok; }
 bool radio_media_begin(void) { return radio_persist_begin(); }
 bool radio_media_end(void) { return radio_persist_end(); }
+void radio_media_published(bool confirmed) { (void)confirmed; }
 static void raw(const char *dir,const char *name,size_t bytes)
 {
     char path[512]; snprintf(path,sizeof(path),"%s/%s",dir,name);
@@ -21,6 +22,8 @@ static void raw(const char *dir,const char *name,size_t bytes)
     for(size_t i=0;i<bytes;i++) fputc(i%4==1?16:i%4==3?235:128,f);
     assert(!fclose(f));
 }
+static bool exists(const char *dir,const char *name)
+{ char path[600]; snprintf(path,sizeof(path),"%s/%s",dir,name); return access(path,F_OK)==0; }
 int main(void)
 {
     char tmp[]="/tmp/gallery-test-XXXXXX"; assert(mkdtemp(tmp));
@@ -46,6 +49,18 @@ int main(void)
             snprintf(partial,sizeof(partial),"%s/.00000030.tmp",root); assert(!rmdir(partial));
         } else assert(s.count==27);
     }
+    assert(!setenv("CAM_TEST_FAIL","rename",1));
+    assert(!cam_gallery_save(root,capture,32,false,false));
+    assert(exists(root,".00000032.tmp"));
+    unsetenv("CAM_TEST_FAIL");
+    char residue[600]; const char *parts[]={"record","raw.uyvy","first.uyvy","thumb.rgb565"};
+    for(unsigned i=0;i<4;i++) { snprintf(residue,sizeof(residue),"%s/.00000032.tmp/%s",root,parts[i]); assert(!unlink(residue)); }
+    snprintf(residue,sizeof(residue),"%s/.00000032.tmp",root); assert(!rmdir(residue));
+    assert(!setenv("CAM_TEST_FAIL","sync",1));
+    assert(!cam_gallery_save(root,capture,33,false,false));
+    unsetenv("CAM_TEST_FAIL");
+    assert(cam_gallery_scan(root,&s) && s.count==28);
+    assert(cam_gallery_delete(root,33,false));
     assert(cam_gallery_delete(root,3,false));
     begin_ok=true; setenv("CAM_TEST_VOLUME",tmp,1);
     setenv("CAM_TEST_NO_SPACE","1",1);

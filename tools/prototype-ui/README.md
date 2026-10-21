@@ -26,6 +26,25 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+R05 e chiusa solo offline. `platform/persist_transaction.h` descrive fase,
+errore, commit e rilascio; `platform/persist_file.h` contiene le primitive di
+lettura/scrittura complete. `persistent/releases/manager.py` accetta manifesti
+v2 nel suo store host; il packager triage8 emette lo stesso descrittore dai
+componenti reali, senza spostare il manager sulla radio. Gli esiti
+di lettura U27 sono disponibili tramite `radio_preferences_load_status` e
+`radio_wifi_secret_load_status`. Nessun comando di R05 installa una release.
+Stage, switch e launcher sono renderizzati dai template in `browser/templates/`;
+il renderer accetta solo i parametri nominati del manifesto e del profilo.
+
+Per un residuo gia diagnosticato, `radio4g-recover discard KIND EXACT-TEMP-NAME`
+richiede il nome esatto e applica identita e lock p10/p4. `KIND` e uno fra
+`preferences`, `wifi`, `fm-cache`, `dab-cache`, `camera-temp`,
+`camera-delete`, `mic-wav`, `mic-hash`, `mic-report`,
+`preferences-backup`, `fm-cache-backup`, `dab-cache-backup`. Gli ultimi tre
+coprono i link temporanei delle copie precedenti. Il comando non promuove
+file e non interviene automaticamente al boot; dopo un esito incerto occorre
+ispezionare il volume e ripetere il recupero in una nuova sessione controllata.
+
 Per R01 eseguire da WSL Ubuntu 24.04, nella root del repository, dopo aver
 preparato le dipendenze gia usate da consolidamento9:
 

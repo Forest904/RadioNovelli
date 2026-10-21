@@ -59,6 +59,25 @@ int main(void)
     assert(played_source==2 && played_boost==1 && played_filter==0);
     assert(wait_command(m,MIC_RECORD,1,0,0,0)); mic_cancel(m); assert(wait_done(m).count==1);
     assert(mic_close(m));
+    char faults[]="/tmp/radio-mic-faults-XXXXXX"; assert(mkdtemp(faults));
+    assert(!setenv("RADIO_MIC_TEST_ROOT",faults,1));
+    assert(!setenv("MIC_TEST_FAIL","rename",1));
+    m=mic_start(false); wait_done(m);
+    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(s.state==MIC_ERROR && s.count==0); assert(mic_close(m));
+    snprintf(path,sizeof(path),"%s/m000001-s2-g1-f0.wav.tmp",faults);
+    assert(access(path,F_OK)==0);
+    unsetenv("MIC_TEST_FAIL");
+    m=mic_start(false); wait_done(m);
+    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(s.state==MIC_IDLE && s.records[0].id==2); assert(mic_close(m));
+    assert(!setenv("MIC_TEST_FAIL","sync",1));
+    m=mic_start(false); wait_done(m);
+    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(s.state==MIC_ERROR); assert(mic_close(m));
+    unsetenv("MIC_TEST_FAIL");
+    m=mic_start(false); s=wait_done(m);
+    assert(s.count==2 && s.records[1].id==3); assert(mic_close(m));
     /* An interrupted transaction reserves its ID, even after service restart.
      * Keep all evidence and skip the ID, regardless of capture parameters. */
     char interrupted[]="/tmp/radio-mic-interrupted-XXXXXX"; assert(mkdtemp(interrupted));

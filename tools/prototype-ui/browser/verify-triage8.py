@@ -22,10 +22,11 @@ assert pack.sha((bundle/'payload.tar.gz').read_bytes())==(bundle/'TRANSFER-SHA25
 cpio=pack.load('triage_verify_cpio',SOURCE/'package-persistent.py')
 before=cpio.entries(pack.ORIGINAL/'system/initramfs.cpio.gz')
 after=cpio.entries(bundle/'system/initramfs.cpio.gz')
-expected={'usr/bin/radio4g-boot','usr/bin/radio4g-ui',
+expected={'usr/bin/radio4g-boot','usr/bin/radio4g-ui','usr/bin/radio4g-camera',
+          'usr/bin/radio4g-microphone','usr/bin/radio4g-recover',
           'usr/share/radio4g-browser/bridge.py','usr/share/radio4g-browser/cdp.py'}
-assert set(before)==set(after)
-assert {n for n in before if before[n]!=after[n]}==expected
+assert set(after)==set(before)|{'usr/bin/radio4g-recover'}
+assert {n for n in set(before)|set(after) if before.get(n)!=after.get(n)}==expected
 for name in ('zImage','board.dtb','kernel.config'):
     assert (bundle/'system'/name).read_bytes()==(pack.ORIGINAL/'system'/name).read_bytes()
 for name in ('bridge.py','cdp.py'):
@@ -33,6 +34,22 @@ for name in ('bridge.py','cdp.py'):
     assert code==(SOURCE/'browser'/name).read_bytes(); compile(code,name,'exec')
 assert after['usr/bin/radio4g-ui'][1]==(bundle/'app/radio4g-ui').read_bytes()
 target=json.loads((bundle/'target.json').read_text())
+release=json.loads((bundle/'release-manifest.json').read_text())
+manager=pack.load('r05_verify_manager',SOURCE/'persistent/releases/manager.py')
+manager.Store.validate_manifest(None,release,{'identity':release['identity'],
+    'layout':release['layout']})
+assert release['id']==json.loads((bundle/'preservation.json').read_text())['bundle_id']
+assert release['predecessor']==pack.OLD_ID
+for name in ('zImage','board.dtb','initramfs.cpio.gz'):
+    desc=release['components']['boot/'+name]
+    assert desc=={'sha256':pack.sha((bundle/'system'/name).read_bytes()),
+                  'bytes':(bundle/'system'/name).stat().st_size}
+assert release['components']['app/radio4g-ui']=={
+    'sha256':pack.sha((bundle/'app/radio4g-ui').read_bytes()),
+    'bytes':(bundle/'app/radio4g-ui').stat().st_size}
+runtime=json.loads((bundle/'browser/runtime-reference.json').read_text())
+assert release['components']['browser/runtime.squashfs']=={
+    'sha256':runtime['sha256'],'bytes':runtime['bytes']}
 assert target['layout']==json.loads((pack.ORIGINAL/'target.json').read_text())['layout']
 assert target['rollback_bundle']==pack.OLD_ID and target['recovery_bridge_bundle']==pack.base.BRIDGE_ID
 for name,value in target['previous_system'].items():

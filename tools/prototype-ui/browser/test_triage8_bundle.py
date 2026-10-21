@@ -5,6 +5,7 @@ boot exchange uses the real rename-exchange C implementation on the host.
 No mounts or target devices. Pass the final bundle directory.
 """
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -23,9 +24,20 @@ sha=lambda data:hashlib.sha256(data).hexdigest()
 report=json.loads((BUNDLE/'preservation.json').read_text())
 target=json.loads((BUNDLE/'target.json').read_text())
 bid=report['bundle_id']; oldid=target['rollback_bundle']; bridgeid=target['recovery_bridge_bundle']
+spec=importlib.util.spec_from_file_location('r05_template_packager',SOURCE/'browser/package-triage8.py')
+packager=importlib.util.module_from_spec(spec); spec.loader.exec_module(packager)
 
 
 class Transaction(unittest.TestCase):
+    def test_template_rejects_missing_and_unsafe_parameters(self):
+        with self.assertRaises(ValueError):
+            packager.render('stage-p10.sh.in',{})
+        template=(SOURCE/'browser/templates/stage-p10.sh.in').read_text()
+        values={name:'safe' for name in packager.TOKEN.findall(template)}
+        values['CID']='bad;touch'
+        with self.assertRaises(ValueError):
+            packager.render('stage-p10.sh.in',values)
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(); self.root=Path(self.temp.name)
         self.payload=self.root/'tmp/candidate'
@@ -51,6 +63,7 @@ class Transaction(unittest.TestCase):
         self.mapping[sha((BUNDLE/'app/radio4g-ui').read_bytes())]=sha(b'new-app')
         self.write(self.payload/'app/radio4g-ui',b'new-app')
         self.write(self.payload/'app/SHA256SUMS',f'{sha(b"new-app")}  radio4g-ui\n'.encode())
+        self.write(self.payload/'release-manifest.json',(BUNDLE/'release-manifest.json').read_bytes())
         (self.payload/'browser').mkdir()
         self.mapping['7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56']=sha(b'runtime')
         self.write(self.root/'persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs',b'runtime')
@@ -127,6 +140,25 @@ class Transaction(unittest.TestCase):
 
     def test_payload_corrupt_gate(self):
         (self.payload/'system/initramfs.cpio.gz').write_bytes(b'corrupt'); self.no_write()
+
+    def test_release_manifest_corrupt_gate(self):
+        (self.payload/'release-manifest.json').write_bytes(b'corrupt'); self.no_write()
+
+    def test_rechecks_data_contract_after_transfer_list_regenerated(self):
+        descriptor=json.loads((self.payload/'release-manifest.json').read_text())
+        descriptor['data']['preferences']['writes']=99
+        self.write(self.payload/'release-manifest.json',json.dumps(descriptor).encode())
+        self.manifest(); self.no_write()
+
+    def test_switch_rechecks_release_descriptor(self):
+        self.stage(); (self.root/'calls').unlink()
+        descriptor=json.loads((self.payload/'release-manifest.json').read_text())
+        descriptor['predecessor']='p4-0000000000000000'
+        self.write(self.payload/'release-manifest.json',json.dumps(descriptor).encode())
+        self.manifest()
+        self.assertNotEqual(self.run_script('switch-boot.sh','activate').returncode,0)
+        self.assertFalse((self.root/'calls').exists())
+        self.assertEqual((self.active/'initramfs.cpio.gz').read_bytes(),b'old-init')
 
     def test_copy_failure_ro_no_promotion(self):
         self.command('cp','exit 1')

@@ -22,12 +22,21 @@ ORIGINAL = REPO/'firmware/ui-prototype/v1-browser-r8-scroll7-2gib-reviewed'
 OLD_ID = 'p4-e26bcf787feff28d'
 
 
-def replace(data, mapping):
-    for old in mapping:
-        if old.encode() not in data:
-            raise ValueError('Missing replacement: '+old)
-    pattern = re.compile(b'|'.join(re.escape(x.encode()) for x in mapping))
-    return pattern.sub(lambda m: mapping[m[0].decode()].encode(), data)
+TOKEN = re.compile(r'\{\{([A-Z][A-Z0-9_]*)\}\}')
+
+
+def render(name, values):
+    """Render only declared scalar parameters; shell variables stay literal."""
+    template = (SOURCE/'browser/templates'/name).read_text()
+    names = set(TOKEN.findall(template))
+    if not names or names-set(values):
+        raise ValueError(f'{name}: unknown template values {names-set(values)}')
+    if '{{' in TOKEN.sub('', template) or '}}' in TOKEN.sub('', template):
+        raise ValueError(f'{name}: malformed template token')
+    for key in names:
+        if not re.fullmatch(r'[A-Za-z0-9._-]+',str(values[key])):
+            raise ValueError(f'{name}: unsafe value for {key}')
+    return TOKEN.sub(lambda match: str(values[match[1]]),template).encode()
 
 
 def main():
@@ -52,7 +61,6 @@ def main():
     tar = load('triage_tar', SOURCE/'package-v1.py')
     before = cpio.entries(ORIGINAL/'system/initramfs.cpio.gz')
     entries = dict(before)
-    # Camera and Microphone are preserved byte-for-byte from installed scroll7.
     ui = (args.build/'radio4g-ui').read_bytes()
     assert ui == (args.repro/'radio4g-ui').read_bytes()
     assert ui[:4] == b'\x7fELF' and ui[18:20] == b'\x28\0'
@@ -60,6 +68,15 @@ def main():
         assert value.encode() in ui
     assert bytes.fromhex(target['p4_uuid'].replace('-','')) in ui
     replacements = {'usr/bin/radio4g-ui':ui}
+    for program in ('radio4g-camera','radio4g-microphone'):
+        arm=(args.build/program).read_bytes()
+        if arm!=(args.repro/program).read_bytes() or arm[:4]!=b'\x7fELF' or arm[18:20]!=b'\x28\0':
+            raise ValueError('Non-reproducible ARM program: '+program)
+        replacements['usr/bin/'+program]=arm
+    recovery=(args.build/'radio4g-recover').read_bytes()
+    if recovery!=(args.repro/'radio4g-recover').read_bytes() or recovery[:4]!=b'\x7fELF' or recovery[18:20]!=b'\x28\0':
+        raise ValueError('Non-reproducible recovery program')
+    replacements['usr/bin/radio4g-recover']=recovery
     for suffix in ('bridge.py','cdp.py'):
         names = [n for n in entries if n.endswith('/'+suffix) and 'browser' in n]
         assert len(names)==1, names
@@ -67,11 +84,18 @@ def main():
     bundle_id = 'p4-'+sha(b'triage8'+files['system/initramfs.cpio.gz']+
                          b''.join(replacements[n] for n in sorted(replacements)))[:16]
     assert bundle_id != OLD_ID
-    replacements['usr/bin/radio4g-boot'] = replace(entries['usr/bin/radio4g-boot'][1],{OLD_ID:bundle_id})
+    common={'BUNDLE_ID':bundle_id,'CID':target['cid'],
+        'P10_UUID':'0d52e73e-cf1f-43d0-a574-ae29aab6fb90',
+        'P4_UUID':target['p4_uuid'],'LAYOUT_MARKER':target['marker'],
+        'P10_START':target['layout']['p10_start'],
+        'P10_SECTORS':target['layout']['p10_sectors'],
+        'P4_START':target['layout']['p4_start'],
+        'P4_SECTORS':target['layout']['p4_sectors']}
+    replacements['usr/bin/radio4g-boot']=render('radio4g-boot.sh.in',common)
     for name,data in replacements.items():
-        mode,_,uid,gid = entries[name]
+        mode,_,uid,gid = entries.get(name,entries['usr/bin/radio4g-ui'])
         entries[name]=(mode,data,uid,gid)
-    changed=sorted(n for n in before if before[n]!=entries[n])
+    changed=sorted(n for n in set(before)|set(entries) if before.get(n)!=entries.get(n))
     assert changed == sorted(replacements)
     old_init=sha(files['system/initramfs.cpio.gz']); old_ui=sha(files['app/radio4g-ui'])
     previous=dict(target['previous_system'])
@@ -79,42 +103,45 @@ def main():
     new_init=sha(files['system/initramfs.cpio.gz']); new_ui=sha(ui)
     files['app/radio4g-ui']=ui
     files['app/SHA256SUMS']=f'{new_ui}  radio4g-ui\n'.encode()
-    # Simultaneous replacements avoid cascading old/active/candidate hashes.
-    mapping={OLD_ID:bundle_id,old_init:new_init,old_ui:new_ui,
-        previous['initramfs.cpio.gz']:old_init,
-        previous['zImage']:sha(files['system/zImage']),
-        target['previous_app_sha256']:old_ui,
-        'oldroot=/persist/bundles/'+base.BRIDGE_ID+'/app':'oldroot=/persist/bundles/'+OLD_ID+'/app'}
-    files['stage-p10.sh']=replace(files['stage-p10.sh'],mapping)
-    files['switch-boot.sh']=replace(files['switch-boot.sh'],{
-        OLD_ID:bundle_id,old_init:new_init,previous['initramfs.cpio.gz']:old_init})
-    # Require the independently bootable bridge before either transaction.
-    recovery_checks=[]
-    for name,digest in previous.items():
-        recovery_checks.append(f'echo "{digest}  /persist/bundles/{OLD_ID}/boot/{name}" | sha256sum -c -')
-    recovery_checks.append(f'echo "{target["previous_app_sha256"]}  /persist/bundles/{base.BRIDGE_ID}/app/current/radio4g-ui" | sha256sum -c -')
-    guard=('\n'.join(recovery_checks)+'\n').encode()
+    # Version numbers describe the local data contract epoch, including the
+    # existing physical v1/v2 filenames. Installed scroll7 and this successor
+    # use the same epoch; a future incompatible writer must bump it.
+    releases=load('r05_release_manager',SOURCE/'persistent/releases/manager.py')
+    data={name:{'reads':[1],'writes':1} for name in sorted(releases.DATA_STORES)}
+    runtime=json.loads(files['browser/runtime-reference.json'])
+    components={**{'boot/'+name:{'sha256':sha(files['system/'+name]),
+        'bytes':len(files['system/'+name])} for name in ('zImage','board.dtb','initramfs.cpio.gz')},
+        'app/radio4g-ui':{'sha256':new_ui,'bytes':len(ui)},
+        'browser/runtime.squashfs':{'sha256':runtime['sha256'],'bytes':runtime['bytes']}}
+    release={'schema':2,'id':bundle_id,'predecessor':OLD_ID,
+        'identity':{'cid':target['cid'],'p4_uuid':target['p4_uuid'],
+                    'p10_uuid':'0d52e73e-cf1f-43d0-a574-ae29aab6fb90'},
+        'layout':target['layout']['layout'],'browser_api':'radio4g-browser-v2',
+        'components':components,'data':data,
+        'system':{name:components['boot/'+name]['sha256'] for name in
+                  ('zImage','board.dtb','initramfs.cpio.gz')}}
+    releases.Store.validate_manifest(None,release,{'identity':release['identity'],
+        'layout':release['layout']})
+    predecessor={**release,'id':OLD_ID,'predecessor':None,'data':data}
+    releases.Store.compatible(predecessor,release)
+    files['release-manifest.json']=releases.encode(release)
+    # The templates declare the operation order and checks. Only their named
+    # values come from the validated release and identified predecessor.
+    values={**common,'OLD_ID':OLD_ID,'BRIDGE_ID':base.BRIDGE_ID,
+        'RUNTIME_BUNDLE_ID':runtime['verified_installed_reuse'].split('/')[3],
+        'ACTIVE_BOOT_ID':target['previous_boot'].split('/')[2],
+        'MANIFEST_SHA':sha(files['release-manifest.json']),
+        'EXCHANGE_SHA':sha(files['boot-exchange']),
+        'RUNTIME_SHA':components['browser/runtime.squashfs']['sha256'],
+        'BOARD_SHA':components['boot/board.dtb']['sha256'],
+        'KERNEL_SHA':components['boot/zImage']['sha256'],
+        'NEW_INIT_SHA':components['boot/initramfs.cpio.gz']['sha256'],
+        'ACTIVE_INIT_SHA':old_init,'APP_SHA':new_ui,'OLD_APP_SHA':old_ui,
+        'PREVIOUS_INIT_SHA':previous['initramfs.cpio.gz'],
+        'PREVIOUS_KERNEL_SHA':previous['zImage'],
+        'BRIDGE_APP_SHA':target['previous_app_sha256']}
     for script in ('stage-p10.sh','switch-boot.sh'):
-        assert files[script].count(b'radio4g-app stop\n')==1
-        files[script]=files[script].replace(b'radio4g-app stop\n',guard+b'radio4g-app stop\n')
-    # Activation/rollback also verify kernel, DTB and both app slots.
-    checks=[]
-    for slot in ('$active','$candidate'):
-        for name in ('zImage','board.dtb'):
-            checks.append(f'echo "{sha(files["system/"+name])}  {slot}/{name}" | sha256sum -c -')
-    for bid,digest in ((OLD_ID,old_ui),(bundle_id,new_ui)):
-        checks.append(f'echo "{digest}  /persist/bundles/{bid}/app/current/radio4g-ui" | sha256sum -c -')
-    files['switch-boot.sh']=files['switch-boot.sh'].replace(b'radio4g-app stop\n',
-        ('\n'.join(checks)+'\nradio4g-app stop\n').encode())
-    # set -e must not skip the RO attempt when sync fails. A failed finish
-    # remains a failure, including after a rename with uncertain durability.
-    for script in ('stage-p10.sh','switch-boot.sh'):
-        files[script]=replace(files[script],{
-            'finish() { sync; mount -o remount,ro /persist; }':
-            'finish() { result=0; sync || result=1; mount -o remount,ro /persist || result=1; return "$result"; }'})
-    files['switch-boot.sh']=replace(files['switch-boot.sh'],{
-        'mount -o remount,rw /persist\nfinish()':'finish()',
-        "trap 'exit 1' HUP INT TERM\n": "trap 'exit 1' HUP INT TERM\nmount -o remount,rw /persist\n"})
+        files[script]=render(script+'.in',values)
     target.update(previous_app_sha256=old_ui,previous_system={name:sha((ORIGINAL/'system'/name).read_bytes())
         for name in ('zImage','board.dtb','initramfs.cpio.gz')},rollback_bundle=OLD_ID,
         recovery_bridge_bundle=base.BRIDGE_ID,recovery_bridge_boot='/bundles/'+OLD_ID+'/boot')

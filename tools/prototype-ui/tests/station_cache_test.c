@@ -58,6 +58,9 @@ int main(void)
     no_space=true; assert(!station_cache_save(dir,&sample)); no_space=false;
     fail_sync=true; assert(!station_cache_save(dir,&sample)); fail_sync=false;
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_VALID && out.generation==2);
+    assert(!stat(temp,&st) && st.st_size==192+2*196);
+    assert(!station_cache_save(dir,&sample)); /* Incomplete transaction is retained. */
+    assert(!unlink(temp)); /* Explicit offline recovery in this fixture. */
     int fd=open(temp,O_CREAT|O_EXCL|O_WRONLY,0600); assert(fd>=0); assert(write(fd,"interrupted",11)==11); close(fd);
     assert(!station_cache_save(dir,&sample));
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_VALID && out.generation==2);

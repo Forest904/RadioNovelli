@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/station_cache.h"
+#include "platform/persist_file.h"
 #include "application/thread_reap.h"
 #include "platform/persistent_state.h"
 #include "core/fm_request.h"
@@ -77,7 +78,7 @@ static station_cache_status_t read_at(int dir,const char *name,station_kind_t ki
     size_t size=(size_t)st.st_size;
     unsigned char *data=malloc(size), hash[32], expected[32];
     if(!data) { close(fd); return CACHE_INVALID; }
-    bool okay=read(fd,data,size)==(ssize_t)size;
+    bool okay=persist_read_all(fd,data,size);
     close(fd);
     station_cache_status_t status=CACHE_INVALID;
     if(!okay || memcmp(data,"R4GCACHE",8)) goto done;
@@ -151,7 +152,7 @@ bool station_cache_save(const char *path,const station_cache_t *s)
     snprintf(backup,sizeof(backup),"%s.previous",filename(s->kind));
     snprintf(link,sizeof(link),".%s.previous.tmp",filename(s->kind));
     int fd=okay?openat(dir,temp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600):-1;
-    okay=fd>=0 && write(fd,data,size)==(ssize_t)size && fsync(fd)==0;
+    okay=fd>=0 && persist_write_all(fd,data,size) && fsync(fd)==0;
     free(data);
     if(fd>=0 && close(fd)) okay=false;
     if(okay && status==CACHE_VALID)
@@ -159,31 +160,25 @@ bool station_cache_save(const char *path,const station_cache_t *s)
     if(okay) okay=renameat(dir,temp,dir,filename(s->kind))==0 && fsync(dir)==0;
     /* A pre-existing temporary belongs to an interrupted transaction: preserve
      * it, never delete another writer's file or retry silently. */
-    if(!okay && fd>=0) unlinkat(dir,temp,0);
+    /* Keep our incomplete temporary for explicit inspection/recovery. */
     close(dir); return okay;
 }
 
 #ifndef STATION_CACHE_TEST
-static bool uuid_ok(void)
-{
-    static const unsigned char uuid[]={0x0d,0x52,0xe7,0x3e,0xcf,0x1f,0x43,0xd0,0xa5,0x74,0xae,0x29,0xaa,0xb6,0xfb,0x90};
-    unsigned char actual[16]; int fd=open("/dev/mmcblk2p10",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-    bool okay=fd>=0 && pread(fd,actual,16,1024+104)==16 && !memcmp(actual,uuid,16);
-    if(fd>=0) close(fd);
-    return okay;
-}
 static void *commit(void *context)
 {
     station_cache_writer_t *w=context;
     w->success=false;
-    if(uuid_ok() && radio_persist_begin()) {
+    if(radio_persist_begin()) {
         const char *path="/persist/radio4g-data/v1";
         int parent=directory("/persist/radio4g-data");
         if(parent>=0) {
             close(parent);
             if(!mkdir(path,0700) || errno==EEXIST) w->success=station_cache_save(path,&w->snapshot);
+            radio_persist_published(w->success);
         }
-        if(!radio_persist_end()) w->success=false;
+        bool ended=radio_persist_end();
+        w->success=w->success && ended && persist_result_success(radio_persist_last_result());
     }
     fprintf(stderr,"STATION_CACHE_COMMIT kind=%u generation=%llu count=%u success=%u\n",
         w->snapshot.kind,(unsigned long long)w->snapshot.generation,w->snapshot.count,w->success);
@@ -193,22 +188,25 @@ void station_cache_writer_init(station_cache_writer_t *w)
 { memset(w,0,sizeof(*w)); atomic_init(&w->done,false); }
 bool station_cache_writer_start(station_cache_writer_t *w,const station_cache_t *s)
 {
-    if(w->running || !valid(s)) return false;
+    if(w->running || w->blocked || !valid(s)) return false;
     w->snapshot=*s; atomic_store(&w->done,false);
-    if(pthread_create(&w->thread,NULL,commit,w)) return false;
+    if(pthread_create(&w->thread,NULL,commit,w)) { w->blocked=true; return false; }
     w->running=true; return true;
 }
 bool station_cache_writer_poll(station_cache_writer_t *w)
 {
     if(!w->running || !atomic_load(&w->done)) return false;
-    if(pthread_tryjoin_np(w->thread,NULL)) return false;
-    w->running=false; return true;
+    int result=pthread_tryjoin_np(w->thread,NULL);
+    if(result==EBUSY) return false;
+    if(result) { w->blocked=true; return false; }
+    w->running=false; if(!w->success) w->blocked=true; return true;
 }
 bool station_cache_writer_close(station_cache_writer_t *w)
 {
-    if(!w->running) return true;
-    if(!radio_thread_reap(w->thread,5000)) return false;
+    if(!w->running) return !w->blocked;
+    if(!radio_thread_reap(w->thread,5000)) { w->blocked=true; return false; }
     w->running=false;
-    return true;
+    if(!w->success) w->blocked=true;
+    return !w->blocked;
 }
 #endif

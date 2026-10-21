@@ -29,7 +29,7 @@ bool station_cache_save(const char *directory,const station_cache_t *snapshot);
 typedef struct {
     pthread_t thread;
     atomic_bool done;
-    bool running,success;
+    bool running,success,blocked;
     station_cache_t snapshot;
 } station_cache_writer_t;
 void station_cache_writer_init(station_cache_writer_t *writer);
