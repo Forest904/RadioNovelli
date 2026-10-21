@@ -56,7 +56,8 @@ void capture_runner_camera_archive_poll(void *context)
         if(r->operation==CAM_DELETE && r->camera->status.state==CAM_SAVE) return;
         bool safe=r->operation==CAM_LOAD ||
             (r->camera->status.safe && !r->camera->status.error &&
-             r->camera->status.state!=CAM_BLOCKED && r->camera->status.state!=CAM_ERROR);
+             r->camera->status.state!=CAM_BLOCKED && r->camera->status.state!=CAM_ERROR &&
+             r->camera->status.state!=CAM_FINISHED);
         archive_release(r->resources,SERVICE_GALLERY,&r->token,safe);
     }
     if(!r->pending) return;
@@ -78,10 +79,9 @@ void capture_runner_camera_archive_close(camera_archive_runner_t *r,bool safe)
 {
     if(r->pending) resources_cancel_pending(r->resources,SERVICE_GALLERY,r->generation);
     r->pending=false;
-    if(r->token && r->operation==CAM_DELETE)
-        safe=safe && r->camera->status.safe && !r->camera->status.error &&
-            r->camera->status.state!=CAM_SAVE && r->camera->status.state!=CAM_BLOCKED &&
-            r->camera->status.state!=CAM_ERROR;
+    /* Quiescence (including CAM_FINISH) does not prove a pending delete's
+     * p4 commit. Only archive_poll may confirm that lease. */
+    if(r->token && r->operation==CAM_DELETE) safe=false;
     archive_release(r->resources,SERVICE_GALLERY,&r->token,safe);
 }
 

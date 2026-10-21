@@ -72,11 +72,31 @@ static void case_close_during_delete(void)
     free(client);
 }
 
+static void case_finish_does_not_confirm_delete(void)
+{
+    resource_arbiter_t resources;
+    resources_init(&resources);
+    camera_client_t *client=calloc(1,sizeof(*client));
+    assert(client && !pthread_mutex_init(&client->mutex,NULL));
+    camera_archive_runner_t runner={.resources=&resources,.camera=client};
+    assert(capture_runner_camera_intent(&runner,CAM_DELETE,10));
+    capture_runner_camera_archive_poll(&runner);
+    /* Shutdown may replace the queued delete with CAM_FINISH. */
+    publish(client,CAM_FINISHED,true,false);
+    capture_runner_camera_archive_poll(&runner);
+    assert(resources.slots[SERVICE_GALLERY].state==LEASE_UNCERTAIN);
+    capture_runner_camera_archive_close(&runner,true);
+    assert(resources.slots[SERVICE_GALLERY].state==LEASE_UNCERTAIN);
+    pthread_mutex_destroy(&client->mutex);
+    free(client);
+}
+
 int main(void)
 {
     case_archive(true);
     case_archive(false);
     case_close_during_delete();
+    case_finish_does_not_confirm_delete();
     resource_arbiter_t resources;
     resources_init(&resources);
     microphone_state=(mic_snapshot_t){.revision=1,.safe=true};
