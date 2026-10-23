@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "application/diagnostics.h"
 
 enum { APP_COMMAND_CAPACITY = 64, APP_EVENT_CAPACITY = 64 };
 
@@ -69,7 +70,9 @@ typedef struct {
     app_snapshot_t state;
     app_command_kind_t priority_kind;
     uint64_t priority_generation;
+    radio_diagnostics_t *diagnostics;
 } app_coordinator_t;
+void app_coordinator_diagnostics(app_coordinator_t *,radio_diagnostics_t *);
 
 void app_coordinator_init(app_coordinator_t *app);
 app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,

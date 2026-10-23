@@ -17,6 +17,19 @@ manager 15/15, script di staging/attivazione/rollback 16/16, QEMU e doppia
 build/payload identici. Stage, switch e launcher derivano da template espliciti.
 Nessuna misura di durabilita eMMC o nuova prova radio.
 
+**R06 completata solo offline:** scanner/player FM→DAB con UART/PTY simulato,
+prove cancel e matrice delle transizioni ampliate, con diagnostica locale
+limitata. Suite host 84/84, 37 contratti
+isolati entro i budget dell'harness, Chromium e ARM/QEMU passati; doppia build
+ARM e doppio payload identici. Budget del simulatore UI e scritture dei figli
+Camera/Microfono/Web/Chromium versionati e verificati in WSL. CD→Web→CD usa
+HTTP, decoder e worker reali su server locale; un ciclo integrato attraversa
+SD→Web→SD, Microfono, Camera e Browser→Web→Browser con Chromium host,
+controllando cleanup e scritture dei figli. La matrice delle otto funzioni
+supera il gate offline; restano da qualificare hardware, prestazioni target e
+durabilita p4.
+Nessuna nuova prova o qualifica sulla radio.
+
 **R01 chiusa solo offline il 20 ottobre:** contratti, confini, inventario delle risorse e
 procedura di riproduzione della baseline consolidamento9 sono descritti in
 [sistema/UI](linux-6.18/application.md#r01-contratti-confini-e-baseline-offline).
@@ -62,10 +75,6 @@ vista/Browser, Camera, touch e framebuffer negano la conferma finale; il
 contesto Browser resta posseduto quando il figlio non ha cleanup confermato.
 Nessuna nuova prova live o release candidata; prossimo test discriminante:
 ioctl trattenuta sul target RAM con cattura seriale e verifica stato sicuro.
-
-**R05 in corso, solo offline:** contratti di commit/rilascio p10, lettura U27
-e compatibilita release host hanno test mirati; packager, archivio p4, recupero
-esplicito e gate completi restano aperti. Nessuna nuova qualifica live.
 
 **Consolidamento9, solo offline:** successore di triage8 con fix scanner
 UART/cancel, ownership FM/CD, cache non bloccante, preferenze asincrone e

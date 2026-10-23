@@ -382,8 +382,91 @@ static void bluetooth_target_snapshot(void)
     assert(!address[0]);
 }
 
+typedef struct { uint32_t request; bool pending; unsigned starts,stops; } r06_audio_t;
+static bool r06_start(void *context,radio_source_t source,unsigned item,
+                      uint32_t request,uint32_t now)
+{
+    (void)source; (void)item; (void)now;
+    r06_audio_t *audio=context;
+    audio->request=request; audio->pending=true; ++audio->starts;
+    return true;
+}
+static bool r06_stop(void *context,uint32_t request)
+{
+    (void)request;
+    r06_audio_t *audio=context;
+    audio->pending=false; ++audio->stops;
+    return true;
+}
+static bool r06_poll(void *context,uint32_t now,audio_result_t *result)
+{
+    (void)now;
+    r06_audio_t *audio=context;
+    if(!audio->pending) return false;
+    audio->pending=false;
+    *result=(audio_result_t){audio->request,AUDIO_STARTED};
+    return true;
+}
+static void r06_eight_function_sequence(void)
+{
+    resource_arbiter_t resources;
+    r06_audio_t audio={0};
+    player_t player;
+    controls_t controls;
+    app_runtime_t app;
+    resources_init(&resources);
+    player_init(&player,(audio_port_t){.context=&audio,.start=r06_start,
+        .stop=r06_stop,.poll=r06_poll});
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&app,&player,&controls,&resources);
+    assert(app_runtime_play(&app,RADIO_FM,fm_request(94200,0),1,(app_play_guard_t){0}));
+    app_runtime_step(&app,2);
+    assert(player.status==PLAYER_PLAYING);
+    assert(!app_runtime_scan_acquire(&app));
+    assert(app_runtime_play(&app,RADIO_DAB,0,3,(app_play_guard_t){.dab_legacy_unverified=true})==false);
+    assert(app_runtime_play(&app,RADIO_DAB,0,4,(app_play_guard_t){0}));
+    app_runtime_step(&app,5);
+    assert(player.status==PLAYER_PLAYING && player.source==RADIO_DAB);
+    app_runtime_stop(&app,6); app_runtime_step(&app,7);
+    assert(!player.owned && app_runtime_scan_acquire(&app));
+    assert(app_runtime_play(&app,RADIO_FM,fm_request(94200,0),8,(app_play_guard_t){0}));
+    assert(player.lease_waiting);
+    app_runtime_scan_finished(&app,true);
+    app_runtime_step(&app,9);
+    app_runtime_stop(&app,10); app_runtime_step(&app,11);
+    assert(app_runtime_play(&app,RADIO_CD,0,12,(app_play_guard_t){0}));
+    app_runtime_step(&app,13);
+    assert(player.status==PLAYER_PLAYING);
+    app_runtime_stop(&app,14); app_runtime_step(&app,15);
+    assert(app_runtime_capture_request(&app,SERVICE_CAMERA,16));
+    uint64_t camera=app_runtime_capture_token(&app,SERVICE_CAMERA);
+    assert(!app_runtime_play(&app,RADIO_WEB,0,17,(app_play_guard_t){0}));
+    app_runtime_capture_release(&app,SERVICE_CAMERA,false);
+    assert(resources.slots[SERVICE_CAMERA].state==LEASE_UNCERTAIN);
+    assert(!app_runtime_play(&app,RADIO_WEB,0,18,(app_play_guard_t){0}));
+    assert(resources_release_confirm(&resources,SERVICE_CAMERA,camera));
+    assert(app_runtime_play(&app,RADIO_WEB,0,19,(app_play_guard_t){0}));
+    app_runtime_step(&app,20);
+    assert(app_runtime_play(&app,RADIO_SD,0,21,(app_play_guard_t){0}));
+    app_runtime_step(&app,22);
+    assert(player.status==PLAYER_PLAYING && player.source==RADIO_SD);
+    app_runtime_stop(&app,23); app_runtime_step(&app,24);
+    assert(app_runtime_capture_request(&app,SERVICE_MICROPHONE,25));
+    assert(!app_runtime_play(&app,RADIO_BROWSER,0,26,(app_play_guard_t){0}));
+    app_runtime_capture_release(&app,SERVICE_MICROPHONE,true);
+    assert(app_runtime_play(&app,RADIO_BROWSER,0,27,(app_play_guard_t){0}));
+    app_runtime_step(&app,28);
+    assert(player.status==PLAYER_PLAYING && player.source==RADIO_BROWSER);
+    app_runtime_stop(&app,29); app_runtime_stop(&app,30); app_runtime_step(&app,31);
+    assert(player.status==PLAYER_STOPPED && !player.owned);
+    for(unsigned i=0;i<SERVICE_COUNT;++i) assert(resources.slots[i].state==LEASE_FREE);
+    assert(audio.starts>=7 && audio.stops>=7);
+}
+
 int main(void)
 {
+    r06_eight_function_sequence();
     tuner_ownership();
     capture_ownership();
     tuner_source_transition();

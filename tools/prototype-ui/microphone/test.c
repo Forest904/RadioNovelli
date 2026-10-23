@@ -51,7 +51,7 @@ int main(void)
     assert(!mic_wav_read(path,&r,NULL)); assert(!unlink(path));
     mic_service_t *m=mic_start(false); assert(m); assert(wait_done(m).count==0);
     assert(!mic_command(m,MIC_RECORD,4,0,0,0)); assert(!mic_command(m,MIC_RECORD,0,2,0,0));
-    assert(mic_command(m,MIC_RECORD,2,1,0,0)); assert(!mic_command(m,MIC_RECORD,0,0,0,0));
+    assert(wait_command(m,MIC_RECORD,2,1,0,0)); assert(!mic_command(m,MIC_RECORD,0,0,0,0));
     mic_snapshot_t s=wait_done(m); assert(s.count==1 && s.safe && s.state==MIC_IDLE);
     assert(s.records[0].source==2 && s.records[0].boost==1 && s.records[0].frames==MIC_RATE*MIC_SECONDS);
     assert(fabs(s.records[0].levels[0].dc-1000)<2 && fabs(s.records[0].levels[1].dc+2000)<2);
@@ -63,17 +63,17 @@ int main(void)
     assert(!setenv("RADIO_MIC_TEST_ROOT",faults,1));
     assert(!setenv("MIC_TEST_FAIL","rename",1));
     m=mic_start(false); wait_done(m);
-    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(wait_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
     assert(s.state==MIC_ERROR && s.count==0); assert(mic_close(m));
     snprintf(path,sizeof(path),"%s/m000001-s2-g1-f0.wav.tmp",faults);
     assert(access(path,F_OK)==0);
     unsetenv("MIC_TEST_FAIL");
     m=mic_start(false); wait_done(m);
-    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(wait_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
     assert(s.state==MIC_IDLE && s.records[0].id==2); assert(mic_close(m));
     assert(!setenv("MIC_TEST_FAIL","sync",1));
     m=mic_start(false); wait_done(m);
-    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(wait_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
     assert(s.state==MIC_ERROR); assert(mic_close(m));
     unsetenv("MIC_TEST_FAIL");
     m=mic_start(false); s=wait_done(m);
@@ -86,19 +86,21 @@ int main(void)
     FILE *partial=fopen(path,"w"); assert(partial); fputs("interrupted",partial); fclose(partial);
     m=mic_start(false); assert(wait_done(m).count==0); assert(mic_close(m));
     m=mic_start(false); assert(wait_done(m).count==0);
-    assert(mic_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
+    assert(wait_command(m,MIC_RECORD,2,1,0,0)); s=wait_done(m);
     assert(s.state==MIC_IDLE && s.count==1 && s.records[0].id==2);
     assert(access(path,F_OK)==0); assert(mic_close(m));
     assert(!setenv("RADIO_MIC_TEST_ROOT",root,1));
     m=mic_start(false); s=wait_done(m); assert(s.count==1); /* Reopen the same archive. */
     snprintf(path,sizeof(path),"%s/%s",root,s.records[0].name); fd=open(path,O_WRONLY);
     assert(fd>=0 && pwrite(fd,"X",1,100)==1); close(fd);
-    assert(mic_command(m,MIC_PLAY,0,0,0,1)); s=wait_done(m); assert(s.state==MIC_ERROR && s.count==0 && s.rejected==1);
-    assert(mic_command(m,MIC_RECORD,0,0,0,0)); assert(wait_done(m).state==MIC_ERROR); /* No overwrite of corrupt evidence. */
+    assert(wait_command(m,MIC_PLAY,0,0,0,1)); s=wait_done(m); assert(s.state==MIC_ERROR && s.count==0 && s.rejected==1);
+    /* The snapshot can become idle before the previous worker is joinable. */
+    assert(wait_command(m,MIC_RECORD,0,0,0,0));
+    assert(wait_done(m).state==MIC_ERROR); /* No overwrite of corrupt evidence. */
     assert(mic_close(m));
     char clean[]="/tmp/radio-mic-safe-test-XXXXXX"; assert(mkdtemp(clean)); assert(!setenv("RADIO_MIC_TEST_ROOT",clean,1));
     m=mic_start(false); wait_done(m); fail_cleanup=true;
-    assert(mic_command(m,MIC_RECORD,0,0,0,0)); s=wait_done(m); assert(!s.safe && s.count==0);
+    assert(wait_command(m,MIC_RECORD,0,0,0,0)); s=wait_done(m); assert(!s.safe && s.count==0);
     bool reaped=false;
     assert(!mic_command(m,MIC_RECORD,0,0,0,0));
     assert(!mic_close_observed(m,&reaped) && reaped);

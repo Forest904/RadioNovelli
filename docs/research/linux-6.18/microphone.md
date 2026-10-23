@@ -13,6 +13,15 @@ iniziale v15 dell'identita p4 e superato. Restano bias dopo FM/DAB e associazion
 dei lati fisici; [prove e limiti](application.md#youtube6-con-barra-laterale-scroll7-offline).
 Le registrazioni r4/v14/v15 sotto documentano le sessioni della radio precedente.
 
+In R06 offline la suite del servizio ha rivelato una race nella fixture: lo
+snapshot `busy=false` poteva precedere il join del worker e il successivo
+comando veniva respinto. La prova ora attende esplicitamente il comando
+recuperabile ed e passata 20 ripetizioni consecutive. Non e una modifica al
+servizio o una nuova prova hardware. Nel gate R06 offline il worker reale
+registra in una sequenza SD/Web/Camera/Browser con lease condivisi e viene
+chiuso prima del ritorno a SD; fault e reaping restano verificati nei contratti
+transazionali separati. Non e una misura di durabilita p4.
+
 J18/EXTMIC, J19/MIC2 e duale sono verificati per voce, registrazione e
 playback dalla UI RAM r4. L'utente riconosce la voce e distingue singolo/duale;
 lati fisici delle capsule non ancora associati. La prova r4 era in RAM;

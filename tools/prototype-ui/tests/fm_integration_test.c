@@ -48,14 +48,20 @@ bool fm_mixer_volume(fm_mixer_t *m,unsigned percent,bool muted)
     return true;
 }
 bool t4b_uart_open(t4b_uart_t *u,const char *path)
-{ CHECK(!strcmp(path,"/dev/ttymxc4")); u->fd=1; u->failed=false; return true; }
-void t4b_uart_close(t4b_uart_t *u) { u->fd=-1; u->transaction.status=T4B_IDLE; }
-void t4b_uart_cancel(t4b_uart_t *u) { u->transaction.status=T4B_IDLE; }
+{ CHECK(!strcmp(path,"/dev/ttymxc4")); u->fd=1; u->failed=false; u->sent=0; return true; }
+void t4b_uart_close(t4b_uart_t *u) { u->fd=-1; u->sent=0; u->transaction.status=T4B_IDLE; }
+void t4b_uart_cancel(t4b_uart_t *u)
+{
+    if(u->transaction.status==T4B_WAITING && u->sent) u->failed=true;
+    u->sent=0; u->transaction.status=T4B_IDLE;
+}
 bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
                     uint8_t message,size_t minimum,size_t maximum,uint32_t now,uint32_t timeout)
 {
     (void)timeout;
-    CHECK(u->fd>=0 && !u->failed && (type==request->type || type==0));
+    if(u->fd<0 || u->failed) return false;
+    CHECK(type==request->type || type==0);
+    u->sent=0;
     if (request->type==0 && message==1 && request->length==0)
         CHECK(request->message==0); /* GetSysRdy request 0, response 1. */
     if (request->type==1 && request->message==0x10)
@@ -99,6 +105,7 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
 {
     (void)now;
     if(u->transaction.status!=T4B_WAITING) return;
+    u->sent=7; /* This mock completes the response in the same poll. */
     u->transaction.status=T4B_DONE;
     uint8_t message=u->transaction.reply_message;
     if(message==2 && u->transaction.reply.length==4) {

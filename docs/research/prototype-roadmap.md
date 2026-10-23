@@ -37,12 +37,14 @@ connessioni, POR, scritture eMMC, modifiche U-Boot o hardware.
 
 ## Metodo e ordine delle milestone
 
-R01-R04 sono chiuse come contratti offline; le milestone successive restano
-aperte/pianificate. R01-R07 costituiscono il percorso obbligatorio offline;
+R01-R06 sono chiuse come contratti offline; R07 e la prossima milestone.
+R01-R07 costituiscono il percorso obbligatorio offline;
 i test di R06 accompagnano ogni migrazione, non arrivano solo alla fine.
 Le feature F01-F06 si preparano offline sui nuovi contratti; U29 e la parte
 hardware di U30 vengono dopo il gate R07 e una successiva fase live concordata.
-I contratti di aggiornamento, catalogo e telemetria si definiscono in R05/R06;
+I contratti di aggiornamento e catalogo si definiscono nel percorso R05/S01;
+R06 copre solo diagnostica locale. Il contratto remoto della telemetria e
+rinviato a S01/S03;
 il server si implementa dopo la fase app. L01-L04 chiudono la base Linux prima
 del suo congelamento; L05 e opzionale. Le F esistenti restano percorsi funzionali,
 F07-F10 ampliano il prodotto. U29 qualifica gli incrementi integrati; P01 chiude
@@ -190,18 +192,57 @@ host; nessuna migrazione dati, modifica geometrica o connessione alla radio.
 
 ### R06 - Test delle transizioni e osservabilita
 
+**Completata solo offline:** banco UART pseudo-terminale esteso a NAK, risposta
+tardiva dopo cancel, riapertura e perdita peer; scanner e player reali nello
+stesso PTY con FM→DAB, Stop e rilascio confermati; il mock integrato FM/DAB ora
+invalida il trasporto dopo cancel di comandi inviati. Il contratto diagnostico
+interno registra ID/generation, lease e fase in coordinatore/arbitro in un buffer limitato;
+esportazione locale esplicita. Una matrice player/arbitro esercita 360 cambi
+direzionali con seed 606 e Stop ripetuti. `r06/verify.py` inventaria i test
+esistenti e conserva log e misure fuori Git. La suite host completa passa 84/84;
+37 contratti isolati, tre prove Chromium su pagine locali, il simulatore
+Browser con Chromium host e quattro ARM/QEMU passano nei budget
+dell'harness. Due build ARM e due payload sono byte-identici e il bundle supera
+la verifica triage8. I budget specifici dell'app e le combinazioni reali
+sono verificati nei contratti sotto; non qualificano l'hardware.
+Una sequenza del runtime attraversa tutte le sei sorgenti e i due servizi di
+acquisizione con Scanner, blocco DAB legacy, cleanup incerto e sblocco. Il
+simulatore 1024x600 misura ora latenza del passo UI, accettazione, Stop,
+rilascio, CPU, RSS e zero scritture dirette del processo; le soglie derivano da
+dieci baseline WSL e sono versionate. Un audit `strace -ff` separa ora le
+scritture dei processi/worker Camera, Microfono, Web e Chromium: due baseline per
+servizio fissano i budget del test in `r06/budgets.json`, con percorsi di
+fixture ammessi e nessuna scrittura osservata in `/persist`. CD→Web→CD e
+SD→Web→SD attraversano i rispettivi adattatori nello stesso player, con
+worker e decoder Web reali su un server HTTP locale. Il test SD continua con
+registrazione Microfono e acquisizione Camera reali, passando dallo stesso
+arbitro prima di riprendere SD. Lo stesso ciclo attraversa poi
+Browser→Web→Browser con client Chromium, audio/FIFO e trasporto Web reali.
+E un ciclo host che compone player, arbitro e adattatori di produzione; la UI
+1024×600 e il binario target hanno verifiche separate.
+Il verificatore R06 controlla budget, scritture e cleanup dello stesso ciclo;
+i fault Camera/Microfono sono coperti dai contratti transazionali separati.
+Il ciclo integrato conferma zero descrittori, thread, figli diretti e lease
+residui dopo il recupero; il crash Chromium rilascia FIFO e audio.
+Una suite host ha esposto una race nella fixture Microfono fra snapshot
+completato e thread joinable; la ripetizione del test dopo la correzione della
+fixture passa 20/20. La matrice per funzione, le evidenze e i limiti sono in
+[sistema/UI](linux-6.18/application.md#r06-transizioni-e-diagnostica-completata-solo-offline).
+
 Il vecchio mock UART non riproduceva l'invalidazione dopo cancel; poteva
 passare mentre il trasporto reale impediva Stop. I 60 test host e 12 test
 transazionali del consolidamento sono una baseline, non copertura completa.
 
-**Lavoro:** esercitare codice reale con trasporti simulati fedeli, clock
-controllabile, fault injection e sequenze ripetute; test di concorrenza,
-generation, pressione sulle code e perdita dei processi. Telemetria limitata,
-correlata alle operazioni, senza credenziali o contenuti privati.
-**Chiusura offline:** matrice FM/DAB/CD/Web/SD/Camera/Microfono/Browser con
-avvio, cambio, cancel, errore e shutdown; assenza di thread/processi/lease
-residui nei casi testati. Misure host/QEMU di latenza, memoria, CPU e scritture
-con budget motivati; sanitizzatori dove compatibili, limiti target dichiarati.
+**Gate offline superato:** matrice FM/DAB/CD/Web/SD/Camera/Microfono/Browser con
+avvio, cambio, cancel, errore e shutdown, usando i livelli di modello,
+adattatore e integrazione dichiarati in sistema/UI. Nei casi recuperabili il
+test integrato verifica l'assenza di thread, figli diretti, descrittori e lease
+residui; i fault transazionali non confermano cleanup incerto. Budget host/QEMU,
+latenze UI e scritture dei servizi figli passano; ASan/UBSan passano sui percorsi
+compatibili. TSan in WSL fallisce prima dell'avvio dei test per `unexpected
+memory mapping`, quindi non fornisce evidenza sui thread. R06 non qualifica
+prestazioni ARM/hardware o durabilita eMMC. Il prossimo passo e R07, senza
+ritorno automatico alla radio.
 
 ### R07 - Revisione architetturale e gate di uscita offline
 
@@ -466,7 +507,8 @@ funzionali non e un requisito concordato; evitare comunque installazioni parzial
 
 ### S01 - Contratti remoti e server minimo
 
-Definire i contratti durante R05/R06; implementare dopo la fase app. Python
+Definire i contratti remoti in S01/S03, dopo la diagnostica locale R06;
+implementare il server dopo la fase app. Python
 per server, Cloudflare per DNS/dominio, Hetzner per VPS e DB, GitHub Actions
 per CI/CD. Framework, motore DB e provisioning restano da scegliere.
 **Lavoro:** API versionate per manifesti app, cataloghi/dati e telemetria;

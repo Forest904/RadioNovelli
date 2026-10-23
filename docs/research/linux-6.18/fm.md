@@ -16,6 +16,14 @@ Sulla nuova radio scroll7 ascolti 90,7/101,8/101,9 MHz, volume e Stop sono
 confermati; la lista vuota dopo POR riguarda il catalogo, non annulla la RF.
 Cache e fix cancel sono offline: [integrazione e RDS](application.md#fm-e-rds).
 
+Il banco R06 su pseudo-terminale esercita UART, parser e transazioni reali con
+frame frammentati, NAK, ACK tardivo dopo cancel, perdita del peer e riapertura.
+Un secondo test collega scanner e player reali allo stesso trasporto: verifica
+Stop, power off e rilascio dopo l'ACK tardivo, poi FM→DAB con database e
+identita sintetici, Stop e lease finale. Mantiene le attese reali dell'avvio
+T4B e passa su host e ARM/QEMU. La fixture non prova l'identita della radio
+ne autorizza DAB legacy; queste prove sono solo offline.
+
 ## Avvio T4B
 
 Con amplificatore spento:

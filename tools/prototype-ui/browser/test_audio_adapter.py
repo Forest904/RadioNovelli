@@ -6,8 +6,12 @@ source=Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory() as temporary:
     root=Path(temporary)
     executable=root/'adapter-test'
-    subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-UNDEBUG',
+    subprocess.run(['cc','-std=c11','-D_POSIX_C_SOURCE=200809L',
+        '-Wall','-Wextra','-Werror','-UNDEBUG',
         '-I'+str(source.parent),'-DBROWSER_PCM_DIRECTORY="'+str(root/'pcm-owner')+'"',
-        str(source/'audio.c'),str(source/'test_audio_adapter.c'),'-Wl,--wrap=chown',
+        str(source/'audio.c'),str(source.parent/'platform/web_audio.c'),
+        str(source.parent/'core/player.c'),str(source.parent/'core/resources.c'),
+        str(source.parent/'application/diagnostics.c'),
+        str(source/'test_audio_adapter.c'),'-Wl,--wrap=chown',
         '-o',str(executable)],check=True)
     subprocess.run([str(executable)],check=True)

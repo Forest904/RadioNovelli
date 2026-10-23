@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <sys/resource.h>
 
 static atomic_bool quit_requested;
 typedef struct {
@@ -34,7 +36,39 @@ typedef struct {
     bluetooth_t bluetooth;
     mock_bluetooth_t bluetooth_mock;
     bool bluetooth_started;
+    bool r06_measuring;
+    uint64_t r06_step_us[2048];
+    unsigned r06_steps;
+    uint64_t r06_step_max_us;
 } simulator_t;
+
+static uint64_t monotonic_us(void)
+{
+    struct timespec now={0};
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    return (uint64_t)now.tv_sec*1000000u+(uint64_t)now.tv_nsec/1000u;
+}
+
+static uint64_t process_write_bytes(void)
+{
+#ifdef __linux__
+    FILE *io=fopen("/proc/self/io","r");
+    if(!io) return UINT64_MAX;
+    char line[128];
+    uint64_t bytes=UINT64_MAX;
+    while(fgets(line,sizeof(line),io)) {
+        unsigned long long value;
+        if(sscanf(line,"write_bytes: %llu",&value)==1) {
+            bytes=(uint64_t)value;
+            break;
+        }
+    }
+    fclose(io);
+    return bytes;
+#else
+    return UINT64_MAX;
+#endif
+}
 
 static int event_filter(void *context, SDL_Event *event)
 {
@@ -50,6 +84,7 @@ static int event_filter(void *context, SDL_Event *event)
 
 static void step(simulator_t *sim)
 {
+    uint64_t began=sim->r06_measuring?monotonic_us():0;
     lv_timer_handler();
     sdl_controls_poll(&sim->keys);
     input_tick(&sim->input,lv_tick_get());
@@ -59,6 +94,12 @@ static void step(simulator_t *sim)
     if(sim->bluetooth_started)
         radio_view_network_state(&sim->view,NULL,NULL,&sim->bluetooth.state);
     radio_view_refresh(&sim->view);
+    if(sim->r06_measuring) {
+        uint64_t elapsed=monotonic_us()-began;
+        if(sim->r06_steps<sizeof(sim->r06_step_us)/sizeof(sim->r06_step_us[0]))
+            sim->r06_step_us[sim->r06_steps++]=elapsed;
+        if(elapsed>sim->r06_step_max_us) sim->r06_step_max_us=elapsed;
+    }
     SDL_Delay(5);
 }
 
@@ -228,6 +269,77 @@ fail:
     fprintf(stderr,"UI_INTENT_FAIL stage=%u player=%u power=%u owned=%u stops=%u starts=%u\n",
         stage,s->player.status,s->controls.power,s->player.owned,s->mock.stops,s->mock.starts);
     return 1;
+}
+
+static int compare_u64(const void *left,const void *right)
+{
+    uint64_t a=*(const uint64_t *)left,b=*(const uint64_t *)right;
+    return (a>b)-(a<b);
+}
+
+static int r06_budget_test(simulator_t *s)
+{
+    uint64_t writes_before=process_write_bytes();
+    if(writes_before==UINT64_MAX || ui_intent_test(s)) return 1;
+    s->mock.release_delay=0;
+    s->r06_measuring=true;
+    uint64_t accept_max=0,stop_max=0,release_max=0;
+    static const radio_source_t sources[]={RADIO_FM,RADIO_WEB,RADIO_BROWSER};
+    for(unsigned index=0;index<sizeof(sources)/sizeof(sources[0]);++index) {
+        radio_source_t source=sources[index];
+        unsigned item=source==RADIO_FM?fm_request(94200,0):0;
+        uint64_t began=monotonic_us();
+        if(!app_runtime_play(&s->application,source,item,
+                             lv_tick_get(),(app_play_guard_t){0})) {
+            fprintf(stderr,"R06_BUDGET_FAIL play source=%u state=%u power=%u\n",
+                    source,s->player.status,s->controls.power);
+            return 1;
+        }
+        uint64_t elapsed=monotonic_us()-began;
+        if(elapsed>accept_max) accept_max=elapsed;
+        pump(s,300);
+        if(s->player.status!=PLAYER_PLAYING || !s->player.owned) {
+            fprintf(stderr,"R06_BUDGET_FAIL start source=%u state=%u owned=%u error=%u\n",
+                    source,s->player.status,s->player.owned,s->player.error);
+            return 1;
+        }
+        began=monotonic_us();
+        app_runtime_stop(&s->application,lv_tick_get());
+        elapsed=monotonic_us()-began;
+        if(elapsed>stop_max) stop_max=elapsed;
+        while(s->player.status!=PLAYER_STOPPED && monotonic_us()-began<1000000u)
+            step(s);
+        elapsed=monotonic_us()-began;
+        if(elapsed>release_max) release_max=elapsed;
+        if(s->player.status!=PLAYER_STOPPED || s->player.owned) {
+            fprintf(stderr,"R06_BUDGET_FAIL stop source=%u state=%u owned=%u\n",
+                    source,s->player.status,s->player.owned);
+            return 1;
+        }
+        pump(s,50); /* Let the coordinator observe confirmed release. */
+    }
+    pump(s,1200);
+    s->r06_measuring=false;
+    uint64_t writes_after=process_write_bytes();
+    struct rusage usage={0};
+    if(writes_after==UINT64_MAX || writes_after<writes_before || !s->r06_steps)
+        return 1;
+    if(getrusage(RUSAGE_SELF,&usage)!=0) return 1;
+    uint64_t cpu_us=(uint64_t)(usage.ru_utime.tv_sec+usage.ru_stime.tv_sec)*1000000u+
+        (uint64_t)usage.ru_utime.tv_usec+(uint64_t)usage.ru_stime.tv_usec;
+    qsort(s->r06_step_us,s->r06_steps,sizeof(s->r06_step_us[0]),compare_u64);
+    uint64_t p99=s->r06_step_us[(s->r06_steps*99u+99u)/100u-1u];
+    printf("R06_APP_METRICS steps=%u step_p99_us=%llu step_max_us=%llu "
+           "accept_max_us=%llu stop_max_us=%llu release_max_us=%llu "
+           "process_write_bytes=%llu cpu_us=%llu peak_rss_kib=%ld sources=%u\n",
+           s->r06_steps,(unsigned long long)p99,
+           (unsigned long long)s->r06_step_max_us,
+           (unsigned long long)accept_max,(unsigned long long)stop_max,
+           (unsigned long long)release_max,
+           (unsigned long long)(writes_after-writes_before),
+           (unsigned long long)cpu_us,usage.ru_maxrss,
+           (unsigned)(sizeof(sources)/sizeof(sources[0])));
+    return 0;
 }
 
 static bool labels_fit(lv_obj_t *parent)
@@ -990,10 +1102,12 @@ int main(int argc, char **argv)
     bool microphone_testing=argc==3 && strcmp(argv[1],"--microphone-test")==0;
     bool browser_testing=argc==3 && strcmp(argv[1],"--browser-test")==0;
     bool intent_testing=argc==2 && strcmp(argv[1],"--intent-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing && !intent_testing) {
+    bool r06_testing=argc==2 && strcmp(argv[1],"--r06-budget-test")==0;
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing && !intent_testing && !r06_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
+    uint64_t r06_lifecycle_write_before=r06_testing?process_write_bytes():0;
     simulator_t sim={0};
     /* Fail before calling the upstream driver if no SDL video device exists. */
     if(SDL_Init(SDL_INIT_VIDEO)!=0) { fprintf(stderr,"SDL: %s\n",SDL_GetError()); return 1; }
@@ -1027,7 +1141,8 @@ int main(int argc, char **argv)
     printf("Radio4G U04: LVGL 9.3.0, SDL %s, software RGB565, simulated audio only\n",SDL_GetCurrentVideoDriver());
     fflush(stdout);
     int result=0;
-    if(intent_testing) result=ui_intent_test(&sim);
+    if(r06_testing) result=r06_budget_test(&sim);
+    else if(intent_testing) result=ui_intent_test(&sim);
     else if(testing) result=self_test(&sim,argv[2]);
     else if(fault_testing) result=fault_test(&sim,argv[2]);
     else if(cd_testing) result=cd_test(&sim,argv[2]);
@@ -1063,6 +1178,16 @@ int main(int argc, char **argv)
     lv_display_delete(sim.display);
     lv_sdl_quit();
     lv_deinit();
+    if(r06_testing) {
+        uint64_t after=process_write_bytes();
+        if(after==UINT64_MAX || r06_lifecycle_write_before==UINT64_MAX ||
+           after<r06_lifecycle_write_before) result=1;
+        else {
+            printf("R06_APP_IO lifecycle_write_bytes=%llu\n",
+                   (unsigned long long)(after-r06_lifecycle_write_before));
+            if(after!=r06_lifecycle_write_before) result=1;
+        }
+    }
     puts(released?"SIM_CLEANUP_OK: audio release confirmed, display released":
                   "SIM_CLEANUP_FAILED: audio release not confirmed");
     return result;

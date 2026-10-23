@@ -84,19 +84,24 @@ def packets(data, expected_rate=48000):
     return frames
 
 if __name__ == "__main__":
+    # ptrace slows the decoder, not the application's own deadlines.
+    import os
+    traced = os.environ.get("RADIO_R06_TRACE_WRITES") == "1"
+    decode_timeout = 15 if traced else 5
+    worker_timeout = 35 if traced else 18
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
     decoder, worker = sys.argv[1:]
     for path in ("/finite", "/redirect", "/chunked"):
-        p = subprocess.run([decoder, base+path], capture_output=True, timeout=5)
+        p = subprocess.run([decoder, base+path], capture_output=True, timeout=decode_timeout)
         assert p.returncode == 1 and packets(p.stdout) > 44100, (path, p.stderr)
     for path in ("/404", "/html"):
-        p = subprocess.run([decoder, base+path], capture_output=True, timeout=5)
+        p = subprocess.run([decoder, base+path], capture_output=True, timeout=decode_timeout)
         assert p.returncode == 1 and packets(p.stdout) == 0, (path, p.stderr)
-    p = subprocess.run([decoder, base+"/mono48"], capture_output=True, timeout=5)
+    p = subprocess.run([decoder, base+"/mono48"], capture_output=True, timeout=decode_timeout)
     assert p.returncode == 1 and packets(p.stdout, 48000) > 48000, p.stderr
-    p = subprocess.run([decoder, base+"/unsupported32"], capture_output=True, timeout=5)
+    p = subprocess.run([decoder, base+"/unsupported32"], capture_output=True, timeout=decode_timeout)
     assert p.returncode == 1 and packets(p.stdout) > 48000, p.stderr
     for path, mode in (("/hang", "stop-connect"), ("/buffer", "stop-buffer"),
                        ("/live", "stop-play"), ("/404", "error"),
@@ -105,7 +110,7 @@ if __name__ == "__main__":
                        ("/live", "bt-before"), ("/live", "bt-ramp"),
                        ("/live", "bt-switch"),
                        ("/live", "bt-loss"), ("/live", "bt-open-error")):
-        p = subprocess.run([worker, base+path, mode], capture_output=True, timeout=18)
+        p = subprocess.run([worker, base+path, mode], capture_output=True, timeout=worker_timeout)
         assert p.returncode == 0, (path, mode, p.stdout, p.stderr)
         print(mode, "OK")
     server.shutdown()

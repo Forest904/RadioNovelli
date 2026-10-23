@@ -17,6 +17,9 @@ void app_coordinator_init(app_coordinator_t *app)
     app->state.preferences=APP_IDLE;
 }
 
+void app_coordinator_diagnostics(app_coordinator_t *app,radio_diagnostics_t *sink)
+{ if(app) app->diagnostics=sink; }
+
 app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,
                                int32_t value, unsigned item, uint64_t *id)
 {
@@ -48,6 +51,8 @@ app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,
         if(id) *id=app->state.request_id;
         app->state.stopping=true;
         app->state.can_start=false;
+        radio_diag_record(app->diagnostics,(uint32_t)kind,RADIO_DIAG_ACCEPTED,APP_ACCEPTED,
+                          app->state.request_id,app->state.generation);
         changed(app);
         return APP_ACCEPTED;
     }
@@ -87,6 +92,8 @@ app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,
         app->state.observed=APP_PENDING;
     }
     if(id) *id=request;
+    radio_diag_record(app->diagnostics,(uint32_t)kind,RADIO_DIAG_ACCEPTED,APP_ACCEPTED,
+                      request,generation);
     changed(app);
     return APP_ACCEPTED;
 }
@@ -147,6 +154,16 @@ void app_step(app_coordinator_t *app, uint64_t now_ms)
         app_event_t event=app->events[app->event_head];
         app->event_head=(app->event_head+1)%APP_EVENT_CAPACITY;
         --app->event_count;
+        static const radio_diag_phase_t phases[]={RADIO_DIAG_STARTED,RADIO_DIAG_COMPLETED,
+            RADIO_DIAG_FAILED,RADIO_DIAG_RELEASED,RADIO_DIAG_COMMITTED,RADIO_DIAG_UNCERTAIN};
+        bool current=event.command==APP_PREFERENCES?
+            event.id==app->state.preferences_id &&
+            event.generation==app->state.preferences_generation:
+            event.command==app->state.desired &&
+            event.id==app->state.request_id &&
+            event.generation==app->state.generation;
+        radio_diag_record(app->diagnostics,(uint32_t)event.command,phases[event.kind],
+                          current?0u:1u,event.id,event.generation);
         /* A late release is still evidence that the named lease was freed. */
         if(event.kind==APP_EVENT_RELEASED && event.lease_token)
             app->state.released_token=event.lease_token;

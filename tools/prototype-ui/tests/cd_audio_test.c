@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "platform/cd_audio.h"
+#include "platform/web_audio.h"
 #include "platform/board_port.h"
+#include "platform/web_pcm.h"
+#include "services/web_decode.h"
 #include <tinyalsa/asoundlib.h>
 #include <assert.h>
 #include <errno.h>
@@ -33,6 +36,25 @@ static atomic_uint transient_failures;
 static atomic_bool bt_link;
 static atomic_uint bt_writes,bt_opens,bt_closes;
 static bool fail_bt_open;
+static atomic_uint web_pcm_opens,web_pcm_closes,web_pcm_writes;
+bool web_pcm_open(unsigned rate)
+{ assert(rate==48000 && !pins[BOARD_AMP_POWER] && !pins[BOARD_AMP_UNMUTE]);
+  atomic_fetch_add(&web_pcm_opens,1); return true; }
+bool web_pcm_route(void) { return true; }
+bool web_pcm_volume(unsigned volume,bool muted)
+{ (void)muted; assert(volume<=100); return true; }
+int web_pcm_write(const int16_t *samples,unsigned frames)
+{ (void)samples; atomic_fetch_add(&web_pcm_writes,1); usleep(1000); return (int)frames; }
+bool web_pcm_reset(void) { return true; }
+bool web_pcm_close(void)
+{ assert(!pins[BOARD_AMP_UNMUTE]); atomic_fetch_add(&web_pcm_closes,1); return true; }
+static bool upstream_start(void *context,radio_source_t source,unsigned item,
+                           uint32_t request,uint32_t now)
+{ (void)context;(void)source;(void)item;(void)request;(void)now; return false; }
+static bool upstream_stop(void *context,uint32_t request)
+{ (void)context;(void)request; return true; }
+static bool upstream_poll(void *context,uint32_t now,audio_result_t *result)
+{ (void)context;(void)now;(void)result; return false; }
 void fm_scan_cancel(fm_scan_t *s) { atomic_store(&s->cancel,true); }
 void fm_scan_poll(fm_scan_t *s) { (void)s; }
 static audio_output_state_t output_state;
@@ -148,11 +170,27 @@ static void send_command(cd_audio_t *cd,cd_command_t command)
     }
     assert(0);
 }
-int main(void)
+static uint32_t now_ms(void)
 {
+    struct timespec now; clock_gettime(CLOCK_MONOTONIC,&now);
+    return (uint32_t)((uint64_t)now.tv_sec*1000+now.tv_nsec/1000000);
+}
+static void wait_player(player_t *player,player_status_t state)
+{
+    uint32_t began=now_ms();
+    while(player->status!=state && now_ms()-began<8000) {
+        player_poll(player,now_ms()); usleep(5000);
+    }
+    assert(player->status==state);
+}
+int main(int argc,char **argv)
+{
+    if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
+    assert(argc==2);
     pins[BOARD_AMP_FAULT]=1;
     fm_scan_t scan={0}; atomic_init(&scan.released,true); atomic_init(&scan.cancel,false);
-    cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,(audio_port_t){0},&scan);
+    cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,(audio_port_t){
+        .start=upstream_start,.stop=upstream_stop,.poll=upstream_poll},&scan);
     scan.running=true;
     assert(port.start(port.context,RADIO_CD,0,100,0));
     assert(atomic_load(&scan.cancel));
@@ -299,10 +337,31 @@ int main(void)
     }
     assert(released); fail_bt_open=false;
     bt_output_publish(NULL);
+    /* CD and Web share one player and must release the CD worker, PCM and
+     * speaker route before the Web adapter starts. */
+    web_station_t station={.url=argv[1],.codec="MP3",.id="fixture"};
+    web_catalog_t catalog={.stations=&station,.count=1};
+    web_audio_t web;
+    player_t player;
+    player_init(&player,web_audio_port(&web,port,&catalog,NULL));
+    assert(player_request(&player,RADIO_CD,0,now_ms()));
+    wait_player(&player,PLAYER_PLAYING);
+    unsigned closed_before=pcm_closes;
+    assert(player_request(&player,RADIO_WEB,0,now_ms()));
+    wait_player(&player,PLAYER_PLAYING);
+    assert(pcm_closes>closed_before && atomic_load(&web_pcm_writes)>0 &&
+           atomic_load(&web.web.phase)==WEB_LISTENING);
+    assert(player_request(&player,RADIO_CD,0,now_ms()));
+    wait_player(&player,PLAYER_PLAYING);
+    assert(!web.web.running && web.web.safe && !web.selected &&
+           atomic_load(&web_pcm_opens)==atomic_load(&web_pcm_closes));
+    player_stop(&player,now_ms());
+    wait_player(&player,PLAYER_STOPPED);
+    assert(pcm_opens==pcm_closes && !pins[BOARD_AMP_POWER]);
     assert(cd_audio_command(&cd,CD_CMD_EJECT));
     wait_state(&cd,CD_ABSENT);
     assert(cd_audio_close(&cd));
     assert(pins[BOARD_DVD_POWER]==0);
-    puts("CD_AUDIO_TEST_PASS absent TOC 12 sectors S16_LE -12dB end release eject safe");
+    puts("CD_AUDIO_TEST_PASS absent TOC 12 sectors S16_LE -12dB, real CD/Web adapters and loopback HTTP decoder, release eject safe");
     return 0;
 }

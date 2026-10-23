@@ -1,0 +1,80 @@
+{
+  "schema": "radio4g-r06-offline-budgets-v1",
+  "host_ctest": {
+    "max_test_wall_s": 120,
+    "sum_wall_s": 300,
+    "max_rss_kib": 65536,
+    "max_cpu_s": 15,
+    "max_fs_out": 32768
+  },
+  "qemu_contract": {
+    "max_test_wall_s": 1,
+    "max_scan_wall_s": 45,
+    "max_scan_cpu_s": 2.5,
+    "max_rss_kib": 32768,
+    "max_cpu_s": 1,
+    "max_fs_out": 256
+  },
+  "simulator_app": {
+    "min_steps": 300,
+    "sources": 3,
+    "max_step_p99_us": 30000,
+    "max_step_us": 80000,
+    "max_accept_us": 1000,
+    "max_stop_us": 1000,
+    "max_release_us": 1000,
+    "max_process_write_bytes": 0,
+    "max_cpu_us": 500000,
+    "max_peak_rss_kib": 16384
+  },
+  "child_service_writes": {
+    "radio4g-camera": {
+      "min_processes": 8,
+      "require_threads": true,
+      "expected_bytes": 3814776,
+      "allowed_other_mutation_patterns": ["/tmp/camera-contract-[^/]+/state/(owner|preview\\.(rgb|stop|stream|tmp))"]
+    },
+    "microphone-test": {
+      "min_processes": 1,
+      "require_threads": true,
+      "expected_bytes": 9602667,
+      "allowed_other_mutation_patterns": ["/tmp/radio4g-microphone\\.lock"]
+    },
+    "chrome-headless-shell": {
+      "min_processes": 6,
+      "require_threads": true,
+      "min_bytes": 1500000,
+      "max_bytes": 2500000,
+      "allowed_other_mutation_patterns": ["/tmp/\\.org\\.chromium\\.Chromium\\.[^/]+"]
+    },
+    "web-linux-test": {
+      "min_processes": 12,
+      "require_threads": true,
+      "expected_bytes": 2266800,
+      "allowed_other_mutation_patterns": []
+    },
+    "sd-audio-test": {
+      "min_processes": 1,
+      "require_threads": true,
+      "expected_bytes": 188900,
+      "expected_other_bytes": 1920500,
+      "allowed_other_write_patterns": ["/tmp/radio-r06-mic-[^/]+/m000001-s0-g0-f0\\.wav\\.(tmp|txt\\.tmp|sha256\\.tmp)"],
+      "allowed_other_mutation_patterns": ["/tmp/radio-r06-mic-[^/]+/m000001-s0-g0-f0\\.wav(\\.(tmp|txt|txt\\.tmp|sha256|sha256\\.tmp))?", "/tmp/radio4g-microphone\\.lock"]
+    },
+    "cd-audio-test": {
+      "min_processes": 1,
+      "require_threads": true,
+      "expected_bytes": 188900,
+      "allowed_other_mutation_patterns": []
+    }
+  },
+  "integrated_camera_writes": {
+    "min_processes": 1,
+    "require_threads": true,
+    "expected_bytes": 1271592,
+    "allowed_other_mutation_patterns": ["/tmp/r06-audio-camera-[^/]+/state/owner"]
+  },
+  "child_service_writes_rationale": "Two Camera service traces and two Microfono contract traces on WSL Ubuntu 24.04 produced exactly 3,814,776 and 9,602,667 fixture bytes respectively. Camera count is three raw/first/thumb/record gallery captures; Microfono includes five synthetic WAV transactions, sidecars, interruption recovery and deliberate fixture corruption. The latter process embeds the service and test actor, so the count includes test writes. Two Chromium UI traces produced 1,972,326 and 2,009,209 bytes in its disposable /tmp profile; the 1.5-2.5 MB budget leaves 0.49 MB above the observed maximum for Chromium cache variation, while forbidding writes outside that profile apart from Chromium's private /tmp files. The integrated SD/Web/Microfono/Camera/Browser trace produced 2,150,794 Chromium profile bytes with six processes and 120 threads. Two Web runner traces produced exactly 2,266,800 bytes: twelve 188,900-byte extracted public CA bundles under /tmp/radio4g-ca-, all removed after use. CD/Web and SD/Web transitions each produced one 188,900-byte public CA bundle, removed after use. The integrated SD cycle also wrote 1,920,500 bytes to a synthetic Microfono archive and 1,271,592 bytes to the Camera gallery; both fixtures were removed. No child wrote under /persist. This is an offline write budget, not p4 durability evidence.",
+  "simulator_app_rationale": "Ten repeated WSL Ubuntu 24.04 SDL dummy/software runs after the UI measurement change: 374-398 timed steps per run, p99 15.221-20.037 ms, highest individual step 38.160 ms, acceptance 5-10 us, Stop/release 12-136 us, CPU 253.408-334.753 ms, peak RSS 10,676-10,808 KiB, direct process write_bytes 0. Thresholds allow WSL scheduling variation while preserving zero direct writes. Only FM/Web/Browser use the simulator mock catalog; CD/SD have separate real-adapter tests and DAB legacy remains gated. Child-service writes and target performance are not covered by this process measurement.",
+  "rationale": "First selected host run: 28 tests, total wall 169.807 s, max RSS 25344 KiB, max output 18072 blocks; two full host suites took 229.29 and 231.65 s. Three short QEMU contracts used under 8600 KiB and under 0.1 s each. The integrated scanner/player PTY contract takes 30-33 s on host and 27.8 s under QEMU because it preserves the tuner waits across scanner, FM and DAB; measured QEMU CPU is 1.53 s and RSS 9,260 KiB. Its 45 s wall and 2.5 s CPU caps leave WSL scheduling headroom without affecting application deadlines. These are harness limits, not target hardware budgets or persistent write counts."
+}

@@ -26,6 +26,40 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+R06 e completata solo offline. Per riprodurre i contratti delle otto funzioni
+con log e misure locali, da WSL usare una directory nuova esterna al repository:
+
+```sh
+python3 tools/prototype-ui/r06/verify.py \
+  "$HOME/radionovelli-6.18/firmware/ui-prototype/r06-run-01"
+```
+
+Lo script esegue il builder host canonico, poi i contratti selezionati con
+watchdog e inventario CTest; `report.json` registra revisione, seed, ambiente,
+esiti e misure. `--build` riusa una build host gia completata; `--chromium`
+aggiunge crash/bridge/frame reali sul PC e il simulatore Browser con due
+aperture, Back, crash e rilascio audio; `--qemu-dir` esegue quattro contratti
+ARM compilati separatamente. Le coppie `--arm-a/--arm-b` e
+`--payload-a/--payload-b` confrontano i due output. I limiti dell'harness
+e del simulatore SDL 1024x600 sono in `r06/budgets.json`. Il contratto
+`simulator-r06-app-budget` misura passo UI, accettazione, Stop, rilascio,
+CPU, RSS e `write_bytes` del solo processo durante FM/Web/Browser e
+standby/wake; l'orchestratore lo ripete tre volte e applica le soglie.
+`--strace` usa un binario `strace` disponibile in WSL per attribuire scritture
+e mutazioni ai processi/worker Camera, Microfono e Web; insieme a `--chromium`
+controlla anche il profilo temporaneo del Browser e il ciclo integrato.
+Per ripetere l'intero gate usare inoltre `--qemu-dir`, due build ARM e due
+payload distinti con gli argomenti del verificatore. I tracciati e i rapporti
+restano nella directory esterna indicata e sono soggetti ai budget locali.
+`sd-audio-contract` e `cd-audio-contract` provano anche SD→Web→SD e
+CD→Web→CD nello stesso player con adattatori, worker e decoder Web reali
+su un server HTTP locale; resta simulato l'output hardware.
+Nel test SD lo stesso processo attraversa poi Microfono e Camera reali con
+lease condivisi, quindi Browser→Web→Browser con Chromium host se `--chromium`
+e presente nel verificatore R06, prima di riprendere SD. L'acquisizione e sintetica.
+La matrice con livelli e limiti di ciascuna transizione e nel
+[sistema/UI](../../docs/research/linux-6.18/application.md#r06-transizioni-e-diagnostica-completata-solo-offline).
+
 R05 e chiusa solo offline. `platform/persist_transaction.h` descrive fase,
 errore, commit e rilascio; `platform/persist_file.h` contiene le primitive di
 lettura/scrittura complete. `persistent/releases/manager.py` accetta manifesti

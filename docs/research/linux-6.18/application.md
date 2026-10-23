@@ -55,6 +55,104 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R06: transizioni e diagnostica, completata solo offline
+
+Il test UART con pseudo-terminale esercita trasporto e parser reali per
+frammentazione, NAK, cancel dopo invio, ACK tardivo, riapertura e perdita del peer.
+Un secondo banco usa scanner, player, UART e parser reali: il peer ritarda
+l'ACK della ricerca fino a dopo cancel, poi il player attraversa FM→DAB con
+identita DAB sintetica esplicita e osserva Stop, power off e rilascio del lease.
+Passa su host e sotto ARM/QEMU; preserva le attese reali del tuner.
+Il mock FM/DAB integrato applica la stessa invalidazione dopo cancel. La
+matrice player/arbitro ripete 360 cambi fra sei sorgenti con seed 606 e
+controlla Stop e lease finali. Una sequenza del runtime attraversa le sei
+sorgenti insieme a Scanner, Camera e Microfono, inclusi DAB legacy bloccato,
+cleanup incerto Camera, sblocco confermato e Stop ripetuti; resta una prova
+del coordinatore/arbitro, non dei trasporti reali combinati.
+
+Il coordinatore e l'arbitro accettano un sink diagnostico opzionale, non
+attivato nel normale avvio. Registra solo tempo monotono, servizio, fase,
+esito, ID/token e generation;
+1.024 eventi massimi e contatore dei persi. L'esportazione e esplicita fuori
+dal thread UI e non raccoglie URL, credenziali o contenuti. I test distinguono
+gli eventi tardivi da quelli applicati. I contratti remoti appartengono a
+S01/S03. La matrice corrente distingue i livelli realmente esercitati:
+
+| Funzione | Contratti offline esercitati | Limite delle prove |
+| --- | --- | --- |
+| FM | UART, scanner, player e audio su PTY nello stesso cambio FM→DAB | Nessuna nuova prova hardware |
+| DAB | Catalogo, guard legacy e player con UART/DB sintetici nello stesso cambio FM→DAB | La fixture non abilita DAB legacy |
+| CD | Worker audio con TOC/eject/fault, comandi del simulatore, cambio CD→Web→CD con worker e decoder Web reali su HTTP locale nello stesso player | Hardware CD e rete della radio non combinati live |
+| Web | Stream locale con stallo/perdita e Stop in diverse fasi, decoder/audio, runner rete; cambi CD→Web→CD e SD→Web→SD su HTTP locale nello stesso player; scritture temporanee del runner tracciate | Server HTTP sintetico, rete target non qualificata |
+| microSD | Storage/audio con rimozione/reinserimento e cambio SD→Web→SD con worker e decoder Web reali su HTTP locale; nello stesso ciclo passa a Microfono, Camera e Browser con lease condivisi | Media sintetici, nessuna prova di durabilita p4 |
+| Camera | Servizio, client, anteprima e archivio; acquisizione sintetica e chiusura finale dopo SD/Web/Microfono nello stesso ciclo; scritture dei worker tracciate | Fault di commit e perdita del processo provati separatamente dal ciclo integrato |
+| Microfono | Servizio, archivio e simulatore; registrazione sintetica fra SD/Web e Camera nello stesso ciclo con lease condiviso; scritture tracciate | Fault/restart e reaping provati separatamente dal ciclo integrato |
+| Browser | Sessione, bridge e Chromium host per crash/riapertura/frame lento; Browser→Web→Browser con client Chromium, audio/FIFO e trasporto Web reali nello stesso ciclo SD/Web/Microfono/Camera; profilo temporaneo tracciato | Chromium host, non prestazioni ARM/hardware |
+
+La matrice operativa del gate distingue i contratti di modello dai percorsi
+reali: `source-matrix-contract` copre i 360 cambi direzionali al livello
+player/arbitro; `sd-audio-contract` unisce SD, HTTP/Web, Microfono, Camera e,
+con Chromium host, Browser nello stesso processo host di prova che compone
+player, arbitro e adattatori di produzione. La UI e verificata dal simulatore
+separatamente; non e una qualifica del binario target. Le altre famiglie
+usano i propri adattatori reali nei contratti indicati.
+
+| Funzione | Avvio e cambio | Cancel/Stop | Errore | Shutdown/rilascio |
+| --- | --- | --- | --- | --- |
+| FM | Scanner/player UART su PTY, FM→DAB | Cancel durante ricerca, ACK tardivo | NAK, timeout e peer perso | Stop tuner/audio e UART riaperta |
+| DAB | Identita sintetica verificata dopo FM; legacy bloccato | Stop e generation obsoleta | Guard legacy e NAK/disconnessione | Lease tuner/audio rilasciati |
+| CD | TOC/audio, CD→Web→CD su HTTP locale | Stop ed eject | Errore lettura e TOC assente | Worker, PCM e speaker rilasciati |
+| Web | HTTP locale e cambi da CD/SD/Browser | Stop in apertura, buffer e ascolto | 404, troncamento, stallo e perdita | Decoder, PCM e figli reaped |
+| microSD | Audio/storage, SD→Web→SD e ciclo con acquisizione/Browser | Stop, pausa e rimozione | File corrotto, card rimossa e generation vecchia | Worker, PCM e lease storage rilasciati |
+| Camera | Client/servizio reale dopo SD/Web/Microfono | Cancel cattura e stop anteprima | Perdita servizio, commit/rilascio incerto nei contratti R05 | Finish sicuro, thread client e processo figlio reaped |
+| Microfono | Registrazione reale tra SD/Web e Camera | Cancel registrazione | Rename/sync, archivio corrotto e cleanup incerto | Worker reaped e lease rilasciato o trattenuto |
+| Browser | Chromium host e Browser→Web→Browser nello stesso ciclo | Back/Stop e chiusura | Crash, frame lento e riapertura | FIFO/audio, frame e processi reaped |
+
+Il simulatore SDL 1024x600 misura il lavoro di LVGL/input/runtime/refresh in
+una sequenza con Stop, standby/wake e FM/Web/Browser. Dieci ripetizioni WSL
+registrano 374-398 passi ciascuna: p99 15,221-20,037 ms, massimo 38,160 ms,
+CPU 253-335 ms, RSS di picco 10.676-10.808 KiB e zero `write_bytes` diretti
+del processo. La verifica finale controlla anche zero `write_bytes` per
+l'intero ciclo del processo, inclusi avvio e cleanup. Le soglie versionate in
+`r06/budgets.json` valgono per questo
+simulatore host e non includono scritture dei servizi figli, CD/SD reali,
+Chromium o la radio. I figli hanno un audit e budget separati; l'orchestratore
+li controlla separatamente dai limiti
+dell'harness.
+
+I 37 test host selezionati sono passati nell'orchestratore R06, insieme a tre
+prove Chromium su pagine locali e al simulatore Browser con Chromium host
+(due aperture/Back, crash, rilascio audio e cleanup), piu quattro contratti
+ARM/QEMU. La suite host completa ha passato
+84/84 in 162 s con due test concorrenti (un giro precedente seriale: 268 s).
+Un giro precedente ha rivelato una race nella
+fixture Microfono fra snapshot `busy=false` e thread joinable: l'attesa del
+riavvio e stata resa esplicita e il contratto e passato 20 volte consecutive.
+Le misure host dell'orchestratore includono il processo CTest: somma 239,210 s,
+picco 25.856 KiB RSS e 18.904 blocchi di output filesystem per test, entro i
+limiti. Due build ARM e due payload sono byte-identici; il verificatore triage8
+conferma il bundle. I limiti
+`r06/budgets.json` sono budget dell'harness, non dell'app. I contratti ARM/QEMU
+di UART, scanner/player FM→DAB, coordinatore e 360 cambi sorgente passano, ma non misurano
+il target fisico. L'output filesystem di `/usr/bin/time` include log e fixture,
+non e il conteggio delle sole scritture persistenti. Latenza e scritture del
+simulatore sono misurate. Due tracce per servizio attribuiscono 3.814.776 byte
+alla galleria Camera e 9.602.667 byte al processo di prova Microfono, che
+incorpora anche gli attori della fixture; due tracce Chromium attribuiscono
+1.972.326 e 2.009.209 byte al profilo temporaneo. Due tracce del runner Web
+attribuiscono 2.266.800 byte a dodici bundle CA pubblici estratti in `/tmp`
+e rimossi dopo l'uso. Il ciclo integrato traccia inoltre 188.900 byte del
+bundle CA, 1.920.500 byte nell'archivio Microfono sintetico, 1.271.592 byte
+nella galleria Camera e 2.150.794 byte nel profilo Chromium temporaneo.
+Le fixture vengono rimosse. Nessuna delle tracce osserva scritture in `/persist`;
+i budget e le eccezioni per lock/stato
+temporaneo sono versionati. Questi conteggi non provano durabilita p4.
+I limiti nella terza colonna non equivalgono a una qualifica target. Nessuna
+nuova release candidata o prova hardware deriva da R06.
+ASan/UBSan passano sui contratti UART e coordinatore compatibili. TSan in
+questa WSL si arresta prima dei test con `unexpected memory mapping`, anche
+senza PIE: e un limite dello strumento, non un esito positivo sui thread.
+
 ### R05: persistenza e release, chiusa solo offline
 
 Le transazioni p10 verificano CID, geometria, UUID, layout, mount RO e una

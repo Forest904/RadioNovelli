@@ -13,6 +13,13 @@ static resource_grant_t answer(resource_result_t result,uint64_t token,resource_
 { return (resource_grant_t){result,token,blocker,conflict}; }
 void resources_init(resource_arbiter_t *a)
 { memset(a,0,sizeof(*a)); }
+void resources_observe(resource_arbiter_t *a,resource_observer_t observer,void *context)
+{ a->observer=observer; a->observer_context=context; }
+static void trace(resource_arbiter_t *a,resource_service_t service,resource_trace_kind_t kind)
+{
+    if(a->observer) a->observer(a->observer_context,service,kind,
+                                a->slots[service].generation,a->slots[service].token);
+}
 static resource_grant_t acquire(resource_arbiter_t *a,resource_service_t service)
 {
     resource_lease_t *slot=&a->slots[service];
@@ -30,6 +37,7 @@ static resource_grant_t acquire(resource_arbiter_t *a,resource_service_t service
     slot->token=++a->next_token;
     if(!slot->token) slot->token=++a->next_token;
     slot->state=LEASE_HELD;
+    trace(a,service,RESOURCE_TRACE_GRANTED);
     return answer(RESOURCE_GRANTED,slot->token,SERVICE_COUNT,0);
 }
 resource_service_t resources_blocker(const resource_arbiter_t *a,resource_service_t service,resource_mask_t mask)
@@ -79,6 +87,7 @@ resource_grant_t resources_final_preferences(resource_arbiter_t *a,uint64_t gene
         .state=LEASE_HELD,.explicit_intent=true};
     slot->token=++a->next_token;
     if(!slot->token) slot->token=++a->next_token;
+    trace(a,SERVICE_PREFERENCES,RESOURCE_TRACE_GRANTED);
     return answer(RESOURCE_GRANTED,slot->token,SERVICE_COUNT,0);
 }
 resource_grant_t resources_retry(resource_arbiter_t *a,resource_service_t service,uint64_t generation)
@@ -91,7 +100,10 @@ bool resources_release_request(resource_arbiter_t *a,resource_service_t service,
 {
     if(service>=SERVICE_COUNT || !token || a->slots[service].token!=token) return false;
     resource_lease_t *slot=&a->slots[service];
-    if(slot->state==LEASE_HELD) slot->state=LEASE_RELEASING;
+    if(slot->state==LEASE_HELD) {
+        slot->state=LEASE_RELEASING;
+        trace(a,service,RESOURCE_TRACE_RELEASE_REQUESTED);
+    }
     return slot->state==LEASE_RELEASING || slot->state==LEASE_UNCERTAIN;
 }
 bool resources_release_confirm(resource_arbiter_t *a,resource_service_t service,uint64_t token)
@@ -99,6 +111,7 @@ bool resources_release_confirm(resource_arbiter_t *a,resource_service_t service,
     if(service>=SERVICE_COUNT || !token || a->slots[service].token!=token) return false;
     resource_lease_t *slot=&a->slots[service];
     if(slot->state!=LEASE_RELEASING && slot->state!=LEASE_UNCERTAIN) return false;
+    trace(a,service,RESOURCE_TRACE_RELEASED);
     memset(slot,0,sizeof(*slot)); return true;
 }
 bool resources_uncertain(resource_arbiter_t *a,resource_service_t service,uint64_t token)
@@ -106,7 +119,9 @@ bool resources_uncertain(resource_arbiter_t *a,resource_service_t service,uint64
     if(service>=SERVICE_COUNT || !token || a->slots[service].token!=token) return false;
     resource_lease_t *slot=&a->slots[service];
     if(slot->state!=LEASE_HELD && slot->state!=LEASE_RELEASING) return false;
-    slot->state=LEASE_UNCERTAIN; return true;
+    slot->state=LEASE_UNCERTAIN;
+    trace(a,service,RESOURCE_TRACE_UNCERTAIN);
+    return true;
 }
 void resources_cancel_pending(resource_arbiter_t *a,resource_service_t service,uint64_t generation)
 {

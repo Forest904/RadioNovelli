@@ -23,6 +23,12 @@ typedef enum {
     RESOURCE_GRANTED, RESOURCE_PENDING, RESOURCE_STALE, RESOURCE_SUSPENDED,
     RESOURCE_INVALID
 } resource_result_t;
+typedef enum {
+    RESOURCE_TRACE_GRANTED, RESOURCE_TRACE_RELEASE_REQUESTED,
+    RESOURCE_TRACE_RELEASED, RESOURCE_TRACE_UNCERTAIN
+} resource_trace_kind_t;
+typedef void (*resource_observer_t)(void *,resource_service_t,
+                                    resource_trace_kind_t,uint64_t,uint64_t);
 typedef struct {
     uint64_t token;
     uint64_t generation;
@@ -34,6 +40,8 @@ typedef struct {
     resource_lease_t slots[SERVICE_COUNT];
     uint64_t next_token;
     bool suspended;
+    resource_observer_t observer;
+    void *observer_context;
 } resource_arbiter_t;
 typedef struct {
     resource_result_t result;
@@ -42,6 +50,7 @@ typedef struct {
     resource_mask_t conflict;
 } resource_grant_t;
 void resources_init(resource_arbiter_t *);
+void resources_observe(resource_arbiter_t *,resource_observer_t,void *);
 resource_grant_t resources_request(resource_arbiter_t *,resource_service_t,uint64_t generation,
                                    resource_mask_t,bool explicit_intent);
 /* The only acquisition permitted after shutdown suspends ordinary requests. */

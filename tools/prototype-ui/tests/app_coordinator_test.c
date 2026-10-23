@@ -1,6 +1,55 @@
 #include "application/coordinator.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
+
+static void diagnostics(void)
+{
+    app_coordinator_t app;
+    radio_diagnostics_t sink={0};
+    app_coordinator_init(&app);
+    app_coordinator_diagnostics(&app,&sink);
+    uint64_t id=0;
+    assert(app_submit(&app,APP_PLAY,0,1,&id)==APP_ACCEPTED);
+    app_command_t command;
+    assert(app_take_command(&app,&command));
+    assert(app_post_event(&app,(app_event_t){APP_EVENT_STARTED,APP_PLAY,id,
+        command.generation,0}));
+    app_step(&app,1);
+    assert(sink.count==2 && sink.events[0].operation==id &&
+           sink.events[1].phase==RADIO_DIAG_STARTED);
+    assert(app_post_event(&app,(app_event_t){APP_EVENT_OBSERVED,APP_PLAY,id+1,
+        command.generation,0}));
+    app_step(&app,2);
+    assert(sink.count==3 && sink.events[2].outcome==1 &&
+           app_snapshot(&app).observed==APP_RUNNING);
+    for(unsigned i=0;i<RADIO_DIAGNOSTIC_CAPACITY;++i)
+        radio_diag_record(&sink,APP_PLAY,RADIO_DIAG_TIMEOUT,0,id,command.generation);
+    assert(sink.count==RADIO_DIAGNOSTIC_CAPACITY && sink.dropped==3);
+    FILE *out=tmpfile();
+    assert(out && radio_diag_export(&sink,out)==0);
+    rewind(out);
+    char line[160];
+    assert(fgets(line,sizeof(line),out) && strstr(line,"dropped=3"));
+    fclose(out);
+    radio_diagnostics_t lease_sink={0};
+    resource_arbiter_t resources;
+    resources_init(&resources);
+    radio_diag_attach_resources(&resources,&lease_sink);
+    resource_grant_t grant=resources_request(&resources,SERVICE_PLAYER,7,
+        RESOURCE_AUDIO,true);
+    assert(grant.result==RESOURCE_GRANTED);
+    assert(resources_release_request(&resources,SERVICE_PLAYER,grant.token));
+    assert(resources_uncertain(&resources,SERVICE_PLAYER,grant.token));
+    assert(resources_release_confirm(&resources,SERVICE_PLAYER,grant.token));
+    assert(lease_sink.count==4 &&
+        lease_sink.events[0].phase==RADIO_DIAG_LEASE_GRANTED &&
+        lease_sink.events[1].phase==RADIO_DIAG_RELEASE_REQUESTED &&
+        lease_sink.events[2].phase==RADIO_DIAG_UNCERTAIN &&
+        lease_sink.events[3].phase==RADIO_DIAG_RELEASED &&
+        lease_sink.events[3].generation==7 &&
+        lease_sink.events[3].operation==grant.token);
+}
 
 static void pressure(void)
 {
@@ -222,6 +271,7 @@ static void service_gates(void)
 
 int main(void)
 {
+    diagnostics();
     pressure();
     stale_and_release();
     preferences_and_values();
