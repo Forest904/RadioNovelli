@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
-#include "application/runner.h"
-#include "application/thread_reap.h"
+#include "platform/app_runner.h"
+#include "platform/thread_reap.h"
 #include <string.h>
 
 static void *run(void *argument)

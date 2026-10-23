@@ -1,7 +1,7 @@
 #ifndef RADIO_TIME_RUNNER_H
 #define RADIO_TIME_RUNNER_H
 
-#include "application/runner.h"
+#include "platform/app_runner.h"
 #include "platform/time_status.h"
 
 typedef struct {

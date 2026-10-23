@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/cellular_linux.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>

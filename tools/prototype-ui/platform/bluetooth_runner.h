@@ -1,6 +1,7 @@
 #ifndef RADIO_BLUETOOTH_RUNNER_H
 #define RADIO_BLUETOOTH_RUNNER_H
 #include "application/runtime.h"
+#include "platform/bluetooth_worker.h"
 #include "platform/linux_bluetooth.h"
 
 typedef struct {

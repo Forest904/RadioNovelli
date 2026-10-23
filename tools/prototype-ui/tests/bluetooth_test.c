@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "core/bluetooth.h"
+#include "platform/bluetooth_worker.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

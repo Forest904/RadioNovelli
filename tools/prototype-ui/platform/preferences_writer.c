@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/preferences_writer.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/sd_audio.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include "platform/web_pcm.h"
 #include "platform/board_port.h"
 #include "services/sd_decode.h"

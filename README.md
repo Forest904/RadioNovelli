@@ -23,7 +23,8 @@ Start with [`docs/research/README.md`](docs/research/README.md). The validated F
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
 The documented installed baseline is scroll7 on the new unit; consolidamento9
-is the offline reference and R01-R03 are complete only as offline contracts.
+is the historical offline reference. R01-R07 have offline evidence; R07's
+candidate is not installed or qualified on hardware.
 Camera photos and microphone WAV files have passed dedicated persistence tests;
 integrated qualification and remaining hardware defects are still open.
 See [current evidence and recovery](docs/research/linux-6.18/application.md)

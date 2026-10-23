@@ -4,6 +4,8 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "services/mock_bluetooth.h"
+#include "services/sd_catalog.h"
+#include "platform/bluetooth_worker.h"
 #include "camera/client.h"
 #include "ui/view.h"
 #include "platform/sdl_controls.h"
@@ -1172,7 +1174,8 @@ int main(int argc, char **argv)
     if(sim.bluetooth_started && !bluetooth_close(&sim.bluetooth)) result=1;
     if(!released && result==0) result=1;
     sdl_controls_destroy(&sim.keys);
-    radio_view_destroy(&sim.view);
+    if(!app_runtime_browser_destroy(&sim.application)) result=1;
+    if(!radio_view_destroy(&sim.view)) result=1;
     web_catalog_close(&sim.web);
     lv_indev_delete(mouse);
     lv_display_delete(sim.display);

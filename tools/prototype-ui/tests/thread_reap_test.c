@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdio.h>

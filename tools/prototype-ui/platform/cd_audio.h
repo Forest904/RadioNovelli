@@ -2,6 +2,7 @@
 #define RADIO_CD_AUDIO_H
 #include "core/player.h"
 #include "core/media_commands.h"
+#include "core/media_snapshots.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -9,17 +10,6 @@
 #include "platform/bt_output.h"
 #include "platform/fm_scan.h"
 
-enum { CD_MAX_TRACKS=99 };
-typedef enum { CD_IDLE, CD_READING, CD_ABSENT, CD_READY, CD_PLAYING,
-    CD_PAUSED, CD_EJECTING, CD_ERROR } cd_state_t;
-typedef struct {
-    cd_state_t state;
-    unsigned first, last, count, track, elapsed, duration;
-    unsigned tracks[CD_MAX_TRACKS];
-    unsigned durations[CD_MAX_TRACKS];
-    bool repeat, shuffle, safe;
-    uint32_t revision;
-} cd_snapshot_t;
 typedef struct {
     audio_port_t upstream;
     fm_scan_t *scan;

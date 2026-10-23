@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/cd_audio.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include "platform/board_port.h"
 #include <tinyalsa/asoundlib.h>
 #include <errno.h>

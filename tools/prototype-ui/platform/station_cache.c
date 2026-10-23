@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/station_cache.h"
 #include "platform/persist_file.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include "platform/persistent_state.h"
 #include "core/fm_request.h"
 #include "device_identity.h"

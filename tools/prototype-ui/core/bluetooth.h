@@ -2,7 +2,6 @@
 #define RADIO_BLUETOOTH_H
 #include <stdbool.h>
 #include <stdint.h>
-#include <pthread.h>
 #include <stdatomic.h>
 #define BT_MAX_DEVICES 48
 #define BT_SINK_UUID "0000110b-0000-1000-8000-00805f9b34fb"
@@ -30,16 +29,7 @@ typedef struct {
     bool (*call)(void *,const char *,const char *,unsigned,atomic_bool *);
     void (*close)(void *);
 } bt_io_t;
-typedef struct {
-    bt_state_t state, published;
-    bt_io_t io;
-    pthread_t thread;
-    pthread_mutex_t mutex;
-    atomic_bool cancel,stop;
-    bool started,queued,active;
-    bt_action_t action;
-    char target[128];
-} bluetooth_t;
+typedef struct bluetooth bluetooth_t;
 bool bluetooth_init(bluetooth_t *,bt_io_t);
 bt_port_t bluetooth_port(bluetooth_t *);
 bool bluetooth_poll(bluetooth_t *);

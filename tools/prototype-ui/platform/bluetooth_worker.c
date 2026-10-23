@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-#include "core/bluetooth.h"
+#include "platform/bluetooth_worker.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>

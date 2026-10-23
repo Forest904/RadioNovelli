@@ -10,6 +10,18 @@ milestone architetturali e funzionali, con gate di uscita, sono nella
 [roadmap](prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
 non il prossimo passo automatico; le qualifiche registrate non cambiano.
 
+**R07 chiusa solo offline:** snapshot CD/SD e catalogo separati
+dalle strutture pthread, runner spostati in `platform/` e teardown Browser
+reaped nel worker servizi. Il controllo dei confini segue gli header
+transitivi; il gate riproducibile in `tools/prototype-ui/r07/verify.py`
+richiede suite host, regressioni R06, Chromium locale, audit scritture,
+ARM/QEMU, transazioni, sanitizer e doppio payload. Il report
+`r07-gate-20261023-03` e `PASS`: 84/84 host, 56 risultati R06 senza failure,
+15/15 manager, 16/16 script e due payload identici. Candidata offline
+`p4-3f959fb2970a4564`; nessuno di questi esiti promuove le righe live
+della matrice. Hash, limiti e piano live minimo nel
+[sistema/UI](linux-6.18/application.md#r07-revisione-architetturale-e-candidata-chiusa-solo-offline).
+
 **R05 chiusa solo offline:** il packager emette il manifesto v2 e include
 Camera, Microfono e recupero esplicito dei temporanei p4/p10. I fault su
 rename/sync/RO trattengono il lock dopo commit incerto. Suite host 81/81,

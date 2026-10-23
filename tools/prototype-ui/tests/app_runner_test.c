@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "application/runner.h"
+#include "platform/app_runner.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdio.h>

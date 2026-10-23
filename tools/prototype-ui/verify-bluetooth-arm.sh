@@ -8,9 +8,9 @@ mkdir -p "$OUT"
 arm-linux-gnueabihf-gcc -std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -static -pthread \
     -I"$SOURCE" -I"$WORK/dbus-1.14.10" -I"$WORK/dbus-arm" \
     "$SOURCE/tests/bluetooth_dbus_test.c" "$SOURCE/platform/linux_bluetooth.c" \
-    "$SOURCE/core/bluetooth.c" "$WORK/dbus-arm/lib/libdbus-1.a" -o "$OUT/bluetooth-dbus-arm"
+    "$SOURCE/platform/bluetooth_worker.c" "$WORK/dbus-arm/lib/libdbus-1.a" -o "$OUT/bluetooth-dbus-arm"
 arm-linux-gnueabihf-gcc -std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -static -pthread \
-    -I"$SOURCE" "$SOURCE/tests/bluetooth_test.c" "$SOURCE/core/bluetooth.c" -o "$OUT/bluetooth-core-arm"
+    -I"$SOURCE" "$SOURCE/tests/bluetooth_test.c" "$SOURCE/platform/bluetooth_worker.c" -o "$OUT/bluetooth-core-arm"
 printf '#!/bin/sh\nexec qemu-arm "%s/bluetooth-dbus-arm" "$@"\n' "$OUT" > "$OUT/bluetooth-qemu"
 chmod +x "$OUT/bluetooth-qemu"
 qemu-arm "$OUT/bluetooth-core-arm"

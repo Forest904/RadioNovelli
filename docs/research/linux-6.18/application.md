@@ -55,6 +55,96 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R07: revisione architetturale e candidata, chiusa solo offline
+
+Scroll7 resta installata; consolidamento9 resta il riferimento storico
+offline. R07 non aggiunge funzioni o prove live. La revisione segue i percorsi
+effettivi, oltre alla scansione statica degli include:
+
+| Ingresso | Coordinamento e contratti | Adattatore o worker |
+| --- | --- | --- |
+| Home, FM, DAB, CD, Web, microSD | `ui/view.c` emette intenzioni; `application/runtime.c`, `core/player.c` e `core/resources.c` governano generation e lease | `platform/linux_main.c` compone scanner, audio, cataloghi, rete e storage; `platform/simulator.c` compone mock e gli stessi contratti UI |
+| Camera | Vista pubblica richiesta e snapshot; runtime/arbitro autorizzano cattura e archivio | `platform/capture_runner.c`, `camera/client.c`, servizio e archivio p4 |
+| Microfono | Vista pubblica richiesta e snapshot; runtime/arbitro autorizzano registrazione e archivio | `platform/capture_runner.c`, `microphone/service.c`, WAV e sidecar p4 |
+| Browser | `browser/view.c` gestisce frame LVGL e generazioni; `application/browser_port.c` inoltra richieste e snapshot | `platform/browser_session.c` supervisiona client, pipe/Chromium e buffer fino al reaping |
+| Preferenze, cache e release | Esiti distinguono accettazione, commit, rilascio e incertezza | Writer p10, archivi p4, manager host e script reali stage/switch/rollback |
+
+La vista usa ora `core/media_snapshots.h` per CD/SD e stato uscita audio,
+e `services/sd_catalog_snapshot.h` per pagine copiate senza esposizione del
+mutex del catalogo. Le strutture pthread dei runner app/audio e Bluetooth
+sono in `platform/`; il target CMake `radio_application` contiene solo
+coordinamento e contratti. `r01/check-boundaries.py` segue le dipendenze
+transitive degli header core/application/UI e controlla il target CMake.
+Questo controllo impedisce ricadute, ma non dimostra da solo che una callback
+non blocchi: il percorso dinamico Browser, le snapshot try CD/SD e la sequenza
+di shutdown sono riesaminati con i contratti R04/R06.
+
+Il teardown della vista non effettua piu il join Browser. Il worker servizi
+supervisionato ne tenta il reaping dopo la quiescenza della vista; se la
+sessione resta posseduta, il cleanup del display e l'arresto risultano
+incerti e i buffer non sono liberati prematuramente. Il simulatore distrugge
+la sessione dopo il suo ciclo UI. L'ingresso `r07/verify.py` conserva hash,
+snapshot e risultati in una directory nuova fuori Git e lascia il gate
+`OPEN` per qualsiasi passo fallito o mancante.
+
+**Gate R07 superato solo offline il 23 ottobre 2026.** Report e log in
+`$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-gate-20261023-03/`.
+Revisione Git `cc46b3a6a9588ccf4e0bd6eb8e9053de91757112`, working tree
+modificato: lo snapshot esatto e `sources.tar.gz` SHA-256
+`2e5b327f29aeec2cc88a962dfa872ecab3a9377728ad6c2606f28a477ed946b2`;
+`source-hashes.json` elenca i file e il controllo finale conferma sorgenti
+stabili durante il gate. I due report precedenti restano conservati:
+`r07-gate-20261023-01` ha individuato l'include Linux mancante dopo la
+separazione SD; `r07-gate-20261023-02` ha individuato il percorso `strace`
+errato. Nessuno dei due e contato come pass.
+
+| Evidenza offline R07 | Esito |
+| --- | --- |
+| Confini e suite host | Header transitivi e viste passati; 84/84 CTest, inclusi Stop, eventi obsoleti, worker trattenuti, cleanup incerto, commit fallito e recupero |
+| Transazioni | Manager 15/15; script reali stage, activate, rollback e fault 16/16 su fixture isolate |
+| R06 completo | 56 risultati senza failure, matrice FM/DAB/CD/Web/SD/Camera/Microfono/Browser, 37 contratti nei budget, tre campioni simulatore 1024x600 con zero scritture dirette, Chromium locale e audit figli Camera/Microfono/Web/Browser senza superamenti |
+| ARM/QEMU e sanitizer | Quattro contratti ARM/QEMU superati; ASan/UBSan su coordinatore, matrice sorgenti e UART compatibili passati; TSan non fornisce evidenza in WSL per il mapping gia documentato |
+| Packaging | Due build ARM indipendenti: UI, Camera, Microfono e `radio4g-recover` byte-identici; due payload byte-identici; verificati manifesto v2, componenti, ABI Browser v2, runtime esterno e rollback scroll7/ponte |
+
+La revisione di callback e snapshot della vista non trova chiamate dirette a
+I/O, storage o join; le copie CD/SD usano tentativi non bloccanti e il Browser
+pubblica snapshot fuori dalle proprie chiamate al figlio. Le prove di Stop
+ripetuti, generation tardive, avvii parziali e fault transazionali non lasciano
+un difetto critico noto di ownership, corruzione dati o falsa conferma di
+cleanup irrisolto nel perimetro offline. Restano distinti avvio accettato,
+completamento del worker, commit durevole e rilascio delle risorse: un timeout
+mantiene l'esito incerto. La scansione statica e i budget host non certificano
+ioctl trattenute sul target o durabilita eMMC.
+I contratti del simulatore 1024x600 verificano Home silenziosa, focus separato
+dall'ascolto, Stop prioritario, standby e wake senza autoplay; l'esito resta
+solo UI host, non una conferma su display, touch o audio della radio.
+
+Candidata offline `p4-3f959fb2970a4564`: `payload.tar.gz` SHA-256
+`548ef094a4d7e83634e9bc894aaacd3d8dda3d92b667ea720e68b632287aa336`,
+UI ARM SHA-256 `5135fbbaaccc9e7df1a0e705a0860fcb3d4a26caf9ea472e270e7c76befa297a`.
+Il manifesto v2 fissa CID, UUID p4/p10 e layout 2 GiB, punta al runtime
+esterno SHA-256 `7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`
+e conserva scroll7 `p4-e26bcf787feff28d` come rollback immediato e ponte
+`p4-497eb99b5e6c3249` come recupero compatibile. Stato del payload
+`OFFLINE_DIAGNOSTIC`, `live_validated=false`: nessuna nuova prova su radio,
+nessuna misura di prestazioni target o durabilita eMMC. La v15 originale non
+e considerata rollback compatibile sulla geometria corrente.
+
+**Piano live minimo, non eseguito:** prima di ogni prova, cattura seriale gia
+attiva e preflight RO di CID, UUID, geometria p10/p4, spazio, hash di scroll7,
+ponte, runtime, boot U-Boot precedente, stato audio e `tainted=0`. Confermare
+rescue RAM indipendente da p10 e la procedura di rollback scroll7/ponte; nessun
+`saveenv`, ClearDB automatico o modifica p6. La prima discriminante e una
+diagnostica RAM di ioctl/worker trattenuto con cleanup e risorse osservate,
+senza eMMC montata. Solo in una successiva transazione esplicitamente
+autorizzata, staging con identita/lock/spazio/hash verificati, commit e sync,
+ritorno RO e rollback manuale; usare una cattura seriale per ogni POR
+concordato. I test funzionali minimi separano ripetibilita Camera e p4 dopo
+POR, bias Microfono dopo FM/DAB, identita DAB senza ClearDB, lista/cache FM
+dopo POR, file microSD fallito e `ProtocolError` Browser/YouTube con clip
+controllata. Ogni esito di servizio, ascolto confermato dall'utente e
+durabilita dopo POR va registrato separatamente nella matrice.
+
 ### R06: transizioni e diagnostica, completata solo offline
 
 Il test UART con pseudo-terminale esercita trasporto e parser reali per

@@ -2,8 +2,8 @@
 
 La Radio4G entra nella fase di costruzione del prodotto: sistema Linux 6.18,
 backend locale e frontend C/LVGL, futuro server Python nella stessa repository.
-La fase corrente e il refactoring offline R01-R07; R01-R03 sono chiuse solo
-come contratti offline. Seguono completamento Linux/hardware, funzioni app,
+R01-R07 sono chiuse solo come contratti offline; la candidata R07 resta non
+installata. Seguono completamento Linux/hardware, funzioni app,
 server integrato con l'app e qualifica di produzione, secondo la [roadmap](prototype-roadmap.md).
 
 Molti percorsi periferici hanno prove live, ma LTE e difetti residui restano

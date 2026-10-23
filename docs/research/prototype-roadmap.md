@@ -37,7 +37,7 @@ connessioni, POR, scritture eMMC, modifiche U-Boot o hardware.
 
 ## Metodo e ordine delle milestone
 
-R01-R06 sono chiuse come contratti offline; R07 e la prossima milestone.
+R01-R07 sono chiuse come contratti offline; R07 non aggiunge una qualifica live.
 R01-R07 costituiscono il percorso obbligatorio offline;
 i test di R06 accompagnano ogni migrazione, non arrivano solo alla fine.
 Le feature F01-F06 si preparano offline sui nuovi contratti; U29 e la parte
@@ -241,14 +241,29 @@ residui; i fault transazionali non confermano cleanup incerto. Budget host/QEMU,
 latenze UI e scritture dei servizi figli passano; ASan/UBSan passano sui percorsi
 compatibili. TSan in WSL fallisce prima dell'avvio dei test per `unexpected
 memory mapping`, quindi non fornisce evidenza sui thread. R06 non qualifica
-prestazioni ARM/hardware o durabilita eMMC. Il prossimo passo e R07, senza
-ritorno automatico alla radio.
+prestazioni ARM/hardware o durabilita eMMC. Il gate R07 successivo e chiuso
+solo offline; non comporta un ritorno automatico alla radio.
 
 ### R07 - Revisione architetturale e gate di uscita offline
 
-Scroll7 resta la baseline installata; consolidamento9 e solo un candidato.
+Scroll7 resta la baseline installata; consolidamento9 e il riferimento storico
+offline.
 Le prove della vecchia radio e il successo di singoli servizi non certificano
 una release integrata ricostruita dopo il refactoring.
+
+**Chiusa solo offline il 23 ottobre 2026:** la revisione ha separato gli snapshot CD/SD e del
+catalogo dalle strutture pthread, collocato i runner in `platform/`, e spostato
+il reaping Browser fuori dal teardown della vista. L'ingresso
+`tools/prototype-ui/r07/verify.py` conserva sorgenti, ambiente, comandi,
+hash ed esiti; un passo mancante o fallito lascia il gate aperto. La scansione
+transitiva degli include e accompagnata dalla revisione dei percorsi dinamici.
+Il report finale `r07-gate-20261023-03` e `PASS`: 84/84 host, R06 completo
+con 56 risultati senza failure, manager 15/15, script 16/16, quattro ARM/QEMU,
+ASan/UBSan e due build/payload identici. Candidata
+`p4-3f959fb2970a4564`, payload SHA-256
+`548ef094a4d7e83634e9bc894aaacd3d8dda3d92b667ea720e68b632287aa336`.
+Fonte per snapshot, limiti e piano live minimo non eseguito:
+[sistema/UI](linux-6.18/application.md#r07-revisione-architetturale-e-candidata-chiusa-solo-offline).
 
 **Lavoro:** revisione completa dei confini R01-R06, dipendenze residue,
 contratti e documentazione corrente; packaging riproducibile e recupero.

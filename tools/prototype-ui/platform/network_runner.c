@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/network_runner.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include <string.h>
 #include <time.h>
 

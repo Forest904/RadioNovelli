@@ -15,9 +15,9 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 | --- | --- |
 | `ui/` | Schermate, componenti, tema e touch |
 | `core/` | Modello applicativo, player e input |
-| `application/` | Contratto R03, passo condiviso, runner asincrono, porta audio e API opaca della sessione Browser |
+| `application/` | Contratto R03, coordinamento, lifecycle e porta opaca della sessione Browser |
 | `services/` | Protocolli, cataloghi, decoder e backend simulati |
-| `platform/` | Integrazione Linux/SDL, runner Browser e rete, audio e persistenza |
+| `platform/` | Integrazione Linux/SDL, runner pthread, Browser e rete, audio e persistenza |
 | `camera/`, `microphone/` | Acquisizione, archivi, servizi e bundle dedicati |
 | `browser/` | Chromium ARM, kernel sandbox, pipe privata e vista LVGL; r8 originale fallita live, candidata corretta e limiti nel documento UI; stato installato e recupero nel documento UI |
 | `persistent/` | Boot, aggiornamento, dati, installazione e recupero |
@@ -25,6 +25,30 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 | `cmake/`, `font-tools/` | Configurazione build e strumenti font |
 
 ## Comandi principali
+
+R07 usa un ingresso offline obbligatorio che crea output nuovi sotto
+`RADIONOVELLI_BUILD_ROOT` e registra snapshot sorgenti, revisione/stato Git,
+comandi, hash ed esiti. Richiede Chromium host verificato gia presente; il
+builder host e i due builder ARM sono quelli canonici. Compila i quattro
+contratti ARM/QEMU dal sorgente corrente, esegue ASan/UBSan sui contratti
+compatibili, verifica due payload, manager e script transazionali e richiama
+il gate R06 con Chromium locale e audit `strace`. Un passo assente, saltato o
+fallito mantiene `report.json` in stato `OPEN`.
+L'audit usa la copia locale di `strace` in
+`r06-work/strace-tool/usr/bin/strace` sotto la build root; `--strace` consente
+di indicare un'altra copia verificata senza installare pacchetti.
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/prototype-ui/r07/verify.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-NUOVA-DIRECTORY" \
+  --chromium "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/browser-r8-isolation-headless-host/opt/chromium/chrome-headless-shell"
+```
+
+Il controllo `r01/check-boundaries.py` segue anche gli header transitivi e
+controlla le viste; la revisione manuale dei percorsi e i test dinamici restano
+necessari. TSan conserva il limite WSL gia documentato e non e contato come
+pass. Il gate non installa nulla e non qualifica hardware o eMMC.
 
 R06 e completata solo offline. Per riprodurre i contratti delle otto funzioni
 con log e misure locali, da WSL usare una directory nuova esterna al repository:

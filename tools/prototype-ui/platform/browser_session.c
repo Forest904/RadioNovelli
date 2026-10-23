@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "application/browser_session.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include "browser/client.h"
 #include <pthread.h>
 #include <stdlib.h>

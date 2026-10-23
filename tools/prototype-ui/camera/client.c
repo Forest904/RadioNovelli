@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "camera/client.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

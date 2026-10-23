@@ -9,6 +9,7 @@
 #include "platform/dab_catalog.h"
 #include "platform/web_audio.h"
 #include "platform/cd_audio.h"
+#include "platform/sd_audio.h"
 #include "services/web_decode.h"
 #include "services/sd_decode.h"
 #include "platform/fm_scan.h"
@@ -37,8 +38,8 @@
 #include "platform/cellular_linux.h"
 #include "core/resources.h"
 #include "application/runtime.h"
-#include "application/runner.h"
-#include "application/async_audio.h"
+#include "platform/app_runner.h"
+#include "platform/async_audio.h"
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -545,13 +546,17 @@ static bool linux_shutdown_services_work(void *context)
         app_runtime_browser_frame_retired(s->application);
         (void)app_runtime_browser_reset(s->application);
     }
+    bool browser_reaped=s->probing || (!s->browser_failed &&
+        app_runtime_browser_destroy(s->application));
+    if(!browser_reaped) s->browser_failed=true;
     if(s->brightness_started && !app_runner_close(s->brightness_runner))
         atomic_store(&backlight_failed,true);
     s->time_safe=!s->time_started || time_runner_close(s->time_runner);
     if(!s->probing) (void)backlight_set(&display_policy,0);
     s->bluetooth_failed=!bluetooth_runner_close(s->bluetooth_runner);
     if(!s->probing && !linux_controls_close(s->keys)) s->controls_failed=true;
-    return s->time_safe && !s->bluetooth_failed && !atomic_load(&backlight_failed);
+    return browser_reaped && s->time_safe && !s->bluetooth_failed &&
+        !atomic_load(&backlight_failed);
 }
 
 static bool linux_shutdown_audio_work(void *context)

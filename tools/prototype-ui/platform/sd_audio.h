@@ -1,13 +1,9 @@
 #ifndef RADIO_SD_AUDIO_H
 #define RADIO_SD_AUDIO_H
 #include "services/sd_catalog.h"
+#include "core/media_snapshots.h"
 #include "platform/cd_audio.h"
 #include "platform/fm_scan.h"
-typedef struct {
-    bool playing, paused, repeat, shuffle, failed, safe;
-    unsigned item, elapsed, duration;
-    uint32_t revision;
-} sd_play_snapshot_t;
 typedef struct {
     audio_port_t upstream;
     sd_catalog_t *catalog;

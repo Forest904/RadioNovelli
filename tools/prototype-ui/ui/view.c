@@ -3,7 +3,6 @@
 #include "ui/camera_view.h"
 #include "ui/microphone_view.h"
 #include "core/fm_request.h"
-#include "platform/bt_output.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1256,7 +1255,9 @@ bool radio_view_destroy(radio_view_t *v)
     ui_form_close(&v->form);
     lv_obj_clean(v->screen);
     lv_obj_set_user_data(v->screen,NULL);
-    bool browser_safe=app_runtime_browser_destroy(v->application);
+    /* Browser reaping belongs to the supervised service worker.  A retained
+     * session must keep its buffers and make display cleanup uncertain. */
+    bool browser_safe=v->application->browser==NULL;
     free(v->camera_pixels); v->camera_pixels=NULL;
     return browser_safe;
 }

@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/linux_wifi.h"
 #include "platform/child_reap.h"
-#include "application/thread_reap.h"
+#include "platform/thread_reap.h"
 #include "platform/persistent_state.h"
 #include "platform/wifi_profiles.h"
 #include <errno.h>

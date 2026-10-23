@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+output=${1:?Usage: build-qemu.sh NEW_OUTPUT_DIRECTORY}
+if test -e "$output"; then
+  echo "Output already exists: $output" >&2
+  exit 2
+fi
+mkdir -p "$output"
+common=(-static -std=c11 -O2 -UNDEBUG -I"$source_dir" -pthread)
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/app_coordinator_test.c" \
+  "$source_dir/application/coordinator.c" "$source_dir/application/diagnostics.c" \
+  "$source_dir/core/resources.c" -o "$output/coordinator-arm"
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/source_matrix_test.c" "$source_dir/core/player.c" \
+  "$source_dir/core/resources.c" -o "$output/source-matrix-arm"
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/t4b_uart_test.c" "$source_dir/platform/t4b_uart.c" \
+  "$source_dir/services/t4b_transaction.c" "$source_dir/services/t4b_frame.c" \
+  -lutil -o "$output/uart-arm"
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/fm_scan_pty_test.c" "$source_dir/platform/fm_scan.c" \
+  "$source_dir/platform/linux_audio.c" "$source_dir/platform/fm_linux.c" \
+  "$source_dir/platform/fm_board.c" "$source_dir/services/fm_sequence.c" \
+  "$source_dir/services/fm_rds.c" "$source_dir/services/mock_audio.c" \
+  "$source_dir/services/mock_catalog.c" "$source_dir/platform/t4b_uart.c" \
+  "$source_dir/services/t4b_transaction.c" "$source_dir/services/t4b_frame.c" \
+  "$source_dir/core/player.c" "$source_dir/core/resources.c" \
+  -Wl,--wrap=t4b_uart_open -lutil -o "$output/fm-scan-pty-arm"
+sha256sum "$output"/* > "$output/SHA256SUMS"
