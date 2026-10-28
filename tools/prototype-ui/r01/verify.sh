@@ -42,7 +42,8 @@ cmp "$output/arm-a/radio4g-ui" "$output/arm-b/radio4g-ui"
 sha256sum "$output/arm-a/radio4g-ui" "$output/arm-b/radio4g-ui" "$base/app/radio4g-ui" > "$output/arm-sha256.txt"
 media=$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/media-arm/install
 arm-linux-gnueabihf-gcc -static -std=c11 -Wall -Wextra -Werror -Itools/prototype-ui \
-  tools/prototype-ui/tests/fm_scan_cancel_test.c -pthread -o "$output/scanner-arm-test"
+  tools/prototype-ui/tests/fm_scan_cancel_test.c tools/prototype-ui/services/fm_rds.c \
+  -pthread -o "$output/scanner-arm-test"
 qemu-arm "$output/scanner-arm-test" > "$output/scanner-arm.log" 2>&1
 arm-linux-gnueabihf-gcc -static -std=c11 -Wall -Wextra -Werror -Itools/prototype-ui \
   tools/prototype-ui/tests/preferences_writer_test.c tools/prototype-ui/platform/preferences_writer.c \

@@ -6,7 +6,7 @@ Radio1 e stata ascoltata sulla radio precedente. Sulla nuova radio scroll7
 Play ha ricevuto NAK fe; il catalogo ereditato non prova identita dei servizi.
 F01 richiede diagnosi startup/servizio e catalogo verificato, senza ClearDB implicito.
 
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+R07 e in collaudo live: [roadmap](../prototype-roadmap.md) e
 [matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.
@@ -64,6 +64,19 @@ La vecchia sonda `t4b-dab-probe.c` esegue ClearDB: non lanciarla come inspect.
 
 ## App persistente e limiti live
 
+La candidata correttiva del 27 ottobre puo mostrare una cache DAB v1 valida
+gia presente al cold start; il TSV storico resta fallback consultabile. In
+entrambi i casi Play persistente resta bloccato finche l'identita del DB T4B
+corrente non e stata verificata. Non sono ancora implementati nell'app
+enumerazione, aggiornamento della lista e verifica dell'impronta del servizio:
+il DB vuoto della nuova unita impedisce di qualificare l'ascolto DAB. Nessun
+AutoSearch o ClearDB parte implicitamente.
+Il riesame cache aggiunge la lettura di `.previous` valida se il file corrente
+e invalido, senza autorizzare nuovi commit o Play. L'ordine degli indici T4B
+non e un identificatore di servizio stabile; il confronto con software DAB
+che conserva ID di servizio ed ensemble e nella
+[roadmap](../prototype-roadmap.md#piano-del-prossimo-bundle-di-regressione-r07).
+
 App SHA-256 `2a00a4b497af04ae8384269af538f8175251077832dfe6386a54f20ccae7f6a7`,
 catalogo `/persist/app/dab-catalog.tsv`, 57 nomi con SHA-256
 `c97dd039e8504c7adb2e40c71c6ad71edd4feffbf654085b1eaa630c45138ce9`.
@@ -114,6 +127,16 @@ dello scanner FM anche per DAB; test host passato, causa live del NAK non
 dimostrata. Antenna condivisa, ownership UART e stato T4B sono distinti.
 Prossimo gate: inspect database senza scansione, indice presente, poi confronto
 avvio da silenzio e FM->DAB. Nessun ClearDB. [Piano](application.md#bundle-integrato-repair5-offline).
+
+Il 24 ottobre 2026 sulla nuova unita, con R07 fermata, p4/p10 smontate e
+diagnostica r9 verificata in `/tmp`, `--inspect` ha confermato MCU `0.0.8.10`
+ma `stored_total=0`. Con antenna FM/Band III collegata in zona Roma, una
+scansione esplicita `0..40 --accept-db-rebuild` e terminata con
+`fresh_dab_total=0`, exit 10. Reset/Ready/versione, Stop ACK, GPIO sicuri e
+`tainted=0` sono confermati; nessun ClearDB o speaker attivato. Il TSV da 57
+nomi resta storico e non puo essere usato per abilitare Play sulla nuova unita.
+Il prossimo discriminante riguarda ricezione/antenna/condizioni RF; il dato
+non giustifica la modifica del guard DAB nella sola app.
 
 ## Percorso di regressione
 

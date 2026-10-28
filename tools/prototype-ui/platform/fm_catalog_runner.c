@@ -15,11 +15,57 @@ static void append_frequency(fm_catalog_runner_t *r,unsigned khz,bool saved)
 {
     unsigned i=r->displayed;
     if(i>=FM_SCAN_CAPACITY) return;
-    snprintf(r->titles[i],sizeof(r->titles[i]),"FM %u,%02u",khz/1000,(khz%1000)/10);
+    const char *name=saved?r->cache.entries[i].name:r->scan.names[i];
+    if(name && name[0]) memmove(r->titles[i],name,strlen(name)+1);
+    else snprintf(r->titles[i],sizeof(r->titles[i]),"FM %u,%02u",khz/1000,(khz%1000)/10);
     snprintf(r->details[i],sizeof(r->details[i]),saved?"%u,%02u MHz - salvata":"%u,%02u MHz",
              khz/1000,(khz%1000)/10);
     r->items[i]=(radio_item_t){r->titles[i],r->details[i],khz};
     r->catalog->sources[RADIO_FM].count=++r->displayed;
+}
+
+bool fm_catalog_runner_observe_rds(fm_catalog_runner_t *r,const fm_rds_t *rds,
+                                   bool trusted_time)
+{
+    if(!r->enabled || !r->have_cache || r->cache_blocked || r->cache_pending ||
+       r->writer.running || !rds || !rds->valid || !rds->pi || !rds->name[0] ||
+       !rds->sample_generation || rds->sample_generation==r->rds_last_sample ||
+       r->cache_generation==UINT64_MAX) return false;
+    r->rds_last_sample=rds->sample_generation;
+    if(r->rds_candidate.valid && r->rds_candidate.frequency==rds->frequency &&
+       r->rds_candidate.pi==rds->pi && !strcmp(r->rds_candidate.name,rds->name)) {
+        if(r->rds_candidate_count<2) ++r->rds_candidate_count;
+    }
+    else {
+        r->rds_candidate=*rds;
+        r->rds_candidate_count=1;
+    }
+    if(r->rds_candidate_count<2) return false;
+    for(unsigned i=0;i<r->cache.count;i++) {
+        station_entry_t *entry=&r->cache.entries[i];
+        if(entry->key!=rds->frequency) continue;
+        size_t length=strnlen(rds->name,sizeof(rds->name));
+        if(length>=sizeof(entry->name)) return false;
+        if(entry->service_hash[0]==(unsigned char)(rds->pi>>8) &&
+           entry->service_hash[1]==(unsigned char)rds->pi &&
+           !strcmp(entry->name,rds->name)) return false;
+        memmove(entry->name,rds->name,length+1);
+        entry->service_hash[0]=(unsigned char)(rds->pi>>8);
+        entry->service_hash[1]=(unsigned char)rds->pi;
+        memmove(r->titles[i],entry->name,length+1);
+        r->cache.generation=r->cache_generation+1;
+        struct timespec mono;
+        clock_gettime(CLOCK_MONOTONIC,&mono);
+        r->cache.monotonic_seconds=(uint64_t)mono.tv_sec;
+        r->cache.utc_seconds=trusted_time && time(NULL)>0?(uint64_t)time(NULL):0;
+        memcpy(r->cache.boot_id,r->boot_id,sizeof(r->cache.boot_id));
+        r->cache_pending=true;
+        ++r->cache_request_id;
+        printf("FM_CATALOG_NAME khz=%u pi=%04x generation=%llu\n",rds->frequency,
+            rds->pi,(unsigned long long)r->cache.generation);
+        return true;
+    }
+    return false;
 }
 
 void fm_catalog_runner_init(fm_catalog_runner_t *r,bool enabled,radio_catalog_t *catalog)
@@ -28,14 +74,18 @@ void fm_catalog_runner_init(fm_catalog_runner_t *r,bool enabled,radio_catalog_t 
     r->enabled=enabled;
     r->catalog=catalog;
     fm_scan_init(&r->scan);
+    /* No scanner worker owns the tuner until a scan actually starts. */
+    atomic_store(&r->scan.released,true);
     station_cache_writer_init(&r->writer);
     station_cache_status_t status=enabled?
         station_cache_load("/persist/radio4g-data/v1",STATION_FM,&r->cache):CACHE_MISSING;
-    r->have_cache=status==CACHE_VALID;
+    r->have_cache=status==CACHE_VALID || status==CACHE_RECOVERED;
     r->cache_blocked=status!=CACHE_VALID && status!=CACHE_MISSING;
     r->cache_loaded_display=r->have_cache;
     r->cache_error_display=r->cache_blocked;
-    r->scan_enabled=!r->have_cache;
+    /* A missing cache is not consent to seize the tuner at every boot.
+     * Direct tuning remains available; Info starts an explicit scan. */
+    r->scan_enabled=false;
     r->cache_generation=r->have_cache?r->cache.generation:0;
     FILE *boot=fopen("/proc/sys/kernel/random/boot_id","r");
     if(boot) {
@@ -56,8 +106,10 @@ void fm_catalog_runner_init(fm_catalog_runner_t *r,bool enabled,radio_catalog_t 
 void fm_catalog_runner_start(fm_catalog_runner_t *r,app_runtime_t *runtime)
 {
     if(!r->enabled || !r->scan_enabled || !app_runtime_scan_acquire(runtime)) return;
+    r->scan_owned=true;
     if(!fm_scan_start(&r->scan)) {
         app_runtime_scan_finished(runtime,true);
+        r->scan_owned=false;
         fprintf(stderr,"FM_SCAN_START_FAILED\n");
     }
 }
@@ -82,8 +134,12 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     input.cache_pending=r->cache_pending;
     if(app_runtime_scan_plan(runtime,input).cancel) fm_scan_cancel(&r->scan);
     fm_scan_poll(&r->scan);
-    if(app_runtime_scan_token(runtime) && !r->scan.running)
-        app_runtime_scan_finished(runtime,atomic_load(&r->scan.released) && !r->scan.failed);
+    if(r->scan_owned && app_runtime_scan_token(runtime) && !r->scan.running) {
+        /* Lease release is a hardware fact. A failed/incomplete catalog is
+         * reported separately and must not strand subsequent FM playback. */
+        app_runtime_scan_finished(runtime,atomic_load(&r->scan.released));
+        r->scan_owned=false;
+    }
     input.scan_running=r->scan.running;
     input.scan_complete=r->scan.complete;
     input.scan_failed=r->scan.failed;
@@ -100,8 +156,9 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
         dirty=true;
     }
     if(plan.start && app_runtime_scan_acquire(runtime)) {
+        r->scan_owned=true;
         if(fm_scan_start(&r->scan)) r->scan_recorded=false;
-        else app_runtime_scan_finished(runtime,true);
+        else { app_runtime_scan_finished(runtime,true); r->scan_owned=false; }
     }
     unsigned available=atomic_load(&r->scan.count);
     bool finished=!r->scan.running && atomic_load(&r->scan.done) && !r->scan_recorded;
@@ -130,7 +187,13 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
             r->cache.monotonic_seconds=(uint64_t)mono.tv_sec;
             if(trusted_time && time(NULL)>0) r->cache.utc_seconds=(uint64_t)time(NULL);
             memcpy(r->cache.boot_id,r->boot_id,sizeof(r->cache.boot_id));
-            for(unsigned i=0;i<available;i++) r->cache.entries[i].key=r->scan.frequencies[i];
+            for(unsigned i=0;i<available;i++) {
+                station_entry_t *entry=&r->cache.entries[i];
+                entry->key=r->scan.frequencies[i];
+                memcpy(entry->name,r->scan.names[i],sizeof(entry->name));
+                entry->service_hash[0]=(unsigned char)(r->scan.pi[i]>>8);
+                entry->service_hash[1]=(unsigned char)r->scan.pi[i];
+            }
             r->cache_pending=true;
             ++r->cache_request_id;
         }
@@ -160,14 +223,18 @@ bool fm_catalog_runner_close_hardware(fm_catalog_runner_t *r)
             nanosleep(&pause,NULL);
         }
     }
-    return !r->enabled || (!r->scan.running && atomic_load(&r->scan.released) &&
-        !r->scan.failed);
+    /* A scan may fail functionally after the worker has released the tuner.
+     * Shutdown depends on release, not on whether a catalog was produced. */
+    return !r->enabled || (!r->scan.running && atomic_load(&r->scan.released));
 }
 
 bool fm_catalog_runner_close_observe(fm_catalog_runner_t *r,app_runtime_t *runtime,
                                      bool hardware_safe)
 {
-    if(r->enabled) app_runtime_scan_finished(runtime,hardware_safe);
+    if(r->enabled && r->scan_owned) {
+        app_runtime_scan_finished(runtime,hardware_safe);
+        r->scan_owned=false;
+    }
     return !r->enabled || (hardware_safe &&
         !app_runtime_resource_active(runtime,SERVICE_SCAN));
 }

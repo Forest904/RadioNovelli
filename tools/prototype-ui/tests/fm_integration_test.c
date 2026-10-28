@@ -239,9 +239,10 @@ int main(void)
     CHECK(player_request(&player,RADIO_FM,fm_request(87600,0),0));
     for(uint32_t now=0;now<50000;++now) player_poll(&player,now);
     CHECK(player.status==PLAYER_PLAYING && adapter.fm.rds.valid &&
+          adapter.fm.rds.sample_generation>0 &&
           adapter.fm.rds.frequency==87600 && !strcmp(adapter.fm.rds.name,"R1") &&
           !strcmp(adapter.fm.rds.text,"RAI"));
-    CHECK(adapter.fm.reception.strength_valid && adapter.fm.reception.strength==42);
+    CHECK(!adapter.fm.reception.strength_valid);
     text_nak=true;
     for(uint32_t now=50000;now<70000;++now) player_poll(&player,now);
     CHECK(adapter.fm.rds.valid && !strcmp(adapter.fm.rds.name,"R1") && !adapter.fm.rds.text[0]);
@@ -296,7 +297,7 @@ int main(void)
     CHECK(player_request(&player,RADIO_DAB,1,60000));
     for(uint32_t now=60000;now<61000;++now) player_poll(&player,now);
     CHECK(atomic_load(&scan.cancel) && adapter.deferred && tune_count==prior_tunes);
-    scan.running=false; atomic_store(&scan.released,true);
+    scan.running=false; scan.failed=true; atomic_store(&scan.released,true);
     for(uint32_t now=61000;now<90000;++now) player_poll(&player,now);
     CHECK(player.status==PLAYER_PLAYING && tune_count==prior_tunes+1 && tuned_dab);
     player_stop(&player,90000);

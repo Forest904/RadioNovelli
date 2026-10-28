@@ -2,8 +2,8 @@
 
 Software product for the Radio4G on its original hardware: Linux 6.18,
 a C/LVGL radio application with local backend and frontend, and a planned
-Python server in the same repository. Current work is offline refactoring;
-hardware completion, application features and connected services follow the
+Python server in the same repository. R01-R07 passed their offline gates;
+R07 live testing is in progress. Hardware completion, application features and connected services follow the
 [product roadmap](docs/research/prototype-roadmap.md).
 
 Local functions remain independent of the server and user accounts. The target
@@ -22,9 +22,11 @@ data refresh during connected use. The server is planned, not implemented.
 Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/linux-6.18/audio.md`](docs/research/linux-6.18/audio.md).
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
-The documented installed baseline is scroll7 on the new unit; consolidamento9
-is the historical offline reference. R01-R07 have offline evidence; R07's
-candidate is not installed or qualified on hardware.
+R07 is the persistent boot selection on the new unit. The current app-only
+correction has SHA-256 `f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`;
+scroll7 remains the rollback baseline and consolidamento9 the historical
+offline reference. FM scan, cache reload, playback and tested shutdown paths
+passed live; RDS names, DAB playback and the full regression matrix remain open.
 Camera photos and microphone WAV files have passed dedicated persistence tests;
 integrated qualification and remaining hardware defects are still open.
 See [current evidence and recovery](docs/research/linux-6.18/application.md)

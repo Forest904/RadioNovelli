@@ -3,7 +3,8 @@
 Questa directory contiene l'app C/LVGL di prodotto e il simulatore PC.
 Il nome `prototype-ui` resta per compatibilita con builder e packager.
 Backend locale e frontend hanno responsabilita distinte senza obbligo di
-processi separati o API di rete: si continua il refactoring R01-R07.
+processi separati o API di rete: R01-R07 sono chiuse offline e la candidata e
+ora in collaudo live, con i limiti nel documento UI.
 Sistema Linux e server remoto sono livelli distinti: vedere la
 [roadmap di prodotto](../../docs/research/prototype-roadmap.md).
 Il futuro `server/` Python non e ancora implementato. L'app conserva le

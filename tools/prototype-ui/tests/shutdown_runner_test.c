@@ -61,6 +61,8 @@ int main(void)
     assert(!shutdown_runner_poll(&third,109));
     assert(shutdown_runner_poll(&third,110));
     assert(third.result[SHUTDOWN_AUDIO]==SHUTDOWN_UNCERTAIN);
+    assert(third.started_at_ms[SHUTDOWN_AUDIO]==100 &&
+           third.finished_at_ms[SHUTDOWN_AUDIO]==110);
     assert(third.result[SHUTDOWN_STORAGE]==SHUTDOWN_UNCERTAIN);
     assert(p.calls[SHUTDOWN_STORAGE]==0 && !shutdown_runner_confirmed(&third));
     pending_t storage_pending={0};

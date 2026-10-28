@@ -1,15 +1,19 @@
 # Sistema e applicazione Radio4G
 
-**Fase corrente: refactoring offline prima del ritorno alla radio.** Le
-milestone architetturali e funzionali, con gate di uscita, sono nella
-[roadmap](../prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
-non il prossimo passo automatico; le qualifiche registrate non cambiano.
+**Fase corrente: R07 chiusa offline, collaudo live in corso.** Le milestone
+architetturali e funzionali e i gate sono nella [roadmap](../prototype-roadmap.md).
+Le prove live del 24 e 28 ottobre 2026 hanno un perimetro distinto dal gate offline.
 
 Linux 6.18 e LVGL avviano una Home silenziosa dalla eMMC. L'app si aggiorna
 separatamente via seriale; preferenze, reti Wi-Fi e bond Bluetooth sopravvivono
 al POR sulla radio precedente. Sulla nuova unita scroll7, autoboot/Home e
-foto/WAV riletti dopo POR hanno prove dedicate; questo supera il blocco p4 iniziale. Update/rollback della
-release rifattorizzata e retention degli altri dati richiedono proprie prove.
+foto/WAV riletti dopo POR hanno prove dedicate; questo supera il blocco p4 iniziale.
+R07 e ora il boot persistente; l'app corrente e
+`f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`.
+Scan/cache FM, selezione audio e gli shutdown app esercitati sono riusciti;
+il PS RDS ha dato NAK sulle due frequenze provate. Rollback della release
+rifattorizzata, POR dell'ultima app e retention degli altri dati richiedono
+proprie prove.
 La [matrice periferiche](../peripheral-status.md) distingue risultati
 live, conferme dell'utente e verifiche solo offline.
 
@@ -55,10 +59,236 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### R07 live e fix FM del 24 ottobre 2026
+
+Sulla nuova unita, CID `150100384753443452137d1358903400`, il payload R07
+`p4-3f959fb2970a4564` e stato installato in p10 con preflight di identita,
+layout, hash, spazio, baseline scroll7 e ponte. Primo POR: Home visibile e
+silenziosa, timeout/standby/manopola reattivi, Wi-Fi connesso. p4/p10 RO e
+`tainted=0`. Lo slot di boot persistente e R07; scroll7 resta nello slot
+scambiato e come app precedente. Il boot temporaneo scroll7 ha riprodotto
+`FM_SCAN_STOP_UNCONFIRMED`, quindi la sola lista FM vuota e il fallimento della
+scansione non distinguono una regressione R07. Nessun `saveenv` o modifica p6.
+
+La scansione FM automatica con cache assente ha trattenuto il tuner e impedito
+la sintonia selezionata. `radio4g-app stop` ha restituito 1 e la UI R07 ha
+registrato `UI_AUDIO_WORKER_CLEANUP confirmed=0`, quindi il cleanup rimane
+formalmente incerto. La UI e stata fermata; una diagnostica RAM autonoma del
+T4B ha poi confermato Stop ACK e GPIO sicuri con storage smontato. Il lock
+incerto e stato conservato in `/run/radio4g-ui.lock.uncertain-r07`, senza
+creare una falsa ricevuta `radio4g-app.clean`. Il gestore `radio4g-app stop`
+ha quindi passato i controlli di sicurezza per l'aggiornamento.
+
+La nuova app disabilita la scansione automatica se la cache FM manca; la
+scansione da Info resta esplicita. Sorgente alla revisione
+`4ab86be67a265e3e8421c6dcd482a05bb640b306` con patch SHA-256
+`84e81c05c978dddfbb5baac905f8300a5978220888484b097d2f2d04afb21a63`;
+build in `$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-livefix-20261024-01/`.
+Suite host 84/84 e regressione mirata 1/1 passate, build ARM con identita/API
+Camera compatibili. ELF SHA-256
+`0d02ce40877ea819cf9856739308e11f5d1cc101d8e0c5fb563ac24997b47f92`.
+Trasferito via COM8 a 460800 con SHA host/target coincidenti, poi
+`radio4g-app update` RC0: `current` punta al nuovo hash, `previous` conserva
+`5135fbbaaccc9e7df1a0e705a0860fcb3d4a26caf9ea472e270e7c76befa297a`.
+p10 e tornata RO, UI riavviata con cache FM mancante ma senza scansione
+automatica. L'utente conferma FM udibile, Stop riuscito e UI reattiva; il log
+registra ricerca forward con frequenza effettiva 87,6 MHz, Playing e shutdown
+senza errore. Il rilascio dello slider usa la ricerca locale e puo sintonizzare
+una frequenza vicina a quella scelta. L'utente ha avviato una seconda sintonia
+a 100,3 MHz e confermato anche il secondo Stop con UI reattiva; il log ha
+registrato startup/shutdown del tuner senza errore. Non e stata chiesta una
+seconda conferma di audio udibile. POR della nuova app resta aperto.
+
+**Arresto ancora difettoso:** `radio4g-app stop` dopo il secondo Stop FM ha
+atteso circa sei minuti, restituito RC1 e registrato
+`UI_AUDIO_WORKER_CLEANUP confirmed=0` e `UI_SHUTDOWN_REQUEST cleanup=uncertain`.
+Browser, Camera, Bluetooth, Microfono e storage hanno confermato il proprio
+cleanup, ma cio non conferma quello audio. Nessuna ricevuta finale di cleanup
+e stata creata. La UI era uscita, p4/p10 erano RO, GPIO tuner/amplificatore
+in stato sicuro e `tainted=0`: osservazioni di sicurezza distinte dal rilascio
+del worker. Nel primo fix il runner FM inizializzava `scan.released=false`
+pur avendo disabilitato la scansione automatica; il close attribuiva quindi
+ownership a uno scanner mai partito. La correzione sorgente inizializza
+`released=true` e il test mirato verifica la chiusura senza avvio scan.
+Patch sorgente SHA-256
+`3a3366d20bdd29059540d9f2cee901c53ebe4fdd4526a4c263ed307e6591fc47`;
+ELF ARM SHA-256
+`d563851f7750d9ac01837f08baddc3cefc28dbae2453799d90e073990e882429`.
+Test mirato 1/1 e build ARM passati; la suite 84/84 precede questa seconda
+correzione. L'ELF e stato trasferito e verificato per hash in `/tmp` ma **non
+installato**: p10 conserva il primo fix FM. Questa correzione non dimostra
+ancora il cleanup live; l'incertezza dell'originale R07 e di scroll7 durante
+una scansione reale resta un caso separato.
+
+DAB: diagnostica r9 in `/tmp`, con p4/p10 smontate, ha letto
+`stored_total=0`. La scansione esplicita 0..40 con antenna collegata in zona
+Roma e finita con `fresh_dab_total=0`, exit 10, Stop ACK e GPIO sicuri.
+Il vecchio catalogo TSV da 57 voci non rappresenta il DB corrente; R07 blocca
+correttamente il Play legacy. [Percorsi FM](fm.md) e [DAB](dab.md) riportano i
+limiti e il prossimo test discriminante. Catture seriali e hash in
+`$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-live-20261024-01/` e
+`r07-livefix-20261024-01/`.
+
+**Stato alla chiusura della sessione:** runtime Browser fermato, servizio Camera
+quiescente, p4/p10 smontate, nessun processo UI/media residuo osservato,
+`tainted=0`, `sync; halt -f` con `System halted` sulla console a 115200.
+La radio non ha subito un nuovo POR dopo il primo fix; il boot persistente
+resta R07 e lo slot scroll7 rimane disponibile per rollback. L'arresto Linux
+non dimostra spegnimento elettrico.
+
+**Copertura live R07 al 24 ottobre.** Le conferme dell'utente sono distinte dai
+log e dalle prove di precedenti release:
+
+| Superficie | Evidenza R07 | Da collaudare nella candidata app completa |
+| --- | --- | --- |
+| Boot, Home e controlli | Primo POR riuscito; Home 1024x600 visibile e silenziosa; timeout, standby e manopola volume reattivi | Wake senza autoplay in ogni sorgente, touch/encoder/tasti/mute, riavvio dopo nuovo update e POR |
+| Wi-Fi e ora | Connessione Wi-Fi automatica riferita dall'utente | IP/DNS/HTTP, reconnect, cambio rete, credenziali e NTP/RTC dopo POR; LTE separato |
+| FM | Lista iniziale vuota, scan automatica bloccante nell'originale; col primo fix audio udibile e due Stop riusciti | Scan esplicita/Stop ripetuto, cache p10/commit/reload dopo POR, RDS, volume/mute, scanner contro altre sorgenti e shutdown confermato |
+| DAB | R07 blocca Play del catalogo legacy; sonda RAM: DB 0 e nuova scansione 0 con antenna collegata a Roma | Diagnosi RF/antenna e identita DB prima di Play; eventuale audio solo con servizio fresco verificato; Stop e ritorno a FM |
+| Web radio, CD, microSD | Nessuna riproduzione R07 confermata | Apertura, audio, cambio, Stop, errori; CD TOC/eject, microSD rimozione e file problematico; speaker/BT secondo route valide |
+| Bluetooth e LTE | Cleanup Bluetooth confermato nello stop; nessuna connessione/ascolto R07; LTE non esercitato | Pairing/reconnect A2DP, route Web/CD, perdita link e cleanup; LTE solo con preflight proprio |
+| Camera, galleria e Microfono | Servizi Camera/Microfono hanno confermato cleanup; nessuna nuova acquisizione R07 | Preview/cancel/scatto e rilettura dopo POR, regressione Runtime PM; WAV, sidecar, playback e bias dopo FM/DAB |
+| Browser/YouTube | Cleanup del runtime confermato; nessuna sessione Browser R07 completata | Apertura/Back/chiusura, crash/ProtocolError, audio/video, cambio con Web e reaping sul target |
+| Persistenza e arresto | Update del primo ELF app RC0, p10 tornata RO; ultimo stop RC1 dopo circa sei minuti | Fix dello stato scanner mai avviato, Stop durante scan reale, worker trattenuti, ricevuta cleanup veritiera, commit/fault/rollback e retention dopo POR |
+
+**Prossimo incremento app:** riesaminare i percorsi validati nei documenti di
+`docs/research/linux-6.18/` e portarli nella composizione R07 per tutte le
+superfici pertinenti, senza cambiare golden audio, protocolli, ABI Browser,
+kernel o dati. Per ogni modulo distinguere configurazione gia corretta,
+divergenza dell'app e difetto ancora indeterminato sul target. Includere la
+correzione `scan.released` e regressioni di avvio senza scanner, scan/cancel e
+shutdown; eseguire gate host/R06/R07, ARM/QEMU, test transazionali e doppio
+payload con nuovo snapshot. Solo dopo preflight di identita/recupero e
+aggiornamento app esplicito, svolgere il collaudo live della matrice sopra.
+Il DAB con DB zero e il `ProtocolError` Browser storico possono richiedere
+diagnosi specifica: un bundle completo non equivale a esito positivo anticipato.
+
+**Candidata correttiva offline del 27 ottobre:** gate
+`r07-corrective-gate-20261027-01` **PASS**, 84/84 host, doppia build ARM e
+payload byte-identici, regressioni R06, QEMU, sanitizer e transazioni. Il
+payload completo ha SHA-256
+`f2c5ddfbe713934c720c66677835efb008097e0d8889f39c47f8f57ac6306c51`
+e ID `p4-9b43d9f24da5867e`, ma il suo script di staging assume come
+predecessore scroll7, non R07 installato: non usarlo per lo switch diretto.
+Per il prossimo collaudo e preparato l'aggiornamento **solo app** in
+`r07-corrective-gate-20261027-01/app-update/`, con ELF SHA-256
+`3a986c40d1c45a491be85c349491eab2ee645a1d9e11a70af8be0facebdb847b`
+e manifesto che richiede l'app installata
+`0d02ce40877ea819cf9856739308e11f5d1cc101d8e0c5fb563ac24997b47f92`.
+Preflight live deve rileggere hash, unita, geometria e recupero prima di
+trasferimento/update. Radio ancora spenta; nessuna scrittura live eseguita.
+I fix offline coprono scanner FM mai avviato o fallito ma rilasciato, nomi
+RDS same-tune, refresh cache FM durante uso e durate delle fasi di shutdown.
+Lista DAB v1 valida consultabile al cold start, ma non viene ancora generata
+o verificata col DB T4B corrente: Play persistente resta bloccato. Tempi di
+arresto, commit FM, RF DAB e le altre regressioni richiedono misura live.
+**Riesame successivo:** il gate e l'ELF sopra identificano il primo candidato,
+ora superseded dalle modifiche a lease FM, adattatore audio e recupero cache
+in sola lettura. Non trasferire quell'ELF; il nuovo snapshot deve ripetere R07
+e produrre un nuovo hash prima del preflight sulla radio.
+Il nuovo gate `r07-cache-review-gate-20261027-01` e **PASS**: 84/84 host,
+16 passi R07 senza failure, R06, ARM/QEMU, sanitizer e doppio payload identico.
+App-only corrente: `app-update/radio4g-ui`, SHA-256
+`123cd79bf4464db9e62d7e388aeb8bce087bd3c60bfb23a87778e122e827f532`;
+manifesto app-only richiede l'hash installato del primo fix FM indicato sopra.
+Payload completo ID `p4-a4b464319ece64bf`, SHA-256
+`4a3b55852b61fa56b78b4fdeb3cffb6fd42abf21103501165db270a7c39d58f5`,
+solo riferimento riproducibile perche presuppone scroll7 come predecessore.
+Nessuna nuova prova live; DAB continua a richiedere enumerazione e identita DB,
+mentre tempi di arresto e commit su eMMC richiedono misure sulla radio.
+Un audit ulteriore ha aggiunto campioni RDS distinti per apprendere il nome
+durante l'ascolto e la regressione scan con RDS NAK. Anche l'ELF
+`123cd79b...` sopra e quindi storico: non trasferirlo. Il gate successivo
+deve essere fatto sul nuovo snapshot prima di ogni collaudo.
+Il gate successivo `r07-deep-cache-gate-20261027-02` si e concluso il
+28 ottobre con **PASS**: 84/84 host, R06, ARM/QEMU, sanitizer, transazioni,
+sorgenti stabili e doppio payload identico. Il solo ELF app candidato in quel gate era
+`app-update/radio4g-ui`, SHA-256
+`e29e210b2a1f09eb82042873b04844724538a3ce951200974d109a9ce0cc623e`.
+Il manifesto app-only richiedeva il primo fix FM allora installato;
+verificare sempre l'hash live prima di qualsiasi trasferimento/update. Il payload
+completo `p4-ff01837f9df126cb` resta riferimento offline e non procedura
+di aggiornamento su R07 gia installato. DAB e shutdown live restano aperti.
+
+**Collaudo live del 28 ottobre, ancora in corso.** Preflight su COM8: CID,
+geometria e UUID p10/p4 confermati; entrambi i volumi RO, `tainted=0`,
+ponte di recupero presente. L'app `e29e210b...` e stata installata con
+`radio4g-app update` RC0, hash target coincidente e boot bundle invariato.
+Home visibile e silenziosa secondo l'utente. Lo stop app da Home e terminato
+RC0 in circa 2 s, con `UI_AUDIO_WORKER_CLEANUP confirmed=1` e shutdown
+totale UI di 1126 ms; il precedente fix FM aveva richiesto 396 s e dato RC1.
+L'utente ha confermato audio FM, UI reattiva e Stop FM immediato; il log
+conferma startup/shutdown tuner senza cleanup failure e `tainted=0`.
+La cache FM manca ancora, quindi nessun commit, reload o nome RDS e validato.
+
+Durante questa prova e emerso un difetto della vista: con il servizio ora
+disponibile, il ramo "Stato del sistema" terminava prima di disegnare
+"Aggiorna stazioni FM". Corretto il ramo attivo in `ui/view.c`. Il gate
+`r07-live-fm-scan-ui-fix-20261028-01` e **PASS**, con 84/84 test host e due
+ELF ARM identici, SHA-256
+`793476ed466c3bd8ed0231d25e107f1ab6a6365ce4af0465a5a5b829d71b8c46`.
+L'ELF e stato trasferito via COM8 a 460800 con hash target verificato,
+identita/API Camera compatibili; `radio4g-app update` RC0 lo ha posto in
+`current`, conservando `e29e210b...` in `previous`. p10 e tornata RO;
+`radio4g-app start` RC0 e `UI_READY` senza autoplay. Verifica fisica del
+pulsante, scansione FM, commit/reload e arresti durante scansione restano
+da completare. Il catalogo DAB legacy da 57 voci e visibile ma il Play resta
+bloccato finche il DB tuner non ne conferma l'identita.
+
+La scansione FM esplicita dalla Diagnostica e poi terminata
+`complete=1 cancelled=0 failed=0`, con 62 frequenze e
+`FM_SCAN_CLEANUP safe=1`. `STATION_CACHE_COMMIT` ha registrato generazione 1,
+62 voci e `success=1`; il reader separato ha confermato record valido e p10
+RO. L'utente ha visto la lista, selezionato 101,9 MHz e confermato audio e
+UI reattiva, poi Stop FM riuscito. Lo stop dell'app dopo FM e RC0 in circa
+2 s, con `UI_AUDIO_WORKER_CLEANUP confirmed=1` e shutdown UI 1339 ms.
+Al successivo start app, `STATION_CACHE_LOAD` ha letto 62 voci/generazione 1
+senza auto scan o autoplay. La conferma visiva della lista dopo reload e
+il POR fisico restano da acquisire. Nessun nome RDS valido e stato osservato
+nel log: il fallback a frequenza funziona, l'apprendimento dei nomi resta
+un gate aperto.
+Un secondo rescan e stato interrotto con `radio4g-app stop` mentre aveva
+32 candidati: `FM_SCAN_CLEANUP safe=1 complete=0 cancelled=1 failed=0`,
+stop RC0 in circa 1 s, cleanup audio confermato e p10 RO. Al nuovo start
+la generazione 1 con 62 voci e ancora valida, senza autoplay. La Diagnostica
+non offre un pulsante Stop per la scansione: la cancellazione live qui e
+stata esercitata dallo shutdown dell'app, non dal touch.
+Il probe RDS `r07-rds-poll-diag-20261028-01` ha passato R07 e l'ELF
+`f5ba82dd8cf7bc9586a9992fc0aea75ae98cdaf7b2cde4ea83fd97900562f46f`
+e stato installato app-only, con cache FM invariata. Su 101,9 MHz il
+polling RDS iniziava dopo che la query opzionale di ricezione aveva gia
+portato UART a timeout/`failed=1`; audio e Stop restavano corretti e
+lo stop app RC0 in circa 2 s. Il successivo ELF
+`683b148473dd2a0e30cee6bf4fcf03f8fdeef009b6b9e5e934f86e2a6c3cc014`
+ha passato R07 e dato precedenza al polling RDS; installato app-only con
+`f5ba82dd...` in `previous`, ha riletto 62 voci senza autoplay. Su 101,9
+e 87,6 MHz il T4B ha rifiutato ripetutamente il comando PS (stage 3,
+`status=3` NAK), pur con audio e Stop FM confermati. Nessun nome e stato
+associato alla cache. Dopo la prima finestra RDS, la query opzionale 0x15
+e ancora andata in timeout e ha impedito ulteriori retry. La sorgente ora
+sospende la query FM 0x15; il suo gate R07 e la prova live restano aperti.
+Il primo gate di questa sospensione e rimasto `OPEN` solo per
+`source-stable` dopo modifiche documentali durante il run. La ripetizione
+`r07-rds-retry-safe-20261028-02` e **PASS**, 84/84 host, R06, ARM/QEMU,
+sanitizer e due ELF identici SHA-256
+`f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`.
+Trasferimento COM8 460800 verificato e app-only update RC0; `current` punta
+al nuovo ELF, `previous` a `683b1484...`, p10 RO. Start RC0, cache FM
+valida riletta come generazione 2/64 voci e `UI_READY` senza autoplay,
+`tainted=0`. Il passaggio da generazione 1/62 a 2/64 e avvenuto prima
+di questo update; attribuzione e prova visiva del rescan non registrate.
+La prova prolungata su 101,9 MHz e riuscita: audio, UI e Stop confermati
+dall'utente; nove tentativi PS NAK, UART sempre `failed=0`, nessun timeout
+della query opzionale e nessun nome valido. Stop app RC0 in circa 2 s,
+`UI_AUDIO_WORKER_CLEANUP confirmed=1`, shutdown UI 1230 ms. Nuovo start
+RC0 con cache generazione 2/64, Home senza autoplay, p10 RO e `tainted=0`.
+Il fix di robustezza UART e validato live; nomi RDS restano un gate aperto
+per NAK PS del T4B sulle frequenze provate.
+
 ### R07: revisione architetturale e candidata, chiusa solo offline
 
-Scroll7 resta installata; consolidamento9 resta il riferimento storico
-offline. R07 non aggiunge funzioni o prove live. La revisione segue i percorsi
+Al gate offline scroll7 era installata; consolidamento9 resta il riferimento
+storico offline. R07 non aggiungeva funzioni o prove live a quel gate. La revisione segue i percorsi
 effettivi, oltre alla scansione statica degli include:
 
 | Ingresso | Coordinamento e contratti | Adattatore o worker |

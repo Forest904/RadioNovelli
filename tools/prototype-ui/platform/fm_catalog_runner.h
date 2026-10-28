@@ -5,18 +5,22 @@
 #include "core/catalog.h"
 #include "platform/fm_scan.h"
 #include "platform/station_cache.h"
+#include "services/fm_rds.h"
 
 typedef struct {
     fm_scan_t scan;
     station_cache_t cache;
     station_cache_writer_t writer;
     radio_item_t items[FM_SCAN_CAPACITY];
-    char titles[FM_SCAN_CAPACITY][32],details[FM_SCAN_CAPACITY][32];
+    char titles[FM_SCAN_CAPACITY][97],details[FM_SCAN_CAPACITY][32];
     radio_catalog_t *catalog;
     unsigned displayed;
     bool enabled,have_cache,cache_blocked,cache_loaded_display,cache_error_display;
-    bool scan_enabled,scan_recorded,cache_pending;
+    bool scan_enabled,scan_recorded,scan_owned,cache_pending;
     uint64_t cache_generation,cache_request_id;
+    fm_rds_t rds_candidate;
+    uint32_t rds_last_sample;
+    unsigned rds_candidate_count;
     char boot_id[37];
 } fm_catalog_runner_t;
 
@@ -24,6 +28,9 @@ void fm_catalog_runner_init(fm_catalog_runner_t *runner,bool enabled,radio_catal
 void fm_catalog_runner_start(fm_catalog_runner_t *runner,app_runtime_t *runtime);
 bool fm_catalog_runner_step(fm_catalog_runner_t *runner,app_runtime_t *runtime,
                             app_scan_inputs_t inputs,bool trusted_time);
+/* Called on the application thread after a same-tune, same-PI RDS observation. */
+bool fm_catalog_runner_observe_rds(fm_catalog_runner_t *runner,
+                                   const fm_rds_t *rds,bool trusted_time);
 bool fm_catalog_runner_close(fm_catalog_runner_t *runner,app_runtime_t *runtime);
 /* Hardware polling may run off the UI thread; observe the lease only after reaping. */
 bool fm_catalog_runner_close_hardware(fm_catalog_runner_t *runner);

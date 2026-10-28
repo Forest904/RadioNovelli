@@ -936,11 +936,22 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             snprintf(line,sizeof(line),"Bluetooth: %s",bt_connection_status(v->bluetooth_available?&v->bluetooth:NULL));
             ui_text(body,line,0,164,976,&radio_font_18,UI_INK);
             btn(body,"Rileggi stati",0,220,300,52,false,TIME_REFRESH);
-            btn(body,"Aggiorna ora da Internet",320,220,390,52,false,TIME_NETWORK);
-            ui_text(body,v->time_busy?"Operazione ora in corso":v->time_status.error[0]?v->time_status.error:
-                v->time_failed?"Operazione ora non riuscita":
-                "NTP: richiede rete, due server concordi, poi scrive Linux e RTC.",
-                0,288,976,&radio_font_18,UI_MUTED);
+            if(v->fm_real) {
+                app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
+                btn(body,"Aggiorna stazioni FM",320,220,500,52,false,FM_RESCAN);
+                ui_text(body,scan.running?"Scansione silenziosa in corso":
+                    scan.cache_error?"Cache non salvata/valida: dati precedenti conservati":
+                    scan.failed?"Scansione interrotta da un errore":
+                    scan.cache_loaded?"Elenco salvato. Aggiorna per verificare la ricezione":
+                    scan.complete?"Catalogo FM aggiornato":"Scansione FM in attesa",
+                    0,288,976,&radio_font_18,UI_MUTED);
+            } else {
+                btn(body,"Aggiorna ora da Internet",320,220,390,52,false,TIME_NETWORK);
+                ui_text(body,v->time_busy?"Operazione ora in corso":v->time_status.error[0]?v->time_status.error:
+                    v->time_failed?"Operazione ora non riuscita":
+                    "NTP: richiede rete, due server concordi, poi scrive Linux e RTC.",
+                    0,288,976,&radio_font_18,UI_MUTED);
+            }
             return;
         }
         ui_text(body,values[v->detail],0,66,976,&radio_font_21,UI_INK);

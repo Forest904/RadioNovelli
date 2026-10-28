@@ -27,6 +27,7 @@ void shutdown_runner_begin(shutdown_runner_t *runner,uint64_t now_ms,
         runner->result[phase]=SHUTDOWN_WAITING;
         runner->budget_ms[phase]=budget_ms?budget_ms[phase]:0;
         runner->deadline_ms[phase]=0;
+        runner->started_at_ms[phase]=runner->finished_at_ms[phase]=0;
     }
 }
 
@@ -45,6 +46,7 @@ bool shutdown_runner_poll(shutdown_runner_t *runner,uint64_t now_ms)
         if(pending) continue;
         if(unsafe) {
             runner->result[phase]=SHUTDOWN_UNCERTAIN;
+            runner->finished_at_ms[phase]=now_ms;
             (void)life_start(&runner->operation[phase],phase+1,1,now_ms,0,
                              phase==SHUTDOWN_STORAGE);
             (void)life_stop(&runner->operation[phase],phase+1,1);
@@ -57,6 +59,7 @@ bool shutdown_runner_poll(shutdown_runner_t *runner,uint64_t now_ms)
         if(first) {
             uint64_t budget=runner->budget_ms[phase];
             uint64_t began=runner->clock_ms?runner->clock_ms(runner->context):now_ms;
+            runner->started_at_ms[phase]=began;
             runner->deadline_ms[phase]=UINT64_MAX-began<budget?UINT64_MAX:began+budget;
             (void)life_start(&runner->operation[phase],phase+1,1,began,budget,
                              phase==SHUTDOWN_STORAGE);
@@ -71,6 +74,7 @@ bool shutdown_runner_poll(shutdown_runner_t *runner,uint64_t now_ms)
         if(expired)
             result=SHUTDOWN_UNCERTAIN;
         runner->result[phase]=result;
+        if(result!=SHUTDOWN_WAITING) runner->finished_at_ms[phase]=observed;
         runner->confirmed[phase]=result==SHUTDOWN_CONFIRMED;
         if(expired) (void)life_deadline(&runner->operation[phase],observed);
         else if(result==SHUTDOWN_UNCERTAIN)

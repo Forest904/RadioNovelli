@@ -1,6 +1,8 @@
 # Manopole e pulsanti
 
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
+R07 e in collaudo live: l'utente ha confermato manopola volume, timeout e
+standby reattivi, oltre ai due Stop FM dopo il primo fix app. Gli altri
+controlli e le altre sorgenti restano da riprovare. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,
 artefatto e recupero; nessuna operazione live e autorizzata da questo documento.

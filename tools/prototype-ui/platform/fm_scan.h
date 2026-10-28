@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 enum { FM_SCAN_CAPACITY=411 };
 typedef struct {
@@ -10,6 +11,8 @@ typedef struct {
     atomic_bool cancel,done;
     atomic_uint count;
     unsigned frequencies[FM_SCAN_CAPACITY];
+    char names[FM_SCAN_CAPACITY][96];
+    uint16_t pi[FM_SCAN_CAPACITY];
     unsigned cursor;
     bool running;
     atomic_bool complete,failed,released;

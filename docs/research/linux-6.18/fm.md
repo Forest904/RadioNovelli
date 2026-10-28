@@ -1,6 +1,6 @@
 # FM e RDS
 
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
+R07 e in collaudo live. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,
 artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
@@ -15,6 +15,76 @@ hash, configurazione, livelli e cleanup della baseline condivisa.
 Sulla nuova radio scroll7 ascolti 90,7/101,8/101,9 MHz, volume e Stop sono
 confermati; la lista vuota dopo POR riguarda il catalogo, non annulla la RF.
 Cache e fix cancel sono offline: [integrazione e RDS](application.md#fm-e-rds).
+
+Il 24 ottobre 2026 R07 ha riprodotto il problema FM osservato in scroll7:
+cache assente, scansione automatica all'avvio, `FM_SCAN_STOP_UNCONFIRMED` e
+nessun audio nella selezione durante la scansione. Il cleanup della UI e
+rimasto incerto, pur con GPIO audio/tuner sicuri; non e una conferma di rilascio.
+Una nuova app ARM, SHA-256
+`0d02ce40877ea819cf9856739308e11f5d1cc101d8e0c5fb563ac24997b47f92`,
+disabilita soltanto la scansione automatica quando manca la cache: la sintonia
+da slider e la scansione esplicita da Info restano disponibili. Suite host 84/84
+e test mirato passati. App aggiornata live in R07: utente conferma FM udibile,
+Stop riuscito e UI reattiva; il log registra ricerca forward da 87,5 a
+87,6 MHz, Playing, poi shutdown senza errore. Il rilascio dello slider usa
+una ricerca locale entro 500 kHz, quindi la frequenza ascoltata puo differire
+da quella selezionata. L'utente ha confermato il secondo Stop dopo una nuova
+sintonia a 100,3 MHz, ancora con UI reattiva. Il successivo stop dell'app ha
+impiegato circa sei minuti ed e terminato RC1 con cleanup audio incerto:
+il primo fix marcava `scan.released=false` per uno scanner mai avviato. Una
+seconda correzione con test mirato e build ARM e stata trasferita solo in
+`/tmp`, senza installazione. Restano da provare live la chiusura confermata,
+scan esplicita/cancel, cache/commit e reload dopo POR.
+[Dettagli transazionali](application.md#r07-live-e-fix-fm-del-24-ottobre-2026).
+
+La candidata correttiva del 27 ottobre, allora solo offline, inizializza il
+rilascio del tuner quando lo scanner non parte. Una scansione fallita non rende
+incerto lo shutdown se il worker e terminato e il rilascio hardware e confermato.
+La scansione esplicita prova ad associare PS e PI RDS alla frequenza osservata;
+la lista usa il nome solo con verifica same-tune, altrimenti mostra la frequenza.
+Il PS valido raccolto durante l'ascolto aggiorna la voce e avvia un commit di
+nuova generazione. Restano da misurare sulla radio tempi RDS, commit e ascolto
+da lista dopo cold start e aggiornamento in corsa.
+Nel riesame successivo, anche la lease runtime e l'adattatore audio ignorano
+l'esito funzionale della scansione quando il tuner e stato realmente rilasciato:
+una lista fallita non deve impedire un ascolto FM. La cache `.previous` valida
+puo essere mostrata in sola lettura con errore esplicito se la corrente e
+corrotta. Queste modifiche richiedono un nuovo gate e un nuovo ELF.
+L'audit successivo richiede due cicli RDS distinti con PS/PI/frequenza uguali
+prima di salvare un nome appreso durante l'ascolto; poll ripetuti dello stesso
+snapshot non contano. Una NAK RDS durante scan esplicita conserva il fallback
+alla frequenza e lascia completare la scan. Il PS puo comunque essere usato
+dinamicamente dall'emittente: la stabilita del nome va misurata live.
+
+**Live 28 ottobre 2026.** Il bundle R07 ha completato una scansione esplicita
+di 62 frequenze, salvato la cache FM generazione 1 e ricaricato la lista al
+riavvio app senza scansione automatica o autoplay. La selezione 101,9 MHz
+ha prodotto audio, UI reattiva e Stop sicuro; un rescan interrotto dallo
+shutdown app non ha sostituito la lista. La scansione non ha trovato PS validi.
+Con il probe `f5ba82dd...`, la query opzionale di ricezione 0x15 andava in
+timeout e lasciava la UART T4B in `failed=1` prima dei tentativi RDS. Il
+bundle successivo `683b1484...` ha dato precedenza a PI/PS: su 101,9 e
+87,6 MHz il T4B ha risposto ripetutamente NAK alla lettura PS (stage 3),
+pur con audio e Stop riusciti. Non e dimostrato un nome corrente per alcuna
+voce; il fallback alla frequenza e l'esito corretto. Dopo circa 30 s la
+query opzionale 0x15 ha ancora prodotto timeout: un ulteriore candidato
+offline la sospende su FM per consentire i retry RDS senza UART avvelenata.
+Il primo gate di tale candidato e rimasto `OPEN` soltanto per documenti
+modificati durante lo snapshot (`source-stable`); la ripetizione
+`r07-rds-retry-safe-20261028-02` e **PASS**. Due ELF ARM identici hanno SHA-256
+`f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`.
+Aggiornamento app-only live RC0, precedente `683b1484...` conservato,
+p10 RO, `tainted=0`, nuova Home senza autoplay e cache valida riletta
+come generazione 2/64 frequenze. La prova FM prolungata dell'ultimo ELF
+e riuscita su 101,9 MHz: utente conferma audio, UI reattiva e Stop. Il log
+mostra nove tentativi PS NAK con UART sempre `failed=0`, nessun
+`FM_RECEPTION_UNAVAILABLE` e nessun nome validato. Stop app RC0 in circa
+2 s, cleanup audio confermato e shutdown UI 1230 ms; al nuovo start cache
+generazione 2/64 riletta senza autoplay, p10 RO. La baseline storica RDS
+a 87,6 MHz non prova che il PS sia disponibile oggi. Per ottenere nomi
+serve una risposta PI/PS valida da una stazione corrente o una diagnosi
+del comando/protocollo T4B; non associare etichette del vecchio catalogo
+alle frequenze.
 
 Il banco R06 su pseudo-terminale esercita UART, parser e transazioni reali con
 frame frammentati, NAK, ACK tardivo dopo cancel, perdita del peer e riapertura.

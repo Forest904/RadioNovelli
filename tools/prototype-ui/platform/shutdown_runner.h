@@ -24,6 +24,7 @@ typedef struct {
     life_operation_t operation[SHUTDOWN_PHASE_COUNT];
     uint32_t budget_ms[SHUTDOWN_PHASE_COUNT];
     uint64_t deadline_ms[SHUTDOWN_PHASE_COUNT];
+    uint64_t started_at_ms[SHUTDOWN_PHASE_COUNT],finished_at_ms[SHUTDOWN_PHASE_COUNT];
     unsigned started_mask;
 } shutdown_runner_t;
 

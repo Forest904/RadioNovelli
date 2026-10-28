@@ -877,10 +877,16 @@ int main(int argc, char **argv)
         }
     }
     if(!dab_path) dab_path=persistent?"/persist/app/dab-catalog.tsv":"/run/dab-catalog.tsv";
-    bool dab_loaded=fm_real && !probing && dab_catalog_load(&dab_catalog,dab_path);
+    static station_cache_t dab_cache;
+    station_cache_status_t dab_cache_status=persistent && fm_real && !probing?
+        station_cache_load("/persist/radio4g-data/v1",STATION_DAB,&dab_cache):CACHE_MISSING;
+    bool dab_loaded=(dab_cache_status==CACHE_VALID || dab_cache_status==CACHE_RECOVERED) &&
+        dab_catalog_from_cache(&dab_catalog,&dab_cache);
+    if(!dab_loaded) dab_loaded=fm_real && !probing && dab_catalog_load(&dab_catalog,dab_path);
     if(dab_loaded) catalog.sources[RADIO_DAB]=(radio_collection_t){dab_catalog.items,dab_catalog.count};
     else catalog.sources[RADIO_DAB]=(radio_collection_t){NULL,0};
-    printf("DAB_CATALOG loaded=%u count=%u\n",dab_loaded,dab_loaded?dab_catalog.count:0);
+    printf("DAB_CATALOG loaded=%u count=%u cache_status=%u reception_verified=0\n",
+           dab_loaded,dab_loaded?dab_catalog.count:0,dab_cache_status);
     web_catalog_t web;
     web_catalog_open(&web,getenv("RADIO_WEB_CATALOG"));
     printf("WEB_CATALOG status=%u count=%u roma=%u skipped=%u device_verified=0\n",
@@ -893,7 +899,7 @@ int main(int argc, char **argv)
      * play a possibly different service under an inherited name. RAM lab
      * catalogs are produced by the explicit same-session diagnostic workflow. */
     if(fm_real) linux_audio_set_dab_count(&real_audio,dab_loaded && !persistent?dab_catalog.count:0);
-    if(persistent && dab_loaded) fprintf(stderr,"DAB_CATALOG_PLAY_BLOCKED reason=legacy_unverified\n");
+    if(persistent && dab_loaded) fprintf(stderr,"DAB_CATALOG_PLAY_BLOCKED reason=db_identity_unverified\n");
     if(fm_real) port=web_audio_port(&web_audio,port,&web,NULL);
     if(fm_real) port=cd_audio_port(&cd_audio,port,NULL);
     if(fm_real) {
@@ -1171,6 +1177,9 @@ int main(int argc, char **argv)
             }
         }
         if(!probing && view.fm_rds) {
+            if(scanning && fm_catalog_runner_observe_rds(&fm_runner,view.fm_rds,
+                                                          view.time_status.trusted))
+                view.dirty=true;
             if(memcmp(view.fm_rds,&view.fm_rds_rendered,sizeof(view.fm_rds_rendered))) {
                 view.fm_rds_rendered=*view.fm_rds; view.dirty=true;
             }
@@ -1229,7 +1238,8 @@ int main(int argc, char **argv)
                                        .clock_ms=linux_shutdown_clock};
     shutdown_state.shutdown_runner=&shutdown_runner;
     const uint32_t budgets[SHUTDOWN_PHASE_COUNT]={60000,65000,150000,60000,30000,0};
-    shutdown_runner_begin(&shutdown_runner,tick(),budgets);
+    uint64_t shutdown_began=tick();
+    shutdown_runner_begin(&shutdown_runner,shutdown_began,budgets);
     while(!shutdown_runner_poll(&shutdown_runner,tick())) {
         const struct timespec pause={0,10000000};
         nanosleep(&pause,NULL);
@@ -1239,9 +1249,16 @@ int main(int argc, char **argv)
         (void)resources_uncertain(&resources,SERVICE_NETWORK,network_gate.token);
     }
     bool shutdown_safe=shutdown_runner_confirmed(&shutdown_runner);
-    for(unsigned phase=0;phase<SHUTDOWN_PHASE_COUNT;++phase)
-        printf("UI_SHUTDOWN_PHASE phase=%u result=%u outcome=%u\n",phase,
-            shutdown_runner.result[phase],shutdown_runner.operation[phase].outcome);
+    for(unsigned phase=0;phase<SHUTDOWN_PHASE_COUNT;++phase) {
+        bool started=(shutdown_runner.started_mask&(1u<<phase))!=0;
+        uint64_t elapsed=started?
+            shutdown_runner.finished_at_ms[phase]-shutdown_runner.started_at_ms[phase]:0;
+        printf("UI_SHUTDOWN_PHASE phase=%u result=%u outcome=%u started=%u elapsed_ms=%llu\n",
+            phase,shutdown_runner.result[phase],shutdown_runner.operation[phase].outcome,
+            started,(unsigned long long)elapsed);
+    }
+    printf("UI_SHUTDOWN_TOTAL elapsed_ms=%llu confirmed=%u\n",
+        (unsigned long long)(tick()-shutdown_began),shutdown_safe);
     if(!shutdown_safe) printf("UI_SHUTDOWN_REQUEST cleanup=uncertain\n");
     if(!shutdown_safe ||
        (shutdown_state.browser_ui_worker.started && !shutdown_state.browser_ui_worker.joined) ||

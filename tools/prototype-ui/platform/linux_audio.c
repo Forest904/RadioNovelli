@@ -60,7 +60,9 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
             a->real_fm=a->stopping=false;
             *result=(audio_result_t){a->request,atomic_load(&a->scan->released)?AUDIO_RELEASED:AUDIO_FAILED}; return true;
         }
-        bool safe=atomic_load(&a->scan->released) && !a->scan->failed;
+        /* Scanner outcome belongs to the catalog. Playback needs the tuner
+         * worker reaped and hardware released, even after a failed scan. */
+        bool safe=atomic_load(&a->scan->released);
         fprintf(stderr,"TUNER_SCAN_RELEASE source=%u safe=%u\n",a->active_source,safe);
         if(!safe || !(a->active_source==RADIO_DAB?
             fm_linux_start_dab(&a->fm,a->deferred_frequency):

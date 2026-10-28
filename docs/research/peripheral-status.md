@@ -2,15 +2,16 @@
 
 La roadmap ora copre il prodotto: completamento Linux/hardware, app e server.
 Le funzioni desiderate non cambiano questa matrice di evidenze; LTE e limiti
-residui restano aperti. Nessuna nuova prova live deriva dall'aggiornamento
-documentale. Le note dei bundle precedenti sotto conservano il loro contesto.
+residui restano aperti. Le prove live R07 del 28 ottobre sono riportate
+nelle righe FM/RDS e nel documento applicazione. Le note dei bundle
+precedenti sotto conservano il loro contesto.
 
-**Fase corrente: refactoring offline prima del ritorno alla radio.** Le
+**Fase corrente: collaudo live R07 aperto dopo il gate offline.** Le
 milestone architetturali e funzionali, con gate di uscita, sono nella
-[roadmap](prototype-roadmap.md). I piani live sotto restano riferimenti per la fase successiva,
-non il prossimo passo automatico; le qualifiche registrate non cambiano.
+[roadmap](prototype-roadmap.md). Le prove R07 live hanno copertura limitata;
+la tabella seguente conserva anche i risultati storici di scroll7 e altre baseline.
 
-**R07 chiusa solo offline:** snapshot CD/SD e catalogo separati
+**R07 chiusa come gate offline, collaudo live aperto:** snapshot CD/SD e catalogo separati
 dalle strutture pthread, runner spostati in `platform/` e teardown Browser
 reaped nel worker servizi. Il controllo dei confini segue gli header
 transitivi; il gate riproducibile in `tools/prototype-ui/r07/verify.py`
@@ -18,9 +19,46 @@ richiede suite host, regressioni R06, Chromium locale, audit scritture,
 ARM/QEMU, transazioni, sanitizer e doppio payload. Il report
 `r07-gate-20261023-03` e `PASS`: 84/84 host, 56 risultati R06 senza failure,
 15/15 manager, 16/16 script e due payload identici. Candidata offline
-`p4-3f959fb2970a4564`; nessuno di questi esiti promuove le righe live
-della matrice. Hash, limiti e piano live minimo nel
+`p4-3f959fb2970a4564`; questi esiti non promuovono le righe live
+della matrice. R07 e stata poi installata: Home silenziosa, Wi-Fi automatico,
+standby, FM, cache e gli shutdown app provati sono riusciti; altre superfici
+restano aperte. Hash, limiti e stato installato nel
 [sistema/UI](linux-6.18/application.md#r07-revisione-architetturale-e-candidata-chiusa-solo-offline).
+
+La prima candidata correttiva del 27 ottobre ha passato il gate offline;
+il suo ELF app-only e ora storico. FM cache e shutdown hanno anche prove
+live del 28 ottobre; i nomi RDS restano senza esito positivo. DAB persistente
+resta consultabile ma non riproducibile senza identita DB attuale.
+Il riesame successivo modifica ancora FM/lease e recupero cache: quel PASS e
+l'ELF non coprono i nuovi sorgenti e servono nuovo gate e nuovo artefatto.
+Il gate sostitutivo `r07-cache-review-gate-20261027-01` e `PASS` offline;
+app-only SHA-256 `123cd79bf4464db9e62d7e388aeb8bce087bd3c60bfb23a87778e122e827f532`.
+Nessuna riga live della matrice cambia per effetto del gate.
+Un audit RDS successivo cambia ancora il sorgente: l'ELF di quel gate e
+storico e serve un nuovo gate prima di usarlo sulla radio.
+Il gate profondo `r07-deep-cache-gate-20261027-02` e `PASS` offline; il suo
+ELF app-only `e29e210b2a1f09eb82042873b04844724538a3ce951200974d109a9ce0cc623e`
+e storico. Il gate corrente `r07-rds-retry-safe-20261028-02` e `PASS`;
+ELF app-only installato SHA-256
+`f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`.
+DAB resta non qualificato; shutdown app inattiva, dopo FM e durante scan
+interrotta sono riusciti live con cleanup confermato.
+
+**Risultati R07 live del 24 ottobre:** primo POR e Home silenziosa riusciti;
+timeout, standby e manopola volume reattivi; Wi-Fi connesso automaticamente
+secondo l'utente. L'originale R07 ha mostrato elenco FM vuoto, scansione
+automatica bloccante ed errore; Stop ha tolto la barra senza audio. Lo stesso
+`FM_SCAN_STOP_UNCONFIRMED` e apparso con scroll7 avviata temporaneamente.
+Il primo fix app installato ha reso FM udibile; due Stop hanno lasciato la UI
+reattiva. Il successivo `radio4g-app stop` ha impiegato circa sei minuti,
+restituito RC1 e lasciato il cleanup audio formalmente incerto: nel fix il
+runner marcava non rilasciata una scansione mai avviata. Correzione sorgente
+e test mirato esistono, ma il relativo ELF non e installato. DAB sulla nuova
+unita ha DB T4B vuoto prima e dopo scansione esplicita con antenna a Roma;
+nessun audio DAB R07 e stato provato. La radio e stata infine arrestata con
+p4/p10 smontate e `tainted=0`. Copertura per tutte le superfici e piano della
+prossima candidata app nel [sistema/UI](linux-6.18/application.md#r07-live-e-fix-fm-del-24-ottobre-2026).
+Le righe storiche sotto non equivalgono a un collaudo R07 delle stesse funzioni.
 
 **R05 chiusa solo offline:** il packager emette il manifesto v2 e include
 Camera, Microfono e recupero esplicito dei temporanei p4/p10. I fault su
@@ -224,8 +262,8 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack automatico bloccato: JACK_SENSE_OLD separato dal codec; transizione da verificare sulla nuova unita |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
-| FM U10-U12 | Nuova radio scroll7: T4B conferma 90,7/101,8/101,9 MHz, audio reale speaker, volume e Stop; al POR seguente lista UI «Nessuna stazione disponibile» senza nuova ricerca | Triage8: cache persistente e fix cancel/Stop verificati offline; POR e Camera/Microfono->FM da provare. Cache distinta dalla ricezione live; SNR non disponibile |
-| RDS | Baseline same-tune 87,6 MHz; fallback UI U12 alla frequenza senza nomi inventati | Nessun nome positivo UI nelle 46 misure U12; seconda stazione e freschezza buffer aperte |
+| FM U10-U12 | Nuova radio scroll7: T4B conferma 90,7/101,8/101,9 MHz, audio reale speaker, volume e Stop; R07 live 28 ottobre: scan esplicita 62 frequenze, commit e reload cache, selezione 101,9 MHz udibile, Stop e shutdown app confermati; ultimo reload 64 voci/generazione 2 senza autoplay | POR fisico, Camera/Microfono->FM e altri shutdown da provare. Cache distinta dalla ricezione live; SNR non disponibile |
+| RDS | Baseline storica same-tune 87,6 MHz; R07 live: PI/PS provati su 101,9 e 87,6 MHz, PS NAK ripetuto; ultimo ELF mantiene UART `failed=0` dopo nove retry e audio/Stop corretti | Nessun nome positivo UI o cache validato; indagare risposta PS T4B su stazione corrente prima di assegnare nomi |
 | DAB | Sulla radio precedente: Radio1 udibile e 57 servizi ricevuti; sulla nuova con scroll7: `DAB_START index=3`, NAK T4B `status=3 nak=fe` allo startup, UI «Errore DAB» senza audio | Gate fallito sulla nuova; niente ClearDB; isolare startup/servizio prima di una nuova release |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |

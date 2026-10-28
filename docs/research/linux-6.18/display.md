@@ -6,7 +6,10 @@ Display, touch ed encoder hanno baseline RAM e app. Backlight a zero non
 significa spento; L01 riapre il completamento energetico oltre il vecchio gate
 di prototipo. U30 verifica UI reale, RGB565, touch e stati di interazione.
 
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+R07 e in collaudo live: la Home 1024x600 e stata confermata visibile e
+silenziosa al primo POR; timeout e standby sono risultati reattivi. Le altre
+transizioni e il wake senza autoplay per ciascuna sorgente restano aperti.
+[Roadmap](../prototype-roadmap.md) e
 [matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.

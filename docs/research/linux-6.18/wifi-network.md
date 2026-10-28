@@ -6,7 +6,9 @@ WPA2/DHCP/DNS e NTP hanno prove live; i metodi Wi-Fi estesi restano verificati
 solo offline. L03/F04 governano uplink, reconnect e coesistenza; il server futuro
 non deve condizionare le funzioni locali o la connettivita della radio.
 
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
+R07 e in collaudo live: l'utente ha riferito connessione Wi-Fi automatica al
+primo boot, senza una nuova verifica R07 di IP, DNS, HTTP, reconnect o NTP.
+[Roadmap](../prototype-roadmap.md) e
 [matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.

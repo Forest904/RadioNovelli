@@ -22,7 +22,10 @@ static unsigned reply_value(const t4b_frame_t *reply)
 static void rds_poll(fm_linux_t *f,uint32_t now)
 {
     /* RDS is best effort. A NAK never changes the confirmed FM/audio path. */
-    if(!f->rds_started) { f->rds_started=true; f->rds_due=now+2000; f->rds_stage=1; }
+    if(!f->rds_started) {
+        f->rds_started=true; f->rds_due=now+2000; f->rds_stage=1;
+        fprintf(stderr,"FM_RDS_POLL_START khz=%u\n",f->frequency);
+    }
     if(f->uart.fd<0 || f->uart.failed) { memset(&f->rds,0,sizeof(f->rds)); return; }
     if((int32_t)(now-f->rds_due)<0) return;
     if(f->rds_stage>=10) { f->rds_stage=1; f->rds_text_size=0; }
@@ -35,6 +38,8 @@ static void rds_poll(fm_linux_t *f,uint32_t now)
         size_t min=message==0x12?4:message==0x68?2:2;
         size_t max=message==0x12?4:message==0x68?2:message==0x2d?sizeof(f->rds_name):sizeof(f->rds_text);
         if(!t4b_uart_begin(&f->uart,&request,1,message,min,max,now,3000)) {
+            fprintf(stderr,"FM_RDS_BEGIN_FAILED khz=%u stage=%u status=%u uart_failed=%u\n",
+                    f->frequency,stage,f->uart.transaction.status,f->uart.failed);
             f->rds_stage=10; f->rds_due=now+5000; return;
         }
         f->rds_pending=true;
@@ -65,8 +70,11 @@ static void rds_poll(fm_linux_t *f,uint32_t now)
     if(stage==7 && (reply->length!=f->rds_text_size ||
                      memcmp(reply->payload,f->rds_text,reply->length))) f->rds_text_size=0;
     if(stage==9) {
-        if(fm_rds_observe(&f->rds,f->frequency,f->rds_before,value,f->rds_pi,f->rds_pi_after,f->rds_name,f->rds_name_size,f->rds_text,f->rds_text_size) && f->rds.name[0])
-            fprintf(stderr,"FM_RDS_VALID khz=%u pi=%04x name=%s text=%s\n",f->frequency,f->rds.pi,f->rds.name,f->rds.text);
+        if(fm_rds_observe(&f->rds,f->frequency,f->rds_before,value,f->rds_pi,f->rds_pi_after,f->rds_name,f->rds_name_size,f->rds_text,f->rds_text_size) && f->rds.name[0]) {
+            if(++f->rds_samples==0) ++f->rds_samples;
+            f->rds.sample_generation=f->rds_samples;
+            fprintf(stderr,"FM_RDS_VALID khz=%u pi=%04x sample=%u name=%s text=%s\n",f->frequency,f->rds.pi,f->rds_samples,f->rds.name,f->rds.text);
+        }
         else { memset(&f->rds,0,sizeof(f->rds)); fprintf(stderr,"FM_RDS_INVALID khz=%u stage=decode\n",f->frequency); }
     }
     ++f->rds_stage;
@@ -115,6 +123,8 @@ next:
     f->reception=f->reception_next;
     f->reception_stage=0; f->reception_due=now+5000; return;
 invalid:
+    fprintf(stderr,"FM_RECEPTION_UNAVAILABLE khz=%u stage=%u status=%u uart_failed=%u\n",
+            f->frequency,stage,f->uart.transaction.status,f->uart.failed);
     memset(&f->reception,0,sizeof(f->reception));
     f->reception_stage=0; f->reception_due=now+5000;
 }
@@ -297,6 +307,7 @@ bool fm_linux_search(fm_linux_t *f,unsigned frequency,int direction)
     memset(&f->reception,0,sizeof(f->reception)); f->reception_stage=0; f->reception_due=0;
     memset(&f->rds,0,sizeof(f->rds));
     f->rds_started=f->rds_pending=false; f->rds_stage=0;
+    f->rds_trace_due=0;
     f->target=frequency;
     f->frequency=direction==2 && frequency>FM_MIN_KHZ+FM_NEAR_RADIUS_KHZ?
         frequency-FM_NEAR_RADIUS_KHZ:direction==2?FM_MIN_KHZ:frequency;
@@ -323,8 +334,16 @@ void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
     fm_sequence_poll(&f->sequence,now);
     if(f->sequence.status==FM_SEQUENCE_PLAYING) {
-        reception_poll(f,now);
+        /* FM strength query 0x15 times out on the live T4B, poisoning the
+         * UART for later RDS retries. DAB quality uses a separate path. */
+        if(f->dab_mode) reception_poll(f,now);
         if(!f->reception_stage && !f->dab_mode) rds_poll(f,now);
+        if(!f->dab_mode && (int32_t)(now-f->rds_trace_due)>=0) {
+            fprintf(stderr,"FM_RDS_POLL_STATE khz=%u reception_stage=%u rds_stage=%u pending=%u uart_status=%u failed=%u\n",
+                    f->frequency,f->reception_stage,f->rds_stage,f->rds_pending,
+                    f->uart.transaction.status,f->uart.failed);
+            f->rds_trace_due=now+10000;
+        }
     }
     if(f->sequence.status==FM_SEQUENCE_STOPPED || f->sequence.status==FM_SEQUENCE_ERROR ||
        f->sequence.status==FM_SEQUENCE_FAULT) fm_mixer_close(&f->mixer);

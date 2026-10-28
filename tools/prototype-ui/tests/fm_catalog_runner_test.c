@@ -7,6 +7,7 @@
 
 static unsigned starts,cancels;
 static unsigned cache_starts;
+static station_cache_status_t cache_load_status=CACHE_MISSING;
 static bool release_safe;
 static atomic_bool hold_poll,poll_entered,release_poll;
 static unsigned audio_starts;
@@ -55,7 +56,15 @@ static bool close_scanner_worker(void *context)
 void fm_scan_reset(fm_scan_t *s)
 { atomic_store(&s->count,0); s->complete=s->failed=false; }
 station_cache_status_t station_cache_load(const char *path,station_kind_t kind,station_cache_t *out)
-{ (void)path; (void)kind; (void)out; return CACHE_MISSING; }
+{
+    (void)path; (void)kind;
+    if(cache_load_status==CACHE_RECOVERED) {
+        *out=(station_cache_t){.kind=STATION_FM,.count=1,.generation=3};
+        out->entries[0].key=87600;
+        snprintf(out->entries[0].name,sizeof(out->entries[0].name),"Ultima valida");
+    }
+    return cache_load_status;
+}
 void station_cache_writer_init(station_cache_writer_t *w)
 { memset(w,0,sizeof(*w)); atomic_init(&w->done,false); }
 bool station_cache_writer_poll(station_cache_writer_t *w)
@@ -65,7 +74,7 @@ bool station_cache_writer_start(station_cache_writer_t *w,const station_cache_t 
 bool station_cache_writer_close(station_cache_writer_t *w)
 { (void)w; return true; }
 
-static void scan_to_player(bool safe)
+static void scan_to_player(bool safe,bool scan_failed)
 {
     starts=cancels=audio_starts=0;
     release_safe=safe;
@@ -82,8 +91,14 @@ static void scan_to_player(bool safe)
     controls_init(&controls);
     app_runtime_init(&runtime,&player,&controls,&resources);
     fm_catalog_runner_init(&runner,true,&catalog);
+    assert(!runner.scan_enabled && starts==0);
+    fm_catalog_runner_start(&runner,&runtime);
+    assert(starts==0 && !fm_catalog_runner_running(&runner));
+    assert(fm_catalog_runner_close(&runner,&runtime));
+    runner.scan_enabled=true; /* Explicit scan request. */
     fm_catalog_runner_start(&runner,&runtime);
     assert(starts==1 && fm_catalog_runner_running(&runner));
+    runner.scan.failed=scan_failed;
     assert(app_runtime_play(&runtime,RADIO_DAB,0,10,(app_play_guard_t){0}));
     app_runtime_step(&runtime,11);
     assert(player.lease_waiting && audio_starts==0);
@@ -123,8 +138,10 @@ static void close_observed_only_after_hardware(void)
     controls_init(&controls);
     app_runtime_init(&runtime,&player,&controls,&resources);
     fm_catalog_runner_init(&runner,true,&catalog);
+    runner.scan_enabled=true;
     fm_catalog_runner_start(&runner,&runtime);
     assert(resources_active(&resources,SERVICE_SCAN));
+    runner.scan.failed=true; /* Catalog failure does not retain hardware. */
     assert(fm_catalog_runner_close_hardware(&runner));
     assert(resources_active(&resources,SERVICE_SCAN));
     assert(fm_catalog_runner_close_observe(&runner,&runtime,true));
@@ -149,6 +166,7 @@ static void held_scanner_keeps_lease(void)
     controls_init(&controls);
     app_runtime_init(&runtime,&player,&controls,&resources);
     fm_catalog_runner_init(&runner,true,&catalog);
+    runner.scan_enabled=true;
     fm_catalog_runner_start(&runner,&runtime);
     shutdown_worker_t worker={0};
     assert(shutdown_worker_start(&worker,close_scanner_worker,&runner));
@@ -170,12 +188,65 @@ static void held_scanner_keeps_lease(void)
     atomic_store(&hold_poll,false);
 }
 
+static void rds_name_updates_only_a_matching_catalog_entry(void)
+{
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    fm_catalog_runner_init(&runner,true,&catalog);
+    runner.have_cache=true;
+    runner.cache.kind=STATION_FM;
+    runner.cache.count=1;
+    runner.cache.entries[0].key=87600;
+    runner.displayed=1;
+    runner.cache_generation=7;
+    runner.items[0]=(radio_item_t){runner.titles[0],runner.details[0],87600};
+    catalog.sources[RADIO_FM]=(radio_collection_t){runner.items,1};
+    snprintf(runner.titles[0],sizeof(runner.titles[0]),"FM 87,60");
+    fm_rds_t rds={.frequency=87900,.pi=0x5201,.sample_generation=1,.valid=true};
+    snprintf(rds.name,sizeof(rds.name),"Radio Uno");
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
+    assert(!strcmp(catalog.sources[RADIO_FM].items[0].title,"FM 87,60"));
+    rds.frequency=87600;
+    rds.sample_generation=2;
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false)); /* UI polls same sample. */
+    assert(!strcmp(catalog.sources[RADIO_FM].items[0].title,"FM 87,60"));
+    rds.sample_generation=3;
+    snprintf(rds.name,sizeof(rds.name),"PS temporaneo");
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
+    rds.sample_generation=4;
+    snprintf(rds.name,sizeof(rds.name),"Radio Uno");
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
+    rds.sample_generation=5;
+    assert(fm_catalog_runner_observe_rds(&runner,&rds,false));
+    assert(!strcmp(catalog.sources[RADIO_FM].items[0].title,"Radio Uno"));
+    assert(!strcmp(runner.cache.entries[0].name,"Radio Uno"));
+    assert(runner.cache.generation==8 && runner.cache_pending);
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
+}
+
+static void recovered_cache_is_read_only(void)
+{
+    cache_load_status=CACHE_RECOVERED;
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    fm_catalog_runner_init(&runner,true,&catalog);
+    assert(runner.have_cache && runner.cache_blocked &&
+           runner.cache_loaded_display && runner.cache_error_display);
+    assert(catalog.sources[RADIO_FM].count==1 &&
+           !strcmp(catalog.sources[RADIO_FM].items[0].title,"Ultima valida"));
+    cache_load_status=CACHE_MISSING;
+}
+
 int main(void)
 {
-    scan_to_player(true);
-    scan_to_player(false);
+    scan_to_player(true,false);
+    scan_to_player(true,true);
+    scan_to_player(false,false);
     close_observed_only_after_hardware();
     held_scanner_keeps_lease();
+    rds_name_updates_only_a_matching_catalog_entry();
+    recovered_cache_is_read_only();
     resource_arbiter_t resources;
     player_t player;
     controls_t controls;

@@ -8,7 +8,7 @@
 enum { STATION_CACHE_MAX=411, STATION_CACHE_DAB_MAX=64 };
 typedef enum { STATION_FM=1, STATION_DAB=2 } station_kind_t;
 typedef enum { CACHE_MISSING, CACHE_VALID, CACHE_INVALID, CACHE_FOREIGN,
-               CACHE_FUTURE } station_cache_status_t;
+               CACHE_FUTURE, CACHE_RECOVERED } station_cache_status_t;
 typedef struct {
     uint32_t key; /* FM kHz or DAB database index, never a stable service ID. */
     unsigned char service_hash[32]; /* DAB raw metadata fingerprint, required. */
@@ -22,7 +22,8 @@ typedef struct {
     station_entry_t entries[STATION_CACHE_MAX];
 } station_cache_t;
 /* Complete FM scan / complete DAB DB enumeration only. DAB != fresh RF scan.
- * Foreign/future/corrupt files are never silently replaced. No mount here. */
+ * CACHE_RECOVERED reads a valid previous generation after current corruption;
+ * it never authorizes a write or silently replaces the bad file. No mount here. */
 station_cache_status_t station_cache_load(const char *directory,station_kind_t kind,station_cache_t *out);
 bool station_cache_save(const char *directory,const station_cache_t *snapshot);
 /* One bounded job, no retry loop; the caller snapshots after scanner cleanup. */

@@ -6,6 +6,7 @@
 typedef struct {
     unsigned frequency;
     uint16_t pi;
+    uint32_t sample_generation; /* Zero for a decoded value not sampled by live polling. */
     char name[97], text[385];
     bool valid;
 } fm_rds_t;

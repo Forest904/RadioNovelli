@@ -55,7 +55,9 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
         atomic_store(&active->cancel,true); /* Camera UI repeats cancellation. */
         if(++stop_polls<3) return;
         u->transaction.status=stop_nak?T4B_NAK:T4B_DONE;
-    } else u->transaction.status=T4B_DONE;
+    } else u->transaction.status=survey==4 &&
+        (u->transaction.reply.message==0x68 || u->transaction.reply.message==0x2d)?
+        T4B_NAK:T4B_DONE;
     if(u->transaction.reply.type==0 && u->transaction.reply.message==2) {
         u->transaction.reply.payload[2]=8; u->transaction.reply.payload[3]=10;
     }
@@ -64,6 +66,16 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
     if(survey>=0 && u->transaction.reply.message==0x12) {
         unsigned khz=survey==1?FM_MIN_KHZ:search_polls==1?87900:search_polls==2?98700:FM_MIN_KHZ;
         for(unsigned i=0;i<4;++i) u->transaction.reply.payload[i]=(uint8_t)(khz>>(24-i*8));
+    }
+    if(survey>=0 && u->transaction.reply.message==0x68) {
+        u->transaction.reply.length=2;
+        u->transaction.reply.payload[0]=0x52;
+        u->transaction.reply.payload[1]=0x01;
+    }
+    if(survey>=0 && u->transaction.reply.message==0x2d) {
+        u->transaction.reply.length=6;
+        const uint8_t name[]={0,'R',0,'1',0,0};
+        memcpy(u->transaction.reply.payload,name,sizeof(name));
     }
 }
 int main(int argc,char **argv)
@@ -78,15 +90,19 @@ int main(int argc,char **argv)
         assert(stop_polls==(io_failure?0u:3u) && !levels[BOARD_TUNER_POWER]);
         assert(search_polls==(io_failure?1u:3u));
     }
-    for(survey=0;survey<4;++survey) {
+    for(survey=0;survey<5;++survey) {
         fm_scan_t s; fm_scan_init(&s); active=&s;
         levels[BOARD_AMP_FAULT]=1; stop_polls=search_polls=0;
         stop_nak=io_failure=false;
         run(&s);
         assert(s.done && s.released && !levels[BOARD_TUNER_POWER]);
-        assert(s.complete==(survey<2) && s.failed==(survey==2));
-        assert(s.count==(survey==0?2u:survey==1?0u:1u));
-        if(s.count) assert(s.frequencies[0]==87900);
+        assert(s.complete==(survey<2 || survey==4) && s.failed==(survey==2));
+        assert(s.count==(survey==0 || survey==4?2u:survey==1?0u:1u));
+        if(s.count) {
+            assert(s.frequencies[0]==87900);
+            if(survey==4) assert(!s.names[0][0] && !s.pi[0]);
+            else assert(!strcmp(s.names[0],"R1") && s.pi[0]==0x5201);
+        }
     }
     puts("PASS delayed ACK after cancel, repeated cancel during Stop, Stop NAK and UART I/O failure");
     puts("PASS complete/empty/partial-error/partial-cancel catalogs remain distinct");

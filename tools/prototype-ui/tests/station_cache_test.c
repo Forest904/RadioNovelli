@@ -24,7 +24,8 @@ int __wrap_fsync(int fd) { return fail_sync || ++sync_count==fail_sync_at?-1:__r
 static station_cache_t sample={.kind=STATION_FM,.count=2,.generation=1,
     .utc_seconds=1792454400,.monotonic_seconds=42,
     .boot_id="12345678-1234-1234-1234-123456789abc",
-    .entries={{.key=87600},{.key=98700}}};
+    .entries={{.key=87600,.service_hash={0x52,0x01},.name="Radio Uno"},
+              {.key=98700}}};
 static void alter(const char *path,unsigned at,unsigned char value,bool rehash)
 {
     unsigned char data[100000],hash[32];
@@ -47,6 +48,8 @@ int main(void)
     assert(!station_cache_save(dir,&sample)); /* Generation cannot repeat. */
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_VALID);
     assert(out.count==2 && out.entries[1].key==98700 && out.utc_seconds==sample.utc_seconds);
+    assert(!strcmp(out.entries[0].name,"Radio Uno") &&
+           out.entries[0].service_hash[0]==0x52 && out.entries[0].service_hash[1]==0x01);
     pid_t child=fork(); assert(child>=0);
     if(!child) _exit(station_cache_load(dir,STATION_FM,&out)==CACHE_VALID && out.generation==1?0:1);
     int status; assert(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
@@ -74,7 +77,7 @@ int main(void)
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_VALID && out.generation==4);
     assert(!station_cache_save(dir,&sample)); /* Never replay the uncertain commit. */
     alter(path,40,255,false);
-    assert(station_cache_load(dir,STATION_FM,&out)==CACHE_INVALID);
+    assert(station_cache_load(dir,STATION_FM,&out)==CACHE_RECOVERED && out.generation==3);
     sample.generation=4; assert(!station_cache_save(dir,&sample));
     alter(path,8,2,false); assert(station_cache_load(dir,STATION_FM,&out)==CACHE_FUTURE);
     assert(!station_cache_save(dir,&sample));
@@ -82,26 +85,35 @@ int main(void)
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_FOREIGN);
     assert(!station_cache_save(dir,&sample));
     assert(!unlink(path)); assert(!symlink(backup,path));
-    assert(station_cache_load(dir,STATION_FM,&out)==CACHE_INVALID);
+    assert(station_cache_load(dir,STATION_FM,&out)==CACHE_RECOVERED && out.generation==3);
     assert(!station_cache_save(dir,&sample)); assert(!unlink(path));
     /* Opening a corrupt FIFO must not block the UI before fstat rejects it. */
     assert(!mkfifo(path,0600));
     child=fork(); assert(child>=0);
     if(!child) {
         alarm(2);
-        _exit(station_cache_load(dir,STATION_FM,&out)==CACHE_INVALID?0:1);
+        _exit(station_cache_load(dir,STATION_FM,&out)==CACHE_RECOVERED && out.generation==3?0:1);
     }
     assert(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
     assert(!unlink(path));
     sample.generation=1; sample.kind=STATION_DAB; sample.count=1;
     sample.entries[0].key=0; snprintf(sample.entries[0].name,96,"Servizio test");
+    memset(sample.entries[0].service_hash,0,sizeof(sample.entries[0].service_hash));
     assert(!station_cache_save(dir,&sample)); /* Index/name alone cannot identify a service. */
     memset(sample.entries[0].service_hash,0x31,32);
     assert(station_cache_save(dir,&sample));
     assert(station_cache_load(dir,STATION_DAB,&out)==CACHE_VALID && out.kind==STATION_DAB);
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_MISSING);
     snprintf(path,sizeof(path),"%s/dab-catalog.v1",dir);
-    assert(!chmod(path,0644)); assert(station_cache_load(dir,STATION_DAB,&out)==CACHE_INVALID);
+    sample.generation=2;
+    snprintf(sample.entries[0].name,sizeof(sample.entries[0].name),"Servizio nuovo");
+    assert(station_cache_save(dir,&sample));
+    assert(!chmod(path,0644));
+    assert(station_cache_load(dir,STATION_DAB,&out)==CACHE_RECOVERED &&
+           out.generation==1 && !strcmp(out.entries[0].name,"Servizio test"));
+    assert(!station_cache_save(dir,&sample));
+    assert(!unlink(path));
+    snprintf(path,sizeof(path),"%s/dab-catalog.v1.previous",dir);
     assert(!unlink(path)); assert(!unlink(backup)); assert(!rmdir(dir));
-    puts("PASS cache: two generations, new process, empty/unknown time, integrity, identity, version, interrupted temporary, symlink, bounds and separate DAB metadata");
+    puts("PASS cache: generations, read-only previous recovery, integrity, identity, version, interrupted temporary, symlink, bounds and separate DAB metadata");
 }

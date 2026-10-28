@@ -411,7 +411,7 @@ target_include_directories(fm-integration-test PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_compile_options(fm-integration-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(fm-integration-test PRIVATE pthread)
 add_test(NAME fm-integration-contract COMMAND fm-integration-test)
-add_executable(fm-scan-cancel-test tests/fm_scan_cancel_test.c)
+add_executable(fm-scan-cancel-test tests/fm_scan_cancel_test.c services/fm_rds.c)
 target_include_directories(fm-scan-cancel-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(fm-scan-cancel-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 target_link_libraries(fm-scan-cancel-test PRIVATE pthread)

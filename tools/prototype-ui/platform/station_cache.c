@@ -116,6 +116,11 @@ station_cache_status_t station_cache_load(const char *path,station_kind_t kind,s
     int dir=directory(path);
     if(dir<0) return errno==ENOENT?CACHE_MISSING:CACHE_INVALID;
     station_cache_status_t result=read_at(dir,filename(kind),kind,out);
+    if(result==CACHE_INVALID) {
+        char backup[64];
+        snprintf(backup,sizeof(backup),"%s.previous",filename(kind));
+        if(read_at(dir,backup,kind,out)==CACHE_VALID) result=CACHE_RECOVERED;
+    }
     close(dir); return result;
 }
 bool station_cache_save(const char *path,const station_cache_t *s)
