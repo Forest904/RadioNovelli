@@ -8,6 +8,9 @@ import re
 from pathlib import Path
 import subprocess
 import tempfile
+import shutil
+import threading
+import time
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / 'persistent/app.sh'
@@ -99,6 +102,48 @@ class PersistenceTest(unittest.TestCase):
         (self.root / 'run/radio4g-ui.lock').mkdir()
         self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
         self.assertFalse((self.root / 'mounts').exists())
+
+    def stopped_process(self, confirmed):
+        executable = self.app / 'releases/old/radio4g-ui'
+        shutil.copyfile('/bin/sleep', executable)
+        executable.chmod(0o755)
+        child = subprocess.Popen([str(executable), '30'])
+        proc = self.root / 'proc' / str(child.pid)
+        proc.mkdir()
+        (proc / 'exe').symlink_to(executable)
+        lock = self.root / 'run/radio4g-ui.lock'
+        lock.mkdir()
+        (lock / 'pid').write_text(str(child.pid))
+        def reap():
+            child.wait()
+            (proc / 'exe').unlink()
+            if confirmed:
+                # The service parent may publish its receipt after wait().
+                time.sleep(.3)
+                (self.root / 'run/radio4g-app.clean').touch()
+                (lock / 'pid').unlink()
+                lock.rmdir()
+        watcher = threading.Thread(target=reap)
+        watcher.start()
+        try:
+            result = subprocess.run([str(self.script), 'stop'], env=self.env,
+                capture_output=True, text=True, timeout=4)
+        finally:
+            if child.poll() is None: child.terminate()
+            watcher.join(timeout=2)
+        self.assertEqual(lock.exists(), not confirmed)
+        self.assertFalse((self.root / 'mounts').exists())
+        return result
+
+    def test_failed_exit_does_not_wait_six_minutes(self):
+        result = self.stopped_process(False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('process exited', result.stdout)
+        self.assertFalse((self.root / 'run/radio4g-app.clean').exists())
+
+    def test_stop_waits_for_delayed_cleanup_receipt(self):
+        result = self.stopped_process(True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_corrupt_rollback_no_write(self):
         (self.app / 'previous').symlink_to('releases/old')

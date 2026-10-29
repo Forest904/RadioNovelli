@@ -216,10 +216,21 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
             request.length=1; request.payload[0]=2; break;
         case FM_DAB_DATABASE:
             if(!f->dab_mode) return FM_OP_DONE;
+            if(first) f->dab_identity_stage=0;
             /* Read stored database, never AutoSearch/ClearDB. A host catalog
              * is not evidence that this unit contains the selected index. */
             request.type=type=1; request.message=message=0x13;
-            minimum=maximum=4; break;
+            minimum=maximum=4;
+            if(f->dab_identity_required && f->dab_identity_stage>0 && f->dab_identity_stage<5) {
+                unsigned stage=f->dab_identity_stage;
+                request.message=message=(stage==1 || stage==4)?0x49:stage==2?0x2d:0x41;
+                request.length=(stage==1 || stage==4)?4:5;
+                for(unsigned i=0;i<4;++i) request.payload[i]=(uint8_t)(f->dab_index>>(24-i*8));
+                minimum=(stage==1 || stage==4)?DAB_INFO_SIZE:2;
+                maximum=(stage==1 || stage==4)?DAB_INFO_SIZE:96;
+            }
+            first=first || f->uart.transaction.status!=T4B_WAITING;
+            break;
         case FM_TUNE:
             request.type=1; request.length=5; request.payload[0]=f->dab_mode?0:1;
             for(unsigned i=0;i<4;++i) request.payload[i+1]=
@@ -252,6 +263,26 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
     }
     fm_operation_result_t result=command(f,first,now,request,type,message,minimum,maximum);
     if(op==FM_DAB_DATABASE && result==FM_OP_DONE) {
+        if(f->dab_identity_required) {
+            unsigned stage=f->dab_identity_stage;
+            const t4b_frame_t *reply=&f->uart.transaction.reply;
+            bool valid=false;
+            if(stage==0 || stage==5) valid=reply_value(reply)==f->dab_expected_total &&
+                f->dab_expected_total<=DAB_SERVICES_MAX && f->dab_index<f->dab_expected_total;
+            else if(stage==1 || stage==4) valid=dab_info_equal(f->dab_expected_info,reply->payload);
+            else {
+                char text[96]={0};
+                valid=t4b_text_decode(text,sizeof(text),reply->payload,reply->length) &&
+                    !strcmp(text,stage==2?f->dab_expected_name:f->dab_expected_ensemble);
+            }
+            if(!valid) {
+                fprintf(stderr,"DAB_IDENTITY_MISMATCH index=%u stage=%u play_blocked=1\n",f->dab_index,stage);
+                return FM_OP_FAILED;
+            }
+            if(++f->dab_identity_stage<6) return FM_OP_PENDING;
+            fprintf(stderr,"DAB_IDENTITY_VERIFIED index=%u total=%u\n",f->dab_index,f->dab_expected_total);
+            return FM_OP_DONE;
+        }
         unsigned total=reply_value(&f->uart.transaction.reply);
         bool present=total<=64 && f->dab_index<total;
         fprintf(stderr,"DAB_DATABASE stored_total=%u requested_index=%u present=%u fresh=0\n",

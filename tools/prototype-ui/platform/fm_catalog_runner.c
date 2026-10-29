@@ -24,11 +24,25 @@ static void append_frequency(fm_catalog_runner_t *r,unsigned khz,bool saved)
     r->catalog->sources[RADIO_FM].count=++r->displayed;
 }
 
+static void publish_dab(fm_catalog_runner_t *r)
+{
+    for(unsigned i=0;i<r->dab_cache.count;++i)
+        r->dab_items[i]=(radio_item_t){r->dab_cache.entries[i].name,
+            r->dab_cache.entries[i].ensemble,0};
+    r->catalog->sources[RADIO_DAB]=(radio_collection_t){r->dab_items,r->dab_cache.count};
+}
+
 bool fm_catalog_runner_observe_rds(fm_catalog_runner_t *r,const fm_rds_t *rds,
                                    bool trusted_time)
 {
+    if(!rds || !rds->valid || !rds->pi || !rds->name[0]) {
+        /* Stop, tune change or a failed observation breaks continuity. */
+        r->rds_candidate_count=0;
+        memset(&r->rds_candidate,0,sizeof(r->rds_candidate));
+        return false;
+    }
     if(!r->enabled || !r->have_cache || r->cache_blocked || r->cache_pending ||
-       r->writer.running || !rds || !rds->valid || !rds->pi || !rds->name[0] ||
+       r->writer.running ||
        !rds->sample_generation || rds->sample_generation==r->rds_last_sample ||
        r->cache_generation==UINT64_MAX) return false;
     r->rds_last_sample=rds->sample_generation;
@@ -87,6 +101,14 @@ void fm_catalog_runner_init(fm_catalog_runner_t *r,bool enabled,radio_catalog_t 
      * Direct tuning remains available; Info starts an explicit scan. */
     r->scan_enabled=false;
     r->cache_generation=r->have_cache?r->cache.generation:0;
+    station_cache_status_t dab_status=enabled?
+        station_cache_load("/persist/radio4g-data/v1",STATION_DAB,&r->dab_cache):CACHE_MISSING;
+    r->dab_blocked=dab_status!=CACHE_VALID && dab_status!=CACHE_MISSING;
+    r->dab_error=r->dab_blocked;
+    if(dab_status==CACHE_VALID || dab_status==CACHE_RECOVERED) {
+        r->dab_generation=r->dab_cache.generation;
+        publish_dab(r); /* Cold cache remains unverified until explicit enumeration. */
+    }
     FILE *boot=fopen("/proc/sys/kernel/random/boot_id","r");
     if(boot) {
         if(!fgets(r->boot_id,sizeof(r->boot_id),boot)) r->boot_id[0]=0;
@@ -121,9 +143,15 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     bool dirty=false;
     if(station_cache_writer_poll(&r->writer)) {
         app_runtime_writer_finished(runtime,SERVICE_CACHE,r->writer.success);
-        r->cache_error_display=!r->writer.success;
-        if(r->writer.success) r->cache_generation=r->writer.snapshot.generation;
-        else r->cache_blocked=true;
+        if(r->writer.snapshot.kind==STATION_DAB) {
+            r->dab_error=!r->writer.success;
+            if(r->writer.success) r->dab_generation=r->writer.snapshot.generation;
+            else r->dab_blocked=true;
+        } else {
+            r->cache_error_display=!r->writer.success;
+            if(r->writer.success) r->cache_generation=r->writer.snapshot.generation;
+            else r->cache_blocked=true;
+        }
         dirty=true;
     }
     input.scan_enabled=r->scan_enabled;
@@ -131,7 +159,7 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     input.scan_complete=r->scan.complete;
     input.scan_failed=r->scan.failed;
     input.cache_writer_running=r->writer.running;
-    input.cache_pending=r->cache_pending;
+    input.cache_pending=r->cache_pending || r->dab_pending;
     if(app_runtime_scan_plan(runtime,input).cancel) fm_scan_cancel(&r->scan);
     fm_scan_poll(&r->scan);
     if(r->scan_owned && app_runtime_scan_token(runtime) && !r->scan.running) {
@@ -146,9 +174,11 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     app_scan_plan_t plan=app_runtime_scan_plan(runtime,input);
     if(plan.reset) {
         fm_scan_reset(&r->scan);
+        r->scan.mode=runtime->scan_mode;
+        if(r->scan.mode) { r->dab_verified=false; ++r->dab_revision; }
         r->scan_enabled=true;
         r->scan_recorded=false;
-        if(!r->have_cache) {
+        if(!r->scan.mode && !r->have_cache) {
             r->displayed=0;
             r->catalog->sources[RADIO_FM].count=0;
         }
@@ -164,20 +194,50 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     bool finished=!r->scan.running && atomic_load(&r->scan.done) && !r->scan_recorded;
     bool complete=finished && r->scan.complete && !r->scan.failed &&
         atomic_load(&r->scan.released);
-    if(complete) {
+    if(complete && !r->scan.mode) {
         r->displayed=0;
         r->catalog->sources[RADIO_FM].count=0;
         r->cache_loaded_display=false;
         r->have_cache=true; /* Retain a complete catalog if a later scan fails. */
         dirty=true;
     }
-    while((!r->have_cache || complete) && r->displayed<available) {
+    while(!r->scan.mode && (!r->have_cache || complete) && r->displayed<available) {
         append_frequency(r,r->scan.frequencies[r->displayed],false);
         dirty=true;
     }
     if(finished) {
+        /* A cancelled scan is terminal until another explicit refresh. */
+        r->scan_enabled=false;
         r->scan_recorded=true;
-        if(complete && !r->cache_blocked && r->cache_generation<UINT64_MAX) {
+        if(complete && r->scan.mode && r->dab_generation<UINT64_MAX) {
+            station_cache_t next={0};
+            next.kind=STATION_DAB;
+            next.count=available;
+            next.generation=r->dab_generation+1;
+            struct timespec mono; clock_gettime(CLOCK_MONOTONIC,&mono);
+            next.monotonic_seconds=(uint64_t)mono.tv_sec;
+            next.utc_seconds=trusted_time && time(NULL)>0?(uint64_t)time(NULL):0;
+            memcpy(next.boot_id,r->boot_id,sizeof(r->boot_id));
+            bool valid=available<=DAB_SERVICES_MAX;
+            for(unsigned i=0;valid && i<available;++i) {
+                station_entry_t *e=&next.entries[i];
+                e->key=i;
+                memcpy(e->name,r->scan.names[i],sizeof(e->name));
+                memcpy(e->ensemble,r->scan.ensembles[i],sizeof(e->ensemble));
+                valid=station_cache_dab_hash(r->scan.dab_info[i],e->service_hash) && valid;
+                memcpy(r->dab_info[i],r->scan.dab_info[i],DAB_INFO_SIZE);
+            }
+            r->dab_verified=valid;
+            if(valid) {
+                r->dab_cache=next;
+                publish_dab(r);
+                r->dab_pending=!r->dab_blocked;
+                ++r->dab_revision;
+                ++r->cache_request_id;
+            }
+            dirty=true;
+        }
+        if(complete && !r->scan.mode && !r->cache_blocked && r->cache_generation<UINT64_MAX) {
             memset(&r->cache,0,sizeof(r->cache));
             r->cache.kind=STATION_FM;
             r->cache.count=available;
@@ -198,17 +258,21 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
             ++r->cache_request_id;
         }
     }
-    if(r->cache_pending && !r->writer.running &&
+    if((r->cache_pending || r->dab_pending) && !r->writer.running &&
        app_runtime_writer_request(runtime,SERVICE_CACHE,r->cache_request_id)) {
-        r->cache_pending=false;
-        if(!station_cache_writer_start(&r->writer,&r->cache)) {
+        bool dab=!r->cache_pending;
+        if(dab) r->dab_pending=false; else r->cache_pending=false;
+        if(!station_cache_writer_start(&r->writer,dab?&r->dab_cache:&r->cache)) {
             app_runtime_writer_finished(runtime,SERVICE_CACHE,false);
-            r->cache_blocked=r->cache_error_display=true;
+            if(dab) r->dab_blocked=r->dab_error=true;
+            else r->cache_blocked=r->cache_error_display=true;
             dirty=true;
         }
     }
     if(app_runtime_scan_observe(runtime,r->scan.running,r->scan.complete,r->scan.failed,
        r->cache_loaded_display,r->cache_error_display)) dirty=true;
+    runtime->dab_verified=r->dab_verified && !runtime->scan_rescan_requested;
+    runtime->dab_cache_error=r->dab_error;
     return dirty;
 }
 
@@ -249,7 +313,7 @@ void fm_catalog_runner_close_writer(fm_catalog_runner_t *r,app_runtime_t *runtim
 {
     bool joined=station_cache_writer_close(&r->writer);
     app_runtime_writer_finished(runtime,SERVICE_CACHE,joined && r->writer.success);
-    if(r->cache_pending) app_runtime_writer_cancel_pending(runtime,SERVICE_CACHE);
+    if(r->cache_pending || r->dab_pending) app_runtime_writer_cancel_pending(runtime,SERVICE_CACHE);
 }
 
 bool fm_catalog_runner_running(const fm_catalog_runner_t *r)
@@ -257,4 +321,4 @@ bool fm_catalog_runner_running(const fm_catalog_runner_t *r)
 bool fm_catalog_runner_released(const fm_catalog_runner_t *r)
 { return !r->enabled || (!r->scan.running && atomic_load(&r->scan.released)); }
 bool fm_catalog_runner_cache_pending(const fm_catalog_runner_t *r)
-{ return r->cache_pending; }
+{ return r->cache_pending || r->dab_pending; }

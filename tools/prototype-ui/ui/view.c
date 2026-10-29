@@ -9,7 +9,7 @@
 
 enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUME,
        STOP, WAKE, EDIT_PASSWORD, FM_DOWN, FM_UP, FM_PLAY, FM_SEEK_DOWN, FM_SEEK_UP,
-       FM_RESCAN,
+       FM_RESCAN, DAB_REFRESH=30, DAB_SCAN, DAB_SCAN_CONFIRM, DAB_SCAN_BACK,
        TAB_BASE=20, PLAY_BASE=40, DETAIL_BASE=60,
        WIFI_SEARCH=70, WIFI_REMOVE, WIFI_CONFIRM, WIFI_CANCEL, WIFI_ADD, WIFI_SECURITY,
        WIFI_EAP_METHOD, WIFI_EDIT_SSID, WIFI_IDENTITY, WIFI_ANONYMOUS, WIFI_DOMAIN,
@@ -45,6 +45,7 @@ static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32
 {
     return app_runtime_play(v->application,source,item,now,(app_play_guard_t){
         .dab_legacy_unverified=v->dab_legacy_unverified,
+        .dab_revision=v->dab_revision,
         .web_network_busy=v->cellular_available &&
             (v->cellular.busy || app_runtime_cellular_pending(v->application))});
 }
@@ -361,6 +362,16 @@ static void on_action(lv_event_t *event)
         case FM_RESCAN:
             app_runtime_scan_rescan(v->application,lv_tick_get());
             break;
+        case DAB_REFRESH:
+            v->dab_scan_confirm=false;
+            app_runtime_dab_refresh(v->application,lv_tick_get(),false);
+            break;
+        case DAB_SCAN: v->dab_scan_confirm=true; break;
+        case DAB_SCAN_BACK: v->dab_scan_confirm=false; break;
+        case DAB_SCAN_CONFIRM:
+            v->dab_scan_confirm=false;
+            app_runtime_dab_refresh(v->application,lv_tick_get(),true);
+            break;
         case WAKE:
 #ifndef RADIO_UI_LINUX
             app_runtime_wake(v->application);
@@ -664,6 +675,25 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         return;
     }
     if(radio) {
+        if(source==RADIO_DAB && v->fm_real) {
+            v->dab_revision=v->application->dab_revision;
+            app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
+            bool busy=scan.running || app_runtime_scan_rescan_pending(v->application);
+            if(v->dab_scan_confirm) {
+                ui_text(body,"La scansione ricostruisce il database DAB del tuner.\nL'elenco salvato resta conservato se interrompi.\nNessun ClearDB. Avviare la ricerca?",24,100,920,&radio_font_21,UI_INK);
+                btn(body,"Avvia scansione DAB",24,250,450,56,false,DAB_SCAN_CONFIRM);
+                btn(body,"Indietro",500,250,450,56,false,DAB_SCAN_BACK);
+                return;
+            }
+            btn(body,busy?"Interrompi ricerca":"Rileggi servizi DAB",0,290,470,52,false,busy?STOP:DAB_REFRESH);
+            btn(body,"Scansione DAB...",490,290,470,52,false,DAB_SCAN);
+            ui_text(body,busy?"Tuner occupato: attendi o interrompi":
+                scan.failed && v->application->scan_mode?"Ricerca DAB non completata: elenco precedente conservato":
+                v->application->dab_cache_error?"Cache DAB in errore: verifica il salvataggio":
+                v->application->dab_verified?"Servizi letti; identita ricontrollata prima dell'ascolto":
+                "Elenco non verificato: rileggi i servizi prima dell'ascolto",
+                0,344,976,&radio_font_18,UI_MUTED);
+        }
         if(source==RADIO_DAB && !v->catalog->sources[RADIO_DAB].count) {
             ui_text(body,"Nessun servizio DAB disponibile",100,145,780,&radio_font_28,UI_INK);
             return;
@@ -714,7 +744,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
                     scan.complete?(v->catalog->sources[RADIO_FM].count?
                         "Scansione completata":"Scansione completa: nessuna stazione trovata"):
                     "Scansione non completata / in attesa",400,278,576,&radio_font_18,UI_MUTED);
-        } else ui_text(body,source==RADIO_DAB && v->dab_legacy_unverified?
+        } else if(source!=RADIO_DAB || !v->fm_real) ui_text(body,source==RADIO_DAB && v->dab_legacy_unverified?
             "Elenco DAB non verificato: ascolto sospeso fino alla verifica dei servizi.":
             "Scorri per esplorare. Tocca una stazione per ascoltare.",0,292,976,&radio_font_18,UI_MUTED);
         return;
@@ -938,7 +968,8 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             btn(body,"Rileggi stati",0,220,300,52,false,TIME_REFRESH);
             if(v->fm_real) {
                 app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
-                btn(body,"Aggiorna stazioni FM",320,220,500,52,false,FM_RESCAN);
+                btn(body,scan.running?"Interrompi scansione FM":"Aggiorna stazioni FM",
+                    320,220,500,52,false,scan.running?STOP:FM_RESCAN);
                 ui_text(body,scan.running?"Scansione silenziosa in corso":
                     scan.cache_error?"Cache non salvata/valida: dati precedenti conservati":
                     scan.failed?"Scansione interrotta da un errore":
@@ -964,7 +995,8 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         }
         if(v->detail==5 && v->fm_real) {
             app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
-            btn(body,"Aggiorna stazioni FM",0,194,500,56,false,FM_RESCAN);
+            btn(body,scan.running?"Interrompi scansione FM":"Aggiorna stazioni FM",
+                0,194,500,56,false,scan.running?STOP:FM_RESCAN);
             ui_text(body,scan.running?"Scansione silenziosa in corso":
                 scan.cache_error?"Cache non salvata/valida: dati precedenti conservati":
                 scan.failed?"Scansione interrotta da un errore":

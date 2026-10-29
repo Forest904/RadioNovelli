@@ -16,6 +16,9 @@ static bool tuned_dab;
 static unsigned stereo_count;
 static unsigned stored_total=3, database_reads;
 static bool database_nak;
+static bool identity_fixture,identity_mismatch,identity_name_changed,identity_nak;
+static unsigned identity_reads;
+static const uint8_t identity_info[8]={0,1,0,0,0x52,1,0x51,0x11};
 static int expected_direction;
 static bool searched,search_nak,search_hang,bad_mode;
 static bool rds_available,rds_nak,rds_change_ps, text_nak, quality_nak;
@@ -97,6 +100,10 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
     }
     if(request->type==1 && request->message==0x2d && rds_nak)
         u->transaction.status=T4B_NAK;
+    if(request->type==1 && request->message==0x49) {
+        CHECK(request->length==4 && minimum==8 && maximum==8);
+        if(identity_nak) u->transaction.status=T4B_NAK;
+    }
     if(request->type==1 && ((request->message==0x2e && text_nak) ||
         (request->message==0x48 && quality_nak))) u->transaction.status=T4B_NAK;
     return true;
@@ -125,6 +132,17 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
     if(message==0x13)
         for(unsigned i=0;i<4;++i) u->transaction.reply.payload[i]=(uint8_t)(stored_total>>(24-i*8));
     if(message==0x48) u->transaction.reply.payload[0]=0; /* Zero is a valid measurement. */
+    if(identity_fixture && message==0x49) {
+        ++identity_reads;
+        memcpy(u->transaction.reply.payload,identity_info,8);
+        if(identity_mismatch) ++u->transaction.reply.payload[5];
+    }
+    if(identity_fixture && (message==0x2d || message==0x41)) {
+        const uint8_t text[]={0,(uint8_t)(identity_name_changed?'X':message==0x2d?'R':'M'),0,'1',0,0};
+        u->transaction.reply.length=sizeof(text);
+        memcpy(u->transaction.reply.payload,text,sizeof(text));
+        return;
+    }
     if(rds_available && message==0x68) {
         u->transaction.reply.length=2;
         u->transaction.reply.payload[0]=0x52;
@@ -328,6 +346,34 @@ int main(void)
         CHECK(!levels[BOARD_TUNER_POWER] && !levels[BOARD_AMP_POWER]);
     }
     CHECK(database_reads>=5);
+    database_nak=false; stored_total=1; identity_fixture=true;
+    const uint8_t ids[1][8]={{0,1,0,0,0x52,1,0x51,0x11}};
+    const char names[1][96]={"R1"}, ensembles[1][64]={"M1"};
+    for(unsigned scenario=0;scenario<5;++scenario) {
+        port=linux_audio_port(&adapter); player_init(&player,port);
+        linux_audio_set_dab_catalog(&adapter,1,ids,names,ensembles);
+        identity_mismatch=scenario==1;
+        identity_name_changed=scenario==2;
+        identity_nak=scenario==3;
+        stored_total=scenario==4?0:1;
+        unsigned before=tune_count,unmute=unmute_count;
+        CHECK(player_request(&player,RADIO_DAB,0,0));
+        for(uint32_t now=0;now<40000;++now) player_poll(&player,now);
+        if(!scenario) {
+            CHECK(player.status==PLAYER_PLAYING && tune_count==before+1 && identity_reads==2);
+            player_stop(&player,40000);
+            for(uint32_t now=40000;now<45000;++now) player_poll(&player,now);
+            CHECK(player.status==PLAYER_STOPPED && !player.owned);
+        } else CHECK(tune_count==before && unmute_count==unmute && !player.owned);
+        CHECK(!levels[BOARD_TUNER_POWER] && !levels[BOARD_AMP_POWER]);
+    }
+    identity_fixture=identity_mismatch=identity_name_changed=identity_nak=false;
+    CHECK(player_request(&player,RADIO_FM,fm_request(98700,0),45000));
+    for(uint32_t now=45000;now<75000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_PLAYING);
+    player_stop(&player,75000);
+    for(uint32_t now=75000;now<80000;++now) player_poll(&player,now);
+    CHECK(player.status==PLAYER_STOPPED && !player.owned);
     puts("PASS FM integration: tune/verify, RDS valid/unstable/NAK, release before Web, early stop, GPIO fault");
     return 0;
 }

@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "services/dab_identity.h"
 
 enum { FM_SCAN_CAPACITY=411 };
 typedef struct {
@@ -13,6 +14,9 @@ typedef struct {
     unsigned frequencies[FM_SCAN_CAPACITY];
     char names[FM_SCAN_CAPACITY][96];
     uint16_t pi[FM_SCAN_CAPACITY];
+    unsigned mode; /* 0 FM survey, 1 DAB DB enumeration, 2 explicit DAB RF rebuild. */
+    uint8_t dab_info[DAB_SERVICES_MAX][DAB_INFO_SIZE];
+    char ensembles[DAB_SERVICES_MAX][64];
     unsigned cursor;
     bool running;
     atomic_bool complete,failed,released;

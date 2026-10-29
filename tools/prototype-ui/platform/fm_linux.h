@@ -4,6 +4,7 @@
 #include "platform/fm_mixer.h"
 #include "platform/t4b_uart.h"
 #include "services/fm_rds.h"
+#include "services/dab_identity.h"
 typedef struct {
     fm_sequence_t sequence;
     fm_board_t board;
@@ -17,6 +18,10 @@ typedef struct {
     bool query_wait;
     bool muted,mixer_failed,dab_mode;
     unsigned dab_index;
+    bool dab_identity_required;
+    unsigned dab_identity_stage,dab_expected_total;
+    uint8_t dab_expected_info[DAB_INFO_SIZE];
+    char dab_expected_name[96],dab_expected_ensemble[64];
     fm_rds_t rds;
     uint32_t rds_samples;
     radio_reception_t reception, reception_next;

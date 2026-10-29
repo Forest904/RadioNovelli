@@ -26,6 +26,7 @@ typedef struct {
  * it never authorizes a write or silently replaces the bad file. No mount here. */
 station_cache_status_t station_cache_load(const char *directory,station_kind_t kind,station_cache_t *out);
 bool station_cache_save(const char *directory,const station_cache_t *snapshot);
+bool station_cache_dab_hash(const uint8_t info[8],unsigned char hash[32]);
 /* One bounded job, no retry loop; the caller snapshots after scanner cleanup. */
 typedef struct {
     pthread_t thread;

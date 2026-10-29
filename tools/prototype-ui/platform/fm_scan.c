@@ -110,6 +110,64 @@ static void observe_name(fm_scan_t *s,t4b_uart_t *u,unsigned khz,unsigned index)
         fprintf(stderr,"FM_SCAN_NAME khz=%u pi=%04x name=%s\n",khz,rds.pi,rds.name);
     }
 }
+static bool dab_stable(fm_scan_t *s,t4b_uart_t *u,unsigned *total)
+{
+    if(!query(s,u,0x10,1,3)) return false;
+    unsigned status=u->transaction.reply.payload[0];
+    if(status!=0 && status!=3) return false;
+    if(!query(s,u,0x13,4,4)) return false;
+    *total=value(u);
+    return *total<=DAB_SERVICES_MAX;
+}
+static bool dab_enumerate(fm_scan_t *s,t4b_uart_t *u)
+{
+    if(s->mode==2) {
+        const uint8_t range[]={0,40};
+        if(!ack(s,u,1,4,range,2)) return false;
+        uint32_t began=clock_ms();
+        bool searching=false,finished=false;
+        while(clock_ms()-began<180000) {
+            if(!query(s,u,0x10,1,3)) return false;
+            unsigned status=u->transaction.reply.payload[0];
+            if(status==1) searching=true;
+            else if(searching && (status==0 || status==3)) { finished=true; break; }
+            if(status>5 || !wait_ms(s,250)) return false;
+        }
+        if(!finished) return false;
+    }
+    unsigned total=0;
+    if(!dab_stable(s,u,&total)) return false;
+    for(unsigned pass=0;pass<2;++pass) {
+        for(unsigned i=0;i<total;++i) {
+            uint8_t index[]={0,0,0,(uint8_t)i,0};
+            if(!command(s,u,1,0x49,index,4,1,0x49,DAB_INFO_SIZE,DAB_INFO_SIZE) ||
+               !dab_info_valid(u->transaction.reply.payload,u->transaction.reply.length)) return false;
+            if(!pass) memcpy(s->dab_info[i],u->transaction.reply.payload,DAB_INFO_SIZE);
+            else if(!dab_info_equal(s->dab_info[i],u->transaction.reply.payload)) return false;
+            char name[96]={0},ensemble[64]={0};
+            if(!command(s,u,1,0x2d,index,5,1,0x2d,2,96) ||
+               !t4b_text_decode(name,sizeof(name),u->transaction.reply.payload,u->transaction.reply.length) ||
+               !name[0]) return false;
+            if(!command(s,u,1,0x41,index,5,1,0x41,2,96) ||
+               !t4b_text_decode(ensemble,sizeof(ensemble),u->transaction.reply.payload,u->transaction.reply.length) ||
+               !ensemble[0]) return false;
+            if(!pass) {
+                memcpy(s->names[i],name,sizeof(name));
+                memcpy(s->ensembles[i],ensemble,sizeof(ensemble));
+                for(unsigned j=0;j<i;++j) if(dab_info_equal(s->dab_info[j],s->dab_info[i])) return false;
+            } else if(strcmp(s->names[i],name) || strcmp(s->ensembles[i],ensemble)) return false;
+            fprintf(stderr,"DAB_ENUM pass=%u index=%u scids=%u sid=%02x%02x%02x%02x eid=%02x%02x\n",
+                pass+1,i,s->dab_info[i][1],s->dab_info[i][2],s->dab_info[i][3],
+                s->dab_info[i][4],s->dab_info[i][5],s->dab_info[i][6],s->dab_info[i][7]);
+        }
+        unsigned after=0;
+        if(!dab_stable(s,u,&after) || after!=total || !wait_ms(s,100)) return false;
+    }
+    atomic_store(&s->count,total);
+    s->complete=true;
+    fprintf(stderr,"DAB_ENUM_COMPLETE count=%u rf_scan=%u\n",total,s->mode==2);
+    return true;
+}
 static void *run(void *context)
 {
     fm_scan_t *s=context;
@@ -131,6 +189,7 @@ static void *run(void *context)
        !ack(s,&uart,0,0,NULL,0) ||
        !command(s,&uart,0,2,NULL,0,0,2,4,4) || value(&uart)!=0x0000080a ||
        !ack(s,&uart,1,0x22,&volume,1)) goto cleanup;
+    if(s->mode) { okay=dab_enumerate(s,&uart); goto cleanup; }
     unsigned last=s->cursor?s->cursor:FM_MIN_KHZ;
     const uint8_t tune[]={1,(uint8_t)(last>>24),(uint8_t)(last>>16),
                           (uint8_t)(last>>8),(uint8_t)last};
@@ -183,7 +242,12 @@ bool fm_scan_start(fm_scan_t *s)
     if(s->running || s->complete || s->failed) return false;
     atomic_store(&s->cancel,false); atomic_store(&s->done,false);
     atomic_store(&s->released,false);
-    if(pthread_create(&s->thread,NULL,run,s)) { s->failed=true; return false; }
+    if(pthread_create(&s->thread,NULL,run,s)) {
+        /* No worker ran, hence no tuner/GPIO ownership was acquired. */
+        atomic_store(&s->released,true);
+        s->failed=true;
+        return false;
+    }
     s->running=true; return true;
 }
 void fm_scan_cancel(fm_scan_t *s)
@@ -199,4 +263,5 @@ void fm_scan_reset(fm_scan_t *s)
     if(s->running) return;
     s->cursor=0; s->complete=s->failed=false;
     atomic_store(&s->count,0);
+    atomic_store(&s->done,false);
 }

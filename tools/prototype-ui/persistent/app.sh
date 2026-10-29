@@ -59,7 +59,7 @@ start)
     if ! RADIO_BT_START_CONTEXT=app-start RADIO_U21_RUNNER="$root/current/radio4g-ui" /usr/bin/radio4g-bluetooth start > /run/radio4g-bluetooth-start.log 2>&1; then
         echo 'U27_BLUETOOTH_START failed=1; UI continues without reconnect' >/dev/console 2>/dev/null || :
     fi
-    rm -f /run/radio4g-app.clean
+    rm -f /run/radio4g-app.clean /run/radio4g-app.error
     # Keep a bounded tail of the preceding session for post-restart diagnosis.
     if [ -f /run/radio4g-ui.log ] && [ ! -L /run/radio4g-ui.log ]; then
         if tail -c 65536 /run/radio4g-ui.log > /run/radio4g-ui.previous.log; then
@@ -104,8 +104,24 @@ stop)
         case "$pid" in ''|*[!0-9]*) exit 1;; esac
         [ "$(readlink /proc/"$pid"/exe)" = "$(readlink -f "$root/current/radio4g-ui")" ]
         kill -TERM "$pid"
-        i=0
-        while [ -e "$lock" ] && [ "$i" -lt 3600 ]; do sleep 0.1; i=$((i+1)); done
+        i=0; exited=0
+        expected=$(readlink -f "$root/current/radio4g-ui")
+        while [ -e "$lock" ] && [ "$i" -lt 3600 ]; do
+            # The service deliberately retains its lock on failed cleanup.
+            # Once the child is gone, waiting six minutes cannot release it.
+            # Allow wait()/safe() in the parent to publish a delayed receipt.
+            observed=$(readlink /proc/"$pid"/exe 2>/dev/null || :)
+            if [ "$observed" != "$expected" ]; then
+                exited=$((exited+1))
+                if [ "$exited" -ge 20 ]; then
+                    echo 'Cleanup incomplete: process exited; lock retained, update refused'
+                    exit 1
+                fi
+            else
+                exited=0
+            fi
+            sleep 0.1; i=$((i+1))
+        done
         [ ! -e "$lock" ] || { echo 'Cleanup incomplete; update refused'; exit 1; }
         [ -f /run/radio4g-app.clean ]
     fi

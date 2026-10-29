@@ -285,6 +285,116 @@ RC0 con cache generazione 2/64, Home senza autoplay, p10 RO e `tainted=0`.
 Il fix di robustezza UART e validato live; nomi RDS restano un gate aperto
 per NAK PS del T4B sulle frequenze provate.
 
+### Candidato app-only Prototype 1 del 28 ottobre, solo offline
+
+Questa revisione non cambia lo stato installato `f3bad9e7...`, il boot R07
+o il rollback scroll7. Nessuna connessione alla radio in questa sessione;
+Home accesa e mount RO sono l'ultima osservazione precedente, da riconfermare.
+Hardware, kernel, initramfs, DTB, bootloader e golden audio restano invariati.
+
+Riesame e correzioni circoscritte:
+
+- FM: Stop annulla anche il refresh accodato e impedisce la ripartenza dopo
+  cancel; la Diagnostica offre "Interrompi scansione FM" in entrambi i rami
+  (servizio ora presente/assente). Il test runtime falliva prima della
+  correzione. Cache completa precedente conservata e nessun commit parziale.
+- Avvio scanner: `pthread_create` fallito non ha acquisito tuner/GPIO e deve
+  lasciare `released=true`; fault iniettato nel test PTY anche ARM/QEMU.
+- RDS: un'osservazione invalida interrompe i due campioni di conferma del
+  nome. Test riproduceva il falso accoppiamento attraverso Stop/perdita RDS.
+  Nessun nome inventato; PI/PS same-tune e fallback frequenza invariati.
+- Shutdown: `UI_SHUTDOWN_PROGRESS` riporta le fasi concluse subito e quelle
+  pendenti ogni 5 s su stderr; i marker finali restano subordinati al cleanup.
+  Fasi 0 servizi, 1 audio, 2 rete, 3 Camera, 4 storage, 5 display. Restano
+  budget massimi di fault 60/65/150/60/30 s, Camera indipendente: non sono
+  tempi normali promessi. I test offline non escludono syscall target bloccate
+  e non certificano tutti gli shutdown live entro l'obiettivo di 30 s.
+- Gestore app: il launcher installato aspetta fino a 360 s il lock anche
+  dopo uscita fallita del figlio. Corretto `persistent/app.sh`: se il processo
+  non e piu l'ELF atteso, concede circa 2 s alla ricevuta del parent, poi
+  restituisce errore mantenendo lock e divieto di update. Il test falliva
+  per timeout prima del fix; 13 test del gestore passati, inclusa ricevuta
+  positiva ritardata. Il bundle include il gestore come **strumento RAM**:
+  usarlo da `/tmp` per stop/update/start nel collaudo autorizzato, senza
+  sostituire `/usr/bin/radio4g-app` o initramfs. Il gestore installato resta
+  invariato e conserva il limite di sei minuti se usato direttamente su fault.
+
+| Funzione | Riesame e copertura offline richiesta al gate | Prova discriminante sulla nuova radio |
+| --- | --- | --- |
+| FM/RDS | Runtime Stop/rescan, runner cache, PTY UART/cancel/ACK tardivo, RDS valido/invalido e UI touch nei due rami | Scan completa e Cancel touch, cache 2/64 preservata su cancel, selezione dopo refresh; PI/PS coerenti prima di attribuire nomi |
+| DAB | [Enumerazione doppia, identita, cache, scan confermata e Play verificato](dab.md#enumerazione-e-identita-r07-candidato-offline-del-29-ottobre); fixture host/ARM, cancel e UI | DB corrente e formato vendor, RF, audio/Stop e ritorno FM; zero servizi non prova difetto app |
+| Web | Decoder/HTTP locale, cambi CD/Web e SD/Web, Stop e errori | Ora valida, HTTP/HTTPS/HLS, perdita rete, Stop; speaker e BT nelle route previste |
+| Wi-Fi | Runner/rete e persistenza credenziali, fault transazionali | WPA2, IP/DNS/HTTP, AP assente/reconnect, NTP, coesistenza BT; password mai nei log |
+| Bluetooth | Polling e snapshot UI gia presenti, alias/nome e D-Bus privato; nessuna nuova route | Impostazioni aggiornate senza riapertura, pairing/reconnect/perdita, Web/CD su Beats; FM/DAB verso BT non qualificati |
+| CD | Eject gia usa `open_drive` dopo TOC fallita; test adapter e CD/Web/CD | TOC, tracce, disco assente, Espelli dopo errore, Stop/cambio/BT |
+| microSD | Preferenze gia ammettono `music_tab<=4`; decoder e SD/Web/SD, RO/cancel | WAV/MP3, seek/rimozione; identificare bytes/formato dell'item zero-frame prima di correggere decoder |
+| Camera/galleria | Servizio, archivio, identita p4, cancel e fault commit | Preview/scatto/Stop/rientro, SHA e galleria; Runtime PM/CSI resta limite Linux da misurare |
+| Microfono | Servizio, WAV/sidecar, archivio, lease e cancel | Voce e playback dopo FM/DAB, bias, SHA e rilettura; separare cattura da commit |
+| Browser | ABI v2, pagina lenta con sonde JS sospese gia presenti, Chromium host, crash/reaping e Web | Pagina locale, Back/riapertura, clip locale, poi YouTube; ProtocolError non prova OOM |
+| Controlli | Simulatore 1024x600, input/volume/mute/standby/wake, Stop prioritario | Touch/encoder, focus diverso da ascolto, wake senza autoplay, pressione lunga senza azione breve |
+| Persistenza | Cache/preferenze, identita, rename/sync/RO, lock incerto, manager e rollback offline | Commit/RO, stop/start, poi POR e rollback solo in sessione esplicitamente autorizzata |
+| Shutdown | Runner/fault servizi-audio-rete-Camera-storage-display, matrice sorgenti e reaping | Da ogni riga sopra: Stop sorgente, cambio, standby, app stop, UI shutdown e halt distinti; tempi per fase e totale |
+
+**Chiusura offline del 29 ottobre: PASS.** Gate `r07-prototype1-dab-20261029-01` sotto
+`$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/`. `report.json` e l'autorita
+per PASS/OPEN; il packager `r07/package-app-update.py` accetta soltanto PASS,
+due build ARM identiche e sorgenti app ancora uguali. Consegna ELF UI,
+gestore RAM, manifesto, README e hash. Il tentativo `-01` e stato interrotto
+per correggere l'attesa del launcher e non e un gate PASS. I payload completi generati dal gate restano prove
+offline: presumono scroll7 come predecessore e non vanno attivati su R07.
+Il gate intermedio `r07-prototype1-corrective-20261028-02` era PASS prima
+dell'estensione DAB e non qualifica questo sorgente. Il candidato completa
+il percorso app DAB; la qualifica live integrata Prototype 1 resta aperta.
+
+Risultati finali: 85/85 host, 61 risultati R06 senza failure, sei contratti
+ARM/QEMU (inclusi scanner e identita DAB), ASan/UBSan, confini architetturali,
+Chromium host, audit scritture, 16/16 bundle, 15/15 release manager e 13/13
+gestore app. Due build ARM identiche per UI/Camera/Microfono/recover e due
+payload identici. `source-stable` PASS; revisione base
+`bb6ce5d71ba57ee58ce7a566b6d092bc040c8c51` con modifiche archiviate.
+
+| Artefatto | SHA-256 |
+| --- | --- |
+| ELF UI candidato, 4331920 byte | `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338` |
+| `app-update.tar.gz` | `7552b26be21467a47c40a4810cb311907fe4e6f6a02d1b36699033c7d1a5987d` |
+| Gestore app RAM | `f9eb1392d9223c1960d4df14755597b608a25b309a9b488da020691072fc810c` |
+| Snapshot sorgenti gate | `ccb5abefce524f315edb3d19fe115dd4c6f10647aacc6ceb20b0703080a21563` |
+| Report R07 PASS | `d180494fd8d05906f9ac7ee07d1537e1c9aa41164a29364dcff656acddead665` |
+| Payload completo, solo test offline | `5c89a67dff7a14defec667ba825da95de39050611a652b1eea1a3098821f625a` |
+
+Consegna verificata anche in
+`firmware/ui-prototype/r07-prototype1-dab-20261029-01-delivery/`: archivio
+app-only, manifesto, report R07/R06, snapshot sorgenti e checksum. Verificati
+inventario TAR, hash interni, ELF ARM identico alle due build e sintassi del
+gestore LF. Nessun file di sistema nel TAR app-only. I risultati aggiunti
+qui dopo il gate sono documentazione: i sorgenti app restano quelli verificati.
+
+Sequenza live, da autorizzare separatamente:
+
+1. Rileggere stato reale/processi, CID, UUID e geometria corrente p10 2 GiB /
+   p4 3616 MiB (non la tabella storica del 15 ottobre), boot R07, hash current
+   `f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`,
+   previous `683b1484...`, spazio, mount RO, `tainted=0` e recupero RAM
+   indipendente da p10. Conservare scroll7 e dati; p6 non e il vecchio rescue.
+2. Solo dopo preflight concorde, trasferire ELF app in RAM a 460800, confrontare
+   hash/API/identita e usare il gestore RAM verificato incluso nel bundle.
+   Nessun trio di sistema
+   in questo aggiornamento; per eventuali trasferimenti di recupero usare
+   115200 per kernel/initramfs/DTB. Nessun flash/saveenv/ClearDB implicito.
+3. Home silenziosa, cache FM, Stop da Home; poi scansione, Cancel touch e nuova
+   selezione. Provare Stop durante startup e dopo audio e registrare i tempi.
+4. Wi-Fi/ora/Web e BT, CD e SD; dopo ciascuno Stop, cambio e app stop con
+   cleanup. Poi Camera/Microfono e Browser, includendo errore/cancel e writer
+   pendente. Un rilascio incerto interrompe le nuove attivazioni e richiede
+   diagnosi; non chiamare successo la sola uscita del processo.
+5. DAB: Rileggi servizi, verificare totale/metadati e cache. Se zero, scan RF
+   solo dopo conferma e con riferimento RF. Con servizi verificati, selezione,
+   audio, mute/Stop, DAB->FM e shutdown durante enum/scan/Play. Nessun ClearDB.
+6. UI shutdown/halt, POR e rollback sono prove distinte successive. Per ogni
+   stato registrare ACK, worker/figli raccolti, lease, GPIO audio/tuner,
+   commit, p4/p10 RO o smontate, taint e ricevuta finale. Non eseguire un POR
+   per nascondere un cleanup incerto. Obiettivo sano app stop <=30 s.
+
 ### R07: revisione architetturale e candidata, chiusa solo offline
 
 Al gate offline scroll7 era installata; consolidamento9 resta il riferimento

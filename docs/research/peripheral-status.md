@@ -11,6 +11,18 @@ milestone architetturali e funzionali, con gate di uscita, sono nella
 [roadmap](prototype-roadmap.md). Le prove R07 live hanno copertura limitata;
 la tabella seguente conserva anche i risultati storici di scroll7 e altre baseline.
 
+Il riesame offline Prototype 1 del 28 ottobre corregge Cancel/Stop FM,
+avvio scanner fallito e continuita RDS; aggiunge progresso di shutdown.
+[Copertura per funzione e candidato app-only](linux-6.18/application.md#candidato-app-only-prototype-1-del-28-ottobre-solo-offline).
+Il candidato del 29 ottobre implementa enumerazione/verifica DAB, cache,
+scan confermata e Play controllato; RF/audio restano da qualificare. Nessuna riga live promossa, nessuna connessione
+alla radio o modifica del sistema in questa sessione.
+
+Gate finale del candidato `r07-prototype1-dab-20261029-01`: **PASS**, 85/85
+host, 61 risultati R06, sei ARM/QEMU e doppia build identica. Hash completo
+e bundle app-only nel documento applicazione. Nessun nuovo esito live;
+il percorso DAB implementato resta da collaudare con servizi reali.
+
 **R07 chiusa come gate offline, collaudo live aperto:** snapshot CD/SD e catalogo separati
 dalle strutture pthread, runner spostati in `platform/` e teardown Browser
 reaped nel worker servizi. Il controllo dei confini segue gli header

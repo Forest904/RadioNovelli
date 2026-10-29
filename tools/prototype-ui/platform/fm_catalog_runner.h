@@ -10,6 +10,11 @@
 typedef struct {
     fm_scan_t scan;
     station_cache_t cache;
+    station_cache_t dab_cache;
+    radio_item_t dab_items[DAB_SERVICES_MAX];
+    uint64_t dab_generation,dab_revision;
+    bool dab_blocked,dab_error,dab_pending,dab_verified;
+    uint8_t dab_info[DAB_SERVICES_MAX][DAB_INFO_SIZE];
     station_cache_writer_t writer;
     radio_item_t items[FM_SCAN_CAPACITY];
     char titles[FM_SCAN_CAPACITY][97],details[FM_SCAN_CAPACITY][32];

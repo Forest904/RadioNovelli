@@ -64,6 +64,62 @@ La vecchia sonda `t4b-dab-probe.c` esegue ClearDB: non lanciarla come inspect.
 
 ## App persistente e limiti live
 
+### Enumerazione e identita R07, candidato offline del 29 ottobre
+
+Il candidato implementa rilettura del DB, scansione RF confermata, cache,
+selezione e verifica prima di ogni Play, Stop e ritorno FM. Nessuna nuova
+prova radio: DB vuoto e ricezione/audio della nuova unita restano da isolare.
+Le prove storiche Radio1/57 servizi sopra conservano il proprio valore.
+
+- Home silenziosa. **Rileggi servizi DAB** enumera senza Play; **Scansione
+  DAB...** richiede conferma per AutoSearch 0..40, che ricostruisce il DB
+  anche senza ClearDB. Nessun ClearDB nel nuovo percorso.
+- Scanner/player condividono lease e startup golden. La scan richiede
+  Searching seguito da stato terminale; watchdog 180 s significa incompleta.
+  Due passate verificano stato/totale, ordine, identita, nome ed ensemble.
+  Zero stabile pubblica lista vuota; oltre 64, NAK, timeout, duplicati o
+  metadati cambiati/incompleti falliscono conservando la lista precedente.
+- Formato ricostruito da `Module1.vb` e corpo IL di `GetProgramInfo` nella
+  DLL locale `firmware/reference/keystone/keystonecomm.dll`: richiesta
+  `0x49` indice BE 4 byte; risposta 8 byte, byte 1 SCIdS, 2..5 SID BE,
+  6..7 EId BE. Byte 0 non interpretato conservato e confrontato; SID/EId
+  zero rifiutati conservativamente. Nomi `0x2d` e `0x41`: indice BE piu
+  namemode 0, 5 byte, risposta UTF-16BE. Conferma target ancora necessaria.
+- Impronta SHA-256 di dominio/versione, MCU 0.0.8.10 e 8 byte informativi;
+  indice, nomi e metriche esclusi. Nomi/ensemble confrontati separatamente.
+  Nessuna frequenza ricavata dopo Stop e nessun Play nascosto nel refresh.
+- Pubblicazione dopo completamento e rilascio; writer transazionale p10
+  condiviso con FM, cache v1. Cancel/errore conserva elenco non verificato;
+  cache recuperata resta RO. Al boot cache/TSV non autorizzano Play:
+  serve rilettura esplicita. Funzione locale senza server/account.
+- La selezione porta la revisione visualizzata. Sotto lease, prima di Play
+  si confrontano totale, identita, nome, ensemble, ancora identita e totale.
+  Differenze bloccano la sintonia senza rimappare indici. Dopo Stop ogni
+  nuovo Play ricontrolla il DB. ACK, Playing e audio sono prove distinte.
+- Interrompi ricerca drena il comando UART trasmesso, poi Stop e cleanup;
+  timeout non equivale a rilascio. Nessuna modifica alla golden audio.
+
+Test mirati: DB vuoto/stabile/RF esplicita, riordino, duplicati, NAK/risposta
+corta, cambio totale, cancel/capacita; player con identita/nome cambiati,
+NAK e DB vuoto senza Play/unmute, poi recupero FM; runner cache/cancel/lista
+vuota, guard revisione e UI conferma/Indietro/Stop. Scanner e identita player
+sono due nuovi contratti ARM/QEMU. La diagnostica storica `--catalog`
+esegue Play per indice e non viene richiamata dalla UI.
+
+Gate finale `r07-prototype1-dab-20261029-01` PASS su snapshot stabile:
+85/85 host, sei ARM/QEMU, 61 risultati R06 e doppio ARM identico.
+ELF `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`.
+Bundle/hash completi nel [dossier app-only](application.md#candidato-app-only-prototype-1-del-28-ottobre-solo-offline).
+Questi esiti verificano l'implementazione offline, non ricezione o audio DAB.
+
+Prossima prova: rilettura senza scan; se zero, nessun Play. Solo con consenso
+alla ricostruzione, scan con riferimento RF nello stesso luogo/antenna.
+Con servizi presenti confrontare metadati, cache/reload, selezione, Playing,
+audio, volume/mute/Stop, DAB->FM e shutdown durante enum/scan/startup/ascolto.
+NAK sui metadati richiede cattura protocollo, non rimozione del controllo.
+
+### Baseline precedente al nuovo candidato
+
 La candidata correttiva del 27 ottobre puo mostrare una cache DAB v1 valida
 gia presente al cold start; il TSV storico resta fallback consultabile. In
 entrambi i casi Play persistente resta bloccato finche l'identita del DB T4B
@@ -75,7 +131,7 @@ Il riesame cache aggiunge la lettura di `.previous` valida se il file corrente
 e invalido, senza autorizzare nuovi commit o Play. L'ordine degli indici T4B
 non e un identificatore di servizio stabile; il confronto con software DAB
 che conserva ID di servizio ed ensemble e nella
-[roadmap](../prototype-roadmap.md#piano-del-prossimo-bundle-di-regressione-r07).
+[roadmap](../prototype-roadmap.md#piano-storico-del-bundle-di-regressione-r07-27-ottobre).
 
 App SHA-256 `2a00a4b497af04ae8384269af538f8175251077832dfe6386a54f20ccae7f6a7`,
 catalogo `/persist/app/dab-catalog.tsv`, 57 nomi con SHA-256

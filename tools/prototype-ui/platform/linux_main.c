@@ -893,6 +893,7 @@ int main(int argc, char **argv)
         web.status,web.count,web.roma_count,web.skipped);
     bool scanning=persistent && fm_real && !probing;
     fm_catalog_runner_init(&fm_runner,scanning,&catalog);
+    uint64_t dab_published_revision=0;
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
     /* The persistent TSV carries no unit/DB fingerprint. A matching total
      * cannot prove which service owns an index. Keep it browsable, but never
@@ -942,7 +943,7 @@ int main(int argc, char **argv)
     if(probing) touch_probe_init(&probe,probe_report);
     else {
         radio_view_init(&view,&application,&catalog); view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
-        view.dab_legacy_unverified=persistent && dab_loaded;
+        view.dab_legacy_unverified=persistent;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) camera=camera_client_start();
         archive_gate.camera=camera;
         app_runtime_bind_camera(&application,&archive_gate,capture_runner_camera_intent);
@@ -1152,6 +1153,23 @@ int main(int argc, char **argv)
                     player.status==PLAYER_STARTING};
             if(fm_catalog_runner_step(&fm_runner,&application,scan_inputs,
                                       view.time_status.trusted)) view.dirty=true;
+            if(dab_published_revision!=fm_runner.dab_revision &&
+               !player.owned && !player.queued && !player.lease_waiting) {
+                unsigned count=fm_runner.dab_verified?fm_runner.dab_cache.count:0;
+                linux_audio_set_dab_catalog(&real_audio,count,
+                    (const uint8_t (*)[DAB_INFO_SIZE])fm_runner.scan.dab_info,
+                    (const char (*)[96])fm_runner.scan.names,
+                    (const char (*)[64])fm_runner.scan.ensembles);
+                dab_published_revision=fm_runner.dab_revision;
+                ++application.dab_revision;
+                view.focus[RADIO_DAB]=0;
+                view.dirty=true;
+            }
+            bool dab_blocked=!application.dab_verified ||
+                dab_published_revision!=fm_runner.dab_revision;
+            if(view.dab_legacy_unverified!=dab_blocked) {
+                view.dab_legacy_unverified=dab_blocked; view.dirty=true;
+            }
         }
         if(!probing && camera) {
             if(!capture_runner_camera_step(&application,&view,camera,
@@ -1240,7 +1258,24 @@ int main(int argc, char **argv)
     const uint32_t budgets[SHUTDOWN_PHASE_COUNT]={60000,65000,150000,60000,30000,0};
     uint64_t shutdown_began=tick();
     shutdown_runner_begin(&shutdown_runner,shutdown_began,budgets);
-    while(!shutdown_runner_poll(&shutdown_runner,tick())) {
+    uint64_t shutdown_report_at=shutdown_began;
+    unsigned shutdown_reported=0;
+    for(;;) {
+        bool finished=shutdown_runner_poll(&shutdown_runner,tick());
+        uint64_t now=tick();
+        for(unsigned phase=0;phase<SHUTDOWN_PHASE_COUNT;++phase) {
+            bool started=(shutdown_runner.started_mask&(1u<<phase))!=0;
+            bool done=shutdown_runner.result[phase]!=SHUTDOWN_WAITING;
+            if((done && !(shutdown_reported&(1u<<phase))) ||
+               (started && !done && now-shutdown_report_at>=5000)) {
+                fprintf(stderr,"UI_SHUTDOWN_PROGRESS phase=%u result=%u started=%u elapsed_ms=%llu\n",
+                    phase,shutdown_runner.result[phase],started,
+                    (unsigned long long)(started?now-shutdown_runner.started_at_ms[phase]:0));
+                if(done) shutdown_reported|=1u<<phase;
+            }
+        }
+        if(now-shutdown_report_at>=5000) shutdown_report_at=now;
+        if(finished) break;
         const struct timespec pause={0,10000000};
         nanosleep(&pause,NULL);
     }

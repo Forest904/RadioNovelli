@@ -88,6 +88,10 @@ typedef struct {
     bool shutdown_notice_armed;
     uint64_t scan_generation,scan_token;
     bool scan_rescan_requested;
+    bool scan_cancel_requested;
+    unsigned scan_mode;
+    uint64_t dab_revision;
+    bool dab_verified,dab_cache_error;
     app_scan_snapshot_t scan_observed;
     uint64_t capture_token[2],capture_generation[2];
     uint64_t writer_token[2],writer_generation[2];
@@ -101,6 +105,7 @@ typedef struct {
 
 typedef struct {
     bool dab_legacy_unverified;
+    uint64_t dab_revision;
     bool web_network_busy;
 } app_play_guard_t;
 typedef enum { APP_SAVE_UNCHANGED, APP_SAVE_DIRTY, APP_SAVE_RUNNING,
@@ -134,6 +139,7 @@ void app_runtime_bind_external(app_runtime_t *runtime,app_external_kind_t kind,
 bool app_runtime_resource_active(const app_runtime_t *runtime,resource_service_t service);
 bool app_runtime_scan_acquire(app_runtime_t *runtime);
 void app_runtime_scan_rescan(app_runtime_t *runtime,uint32_t now_ms);
+void app_runtime_dab_refresh(app_runtime_t *runtime,uint32_t now_ms,bool rebuild);
 bool app_runtime_scan_rescan_pending(const app_runtime_t *runtime);
 void app_runtime_scan_rescan_ack(app_runtime_t *runtime);
 bool app_runtime_scan_observe(app_runtime_t *runtime,bool running,bool complete,

@@ -416,6 +416,11 @@ target_include_directories(fm-scan-cancel-test PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_compile_options(fm-scan-cancel-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 target_link_libraries(fm-scan-cancel-test PRIVATE pthread)
 add_test(NAME fm-scan-cancel-contract COMMAND fm-scan-cancel-test)
+add_executable(dab-scan-test tests/dab_scan_test.c services/fm_rds.c)
+target_include_directories(dab-scan-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(dab-scan-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+target_link_libraries(dab-scan-test PRIVATE pthread)
+add_test(NAME dab-scan-contract COMMAND dab-scan-test)
 add_executable(fm-scan-pty-test tests/fm_scan_pty_test.c platform/fm_scan.c
   platform/linux_audio.c platform/fm_linux.c platform/fm_board.c
   services/fm_sequence.c services/fm_rds.c services/mock_audio.c services/mock_catalog.c
@@ -423,7 +428,7 @@ add_executable(fm-scan-pty-test tests/fm_scan_pty_test.c platform/fm_scan.c
 target_include_directories(fm-scan-pty-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(fm-scan-pty-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 target_link_libraries(fm-scan-pty-test PRIVATE radio_core util pthread)
-target_link_options(fm-scan-pty-test PRIVATE -Wl,--wrap=t4b_uart_open)
+target_link_options(fm-scan-pty-test PRIVATE -Wl,--wrap=t4b_uart_open -Wl,--wrap=pthread_create)
 add_test(NAME fm-scan-pty-contract COMMAND fm-scan-pty-test)
 set_tests_properties(fm-scan-pty-contract PROPERTIES TIMEOUT 60)
 add_executable(station-cache-test tests/station_cache_test.c platform/station_cache.c)

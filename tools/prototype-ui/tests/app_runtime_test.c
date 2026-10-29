@@ -361,6 +361,25 @@ static void scan_rescan_intent(void)
     app_runtime_step(&app,3);
     app_runtime_scan_rescan_ack(&app);
     assert(!app_runtime_scan_rescan_pending(&app) && audio.starts==1);
+    app.dab_revision=2;
+    assert(!app_runtime_play(&app,RADIO_DAB,0,3,(app_play_guard_t){.dab_revision=1}));
+    app.dab_revision=0;
+    /* Stop wins over a queued refresh and cannot restart a cancelled scan. */
+    app_runtime_scan_rescan(&app,4);
+    app_runtime_stop(&app,5);
+    app_runtime_stop(&app,5);
+    scan_inputs.scan_complete=false;
+    scan_inputs.scan_running=true;
+    assert(!app_runtime_scan_rescan_pending(&app));
+    assert(app_runtime_scan_plan(&app,scan_inputs).cancel);
+    scan_inputs.scan_running=false;
+    app_runtime_step(&app,6);
+    assert(!app_runtime_scan_plan(&app,scan_inputs).reset);
+    assert(!app_runtime_scan_plan(&app,scan_inputs).start);
+    app_runtime_scan_rescan(&app,7);
+    app_runtime_step(&app,8);
+    assert(app_runtime_scan_plan(&app,scan_inputs).reset);
+    assert(app_runtime_scan_plan(&app,scan_inputs).start);
 }
 
 static void bluetooth_target_snapshot(void)

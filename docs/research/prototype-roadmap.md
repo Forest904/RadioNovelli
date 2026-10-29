@@ -49,6 +49,37 @@ Il DB DAB vuoto sulla nuova unita e il PS RDS rifiutato restano problemi
 aperti, non risultati risolti dal packaging. La radio e attualmente accesa
 con app avviata e Home senza autoplay dopo l'ultimo test.
 
+### Candidato correttivo Prototype 1, preparazione offline del 28 ottobre
+
+Riesame dell'app installata senza accesso alla radio: correzione Stop/rescan
+FM, comando Cancel nella Diagnostica, rilascio dopo mancato avvio del thread
+scanner e continuita dei campioni PI/PS RDS. Shutdown espone progresso per
+fase durante le attese, senza trasformare deadline in cleanup confermato.
+Fix CD eject, preferenze microSD e snapshot Bluetooth risultano gia presenti.
+Corretto anche il gestore app: uscita fallita non aspetta piu 360 s un lock
+intenzionalmente trattenuto. Per non cambiare initramfs, il bundle fornisce
+quel gestore in RAM; l'installato resta invariato. Test del gestore 13/13.
+
+Il [dossier del candidato](linux-6.18/application.md#candidato-app-only-prototype-1-del-28-ottobre-solo-offline)
+contiene copertura per tutte le funzioni, gate, limiti e sequenza live.
+Il [percorso DAB](linux-6.18/dab.md#enumerazione-e-identita-r07-candidato-offline-del-29-ottobre)
+separa enumerazione del DB da scan RF e verifica l'identita prima di Play:
+la diagnostica storica `--catalog` include sintonie e non va importata come
+inspect automatico. Il candidato del 29 ottobre implementa enumerazione,
+cache, scan confermata, verifica per ogni Play e Stop. Il gate finale include
+i nuovi contratti host/ARM/QEMU; ricezione e audio sulla nuova unita restano
+da collaudare. Il bundle non certifica la qualifica Prototype 1.
+
+Chiusura 29 ottobre: `r07-prototype1-dab-20261029-01` **PASS**, 85/85 host,
+61 risultati R06, sei QEMU, sanitizer, transazioni, due ARM e payload identici.
+Bundle app-only verificato in `firmware/ui-prototype/r07-prototype1-dab-20261029-01-delivery/`;
+hash e sequenza live nel dossier sopra. ELF `d7e47784...`, installato invariato
+`f3bad9e7...`. Nessuna qualifica hardware trasferita dai test offline.
+
+Nessuna modifica a hardware/kernel/initramfs/DTB/bootloader, golden audio o
+installazione. Gate richiesto su snapshot stabile e due ARM identici;
+consegna app-only verificata, non attivazione del payload completo triage8.
+
 ### Piano storico del bundle di regressione R07 (27 ottobre)
 
 Le attivita iniziali di questo piano sono state eseguite con il collaudo
@@ -168,7 +199,7 @@ e i documenti di modulo come riferimento per artefatto e unita.
 | Bloccante: persistenza e release | Nel bundle integrato precedente microSD causava retry di preferenze ogni 2 s per `music_tab<=3`; il fix `<=4` era offline. Retention e rollback R07 non ancora provati. | Verificare il valore nel codice R07, correggere solo se manca, testare commit/RO, riavvio, fault rename/sync/RO, lock incerto e compatibilita dei dati precedenti. Conservare release e dati rollback. |
 | Regressione: CD, Web e microSD | CD TOC/eject fallirono nel bundle integrato, poi riuscirono in scroll7; un file microSD produceva zero frame. Web e le route Web/CD->Bluetooth riuscirono in altre release, non in R07. | Confrontare adattatori e sequenze validate; includere il fix eject dopo TOC fallito solo se assente. Testare TOC, disco assente, eject, decoder/Stop, stream HTTP/HTTPS e SD RO con rimozione. Identificare formato e byte del file fallito prima di attribuirlo al decoder. |
 | Regressione: Bluetooth, Wi-Fi, ora e controlli | Stato Bluetooth nelle Impostazioni non aggiornato; connessione Wi-Fi automatica R07 riferita, ma IP/DNS/HTTP, reconnect e NTP non misurati. | Verificare polling/snapshot Bluetooth e fix offline gia preparato; testare pairing/reconnect, perdita link, Wi-Fi WPA2, credenziali dopo POR, NTP/RTC, touch/encoder/mute, standby/wake senza autoplay. LTE resta un gate L03 distinto. |
-| Bloccante per catalogo DAB; diagnosi RF separata | Sulla nuova unita DB T4B vuoto e scansione esplicita 0 servizi; il TSV storico da 57 nomi non identifica il DB corrente. Il formato `dab-catalog.v1` esiste, ma il percorso persistente carica ancora il TSV legacy con Play bloccato. | Collegare enumerazione completa del DB T4B, nomi/ensemble, impronta del servizio, cache e lista UI; validare l'identita corrente prima del Play. Test offline di DB vuoto/cambiato e ritorno a FM, senza ClearDB automatico. Prova RF/antenna separata prima di pretendere audio DAB sulla nuova unita. |
+| Bloccante per catalogo DAB; diagnosi RF separata | Sulla nuova unita DB T4B vuoto e scansione esplicita 0 servizi; il TSV storico da 57 nomi non identifica il DB corrente. Il candidato offline del 29 ottobre integra enumerazione e cache `dab-catalog.v1`; la versione installata conserva il blocco legacy. | Collaudare enumerazione completa del DB T4B, nomi/ensemble, impronta del servizio, cache e lista UI; validare l'identita corrente prima del Play. Test offline di DB vuoto/cambiato e ritorno a FM, senza ClearDB automatico. Prova RF/antenna separata prima di pretendere audio DAB sulla nuova unita. |
 | Diagnosi: Camera, galleria e Microfono | Foto e WAV scroll7 riletti dopo POR; successiva preview Camera fallita con Runtime PM/CSI. Bias Microfono dopo FM/DAB non qualificato. | Testare ownership, Stop/cancel, archivio p4, sidecar e rilettura senza toccare i dati esistenti. Isolare la ripetibilita Camera con evidenza live L02; distinguere cattura, commit e riapertura. |
 | Diagnosi: Browser/YouTube | `ProtocolError`/timeout CDP sul target; il fix offline mostrava pagina lenta e sospendeva sonde JS, ma non era qualificato live. | Confrontare R07 con quel fix e ABI Browser v2; testare pagina locale/leggera, Back, crash, frame lento, reaping e cambio con Web. Clip locale precede YouTube; timeout renderer/CDP resta causa da misurare, senza dedurla da OOM. |
 

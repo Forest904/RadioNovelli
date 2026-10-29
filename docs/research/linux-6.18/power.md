@@ -14,6 +14,25 @@ profondo o consumo minimo. [Backlight](backlight.md) a zero resta acceso.
 
 ## Diagnosi e lavoro aperto
 
+La revisione app-only Prototype 1 del 28 ottobre espone su stderr
+`UI_SHUTDOWN_PROGRESS`: risultato delle fasi appena concluse e fase pendente
+ogni 5 s. I budget massimi di fault restano conservativi, non obiettivi di
+tempo sano. La mancata creazione dello scanner ora conserva il rilascio del
+tuner; Stop annulla anche refresh accodati. Test di worker/lease trattenuti
+non autorizzano un marker di successo. [Matrice e sequenza per sorgente](application.md#candidato-app-only-prototype-1-del-28-ottobre-solo-offline).
+Restano da misurare tutti gli arresti target non coperti dalle prove FM/Home;
+il gate offline non dimostra <=30 s, halt o spegnimento elettrico.
+
+Individuata anche un'attesa spuria nel launcher: il lock trattenuto dopo
+uscita fallita dell'app faceva attendere 360 s. Il gestore corretto rileva
+la scomparsa/cambio dell'ELF e, dopo circa 2 s di margine per la ricevuta del
+parent, restituisce errore senza rimuovere lock o dichiarare cleanup. Test
+con processo reale terminato e ricevuta positiva ritardata: 13/13 gestore.
+Nel candidato e uno strumento RAM per il collaudo; initramfs e launcher
+installato non vengono sostituiti. Il comando installato conserva quel
+difetto in caso di errore: usare il gestore RAM verificato nella sessione
+autorizzata e registrare quale dei due comandi e stato usato.
+
 Ripartire dal gate U24 durante FM prima di allargare a Web/CD/BT. Osservare
 lease, processi, GPIO/mixer, sync e mount prima di considerare l'arresto riuscito.
 R03 ha un runner ordinato offline: un errore non impedisce cleanup indipendente

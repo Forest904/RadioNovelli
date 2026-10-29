@@ -22,6 +22,11 @@
 #include <sys/resource.h>
 
 static atomic_bool quit_requested;
+static bool diagnostic_time_submit(void *context,app_command_kind_t kind,
+                                    unsigned argument,const char *text)
+{ (void)context; (void)kind; (void)argument; (void)text; return true; }
+static time_status_t diagnostic_time_snapshot(void *context)
+{ (void)context; return (time_status_t){0}; }
 typedef struct {
     lv_display_t *display;
     SDL_Renderer *renderer;
@@ -558,6 +563,37 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->mock.starts==starts && s->player.source==RADIO_FM);
     CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"consolidation9-dab-unverified"));
+    s->view.fm_real=true; s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"dab-services-unverified"));
+    click(s,740,414);
+    CHECK(s->view.dab_scan_confirm && !app_runtime_scan_rescan_pending(&s->application));
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"dab-scan-confirm"));
+    click(s,740,374);
+    CHECK(!s->view.dab_scan_confirm && !app_runtime_scan_rescan_pending(&s->application));
+    click(s,230,414);
+    CHECK(app_runtime_scan_rescan_pending(&s->application) && s->application.scan_mode==1);
+    click(s,230,414);
+    CHECK(!app_runtime_scan_rescan_pending(&s->application));
+    click(s,740,414); click(s,230,374);
+    CHECK(app_runtime_scan_rescan_pending(&s->application) && s->application.scan_mode==2);
+    click(s,230,414);
+    CHECK(!app_runtime_scan_rescan_pending(&s->application));
+    const radio_catalog_t *saved_catalog=s->view.catalog;
+    radio_catalog_t dab_fixture=*saved_catalog;
+    const radio_item_t dab_service={"Radio servizio verificato","Multiplex di prova",0};
+    dab_fixture.sources[RADIO_DAB]=(radio_collection_t){&dab_service,1};
+    s->view.catalog=&dab_fixture;
+    s->application.dab_verified=true;
+    s->view.dab_legacy_unverified=false;
+    s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen));
+    CHECK(capture(s,directory,"dab-services-verified"));
+    s->view.catalog=saved_catalog;
+    s->application.dab_verified=false;
+    s->view.fm_real=false;
+
     s->view.dab_legacy_unverified=false; s->view.dirty=true; pump(s,40);
     click(s,960,498);
     CHECK(s->player.status==PLAYER_STOPPED);
@@ -575,10 +611,27 @@ static int self_test(simulator_t *s, const char *directory)
         CHECK(s->view.page==PAGE_DETAIL && s->view.detail==i);
         CHECK(labels_fit(s->view.screen));
         if(i==5) {
-            s->view.fm_real=true; s->view.dirty=true; pump(s,40);
-            click(s,250,300);
-            CHECK(app_runtime_scan_rescan_pending(&s->application));
-            app_runtime_scan_rescan_ack(&s->application); s->view.fm_real=false;
+            s->view.fm_real=true;
+            for(unsigned time_available=0;time_available<2;++time_available) {
+                if(time_available) app_runtime_bind_time(&s->application,NULL,
+                    diagnostic_time_submit,diagnostic_time_snapshot);
+                (void)app_runtime_scan_observe(&s->application,false,false,false,true,false);
+                s->view.dirty=true; pump(s,40);
+                click(s,time_available?550:250,time_available?326:300);
+                CHECK(app_runtime_scan_rescan_pending(&s->application));
+                app_runtime_scan_rescan_ack(&s->application);
+                (void)app_runtime_scan_observe(&s->application,true,false,false,true,false);
+                s->view.dirty=true; pump(s,40);
+                CHECK(labels_fit(s->view.screen));
+                CHECK(capture(s,directory,time_available?"fm-scan-stop-time":"fm-scan-stop"));
+                click(s,time_available?550:250,time_available?326:300);
+                CHECK(!app_runtime_scan_rescan_pending(&s->application));
+                CHECK(app_runtime_scan_plan(&s->application,
+                    (app_scan_inputs_t){.scan_running=true}).cancel);
+            }
+            app_runtime_bind_time(&s->application,NULL,NULL,NULL);
+            (void)app_runtime_scan_observe(&s->application,false,false,false,true,false);
+            s->view.fm_real=false;
             s->view.dirty=true; pump(s,40);
         }
         click(s,46,30);

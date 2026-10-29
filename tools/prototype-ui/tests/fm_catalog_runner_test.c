@@ -7,6 +7,7 @@
 
 static unsigned starts,cancels;
 static unsigned cache_starts;
+static bool writer_succeeds;
 static station_cache_status_t cache_load_status=CACHE_MISSING;
 static bool release_safe;
 static atomic_bool hold_poll,poll_entered,release_poll;
@@ -34,9 +35,9 @@ void fm_scan_init(fm_scan_t *s)
     atomic_init(&s->released,false);
 }
 bool fm_scan_start(fm_scan_t *s)
-{ ++starts; s->running=true; return true; }
+{ ++starts; s->running=true; s->cancel=s->done=s->released=false; return true; }
 void fm_scan_cancel(fm_scan_t *s)
-{ ++cancels; atomic_store(&s->cancel,true); }
+{ if(s->running) { ++cancels; atomic_store(&s->cancel,true); } }
 void fm_scan_poll(fm_scan_t *s)
 {
     if(atomic_load(&hold_poll)) {
@@ -57,7 +58,8 @@ void fm_scan_reset(fm_scan_t *s)
 { atomic_store(&s->count,0); s->complete=s->failed=false; }
 station_cache_status_t station_cache_load(const char *path,station_kind_t kind,station_cache_t *out)
 {
-    (void)path; (void)kind;
+    (void)path;
+    if(kind==STATION_DAB) return CACHE_MISSING;
     if(cache_load_status==CACHE_RECOVERED) {
         *out=(station_cache_t){.kind=STATION_FM,.count=1,.generation=3};
         out->entries[0].key=87600;
@@ -68,11 +70,13 @@ station_cache_status_t station_cache_load(const char *path,station_kind_t kind,s
 void station_cache_writer_init(station_cache_writer_t *w)
 { memset(w,0,sizeof(*w)); atomic_init(&w->done,false); }
 bool station_cache_writer_poll(station_cache_writer_t *w)
-{ (void)w; return false; }
+{ if(w->running) { w->running=false; w->success=true; return true; } return false; }
 bool station_cache_writer_start(station_cache_writer_t *w,const station_cache_t *s)
-{ (void)w; (void)s; ++cache_starts; return false; }
+{ ++cache_starts; w->snapshot=*s; w->running=writer_succeeds; return writer_succeeds; }
 bool station_cache_writer_close(station_cache_writer_t *w)
 { (void)w; return true; }
+bool station_cache_dab_hash(const uint8_t info[8],unsigned char hash[32])
+{ memset(hash,0,32); memcpy(hash,info,8); return true; }
 
 static void scan_to_player(bool safe,bool scan_failed)
 {
@@ -218,6 +222,10 @@ static void rds_name_updates_only_a_matching_catalog_entry(void)
     snprintf(rds.name,sizeof(rds.name),"Radio Uno");
     assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
     rds.sample_generation=5;
+    fm_rds_t absent={0}; /* Stop/tune gap must break name confirmation. */
+    assert(!fm_catalog_runner_observe_rds(&runner,&absent,false));
+    assert(!fm_catalog_runner_observe_rds(&runner,&rds,false));
+    rds.sample_generation=6;
     assert(fm_catalog_runner_observe_rds(&runner,&rds,false));
     assert(!strcmp(catalog.sources[RADIO_FM].items[0].title,"Radio Uno"));
     assert(!strcmp(runner.cache.entries[0].name,"Radio Uno"));
@@ -238,6 +246,82 @@ static void recovered_cache_is_read_only(void)
     cache_load_status=CACHE_MISSING;
 }
 
+static void explicit_stop_preserves_catalog(void)
+{
+    resource_arbiter_t resources;
+    player_t player;
+    controls_t controls;
+    app_runtime_t runtime;
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    resources_init(&resources);
+    player_init(&player,(audio_port_t){.start=audio_start,.stop=audio_stop,.poll=audio_poll});
+    player_bind_resources(&player,&resources);
+    controls_init(&controls);
+    app_runtime_init(&runtime,&player,&controls,&resources);
+    cache_load_status=CACHE_RECOVERED;
+    fm_catalog_runner_init(&runner,true,&catalog);
+    cache_load_status=CACHE_MISSING;
+    unsigned before=starts, writes=cache_starts;
+    release_safe=true;
+    app_runtime_scan_rescan(&runtime,1);
+    app_runtime_step(&runtime,2);
+    (void)fm_catalog_runner_step(&runner,&runtime,(app_scan_inputs_t){0},false);
+    assert(runner.scan.running && starts==before+1);
+    runner.scan.frequencies[0]=94200;
+    atomic_store(&runner.scan.count,1);
+    app_runtime_stop(&runtime,3);
+    app_runtime_stop(&runtime,3);
+    for(unsigned i=0;i<3;i++) {
+        app_runtime_step(&runtime,4+i);
+        (void)fm_catalog_runner_step(&runner,&runtime,(app_scan_inputs_t){0},false);
+    }
+    assert(!runner.scan.running && !runner.scan_enabled && starts==before+1);
+    assert(!resources_active(&resources,SERVICE_SCAN));
+    assert(cache_starts==writes && runner.cache.generation==3);
+    assert(catalog.sources[RADIO_FM].count==1 && catalog.sources[RADIO_FM].items[0].frequency_khz==87600);
+    assert(fm_catalog_runner_close(&runner,&runtime));
+}
+
+static void dab_refresh_publication_and_cancel(void)
+{
+    resource_arbiter_t resources;
+    player_t player; controls_t controls; app_runtime_t runtime;
+    static fm_catalog_runner_t runner;
+    radio_catalog_t catalog={0};
+    resources_init(&resources);
+    player_init(&player,(audio_port_t){.start=audio_start,.stop=audio_stop,.poll=audio_poll});
+    player_bind_resources(&player,&resources); controls_init(&controls);
+    app_runtime_init(&runtime,&player,&controls,&resources);
+    fm_catalog_runner_init(&runner,true,&catalog);
+    writer_succeeds=release_safe=true;
+    for(unsigned cycle=0;cycle<3;++cycle) {
+        app_runtime_dab_refresh(&runtime,cycle*10,cycle==1);
+        app_runtime_step(&runtime,cycle*10+1);
+        (void)fm_catalog_runner_step(&runner,&runtime,(app_scan_inputs_t){0},false);
+        assert(runner.scan.running && runner.scan.mode==(cycle==1?2u:1u));
+        assert(!runtime.dab_verified);
+        if(cycle==1) {
+            app_runtime_stop(&runtime,12);
+        } else {
+            runner.scan.running=false; runner.scan.done=runner.scan.released=true;
+            runner.scan.complete=true; runner.scan.count=cycle==0?1:0;
+            const uint8_t info[]={0,1,0,0,0x52,1,0x51,0x11};
+            memcpy(runner.scan.dab_info[0],info,8);
+            strcpy(runner.scan.names[0],"R1"); strcpy(runner.scan.ensembles[0],"M1");
+        }
+        (void)fm_catalog_runner_step(&runner,&runtime,(app_scan_inputs_t){0},false);
+        (void)fm_catalog_runner_step(&runner,&runtime,(app_scan_inputs_t){0},false);
+        assert(!resources_active(&resources,SERVICE_SCAN));
+        assert(catalog.sources[RADIO_DAB].count==(cycle<2?1u:0u));
+        assert(runner.dab_generation==(cycle<2?1u:2u));
+        assert(runtime.dab_verified==(cycle!=1));
+        if(cycle<2) assert(!strcmp(catalog.sources[RADIO_DAB].items[0].title,"R1"));
+    }
+    assert(!resources_active(&resources,SERVICE_CACHE));
+    writer_succeeds=false; cache_starts=0;
+}
+
 int main(void)
 {
     scan_to_player(true,false);
@@ -247,6 +331,8 @@ int main(void)
     held_scanner_keeps_lease();
     rds_name_updates_only_a_matching_catalog_entry();
     recovered_cache_is_read_only();
+    explicit_stop_preserves_catalog();
+    dab_refresh_publication_and_cancel();
     resource_arbiter_t resources;
     player_t player;
     controls_t controls;

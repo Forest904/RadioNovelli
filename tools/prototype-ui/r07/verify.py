@@ -76,6 +76,10 @@ def command_step(report, label, command, output, timeout=3600, env=None):
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
                 code = "timeout"
+            except BaseException:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                raise
         except OSError as error:
             code = str(error)
     report["steps"][label] = {"command": command, "exit": code,
@@ -198,6 +202,9 @@ def main():
         command_step(report, "manager-transactions",
                      [sys.executable, str(APP / "persistent/releases/test_releases.py")],
                      output, 300, env)
+        command_step(report, "app-manager-contract",
+                     [sys.executable, str(APP / "tests/persistent_test.py")],
+                     output, 60, env)
         qemu = output / "qemu"
         qemu_ok = command_step(report, "qemu-build",
             ["bash", str(APP / "r07/build-qemu.sh"), str(qemu)], output, 300, env)
@@ -205,7 +212,8 @@ def main():
             ["bash", str(APP / "r07/sanitizers.sh"), str(output / "sanitizers")],
             output, 300, env)
         if qemu_ok:
-            for name in ("coordinator-arm", "source-matrix-arm", "uart-arm", "fm-scan-pty-arm"):
+            for name in ("coordinator-arm", "source-matrix-arm", "uart-arm", "fm-scan-pty-arm",
+                         "dab-scan-arm", "dab-identity-arm"):
                 binary = qemu / name
                 if binary.is_file():
                     report["hashes"][f"qemu/{name}"] = digest(binary)
@@ -224,6 +232,9 @@ def main():
         report["steps"]["source-stable"] = {
             "exit": 0 if initial == {path.relative_to(ROOT).as_posix(): digest(path)
                                       for path in source_files()} else "changed-during-run"}
+    except BaseException as error:
+        required_step(report, "gate-interrupted", type(error).__name__)
+        raise
     finally:
         failures = [name for name, result in report["steps"].items() if result["exit"] != 0]
         report["status"] = "PASS" if not failures else "OPEN"

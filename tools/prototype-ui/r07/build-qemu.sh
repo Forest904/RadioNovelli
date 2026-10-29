@@ -27,5 +27,15 @@ arm-linux-gnueabihf-gcc "${common[@]}" \
   "$source_dir/services/mock_catalog.c" "$source_dir/platform/t4b_uart.c" \
   "$source_dir/services/t4b_transaction.c" "$source_dir/services/t4b_frame.c" \
   "$source_dir/core/player.c" "$source_dir/core/resources.c" \
-  -Wl,--wrap=t4b_uart_open -lutil -o "$output/fm-scan-pty-arm"
+  -Wl,--wrap=t4b_uart_open -Wl,--wrap=pthread_create -lutil -o "$output/fm-scan-pty-arm"
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/dab_scan_test.c" "$source_dir/services/fm_rds.c" \
+  -o "$output/dab-scan-arm"
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/fm_integration_test.c" "$source_dir/platform/fm_scan.c" \
+  "$source_dir/platform/linux_audio.c" "$source_dir/platform/fm_linux.c" \
+  "$source_dir/platform/fm_board.c" "$source_dir/services/fm_sequence.c" \
+  "$source_dir/services/fm_rds.c" "$source_dir/services/mock_audio.c" \
+  "$source_dir/services/mock_catalog.c" "$source_dir/core/player.c" \
+  "$source_dir/core/resources.c" -o "$output/dab-identity-arm"
 sha256sum "$output"/* > "$output/SHA256SUMS"

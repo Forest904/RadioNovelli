@@ -13,6 +13,13 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     if(source!=RADIO_FM && source!=RADIO_DAB)
         return a->mock_port.start(a->mock_port.context,source,item,request,now);
     if(source==RADIO_DAB) {
+        a->fm.dab_identity_required=a->dab_verified_catalog;
+        if(a->dab_verified_catalog) {
+            a->fm.dab_expected_total=a->dab_count;
+            memcpy(a->fm.dab_expected_info,a->dab_info[item],DAB_INFO_SIZE);
+            memcpy(a->fm.dab_expected_name,a->dab_names[item],96);
+            memcpy(a->fm.dab_expected_ensemble,a->dab_ensembles[item],64);
+        }
         if(a->scan && a->scan->running) {
             fm_scan_cancel(a->scan);
             a->deferred=true;
@@ -112,3 +119,17 @@ void linux_audio_set_scan(linux_audio_t *a,fm_scan_t *scan)
 { a->scan=scan; }
 void linux_audio_set_dab_count(linux_audio_t *a,unsigned count)
 { a->dab_count=count<=64?count:0; }
+void linux_audio_set_dab_catalog(linux_audio_t *a,unsigned count,
+    const uint8_t info[][DAB_INFO_SIZE],const char names[][96],const char ensembles[][64])
+{
+    a->dab_count=0;
+    a->dab_verified_catalog=true;
+    if(count>DAB_SERVICES_MAX) return;
+    for(unsigned i=0;i<count;++i) {
+        if(!dab_info_valid(info[i],DAB_INFO_SIZE)) return;
+        memcpy(a->dab_info[i],info[i],DAB_INFO_SIZE);
+        memcpy(a->dab_names[i],names[i],96);
+        memcpy(a->dab_ensembles[i],ensembles[i],64);
+    }
+    a->dab_count=count;
+}

@@ -24,6 +24,14 @@ static uint64_t get(const unsigned char *p,unsigned bytes)
 { uint64_t n=0; for(unsigned i=0;i<bytes;i++) n|=(uint64_t)p[i]<<(i*8); return n; }
 static bool digest(const void *p,size_t n,unsigned char hash[32])
 { return !mbedtls_sha256(p,n,hash,0); }
+bool station_cache_dab_hash(const uint8_t info[8],unsigned char hash[32])
+{
+    /* Versioned, fixed-width vendor identity, MCU 0.0.8.10, no index/RF metric. */
+    unsigned char canonical[24]="T4B-DAB-ID-v1";
+    canonical[12]=0; canonical[13]=0; canonical[14]=8; canonical[15]=10;
+    memcpy(canonical+16,info,8);
+    return digest(canonical,sizeof(canonical),hash);
+}
 static void identity(unsigned char hash[32])
 {
     static const char id[]=RADIO_DEVICE_CID "|0d52e73e-cf1f-43d0-a574-ae29aab6fb90|"

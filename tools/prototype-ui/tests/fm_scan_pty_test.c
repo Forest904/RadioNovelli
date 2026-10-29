@@ -24,6 +24,13 @@ static unsigned levels[BOARD_CONTROL_COUNT];
 static fm_scan_t scan;
 static atomic_bool dab_mode;
 static atomic_uint tuned_frequency;
+static bool fail_thread_create;
+int __real_pthread_create(pthread_t *,const pthread_attr_t *,void *(*)(void *),void *);
+int __wrap_pthread_create(pthread_t *thread,const pthread_attr_t *attr,
+                          void *(*run)(void *),void *context)
+{
+    return fail_thread_create?EAGAIN:__real_pthread_create(thread,attr,run,context);
+}
 bool fm_codec_initialize(void) { return true; }
 bool fm_mixer_open(fm_mixer_t *m) { m->handle=(struct mixer *)m; return true; }
 void fm_mixer_close(fm_mixer_t *m) { m->handle=NULL; }
@@ -102,6 +109,12 @@ static void *peer(void *context)
 }
 int main(void)
 {
+    fm_scan_init(&scan);
+    fail_thread_create=true;
+    assert(!fm_scan_start(&scan));
+    assert(scan.failed && !scan.running && atomic_load(&scan.released));
+    assert(!levels[BOARD_TUNER_POWER] && !levels[BOARD_TUNER_ENABLE]);
+    fail_thread_create=false;
     int master,slave;
     assert(openpty(&master,&slave,peer_path,NULL,NULL)==0);
     levels[BOARD_AMP_FAULT]=1;

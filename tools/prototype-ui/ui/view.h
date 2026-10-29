@@ -55,6 +55,8 @@ typedef struct {
     bool dirty, password_tested;
     bool fm_real;
     bool dab_legacy_unverified;
+    bool dab_scan_confirm;
+    uint64_t dab_revision;
     const fm_rds_t *fm_rds;
     fm_rds_t fm_rds_rendered;
     const radio_reception_t *reception;

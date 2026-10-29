@@ -104,6 +104,7 @@ bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item
        runtime->stop_pending || runtime->scan_rescan_requested ||
        !app_snapshot(&runtime->coordinator).can_start ||
        (source==RADIO_DAB && guard.dab_legacy_unverified) ||
+       (source==RADIO_DAB && runtime->dab_revision && guard.dab_revision!=runtime->dab_revision) ||
        (source==RADIO_WEB && guard.web_network_busy) ||
        (runtime->resources && resources_active(runtime->resources,SERVICE_CAMERA)) ||
        (runtime->resources && resources_active(runtime->resources,SERVICE_MICROPHONE))) return false;
@@ -113,6 +114,8 @@ bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item
 void app_runtime_stop(app_runtime_t *runtime,uint32_t now_ms)
 {
     if(runtime) {
+        runtime->scan_rescan_requested=false;
+        runtime->scan_cancel_requested=true;
         memset(runtime->transports,0,sizeof(runtime->transports));
         runtime->transport_head=runtime->transport_count=0;
         runtime->after_stop_pending=false;
@@ -432,8 +435,19 @@ bool app_runtime_scan_acquire(app_runtime_t *runtime)
 void app_runtime_scan_rescan(app_runtime_t *runtime,uint32_t now_ms)
 {
     if(!runtime || runtime->controls->power!=CONTROL_AWAKE) return;
-    runtime->scan_rescan_requested=true;
     app_runtime_stop(runtime,now_ms);
+    runtime->scan_cancel_requested=false;
+    runtime->scan_rescan_requested=true;
+    runtime->scan_mode=0;
+}
+
+void app_runtime_dab_refresh(app_runtime_t *runtime,uint32_t now_ms,bool rebuild)
+{
+    if(!runtime || runtime->controls->power!=CONTROL_AWAKE) return;
+    app_runtime_scan_rescan(runtime,now_ms);
+    runtime->scan_mode=rebuild?2:1;
+    runtime->dab_verified=false;
+    ++runtime->dab_revision;
 }
 
 bool app_runtime_scan_rescan_pending(const app_runtime_t *runtime)
@@ -467,11 +481,11 @@ app_scan_plan_t app_runtime_scan_plan(const app_runtime_t *runtime,app_scan_inpu
         !input.cache_writer_running && !input.cache_pending &&
         !resources_active(runtime->resources,SERVICE_SCAN);
     return (app_scan_plan_t){
-        .cancel=requested || app_scan_cancel_needed(awake,input.browser_open,
+        .cancel=runtime->scan_cancel_requested || requested || app_scan_cancel_needed(awake,input.browser_open,
             input.camera_pending,input.camera_busy,input.microphone_busy,
             input.player_lease_waiting),
         .reset=reset,
-        .start=!input.player_lease_waiting && (input.scan_enabled || reset) &&
+        .start=!runtime->scan_cancel_requested && !input.player_lease_waiting && (input.scan_enabled || reset) &&
             app_scan_start_ready(awake,
             requested && !reset,input.scan_running,
             input.scan_complete && !reset,input.scan_failed && !reset,

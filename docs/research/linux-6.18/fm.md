@@ -7,6 +7,14 @@ artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
 
 ## Hardware e percorso live
 
+Riesame offline Prototype 1 del 28 ottobre: la Diagnostica permette Cancel
+touch; Stop annulla refresh accodati e non riavvia scansioni interrotte.
+Il mancato avvio del thread scanner lascia il tuner rilasciato, senza GPIO
+acquisiti. Un intervallo RDS invalido azzera la conferma candidata PI/PS:
+non si uniscono campioni separati da Stop/cambio sintonia. Test runtime,
+runner, UI e fault PTY; [gate e limiti](application.md#candidato-app-only-prototype-1-del-28-ottobre-solo-offline).
+La nuova revisione non aggiunge nomi RDS live; preserva la sospensione 0x15.
+
 Antenna -> CON2 FM/Band III -> Keystone T4B Z23 su J59/J60 -> LOUT/ROUT
 -> MAX98089 INB1/INB2 -> TPA3116D2 -> speaker. UART5 tramite R694/R695;
 opzione I2C non montata. MCU osservata 0.0.8.10. Non cambiare alimentazione

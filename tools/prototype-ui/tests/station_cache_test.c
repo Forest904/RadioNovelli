@@ -100,7 +100,12 @@ int main(void)
     sample.entries[0].key=0; snprintf(sample.entries[0].name,96,"Servizio test");
     memset(sample.entries[0].service_hash,0,sizeof(sample.entries[0].service_hash));
     assert(!station_cache_save(dir,&sample)); /* Index/name alone cannot identify a service. */
-    memset(sample.entries[0].service_hash,0x31,32);
+    const uint8_t info[8]={0,1,0,0,0x52,1,0x51,0x11};
+    unsigned char changed_hash[32]; uint8_t changed_info[8];
+    memcpy(changed_info,info,8); ++changed_info[5];
+    assert(station_cache_dab_hash(info,sample.entries[0].service_hash));
+    assert(station_cache_dab_hash(changed_info,changed_hash));
+    assert(memcmp(sample.entries[0].service_hash,changed_hash,32));
     assert(station_cache_save(dir,&sample));
     assert(station_cache_load(dir,STATION_DAB,&out)==CACHE_VALID && out.kind==STATION_DAB);
     assert(station_cache_load(dir,STATION_FM,&out)==CACHE_MISSING);

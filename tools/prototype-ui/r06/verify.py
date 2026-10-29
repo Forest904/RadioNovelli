@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[3]
 CASES = {
     "FM": ["t4b-uart-contract", "fm-scan-cancel-contract", "fm-scan-pty-contract",
            "fm-integration-contract", "fm-sequence-contract"],
-    "DAB": ["dab-catalog-contract", "fm-integration-contract", "fm-scan-pty-contract",
+    "DAB": ["dab-catalog-contract", "dab-scan-contract", "fm-catalog-runner-contract",
+            "station-cache-contract", "fm-integration-contract", "fm-scan-pty-contract",
             "application-runtime-contract"],
     "CD": ["cd-audio-contract", "simulator-cd-controls", "application-runner-contract"],
     "Web": ["web-stream-contract", "web-audio-contract", "network-runner-contract",
@@ -106,7 +107,7 @@ def main():
     parser.add_argument("--payload-a", type=Path, help="first packaged payload")
     parser.add_argument("--payload-b", type=Path, help="second packaged payload")
     parser.add_argument("--qemu-dir", type=Path,
-                        help="directory with coordinator-arm, source-matrix-arm, uart-arm and fm-scan-pty-arm")
+                        help="directory with six ARM contracts including DAB scanner and identity")
     args = parser.parse_args()
     output = args.output.resolve()
     if ROOT == output or ROOT in output.parents or output.exists():
@@ -307,7 +308,7 @@ def main():
     if args.qemu_dir:
         limits=BUDGETS["qemu_contract"]
         for name in ("coordinator-arm", "source-matrix-arm", "uart-arm",
-                     "fm-scan-pty-arm"):
+                     "fm-scan-pty-arm", "dab-scan-arm", "dab-identity-arm"):
             wall_limit=limits["max_scan_wall_s"] if name=="fm-scan-pty-arm" else limits["max_test_wall_s"]
             metric_file=output / f"{name}.time"
             command=["/usr/bin/time", "-f", "user_s=%U system_s=%S max_rss_kib=%M fs_out=%O",

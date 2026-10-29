@@ -30,7 +30,7 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 R07 usa un ingresso offline obbligatorio che crea output nuovi sotto
 `RADIONOVELLI_BUILD_ROOT` e registra snapshot sorgenti, revisione/stato Git,
 comandi, hash ed esiti. Richiede Chromium host verificato gia presente; il
-builder host e i due builder ARM sono quelli canonici. Compila i quattro
+builder host e i due builder ARM sono quelli canonici. Compila i sei
 contratti ARM/QEMU dal sorgente corrente, esegue ASan/UBSan sui contratti
 compatibili, verifica due payload, manager e script transazionali e richiama
 il gate R06 con Chromium locale e audit `strace`. Un passo assente, saltato o
@@ -51,6 +51,21 @@ controlla le viste; la revisione manuale dei percorsi e i test dinamici restano
 necessari. TSan conserva il limite WSL gia documentato e non e contato come
 pass. Il gate non installa nulla e non qualifica hardware o eMMC.
 
+Per un aggiornamento della sola UI sul boot R07 corrente, dopo PASS:
+
+```sh
+python3 tools/prototype-ui/r07/package-app-update.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-NUOVA-DIRECTORY" \
+  --expected-installed-sha256 HASH_CORRENTE_VERIFICATO
+```
+
+Il packager controlla report, sorgenti app e doppio ARM; produce
+`app-update.tar.gz` con ELF UI, gestore `radio4g-app` da usare in RAM,
+manifesto, istruzioni e SHA-256. Non sostituire il gestore nell'initramfs.
+Non trasferisce ne installa; l'hash atteso deve essere riconfermato live
+insieme a identita, layout, spazio, mount e recupero. Il payload completo
+triage8 del gate non e una procedura di aggiornamento del boot R07 installato.
+
 R06 e completata solo offline. Per riprodurre i contratti delle otto funzioni
 con log e misure locali, da WSL usare una directory nuova esterna al repository:
 
@@ -63,7 +78,7 @@ Lo script esegue il builder host canonico, poi i contratti selezionati con
 watchdog e inventario CTest; `report.json` registra revisione, seed, ambiente,
 esiti e misure. `--build` riusa una build host gia completata; `--chromium`
 aggiunge crash/bridge/frame reali sul PC e il simulatore Browser con due
-aperture, Back, crash e rilascio audio; `--qemu-dir` esegue quattro contratti
+aperture, Back, crash e rilascio audio; `--qemu-dir` esegue sei contratti
 ARM compilati separatamente. Le coppie `--arm-a/--arm-b` e
 `--payload-a/--payload-b` confrontano i due output. I limiti dell'harness
 e del simulatore SDL 1024x600 sono in `r06/budgets.json`. Il contratto

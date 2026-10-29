@@ -15,6 +15,7 @@ typedef struct {
     unsigned identity, strength, quality;
     bool dab, strength_valid, quality_valid;
 } radio_reception_t;
+bool t4b_text_decode(char *out,size_t capacity,const uint8_t *data,size_t size);
 /* Publish a station name bracketed by the same frequency/PI; text is optional.
  * All input strings are T4B UTF-16BE, including their trailing terminator. */
 bool fm_rds_observe(fm_rds_t *out, unsigned expected, unsigned before,
