@@ -1,5 +1,13 @@
 # Bluetooth
 
+## Prototype 1 R07 live, 29 ottobre 2026
+
+Utente conferma snapshot aggiornato nella stessa schermata, pairing/reconnect,
+Web udibile in cuffia, perdita link, Stop e recupero. Due
+`BT_AUDIO_OPEN/BT_AUDIO_CLOSE safe=1`; stop app RC0, cleanup Bluetooth
+confermato e bond preservati. CD->BT bloccato dal CD espulso prima del TOC;
+FM/DAB->BT non sono route qualificate da questa prova.
+
 ## Stato corrente e lavoro di prodotto
 
 A2DP Source ha prove live dedicate; stato UI, transizioni e reconnect restano

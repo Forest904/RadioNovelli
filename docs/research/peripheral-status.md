@@ -1,5 +1,30 @@
 # Stato delle periferiche
 
+**Nuovo correttivo offline `p4-7d80062f36a80506`: PASS** gate host 86/86,
+R06/ARM-QEMU/fault, doppia build e payload identici. CD polling senza cicli
+power, modulo Camera con riferimenti PM bilanciati, teardown runtime Browser
+prima di p10. Nessuna nuova qualifica live: DAB RF BLOCCATO da riferimento,
+CD fisico e Camera SCCB restano aperti; collaudo candidato NON ESEGUITO.
+Installato d7e47784... preservato. [Consegna, hash e matrice requisiti](linux-6.18/application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+
+**Prototype 1 R07 live, 29 ottobre 2026:** app-only
+`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`
+installata sulla nuova radio; POR, rollback app-only e ripristino riusciti.
+Home/controlli, FM scan/cache/audio/Cancel, Wi-Fi/NTP, Web su stazioni
+funzionanti, Bluetooth/Web in cuffia, microSD, Camera/scatti, Microfono,
+Browser pagina/Back/riapertura/cambio e persistenza hanno prove live riuscite
+nei percorsi indicati nel [dossier](linux-6.18/application.md#prototype-1-r07-live-29-ottobre-2026).
+DAB funziona come controllo DB: rilettura, scan RF confermata e Cancel con
+cleanup sicuro; DB e rimasto vuoto e Play correttamente bloccato, quindi
+ricezione/audio DAB non sono qualificati. CD espelle il disco subito e fallisce
+prima del TOC. Browser funziona nei percorsi provati, con i limiti video gia
+noti; clip locale e YouTube non sono stati eseguiti. Shutdown UI ha confermato
+cleanup ma ha richiesto smontaggio manuale del runtime Browser prima di p10;
+un primo tentativo era stato impedito anche dalla console dentro p4. Dopo POR
+la Camera ha mostrato underflow Runtime PM/CSI e il servizio ha disabilitato
+nuovi scatti. Questi sono i discriminanti per il prossimo bundle e per Linux;
+un risultato DAB/RF non annulla FM/audio.
+
 La roadmap ora copre il prodotto: completamento Linux/hardware, app e server.
 Le funzioni desiderate non cambiano questa matrice di evidenze; LTE e limiti
 residui restano aperti. Le prove live R07 del 28 ottobre sono riportate

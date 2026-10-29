@@ -216,12 +216,18 @@ int main(int argc,char **argv)
     assert(cd_audio_command(&cd,CD_CMD_REFRESH));
     wait_state(&cd,CD_ABSENT);
     assert(cd_audio_snapshot(&cd).count==0 && !writes);
-    /* Failed refresh closes the drive: eject must open it independently of TOC. */
+    /* Empty-media refreshes must not power-cycle a slot-loading drive. */
     usleep(50000);
     unsigned before=atomic_load(&drive_opens);
+    assert(pins[BOARD_DVD_POWER] && !atomic_load(&ejects));
+    send_command(&cd,CD_CMD_REFRESH);
+    usleep(50000);
+    wait_state(&cd,CD_ABSENT);
+    assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==before);
+    assert(!atomic_load(&ejects));
     send_command(&cd,CD_CMD_EJECT);
     for(unsigned i=0;i<1000 && !atomic_load(&ejects);++i) usleep(5000);
-    assert(atomic_load(&ejects)==1 && atomic_load(&drive_opens)==before+1);
+    assert(atomic_load(&ejects)==1 && atomic_load(&drive_opens)==before);
     wait_state(&cd,CD_ABSENT);
     disc_present=true;
     assert(cd_audio_command(&cd,CD_CMD_REFRESH));

@@ -27,6 +27,17 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Il correttivo successivo al live del 29 ottobre e app+sistema, non app-only.
+Dopo il gate R07, usare `tools/ram-test-6.18/camera/build-r07-corrective.sh`
+con output nuovo sotto `RADIONOVELLI_BUILD_ROOT`, quindi
+`tools/ram-test-6.18/corrective-r07/verify.py --gate GATE --camera CAMERA
+--loop-report REPORT --output NUOVO_OUTPUT` (su una riga).
+Il report loop deriva da `test_runtime_loop.py --report REPORT`, eseguito
+come root soltanto nel namespace WSL del test. Il verificatore confeziona
+due payload identici da R07, prova staging/fault, identita/API e source-stable.
+La consegna usa staging nuovo e selezione temporanea, non il triage8 del gate.
+[Hash, limiti e recupero](../../docs/research/linux-6.18/application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+
 R07 usa un ingresso offline obbligatorio che crea output nuovi sotto
 `RADIONOVELLI_BUILD_ROOT` e registra snapshot sorgenti, revisione/stato Git,
 comandi, hash ed esiti. Richiede Chromium host verificato gia presente; il

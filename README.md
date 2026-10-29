@@ -23,12 +23,13 @@ Start with [`docs/research/README.md`](docs/research/README.md). The validated F
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
 R07 is the persistent boot selection on the new unit. The current app-only
-correction has SHA-256 `f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`;
+correction has SHA-256 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`;
 scroll7 remains the rollback baseline and consolidamento9 the historical
-offline reference. FM scan, cache reload, playback and tested shutdown paths
-passed live; RDS names, DAB playback and the full regression matrix remain open.
-Camera photos and microphone WAV files have passed dedicated persistence tests;
-integrated qualification and remaining hardware defects are still open.
+offline reference. Prototype 1 live tests covered Home, FM, Wi-Fi/Web,
+Bluetooth, microSD, Camera, Microphone, Browser and persistence. DAB controls
+and scan worked but found no services; CD ejected the disc before TOC.
+Shutdown and Camera Runtime PM need further work. RDS names and untested
+media/format cases remain open; integrated qualification is still open.
 See [current evidence and recovery](docs/research/linux-6.18/application.md)
 and the [peripheral matrix](docs/research/peripheral-status.md).
 Hardware baseline builders are indexed in [`tools/ram-test-6.18/README.md`](tools/ram-test-6.18/README.md);

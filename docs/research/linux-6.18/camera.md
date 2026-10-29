@@ -1,5 +1,29 @@
 # Camera OV5640
 
+## Correttivo Runtime PM offline
+
+Il callback originale `s_stream(0)` eseguiva put anche senza stream attivo:
+off ripetuto o unwind dopo start fallito sbilanciano il contatore. La patch
+`tools/ram-test-6.18/camera/patch-runtime-pm.py` serializza la transizione,
+usa control setup gia locked e mantiene un riferimento per stream; stop
+fallito conserva ownership. Test sul callback estratto: originale FAIL,
+corretto PASS host/ARM-QEMU, 100 cicli, sei fault start e stop fallito.
+Due build modulo identiche, zImage invariato; nuovo initramfs necessario.
+La scrittura SCCB `3503` che precede l'underflow non e spiegata da questo
+test: causa BLOCCATO fino alla riproduzione target; nessun retry applicativo.
+Preview/scatti/Cancel/rientro e POR con SHA/rilettura/p4 RO NON ESEGUITO sul
+[bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+
+## Prototype 1 R07 live, 29 ottobre 2026
+
+Preview, due scatti VGA, galleria e rientro Camera riusciti secondo l'utente.
+Nuovi archivi p4 `00000002` e `00000003`, raw UYVY da 614400 byte; SHA
+registrati nella cattura `r07-prototype1-live-20261029`. p4 torna RO. Dopo
+POR un successivo avvio ha dato `ov5640_write_reg reg=3503`, underflow
+Runtime PM e pipeline CSI `-6`; servizio Camera in stato sicuro ma nuovi
+scatti disattivati fino al prossimo POR. Questo limite Linux/CSI resta da
+isolare con prova ripetuta e cattura kernel, senza attribuirlo al commit p4.
+
 ## Stato corrente e lavoro di prodotto
 
 La nuova radio scroll7 ha acquisito e salvato foto VGA su p4, visibili dopo POR.

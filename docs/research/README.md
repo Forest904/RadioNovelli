@@ -2,18 +2,20 @@
 
 La Radio4G entra nella fase di costruzione del prodotto: sistema Linux 6.18,
 backend locale e frontend C/LVGL, futuro server Python nella stessa repository.
-R01-R07 sono chiuse come contratti offline; R07 e ora installata sulla nuova
-unita e il collaudo live e aperto. Seguono completamento Linux/hardware, funzioni app,
+R01-R07 sono chiuse come contratti offline; l'app R07 correttiva e installata
+sulla nuova unita. Il collaudo Prototype 1 del 29 ottobre copre i percorsi
+indicati nel documento applicazione. Seguono completamento Linux/hardware, funzioni app,
 server integrato con l'app e qualifica di produzione, secondo la [roadmap](prototype-roadmap.md).
 
 Molti percorsi periferici hanno prove live, ma LTE e difetti residui restano
 aperti e il sistema integrato non e qualificato per produzione. Sulla nuova
 radio scroll7 sono riusciti foto VGA e WAV, riletti dopo POR: il blocco iniziale
-p4 e superato. La ripetibilita Camera, DAB e Browser hanno ancora limiti.
+p4 e superato. La Camera ha ancora un difetto Runtime PM/CSI dopo POR;
+ricezione DAB e video Browser avanzato hanno limiti distinti.
 R07 ha confermato Home silenziosa, FM udibile, scansione e cache persistente
 FM ricaricata, Stop e arresto app confermati nei percorsi provati. I nomi RDS
 non sono ancora disponibili: il T4B ha risposto NAK al PS su due frequenze.
-DAB e la matrice completa restano aperti. Consolidamento9 e il riferimento
+DAB ricezione/audio, CD e i casi non eseguiti restano aperti. Consolidamento9 e il riferimento
 offline; scroll7 resta il rollback.
 [Stato per funzione](peripheral-status.md) e [sistema/recupero](linux-6.18/application.md)
 restano le autorita per evidenze, unita, artefatti e procedure.

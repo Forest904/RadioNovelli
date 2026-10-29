@@ -1,5 +1,27 @@
 # Lettore ottico CD/DVD
 
+## Correttivo offline successivo al live R07
+
+Nel log live polling ogni circa 3 s con `CD_ACTION command=9` e DVD power
+1/0; il sorgente spegneva il drive ad ogni TOC assente. Corretto mantenendo
+alimentazione e fd fra poll assenti; errore reale conserva chiusura e eject
+indipendente dal TOC. PASS host, errore EIO/eject, transizioni CD/Web/CD.
+Diagnostica `optical-control mmc` aggiunge TUR/INQUIRY e autosense, status
+SCSI/host/driver, senza load/eject automatici; fault host e ARM/QEMU PASS.
+La causa dell'espulsione fisica resta BLOCCATO da prova live con drive/disco,
+alimentazione stabile e risposta MMC; non attribuita al decoder.
+Ritenzione/TOC/tracce/play/pausa/seek/Stop/eject e cambio sorgente NON ESEGUITO
+sul nuovo [bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+
+## Prototype 1 R07 live, 29 ottobre 2026
+
+Sulla nuova radio il CD audio inserito viene espulso subito. L'app riporta
+`CD_TOC_FAILED phase=drive_status status=2 errno=0`: nessun TOC o audio
+validato; tracce, pausa, seek e CD->BT restano bloccati. Stop app RC0 e DVD
+power riportato Off. Prossimo discriminante: disco e drive noti funzionanti,
+stato vassoio e risposta MMC/SCSI prima del TOC, distinguendo meccanica,
+Linux e app. Cattura `firmware/evidence/serial/r07-prototype1-live-20261029/`.
+
 Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,

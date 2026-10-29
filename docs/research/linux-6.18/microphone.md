@@ -1,5 +1,14 @@
 # Microfono
 
+## Prototype 1 R07 live, 29 ottobre 2026
+
+Dopo FM/DAB, l'utente conferma voce registrata, playback, riapertura e Cancel.
+Nuovo `m000002-s2-g0-f0.wav` su p4, 1920044 byte, SHA-256
+`96da16b303f03edcf38d67abdb668670e6559ba2832e5f5749be8f99d2980c4c`
+coincidente con sidecar; `MIC_SAVE_RESULT stage=directory-sync ok=1`,
+`MIC_CLEANUP safe=1`, p4 RO. File riletto dopo stop/start e POR. Il WAV
+`m000001...` precedente e conservato.
+
 Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,

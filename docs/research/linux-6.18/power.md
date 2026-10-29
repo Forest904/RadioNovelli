@@ -1,5 +1,17 @@
 # Alimentazione, standby e arresto
 
+## Correttivo teardown R07, offline
+
+Causa dimostrata live: squashfs Browser globale trattiene il backing file su
+p10 dopo uscita dei figli. Il gestore ora porta cwd a `/`, richiede stop app
+e Camera, ferma runtime Browser, poi sync/smontaggio p4/p10. Runtime verifica
+idle, umount ordinario e assenza backing loop prima della ricevuta; nessun
+lazy/force. PASS 15 test gestore, fault busy/umount/loop residuo e squashfs
+reale in namespace WSL. Console esterna in `/data` resta un errore di prova:
+cwd `/tmp` obbligatorio. Il fix richiede il nuovo initramfs, non app-only.
+UI shutdown, app stop, halt, writer attivo e GPIO/taint target NON ESEGUITO
+sul [bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+
 ## Percorso qualificato
 
 Pulsante KEY_POWER -> input app -> stop servizi/audio -> sync -> smontaggio

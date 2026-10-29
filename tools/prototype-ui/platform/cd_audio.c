@@ -105,7 +105,8 @@ static bool open_drive(cd_audio_t *c)
 static bool toc(cd_audio_t *c)
 {
     publish(c,CD_READING);
-    if(c->fd>=0) { close(c->fd); c->fd=-1; }
+    /* Keep the powered drive and descriptor across absent-media polls. A
+     * slot-loading drive must have time to accept media between refreshes. */
     if(!open_drive(c)) { publish(c,CD_ERROR); return false; }
     int status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     uint32_t ready_at=ticks();
@@ -251,7 +252,7 @@ static void *worker(void *arg)
             continue;
         }
         if(has && command==CD_CMD_REFRESH) {
-            if(!toc(c)) {
+            if(!toc(c) && cd_audio_snapshot(c).state!=CD_ABSENT) {
                 if(c->fd>=0) { close(c->fd); c->fd=-1; }
                 (void)pin(BOARD_DVD_POWER,0);
             }

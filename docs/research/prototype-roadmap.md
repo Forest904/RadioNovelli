@@ -22,11 +22,16 @@ comportamenti, protocolli e sequenze hardware gia validati.
 
 Nuova unita: CID `150100384753443452137d1358903400`, p10 2 GiB/p4 3616 MiB.
 Boot persistente R07 `p4-3f959fb2970a4564`, app corrente SHA-256
-`f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`;
+`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`;
 scroll7 `p4-e26bcf787feff28d` resta rollback e consolidamento9
 `p4-ddc9b18f10b98f34` riferimento storico offline. Dopo le prove del
-28 ottobre: FM scan/cache/audio e gli Stop provati sono riusciti, con p4/p10
-RO e `tainted=0`; POR fisico e matrice completa restano da collaudare.
+29 ottobre: Prototype 1 ha coperto live i punti 1-9 nei limiti riportati nel
+[dossier](linux-6.18/application.md#prototype-1-r07-live-29-ottobre-2026).
+POR, rollback app-only e ripristino sono riusciti; p4/p10 RO e `tainted=0`.
+CD espelle il disco prima del TOC, DAB RF resta a zero senza riferimento,
+Camera ha underflow Runtime PM dopo POR e shutdown richiede distacco del
+runtime Browser prima di smontare p10. Clip/YouTube, servizi DAB reali e
+copertura Web per formato restano aperti.
 Nessun backup esterno
 p4/p10; rollback scroll7, ponte compatibile e rescue RAM indipendente da p10
 vanno preservati. P6 non contiene il rescue precedente.
@@ -41,13 +46,35 @@ connessioni, POR, scritture eMMC, modifiche U-Boot o hardware.
 **Lavoro in corso:** completare il collaudo live dell'app corrente
 confrontando R07 con i percorsi validati nei documenti
 [`linux-6.18/`](linux-6.18/README.md). Le prove successive devono
-coprire nomi RDS, POR, shutdown non ancora esercitati, DAB con identita DB
-verificata, Web, CD,
-microSD, Bluetooth, Camera, Microfono, Browser, Wi-Fi, controlli e persistenza
+coprire nomi RDS, shutdown con writer attivo, DAB con servizi e riferimento RF,
+CD funzionante, Web per formato, CD->BT, clip/YouTube Browser e ripetibilita
+Camera dopo il difetto Runtime PM; microSD, Bluetooth, Microfono, Wi-Fi,
+controlli e persistenza hanno i percorsi live descritti
 secondo la [matrice R07](linux-6.18/application.md#r07-live-e-fix-fm-del-24-ottobre-2026).
 Il DB DAB vuoto sulla nuova unita e il PS RDS rifiutato restano problemi
 aperti, non risultati risolti dal packaging. La radio e attualmente accesa
 con app avviata e Home senza autoplay dopo l'ultimo test.
+
+### Prossimo ciclo dopo il collaudo live del 29 ottobre
+
+Preparazione offline completata: candidato `p4-7d80062f36a80506`, app CD e
+initramfs/modulo Camera/teardown sistema, kernel invariato. Gate PASS e
+[consegna reviewabile](linux-6.18/application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+Prossimo live limitato a DAB con riferimento RF, CD/TOC/MMC, Camera post-POR
+e shutdown con writer/operazioni pendenti. Cause RF, espulsione fisica e
+SCCB iniziale restano aperte; il PASS offline non le chiude. Nuovo slot e
+boot temporaneo, senza scambio del boot R07; promozione persistente esclusa.
+
+Mantenere la candidata
+installata come baseline. Preparare fix app solo dopo riproduzione discriminante
+del CD (stato drive/TOC e comando eject) e misure Web per sorgente/formato;
+non modificare DAB finche un ricevitore di riferimento o una cattura protocollo
+non distingue RF da enumerazione. Il ritorno RO e il rollback app-only sono
+riusciti. Lo smontaggio del runtime Browser che trattiene p10 appartiene al
+launcher/initramfs di sistema: non prometterlo in un bundle app-only. Il
+Runtime PM/CSI Camera dopo POR richiede indagine Linux separata; preservare i
+nuovi scatti e non mascherare il difetto con retry applicativi. Nuovo snapshot,
+due build ARM, gate R07/R06/ARM-QEMU e manifesti nuovi prima di promozione.
 
 ### Candidato correttivo Prototype 1, preparazione offline del 28 ottobre
 
@@ -70,14 +97,14 @@ cache, scan confermata, verifica per ogni Play e Stop. Il gate finale include
 i nuovi contratti host/ARM/QEMU; ricezione e audio sulla nuova unita restano
 da collaudare. Il bundle non certifica la qualifica Prototype 1.
 
-Chiusura 29 ottobre: `r07-prototype1-dab-20261029-01` **PASS**, 85/85 host,
+Chiusura offline 29 ottobre: `r07-prototype1-dab-20261029-01` **PASS**, 85/85 host,
 61 risultati R06, sei QEMU, sanitizer, transazioni, due ARM e payload identici.
 Bundle app-only verificato in `firmware/ui-prototype/r07-prototype1-dab-20261029-01-delivery/`;
-hash e sequenza live nel dossier sopra. ELF `d7e47784...`, installato invariato
-`f3bad9e7...`. Nessuna qualifica hardware trasferita dai test offline.
+hash e sequenza live nel dossier sopra. ELF `d7e47784...` installato app-only
+e ripristinato dopo rollback manuale riuscito a `f3bad9e7...`.
 
-Nessuna modifica a hardware/kernel/initramfs/DTB/bootloader, golden audio o
-installazione. Gate richiesto su snapshot stabile e due ARM identici;
+Il gate offline non modifico hardware/kernel/initramfs/DTB/bootloader o golden
+audio. Gate richiesto su snapshot stabile e due ARM identici;
 consegna app-only verificata, non attivazione del payload completo triage8.
 
 ### Piano storico del bundle di regressione R07 (27 ottobre)

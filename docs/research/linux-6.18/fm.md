@@ -1,5 +1,16 @@
 # FM e RDS
 
+## Prototype 1 R07 live, 29 ottobre 2026
+
+App `d7e47784...`: cache iniziale generazione 2/64, scansione completa con
+50 frequenze e commit generazione 3, Cancel dopo 8 candidate senza commit
+parziale, reload 3/50 dopo stop/start e POR. Utente conferma audio udibile,
+selezione e Stop durante startup/ascolto. `FM_SCAN_CLEANUP safe=1` in entrambe
+le scan; stop app RC0 con cleanup e GPIO sicuri. RDS PS ha dato NAK sulle
+frequenze provate, nessun nome attribuito; 0x15 resta sospesa. Prossimo
+discriminante RDS: osservazioni PI/PS coerenti sulla stessa sintonia o
+cattura protocollo per il NAK. Cattura `r07-prototype1-live-20261029`.
+
 R07 e in collaudo live. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,

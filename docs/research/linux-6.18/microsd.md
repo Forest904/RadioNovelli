@@ -1,5 +1,14 @@
 # microSD
 
+## Prototype 1 R07 live, 29 ottobre 2026
+
+microSD exFAT 64 GB montata RO con block RO, indice di 54 file. Utente conferma
+WAV/MP3 udibili, pausa/ripresa, seek, Stop e rimozione/reinserimento. Log
+selezionato conferma WAV PCM S16LE 48 kHz, seek e cleanup audio/storage sicuro;
+non identifica separatamente il file MP3 provato. Il vecchio caso zero-frame
+non e stato riprodotto: prima di intervenire sul decoder rilevare formato e
+byte del file specifico. Cattura `r07-prototype1-live-20261029`.
+
 Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,

@@ -20,8 +20,18 @@ start)
     ;;
 stop)
     radio4g-browser-launch --idle
-    if grep -q " $root " /proc/mounts; then umount "$root"; fi
+    device=$(awk -v root="$root" '$2 == root { print $1 }' /proc/mounts)
+    if [ -n "$device" ]; then
+        case "$device" in /dev/loop[0-9]*) ;; *) exit 1;; esac
+        number=${device#/dev/loop}
+        case "$number" in ''|*[!0-9]*) exit 1;; esac
+        umount "$root"
+        # AUTOCLEAR is set by the loop helper. A remaining backing file means
+        # another reference still owns it; do not claim storage release.
+        [ ! -e "/sys/class/block/loop$number/loop/backing_file" ] || exit 1
+    fi
     ! grep -q " $root " /proc/mounts
+    echo 'BROWSER_RUNTIME_RELEASE confirmed=1'
     ;;
 *) exit 2;;
 esac

@@ -1,0 +1,122 @@
+Radio4G R07 corrective -- OFFLINE CANDIDATE, temporary system selection only
+
+Scope
+App: CD absent-media refresh no longer cycles DVD power or closes/reopens sr0.
+System: radio4g-app shutdown stops the global Browser runtime before p4/p10;
+runtime stop checks the autoclearing loop backing file disappeared.
+Linux: OV5640 stream callback owns exactly one Runtime PM reference, handles
+duplicate on/off and failed starts without an extra put; failed off retains
+ownership. The initial SCCB reg=3503 failure is NOT proven fixed.
+Browser engine/UI/runtime image, FM, DAB identity criteria and golden audio
+remain unchanged. No video work. No automatic ClearDB or FM strength 0x15.
+
+This payload is derived from the exact R07 boot, NOT a triage8 boot update.
+preservation.json lists every changed initramfs entry. Kernel and DTB remain
+byte-identical to R07; the matching OV5640 module is rebuilt twice. App and
+system changes require the new initramfs. The previous RAM manager is not
+installed separately into /usr/bin and cannot deliver the system correction.
+
+Authorization and preflight (NOT performed by packaging)
+No radio access or writes are authorized by this file. At the explicitly
+requested live session, start serial capture BEFORE any agreed POR. Keep
+the diagnostic console cwd=/tmp (no other shell cwd under /data or /persist).
+Read application.md and confirm directly:
+- CID 150100384753443452137d1358903400, disk 15269888 sectors.
+- p10 start/size 3272704/4194304; p4 7475200/7405568.
+- p10 UUID 0d52e73e-cf1f-43d0-a574-ae29aab6fb90;
+  p4 UUID 436b6660-170a-4ad0-b345-cf950b83b59f.
+- marker radio4g-u28a-v2-2gib; both mounted RO, tainted=0.
+- boot R07 in slot p4-e49c0872ee18733a/boot, app p4-3f959fb2970a4564/app;
+  scroll7 boot is now p4-3f959fb2970a4564/boot after the previous exchange;
+  bridge boot is p4-e26bcf787feff28d/boot, app p4-497eb99b5e6c3249/app.
+  Confirm trio hashes from target/manifest, never infer contents from names;
+  record actual U-Boot printenv and prior selection, without saveenv.
+- current d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338;
+  previous f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84.
+- preserve scroll7 p4-e26bcf787feff28d, bridge p4-497eb99b5e6c3249 and
+  their exact hashes. P6 is NOT the old rescue. Original v15 is not rollback.
+- verify the storage-maintenance RAM rescue independently of p10, its host
+  hashes, transfer/boot addresses and tools against application.md; do not
+  boot it or perform a recovery merely to satisfy an offline checklist.
+- inventory existing Camera/WAV records and sidecars with hashes. Preserve
+  every record, including Camera 00000002/00000003 and m000002-s2-g0-f0.wav.
+- establish backup/recovery availability. No external p4/p10 backup was
+  recorded at the last live session; do not infer one now. Copy/verify the
+  data backup before proposing installation if recovery cannot preserve it.
+- record free RAM and p10 space. Staging needs system+app+rollback-app plus
+  16 MiB margin, and reuses the verified unchanged Browser image by hardlink.
+Any mismatch blocks installation. Do not resize, flash, touch p6/bootloader,
+delete old bundles, change partitions or use the full triage8 gate payload.
+
+Transfer and staged installation, only after the above live gate
+1. Verify TRANSFER-SHA256SUMS on the PC. Transfer payload.tar.gz to a NEW
+   /tmp/r07-corrective directory with the existing serial/XMODEM workflow.
+   Verify its SHA-256 on the target before extracting; then run
+     cd /tmp/r07-corrective
+     sha256sum -c SHA256SUMS
+   Use the reviewed archive only; do not extract an unverified tar.
+2. Stop using the previously hash-verified RAM manager from the last delivery
+   if the installed launcher hits its known failed-exit delay. Require the
+   clean receipt, worker/child release, safe GPIO and RO, not process exit.
+3. After explicit authorization of this new p10 file transaction:
+     sh /tmp/r07-corrective/stage-p10.sh /tmp/r07-corrective
+   The script checks identities/hashes/space, stops app, takes an exclusive
+   staging lock, copies to a new directory, verifies, syncs, renames and
+   returns RO. It never exchanges the installed boot directories. On fault
+   keep the lock and partial candidate for diagnosis; no automatic retry,
+   deletion or activation. Confirm mount RO and hashes independently.
+4. Use boot-temporary.txt only at an explicitly authorized U-Boot session.
+   No saveenv. The new boot points to the new app directory and unchanged
+   Browser runtime. R07 current/previous and boot stay untouched. Record the
+   running kernel, module, manager, runtime helper, app identity/APIs/hashes.
+   Ordinary app-only update is NOT sufficient for Camera/shutdown.
+
+Recovery / rollback
+No persistent boot selection is changed. A subsequent agreed POR returns to
+the recorded R07 selection. boot-rollback.txt explicitly selects R07 in RAM.
+If boot is not viable, use the preserved independent maintenance RAM rescue
+without persistent UUID/eMMC mounts, then inspect; never assume p6 rescue.
+R07 current d7e47784... and previous f3bad9e7... remain exactly where they were.
+The candidate app previous is a verified copy of d7e47784...; app rollback
+changes only that candidate slot and cannot undo a module/launcher change.
+For full rollback use the old R07 system, not an app-only promise. Data
+formats/identity/geometry are unchanged. Permanent boot promotion is NOT
+included; requires successful targeted live tests and explicit migration.
+
+Targeted live sequence (record PASS/FAIL/BLOCCATO/NON ESEGUITO per item)
+1 DAB: reference receiver in the same point/antenna conditions, timestamp,
+  multiplex/channel and actual reception. Then capture T4B protocol, DB
+  reread and explicitly accepted RF scan, preserving original bytes/metadata.
+  Existing dab-diagnostic logs TX/RX; historical --catalog tunes services:
+  do not call it read-only enumeration. Never use t4b-dab-probe (ClearDB).
+  If no independent RF reference: RF cause/positive reception BLOCCATO.
+  With services: double enumeration, cache/reload, selection, identity-gated
+  Play/Playing, user-confirmed audio, volume/mute/Stop, DAB->FM, Cancel and
+  shutdown while operation is genuinely pending. Log ACK/Playing separately
+  from audible sound. Reference reception with no radio reception remains a
+  hardware/RF/protocol investigation, not application qualification.
+2 CD: with app stopped and exclusive ownership, verify USB/SCSI identity and
+  sr0/sysfs mapping. After chmod 755 diagnostics/optical-control, run
+  diagnostics/optical-control mmc /dev/sr0 to record TUR/INQUIRY sense;
+  no automatic close/eject. Compare stable powered insertion with the old
+  power-cycle trace; known audio disc, then TOC/tracks/play/pause/resume/seek/
+  Stop/source change. Verify absent disc, error, eject after error and only
+  commanded physical eject. MMC failure before TOC is not a decoder defect.
+3 Camera: from agreed POR, repeat open/preview/capture/Cancel/exit/reentry,
+  at least ten cycles and two POR sessions. One bind per boot; no rebind or
+  application retry masking. Capture full kernel log before cleanup. For
+  each save: data/sidecar SHA, reread/gallery, p4 RO and safe cleanup. Compare
+  old archive inventory unchanged. Any reg=3503/CSI fault remains FAIL even
+  if the secondary PM underflow is gone; record exact ordering and rails.
+4 Shutdown: exercise UI shutdown, app stop, system shutdown/halt separately,
+  including active writer, pending DAB and Camera. No console cwd in data.
+  Require workers/children reaped, clean app receipt, runtime unmounted,
+  loop backing gone, sync, p4/p10 RO or unmounted as appropriate, safe GPIO,
+  tainted=0. Halt is confirmed only by kernel halt message; electrical off
+  is not claimed. Fault injection is offline; a timeout or process exit is
+  never cleanup. Runtime teardown failure must refuse halt, preserving state.
+
+All live items above are NON ESEGUITO for this candidate. RF discrimination
+is BLOCCATO pending reference. Existing successful functions remain baseline
+evidence, not requalified by offline tests. See delivery report for hashes
+and actual host/ARM/QEMU/fault results; no claim of eMMC durability.

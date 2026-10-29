@@ -39,6 +39,7 @@ class PersistenceTest(unittest.TestCase):
         code = re.sub(r'(?<![a-z])/(?:persist|run|proc|sys|tmp)(?=/|\b)',
                       lambda m: str(self.root) + m[0], code)
         code = code.replace('/usr/bin/radio4g-camera-service', str(self.root / 'bin/radio4g-camera-service'))
+        code = code.replace('/usr/bin/radio4g-browser-runtime', str(self.root / 'bin/radio4g-browser-runtime'))
         code = code.replace('/etc/radio4g-device-identity', str(self.root / 'device-identity'))
         self.script = self.root / 'service'
         self.script.write_text(code)
@@ -161,6 +162,24 @@ class PersistenceTest(unittest.TestCase):
     def test_shutdown_refuses_unmounted_storage(self):
         (self.root / 'mounted').unlink()
         self.assertNotEqual(self.run_service('shutdown').returncode, 0)
+
+    def test_shutdown_runtime_before_storage(self):
+        helper = self.root / 'bin/radio4g-browser-runtime'
+        helper.write_text('#!/bin/sh\n[ "$1" = stop ] || exit 2\necho runtime-stop >> "$TEST_MOUNTS"\n')
+        helper.chmod(0o755)
+        result = self.run_service('shutdown')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        events = (self.root / 'mounts').read_text()
+        self.assertLess(events.index('runtime-stop'), events.index('umount'))
+
+    def test_shutdown_runtime_failure_preserves_storage(self):
+        helper = self.root / 'bin/radio4g-browser-runtime'
+        helper.write_text('#!/bin/sh\nexit 1\n')
+        helper.chmod(0o755)
+        result = self.run_service('shutdown')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('U24_STORAGE_UNMOUNTED', result.stdout)
+        self.assertTrue((self.root / 'mounted').exists())
 
     def test_shutdown_refuses_unmount_error(self):
         unmount = self.root / 'bin/umount'

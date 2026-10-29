@@ -59,6 +59,105 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### Bundle correttivo successivo al live del 29 ottobre, solo offline
+
+Consegna `firmware/ui-prototype/r07-live-corrective-20261029-01-delivery/`,
+bundle `p4-7d80062f36a80506`. **PASS offline**, nessuna connessione alla radio.
+Il candidato installato d7e47784... e previous f3bad9e7... restano invariati;
+manifesti della consegna precedente e della cattura live verificati integralmente.
+Lo snapshot confezionato precede questo aggiornamento documentale.
+
+| Componente | SHA-256 |
+| --- | --- |
+| `bundle/payload.tar.gz` | `02743281846f8bfb81529581fcfc4ff9ba7d085289e309812dce8a330202cd39` |
+| App ARM | `817316e35b8f3e18f4c88d020211d5323f2117619cbd15bb96603a4f23692bbc` |
+| Initramfs | `846729a5aa385d7898603c8e9285d74a7adf05297debe07e33ed25511d5d3a70` |
+
+App CD: conserva alimentazione/descrittore durante polling di disco assente,
+evitando i cicli DVD 1/0 dimostrati nel log. L'espulsione fisica non e ancora
+attribuita: diagnostica MMC TUR/INQUIRY con autosense inclusa, senza comandi
+mutanti impliciti. Linux: modulo OV5640 con ownership Runtime PM per stream,
+off duplicati e cleanup di start fallito bilanciati; errore iniziale SCCB
+`3503` ancora aperto. Sistema: shutdown ferma runtime Browser prima dei
+volumi e controlla distacco loop; cwd del gestore portato a `/`.
+Motore/UI Browser, DAB, FM e golden audio invariati. Kernel e DTB identici a R07.
+
+Gate WSL `r07-live-corrective-20261029-01`: 86/86 host, R06 completo senza
+failure, sei ARM/QEMU, sanitizer, manager 15/15, script 16/16, sorgenti stabili,
+due ARM e payload identici. Gate aggiuntivo `r07-system-delivery-20261029-01`:
+due payload correttivi identici, identita/API ARM, manifesti e contenuti,
+staging reale su fixture con nove fault, eject dopo EIO, MMC host/ARM,
+callback Camera originale fallisce e corretto passa 100 cicli host/ARM,
+sei fault start e fault stop; due build modulo identiche e zImage invariato.
+Loop/squashfs reale provato in namespace WSL; non prova durabilita eMMC.
+
+**Percorsi distinti dopo gli scambi precedenti**, da riconfermare live per hash:
+boot R07 nello slot `/bundles/p4-e49c0872ee18733a/boot`, app R07 sotto
+`/persist/bundles/p4-3f959fb2970a4564/app`; scroll7 boot nello slot
+`/bundles/p4-3f959fb2970a4564/boot`; ponte boot sotto
+`/bundles/p4-e26bcf787feff28d/boot`, app ponte `p4-497eb99b5e6c3249`.
+Il nome della directory non identifica il trio che contiene.
+
+La consegna deriva dall'initramfs R07 esatto, non dal payload triage8 del gate.
+`bundle/README.txt` contiene preflight, trasferimento verificato, staging nuovo
+con lock/sync/RO, selezione U-Boot **temporanea senza saveenv**, recupero e
+rollback al boot R07 conservato. Nessuno scambio del boot installato; nessuna
+promozione persistente inclusa. Il nuovo slot conserva anche d7e47784... come
+app previous. Camera/shutdown richiedono initramfs: app-only non li corregge.
+Preflight live/installazione **BLOCCATO** fino a richiesta esplicita e verifica
+unita/layout/hash/spazio/backup e rescue RAM indipendente da p10. Nessun backup
+esterno p4/p10 attestato; p6 e v15 originale non sono rollback presunti.
+
+| Requisito | Esito candidato e prossimo discriminante |
+| --- | --- |
+| DAB identita/Cancel/cache | PASS regressioni offline; ricezione BLOCCATO da riferimento RF mancante. Nessuna modifica enumerazione; confronto nello stesso punto e cattura TX/RX prima di interventi |
+| DAB servizi/audio | NON ESEGUITO: doppia enum, reload, selezione/Playing, ascolto utente separato, volume/mute/Stop, DAB->FM e shutdown pendente |
+| CD | PASS polling senza power-cycle ed eject dopo errore offline; ritenzione disco/TOC/audio live NON ESEGUITO, difetto storico FAIL non chiuso |
+| Camera | PASS bilanciamento PM offline; causa SCCB BLOCCATO da riproduzione target. Dieci cicli preview/scatto/Cancel/rientro e due POR, SHA/rilettura/p4 RO NON ESEGUITO |
+| Shutdown | PASS ordine teardown/fault/loop offline; UI shutdown, app stop, halt, writer attivo e GPIO/taint target NON ESEGUITO |
+
+Prossimo live limitato ai quattro percorsi della tabella, preservando foto/WAV
+e baseline delle funzioni riuscite. Niente video/YouTube. Log, stato Playing,
+conferma utente dell'audio udibile e halt restano evidenze separate.
+
+### Prototype 1 R07 live, 29 ottobre 2026
+
+Sulla nuova unita (CID `150100384753443452137d1358903400`) la consegna
+`r07-prototype1-dab-20261029-01-delivery` ha superato checksum esterni e
+interni. Preflight live: p10 2 GiB, p4 3616 MiB, UUID attesi, 1,5 GiB liberi
+su p10, volumi RO, `tainted=0`, app precedente `f3bad9e7...`, scroll7 e ponte
+presenti. ELF e gestore verificati in `/tmp` (SHA-256 rispettivamente
+`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`
+e `f9eb1392d9223c1960d4df14755597b608a25b309a9b488da020691072fc810c`).
+Stop precedente RC0/2 s con ricevuta pulita; update app-only RC0, hash
+installato coincidente, p10 tornata RO. Nessun cambio di kernel, initramfs,
+DTB, bootloader, p6 o geometria. Cattura continua:
+`firmware/evidence/serial/r07-prototype1-live-20261029/`.
+
+| Punto | Esito live e limite |
+| --- | --- |
+| 1 Home/controlli | PASS: utente conferma silenzio, touch/encoder/tasti, volume/mute, standby/wake senza autoplay. Stop app da Home RC0/1 s, cleanup confermato, restart RC0. |
+| 2 FM | PASS per cache 2/64 iniziale, audio/Stop, scan completa 50 frequenze con commit generazione 3, Cancel dopo 8 candidate senza commit parziale, reload 3/50 e stop app RC0/1 s. Utente conferma audio e due Stop; RDS PS NAK su frequenze provate, nessun nome attribuito. |
+| 3 DAB | PASS per rilettura DB 0, Play bloccato, scan RF esplicita 0, cache 2/0, Cancel sicuro e reload. Ricezione, doppia enumerazione con servizi, Play/audio e DAB->FM BLOCCATI da DB vuoto e assenza di riferimento RF indipendente. Lo stop app tentato durante scan e avvenuto dopo completamento, quindi shutdown con scan pendente NON ESEGUITO. |
+| 4 Wi-Fi/ora/Web | PASS per reconnect manuale, IP/DNS, NTP `https_trusted=1`, perdita rete, Stop e reconnect. Web con audio udibile su alcune stazioni e cleanup sicuro; altre danno `errno=11` o ascolto a scatti. HTTP/HTTPS/HLS individuali non attribuiti: copertura per formato NON ESEGUITA. |
+| 5 Bluetooth | PASS: utente conferma snapshot, reconnect, Web in cuffia, perdita link/recupero. Due `BT_AUDIO_OPEN/CLOSE safe=1`, stop app RC0/2 s, bond preservati. CD->BT NON ESEGUITO per difetto CD. |
+| 6 CD/microSD | CD FAIL: disco inserito espulso subito, `CD_TOC_FAILED phase=drive_status status=2`; niente tracce/audio/seek qualificati. microSD PASS nei percorsi riferiti dall'utente: WAV/MP3, seek, Stop, rimozione/reinserimento; exFAT montata RO, indice 54, log WAV/seek e cleanup sicuro. MP3 non identificato nel log selezionato; vecchio zero-frame NON ESEGUITO. |
+| 7 Camera/Microfono | PASS per due nuovi scatti `00000002` e `00000003`, preview/rientro e galleria confermati; raw UYVY 614400 byte ciascuno, SHA registrati nella cattura. Nuovo WAV `m000002-s2-g0-f0.wav`, SHA `96da16b303f03edcf38d67abdb668670e6559ba2832e5f5749be8f99d2980c4c`, sidecar coincidente, directory-sync riuscito, voce/playback/rilettura/Cancel confermati. Dopo POR Camera ha dato `ov5640_write_reg reg=3503`, Runtime PM underflow, pipeline `-6`: difetto Linux/CSI aperto; servizio Camera disattivato per nuovi scatti fino a POR. |
+| 8 Browser | PASS per pagina leggera, Back, riapertura, cambio Web/Browser e Stop secondo utente; cleanup Browser confermato e nessun figlio residuo dopo stop app RC0/2 s. Clip locale e YouTube NON ESEGUITI; nessuna attribuzione OOM o accelerazione da questa prova. |
+| 9 Persistenza/recupero | PASS per preferenze, FM 3/50, DAB 0, reti/bond, foto e WAV dopo stop/start e POR; utente conferma riapertura. POR con `Reset cause: POR`, boot R07, hash app invariato, p4/p10 RO, `tainted=0`. Rollback app-only RC0 a `f3bad9e7...`, start e reload riusciti; ripristino RC0 a `d7e47784...`, previous `f3bad9e7...`, start/Home silenziosa confermata. Rollback di sistema scroll7 NON ESEGUITO. |
+
+UI shutdown ha confermato cleanup ma il primo `umount /data` e fallito
+perche la console diagnostica era dentro p4. Spostata in `/tmp`, p4 e stata
+smontata; p10 era ancora occupata dal loop squashfs Browser, senza figli
+Browser. Smontato il runtime RO, il gestore RAM ha dato `SHUTDOWN_RC=0`,
+entrambi i volumi smontati, poi Linux `System halted`. Il launcher installato
+non include questa correzione di shutdown: ripetere il test senza console
+in p4 e correggere il distacco del runtime Browser nel livello di sistema.
+Gli stop app sani osservati sono stati entro 2 s, con ricevuta pulita,
+worker confermati, GPIO tuner/amplificatore sicuri e `tainted=0`. Nessun
+cleanup incerto e stato promosso. Stato finale: radio accesa, Home silenziosa,
+boot R07, `current d7e47784...`, `previous f3bad9e7...`, p4/p10 RO.
+
 ### R07 live e fix FM del 24 ottobre 2026
 
 Sulla nuova unita, CID `150100384753443452137d1358903400`, il payload R07

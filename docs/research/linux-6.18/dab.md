@@ -1,5 +1,27 @@
 # DAB
 
+## Bundle correttivo successivo al live R07
+
+Protocollo, enumerazione, identita e UI DAB invariati; regressioni offline
+PASS. RF e causa del DB vuoto BLOCCATO fino a ricevitore indipendente nello
+stesso punto e cattura T4B TX/RX. Niente ClearDB o criteri allentati. Servizi,
+doppia enumerazione/cache/reload, Playing e ascolto utente, volume/mute/Stop,
+DAB->FM, Cancel e shutdown realmente pendente NON ESEGUITO sul
+[candidato](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+La diagnostica storica `--catalog` include sintonie: non e rilettura innocua.
+
+## Prototype 1 R07 live, nuova radio, 29 ottobre 2026
+
+App `d7e47784...`: rilettura DB senza RF (`count=0`), scan RF esplicita con
+antenna collegata (`count=0`), Cancel (`safe=1 cancelled=1`), cache 2/0 riletta
+dopo stop/start. L'utente conferma lista vuota e Play bloccato; p10 torna RO
+e GPIO sicuri. Il percorso app funziona per controllo, scansione e sicurezza,
+ma ricezione e audio DAB restano non qualificati. Nessun ricevitore RF di
+riferimento era disponibile. Prossimo discriminante: confronto nello stesso
+punto con ricevitore DAB noto, poi cattura protocollo T4B se il DB resta vuoto.
+Nessun ClearDB. Shutdown durante scan pendente non eseguito: la scan era
+terminata prima dello stop. Cattura `firmware/evidence/serial/r07-prototype1-live-20261029/`.
+
 ## Stato corrente e lavoro di prodotto
 
 Radio1 e stata ascoltata sulla radio precedente. Sulla nuova radio scroll7

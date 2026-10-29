@@ -175,9 +175,16 @@ rollback)
     mv -Tf "$root/current.new" "$root/current"
     ;;
 shutdown)
+    # Never pin a persistent volume with this service's own working directory.
+    cd /
     "$0" stop
     safe
     if [ -x /usr/bin/radio4g-camera-service ]; then radio4g-camera-service finish; fi
+    # The global squashfs mount retains a p10 backing file after Browser exits.
+    # Stop must prove idle and unmount normally; never use lazy/forced unmount.
+    if [ -x /usr/bin/radio4g-browser-runtime ]; then
+        /usr/bin/radio4g-browser-runtime stop
+    fi
     mount | grep -q ' /persist type ext4 (ro,'
     if mount | grep -q ' /data type ext4 '; then
         mount | grep -q ' /data type ext4 (ro,' || { echo 'p4 still writable; halt refused'; exit 1; }

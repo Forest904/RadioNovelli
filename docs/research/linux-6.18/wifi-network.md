@@ -1,5 +1,15 @@
 # Wi-Fi e rete
 
+## Prototype 1 R07 live, 29 ottobre 2026
+
+Il primo tentativo automatico ha fallito in associazione; reconnect manuale
+riuscito con IP `10.232.84.28`, gateway/DNS, NTP e `https_trusted=1`.
+Utente conferma perdita rete, Stop e reconnect con Web; rete salvata riletta
+dopo stop/start e POR. Nessuna credenziale registrata nel dossier. Alcune
+stazioni Web hanno audio, altre `errno=11` o scatti: associare formato e
+risultato in una prova controllata prima di attribuire il difetto a HTTP,
+HTTPS, HLS, app o sorgente remota.
+
 ## Stato corrente e lavoro di prodotto
 
 WPA2/DHCP/DNS e NTP hanno prove live; i metodi Wi-Fi estesi restano verificati
