@@ -1,5 +1,46 @@
 # Lettore ottico CD/DVD
 
+## App CD buffer live, 30 ottobre 2026
+
+Nuova app `62d79ae7...` sul boot correttivo temporaneo: Pioneer DVR-K06
+Q609, CD audio trattenuto, TOC 14 tracce. La lettura in batch di otto
+settori e il PCM con 16 periodi hanno dato `CD_PLAY` sulle tracce 01 e 08;
+l'utente conferma musica continua e corretta, anche dopo quattro Seek avanti,
+Next e Pausa/Riprendi. Stop: `CD_CLEANUP safe=1`, audio sicuro e disco
+trattenuto. L'utente ha poi avviato esplicitamente FM, e tornato su CD e
+premuto Eject: `CD_EJECT ok=1`, seguito da polling a disco assente. Nessuna
+espulsione non comandata in questo boot. Nessun `CD_READ_FAILED`, retry o
+`CD_WRITE_SLOW`; dopo lo spin-up iniziale, letture lente fino a 247 ms sono
+state assorbite senza interruzione udita. **PASS mirato**, non qualifica la
+traccia 03 che nel boot precedente era intermittente, ne un playback lungo
+senza Seek. Prossima prova: stessa traccia 03 e disco per almeno 180 s,
+registrando tempi CDDA/PCM e ascolto. [Sessione e rollback](application.md#app-cd-buffer-live-30-ottobre-2026).
+
+## Correttivo R07 live, 30 ottobre 2026
+
+Il bundle `p4-7d80062f36a80506` e stato avviato temporaneamente e poi
+riportato a R07 dopo **FAIL audio CD**. Con app fermata, diagnostica MMC
+esclusiva: Pioneer DVR-K06 Q609 su sr0, TUR sense 3A con vassoio aperto,
+INQUIRY valido; dopo inserimento manuale TUR prima `becoming ready`, poi
+GOOD, `disc-ok/audio`. Nessun load/eject implicito. L'app ha trattenuto il
+disco e mostrato TOC 14 tracce. L'utente ha selezionato la traccia 03:
+`CD_PLAY` nel log, ma musica udibile solo a tratti. Stop con `CD_CLEANUP
+safe=1`, disco trattenuto; MMC post Stop ancora `disc-ok/audio`. Anche la
+traccia 01 e stata selezionata prima dello stop app, senza qualifica audio.
+Il disco e stato espulso durante il POR di rollback secondo l'utente.
+Nessun errore SCSI post TOC osservato nel log; causa di lettura/PCM/drive
+aperta, non attribuita al decoder. Questo FAIL non dimostra ancora una
+regressione del percorso gia riuscito: la qualifica RAM di 180 s riguardava
+MATSHITA UJ-85JS, mentre scroll7 sulla nuova unita ha confermato le tracce
+1 e 4 senza una misura lunga della traccia 03. Il confronto dei sorgenti
+scroll7/correttivo mostra invariati il ciclo `CDROMREADAUDIO`/`pcm_writei`,
+formato e route speaker; il correttivo cambia polling a disco assente e
+ownership dello scanner FM. Il log non registra tempi delle singole letture,
+riempimento PCM o underrun. Prossimo test: misurare questi valori durante
+play intermittente, con disco noto e proprieta esclusiva, poi ripetere
+stessa traccia/durata sul boot scroll7 conservato per un confronto diretto.
+[Cattura e rollback](application.md#correttivo-r07-live-30-ottobre-2026-rollback-dopo-fail-cd).
+
 ## Correttivo offline successivo al live R07
 
 Nel log live polling ogni circa 3 s con `CD_ACTION command=9` e DVD power

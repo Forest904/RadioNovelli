@@ -1,5 +1,19 @@
 # Camera OV5640
 
+La sessione app-only CD buffer del 30 ottobre non ha esercitato Camera.
+Modulo e initramfs correttivi restano nello slot non selezionato; la causa
+SCCB/CSI post-POR e i dieci cicli richiesti restano aperti.
+[Stato finale](application.md#app-cd-buffer-live-30-ottobre-2026).
+
+## Live correttivo del 30 ottobre 2026
+
+Modulo candidato `/modules/ov5640.ko` verificato SHA-256
+`f87414b8bcdf94e334822d8e260cf9bdd3e42355213edac74dc8b171384b9066`,
+ma non caricato o esercitato prima del rollback per FAIL CD. Dieci cicli,
+secondo POR, scatti/sidecar e causa SCCB `3503` **NON ESEGUITO**. Gli archivi
+Camera 00000002/00000003 precedenti sono stati inventariati e inclusi nel
+backup esterno dei dati applicativi, senza modifiche deliberate a p4.
+
 ## Correttivo Runtime PM offline
 
 Il callback originale `s_stream(0)` eseguiva put anche senza stream attivo:

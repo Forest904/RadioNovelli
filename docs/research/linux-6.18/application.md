@@ -9,7 +9,7 @@ separatamente via seriale; preferenze, reti Wi-Fi e bond Bluetooth sopravvivono
 al POR sulla radio precedente. Sulla nuova unita scroll7, autoboot/Home e
 foto/WAV riletti dopo POR hanno prove dedicate; questo supera il blocco p4 iniziale.
 R07 e ora il boot persistente; l'app corrente e
-`f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`.
+`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`.
 Scan/cache FM, selezione audio e gli shutdown app esercitati sono riusciti;
 il PS RDS ha dato NAK sulle due frequenze provate. Rollback della release
 rifattorizzata, POR dell'ultima app e retention degli altri dati richiedono
@@ -104,9 +104,8 @@ con lock/sync/RO, selezione U-Boot **temporanea senza saveenv**, recupero e
 rollback al boot R07 conservato. Nessuno scambio del boot installato; nessuna
 promozione persistente inclusa. Il nuovo slot conserva anche d7e47784... come
 app previous. Camera/shutdown richiedono initramfs: app-only non li corregge.
-Preflight live/installazione **BLOCCATO** fino a richiesta esplicita e verifica
-unita/layout/hash/spazio/backup e rescue RAM indipendente da p10. Nessun backup
-esterno p4/p10 attestato; p6 e v15 originale non sono rollback presunti.
+Il live del 30 ottobre e riportato sotto. Non esiste un'immagine esterna
+integrale p4/p10; p6 e v15 originale non sono rollback presunti.
 
 | Requisito | Esito candidato e prossimo discriminante |
 | --- | --- |
@@ -119,6 +118,123 @@ esterno p4/p10 attestato; p6 e v15 originale non sono rollback presunti.
 Prossimo live limitato ai quattro percorsi della tabella, preservando foto/WAV
 e baseline delle funzioni riuscite. Niente video/YouTube. Log, stato Playing,
 conferma utente dell'audio udibile e halt restano evidenze separate.
+
+### App CD buffer live, 30 ottobre 2026
+
+La candidata app-only `r07-cd-buffer-20261030-02-delivery` (ELF SHA-256
+`62d79ae771b9eac46926860d1fbc49773f4ede4fdb30da535d3cccd3f32305f0`)
+aggiunge letture CD-DA fino a otto settori, fallback stabile a un settore se
+il bridge rifiuta il batch, buffer PCM di 16 periodi e log dei tempi di
+lettura/scrittura. Route, formato, attenuazione e cleanup audio restano quelli
+qualificati. Gate R07 offline **PASS**: 86/86 host, R06 senza failure,
+ARM/QEMU, sanitizer, fault transazionali, due build e payload identici.
+`SHA256SUMS` della consegna verificato prima del trasferimento.
+
+POR concordato con cattura COM8: U-Boot salvato R07
+`/bundles/p4-e49c0872ee18733a/boot`; candidato
+`/bundles/p4-7d80062f36a80506/boot` selezionato solo in RAM, senza
+`saveenv`. CID `150100384753443452137d1358903400`, geometria p10
+`3272704/4194304`, p4 `7475200/7405568`, UUID, marker
+`radio4g-u28a-v2-2gib`, app candidata precedente `817316e3...`, initramfs
+`846729a5...`, mount RO e `tainted=0` confermati. Backup esterno dei dati
+applicativi precedente SHA `77416163...` ancora verificato; non e una copia
+integrale p4/p10. L'ELF e stato trasferito in `/tmp` con XMODEM e SHA target
+coincidente. Primo `update` RC1 **prima della scrittura** per bit eseguibile
+mancante sul file RAM; dopo `chmod 755` e nuova verifica SHA, `update` RC0.
+`current` del solo slot candidato e `62d79ae7...`, `previous` `817316e3...`,
+p10 torna RO. `radio4g-app start` RC0 e Home silenziosa confermata.
+
+| Gate | Esito live |
+| --- | --- |
+| CD | **PASS mirato**: Pioneer DVR-K06 Q609, disco trattenuto, TOC 14 tracce. L'utente conferma musica continua e corretta su traccia 01, Seek avanti, Next, traccia 08, Pausa/Riprendi e Stop. Log `CD_PLAY`, stati coerenti, nessun `CD_READ_FAILED`, `CD_WRITE_SLOW` o fallback; picchi `CD_READ_SLOW` dopo spin-up fino a 247 ms. `CD_CLEANUP safe=1`, amplificatore sicuro, p4/p10 RO. FM avviata esplicitamente e udibile; ritorno a CD ed Eject esplicito `ok=1`. |
+| Shutdown | **PASS per app stop da Home e UI shutdown durante FM udibile**: app stop RC0, `UI_SHUTDOWN_TOTAL confirmed=1`, nessun figlio UI. UI shutdown conferma cleanup/GPIO, `tainted=0`, sync, p4/p10 smontate e kernel `System halted`. Browser runtime non era montato nel boot candidato; writer e operazioni pendenti non esercitati. Nessuna prova di spegnimento elettrico. |
+| DAB, Camera | **NON ESEGUITO** in questa sessione app-only; discriminazione RF DAB resta **BLOCCATO** senza ricevitore indipendente, SCCB/CSI Camera ancora aperto. |
+| Browser | **NON ESEGUITO** qui; il crash osservato nel precedente boot correttivo resta aperto. |
+
+Rollback di sistema dopo halt e POR concordato: U-Boot ha riletto il percorso
+R07 salvato e lo ha avviato senza `saveenv`. In esecuzione ora app R07
+`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`
+da `/persist/bundles/p4-3f959fb2970a4564/app`, Home silenziosa confermata,
+p4/p10 RO, runtime Browser R07 montato RO su loop0, `tainted=0`. Il boot
+correttivo non e selezionato; nel suo slot p10 resta la nuova app
+`62d79ae7...` con `previous 817316e3...`. Due segmenti di cattura
+`firmware/evidence/serial/r07-cd-buffer-live-20261030-01{,b}/` hanno
+`SHA256SUMS` verificati: la prima connessione ha registrato il POR, la
+seconda tutti i comandi e il rollback. Prossimo discriminante CD: ripetere
+traccia 03 dello stesso disco per almeno 180 s senza Seek, con ascolto utente
+e tempi di lettura/PCM; il PASS attuale non qualifica quella traccia o la
+durabilita eMMC.
+
+### Follow-up DAB e Browser sul correttivo, 30 ottobre 2026
+
+Nel boot temporaneo precedente, dopo il rollback per FAIL CD, il candidato
+`817316e3...` e stato riavviato per i gate non RF. L'utente ha confermato
+Home silenziosa, due comandi UI **Rileggi servizi DAB** con lista vuota e UI
+reattiva, poi lista ancora vuota e Play bloccato dopo stop/start app. Il log
+registra due `DAB_ENUM_COMPLETE count=0 rf_scan=0` e catalogo caricato a zero;
+nessuno scan o ClearDB. Controllo DB/ownership **PASS**; RF, servizi e audio
+**BLOCCATI** senza ricevitore indipendente. Il Browser e tornato alla pagina
+Impostazioni dopo pochi secondi, ripetutamente anche dopo connessione Wi-Fi,
+secondo l'utente: **FAIL Browser**, causa non isolata. Lo shutdown successivo
+ha confermato rilascio runtime Browser, sync, p4/p10 smontate, GPIO sicuri,
+`tainted=0` e kernel halt. La cattura
+`firmware/evidence/serial/r07-corrective-live-20261030-02/` ha
+`SHA256SUMS` verificati. Nessuna qualifica Camera o audio DAB da questo boot.
+
+### Correttivo R07 live, 30 ottobre 2026: rollback dopo FAIL CD
+
+`p4-7d80062f36a80506` ha superato i tre manifesti host e il controllo
+23/23 dei file estratti in RAM sulla radio. Preflight: CID, 15269888 settori,
+p10 `3272704/4194304`, p4 `7475200/7405568`, UUID e marker attesi;
+boot R07/scroll7/ponte, app corrente/precedente e runtime verificati per SHA.
+Foto `00000002`/`00000003`, WAV `m000002-s2-g0-f0.wav` e sidecar inventariati.
+Backup esterno **dei dati applicativi**, non delle partizioni integrali:
+`firmware/evidence/serial/r07-corrective-live-20261029-01/data-backup.tar.gz`,
+7744512 byte, SHA-256 `7741616345434fae2993a5ad794951dd9ee80eae5fae8cf19ef6f4d2b86319af`.
+Rescue RAM indipendente da p10 verificato sul PC per SHA/CRC e gia provato
+live dopo migrazione; non avviato in questa sessione.
+
+Payload trasferito XMODEM in RAM e verificato SHA. `stage-p10.sh` RC0 ha
+pubblicato il nuovo slot senza scambio boot, con hash finali, p10 RO e
+`tainted=0`. App stop aveva ricevuta pulita, GPIO sicuri; runtime Browser
+smontato e backing loop assente. Dopo shutdown con p4/p10 smontate e messaggio
+kernel `System halted`, POR concordato. `printenv` completo ha registrato
+`bootcmd=run bootcmd_radio4g` e percorso salvato
+`/bundles/p4-e49c0872ee18733a/boot`. Boot candidato selezionato **solo in RAM**,
+nessun `saveenv`; app `817316e35...`, initramfs `846729a5...`, modulo
+`/modules/ov5640.ko` `f87414b8...` e helper app/boot/runtime verificati
+contro l'initramfs. Home silenziosa confermata dall'utente, p4/p10 RO.
+Il modulo OV5640 era presente ma non caricato: nessuna prova Camera eseguita.
+
+| Gate | Risultato live |
+| --- | --- |
+| DAB RF/servizi | **BLOCCATO**: nessun ricevitore indipendente disponibile. Nessuno scan, ClearDB o test audio; protocollo T4B non acquisito. |
+| CD identita/media/TOC | **PASS parziale**: Pioneer DVR-K06 Q609 su sr0, TUR/INQUIRY a disco assente con sense 3A, poi `becoming ready` e `disc-ok/audio` senza load/eject impliciti. Disco trattenuto, TOC 14 tracce. |
+| CD play/audio | **FAIL**: traccia 03 selezionata dall'utente, `CD_PLAY` nel log, ma musica udibile solo a tratti secondo l'utente. Stop e cleanup `safe=1`, disco trattenuto. Traccia 01 selezionata in seguito; stop app RC0, ricevuta e audio cleanup confermati. Nessuna causa decoder attribuita; MMC post Stop ancora `disc-ok/audio`. |
+| Camera | **NON ESEGUITO**: dieci cicli e secondo POR non provati dopo FAIL CD; SCCB/CSI aperti. |
+| Shutdown | **PASS limitato** per app stop e halt senza writer: ricevuta pulita, runtime Browser rilasciato, loop assente, sync, p4/p10 smontate, GPIO sicuri, `tainted=0`, `System halted`. UI shutdown e writer/operazioni pendenti **NON ESEGUITO**. |
+
+Evidenza volatile candidata esportata e verificata:
+`firmware/evidence/serial/r07-corrective-live-20261030-boot/candidate-evidence-final.tar.gz`,
+SHA-256 `f48f42fae7df33ff666a8f2eefbaf06380c4765b5b00119f86538875449ae922`.
+Rollback dopo FAIL: shutdown e kernel halt confermati, POR concordato;
+U-Boot ha mostrato percorso salvato R07. Un invio seriale multiplo ha
+temporaneamente troncato il valore RAM; e stato corretto e riletto **prima**
+del boot, senza `saveenv`. Boot R07 `554b1932...`, app current
+`d7e47784...`, previous `f3bad9e7...` verificati. Il nuovo slot resta
+staged con initramfs `846729a5...` e app `817316e3...`, non selezionato.
+Stato finale: Home silenziosa confermata, app R07 in esecuzione, p4/p10 RO,
+runtime Browser RO montato, `tainted=0`; CD espulso fisicamente durante il
+POR secondo l'utente. Nessuna promozione persistente. Prossimo test
+discriminante: catturare tempi/letture CDDA e stato MMC/SCSI durante il play
+intermittente con disco noto, distinguendo lettura USB, pipeline PCM e drive;
+confrontare la stessa traccia/durata sul boot scroll7 conservato. Il FAIL
+non prova ancora una regressione: la qualifica RAM lunga era su MATSHITA,
+mentre scroll7 sulla nuova unita ha confermato tracce 1/4; il ciclo CDDA/PCM
+e invariato nel sorgente scroll7/correttivo e manca telemetria dei tempi.
+Il rollback immediato dopo il FAIL ha seguito il gate di arresto richiesto
+per discrepanze; per questo DAB non RF e gli shutdown sotto carico non sono
+stati continuati nello stesso boot candidato.
 
 ### Prototype 1 R07 live, 29 ottobre 2026
 

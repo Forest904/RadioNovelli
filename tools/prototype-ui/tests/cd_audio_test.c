@@ -33,6 +33,9 @@ static unsigned sectors_per_track=6;
 static atomic_uint track2_first_reads;
 static atomic_bool read_fail_once;
 static atomic_uint transient_failures;
+static atomic_uint batch_reads;
+static atomic_bool reject_batch_once;
+static atomic_uint single_fallback_reads;
 static atomic_bool bt_link;
 static atomic_uint bt_writes,bt_opens,bt_closes;
 static bool fail_bt_open;
@@ -103,6 +106,7 @@ struct pcm *pcm_open(unsigned card,unsigned device,unsigned flags,const struct p
 {
     assert(card==0 && device==0 && flags==PCM_OUT);
     assert(config->rate==44100 && config->channels==2 && config->period_size==588 &&
+        config->period_count==16 && config->start_threshold==4704 &&
         config->format==PCM_FORMAT_S16_LE);
     ++pcm_opens; return &fake_pcm;
 }
@@ -140,11 +144,16 @@ int __wrap_ioctl(int fd,unsigned long request,...)
         if(atomic_exchange(&read_fail_once,false)) {
             atomic_fetch_add(&transient_failures,1); errno=EIO; return -1;
         }
-        struct cdrom_read_audio *r=arg; assert(r->nframes==1 && (unsigned)r->addr.lba<2*sectors_per_track);
+        struct cdrom_read_audio *r=arg;
+        assert(r->nframes>=1 && r->nframes<=8);
+        assert((unsigned)r->addr.lba+(unsigned)r->nframes<=2*sectors_per_track);
+        if(r->nframes>1) atomic_fetch_add(&batch_reads,1);
+        if(r->nframes>1 && atomic_exchange(&reject_batch_once,false)) { errno=EINVAL; return -1; }
+        if(r->nframes==1) atomic_fetch_add(&single_fallback_reads,1);
         if(sectors_per_track==75 && r->addr.lba==75) atomic_fetch_add(&track2_first_reads,1);
         unsigned char *bytes=r->buf;
-        for(unsigned i=0;i<CD_FRAMESIZE_RAW;i+=4) {
-            unsigned sample=0x1234+i;
+        for(unsigned i=0;i<(unsigned)r->nframes*CD_FRAMESIZE_RAW;i+=4) {
+            unsigned sample=0x1234+i%CD_FRAMESIZE_RAW;
             bytes[i]=(unsigned char)sample; bytes[i+1]=(unsigned char)(sample>>8);
             bytes[i+2]=(unsigned char)sample; bytes[i+3]=(unsigned char)(sample>>8);
         }
@@ -246,6 +255,7 @@ int main(int argc,char **argv)
         usleep(5000);
     }
     assert(started && ended && writes==12 && pcm_opens==1 && pcm_closes==1);
+    assert(atomic_load(&batch_reads)>0);
     assert(!port.stop(port.context,2));
     bool released=false;
     for(unsigned i=0;i<500 && !released;++i) {
@@ -255,12 +265,16 @@ int main(int argc,char **argv)
     }
     assert(released && pins[BOARD_AMP_UNMUTE]==0 && pins[BOARD_AMP_POWER]==0);
     sectors_per_track=75;
+    unsigned batch_before_fallback=atomic_load(&batch_reads);
+    atomic_store(&reject_batch_once,true);
     send_command(&cd,CD_CMD_REFRESH);
     wait_state(&cd,CD_READY);
     assert(port.start(port.context,RADIO_CD,1,3,0));
     wait_state(&cd,CD_PLAYING);
     for(unsigned i=0;i<100 && cd_audio_snapshot(&cd).track!=2;++i) usleep(5000);
     assert(cd_audio_snapshot(&cd).track==2);
+    assert(atomic_load(&single_fallback_reads)>0);
+    assert(atomic_load(&batch_reads)==batch_before_fallback+1);
     send_command(&cd,CD_CMD_PAUSE);
     wait_state(&cd,CD_PAUSED);
     unsigned paused_writes=writes;

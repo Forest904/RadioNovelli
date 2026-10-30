@@ -1,5 +1,24 @@
 # DAB
 
+La sessione app-only CD buffer del 30 ottobre non ha esercitato DAB; il
+ricevitore indipendente resta assente e la discriminazione RF **BLOCCATO**.
+Nessun ClearDB. [Stato finale](application.md#app-cd-buffer-live-30-ottobre-2026).
+
+## Live correttivo del 30 ottobre 2026
+
+Un follow-up temporaneo sul candidato `817316e3...` ha eseguito due
+**Rileggi servizi DAB** dalla UI, entrambi `DAB_ENUM_COMPLETE count=0
+rf_scan=0`; la lista e rimasta vuota e la UI reattiva. Dopo stop/start app,
+lista ancora vuota e Play bloccato. **PASS** controllo DB/ownership senza
+RF, nessun ClearDB; servizi, ricezione e audio ancora **BLOCCATI**.
+[Cattura](application.md#follow-up-dab-e-browser-sul-correttivo-30-ottobre-2026).
+
+**BLOCCATO** per discriminazione RF: l'utente non disponeva di un ricevitore
+DAB indipendente nello stesso punto. Nessuno scan, ClearDB o test audio sul
+candidato; protocollo T4B non acquisito. Il boot temporaneo e terminato con
+rollback dopo FAIL CD. Il DB resta documentato dal live R07 precedente;
+nessuna nuova qualifica di ricezione o servizi.
+
 ## Bundle correttivo successivo al live R07
 
 Protocollo, enumerazione, identita e UI DAB invariati; regressioni offline

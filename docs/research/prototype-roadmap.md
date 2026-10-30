@@ -20,11 +20,28 @@ ha prodotto moduli coesi, dipendenze esplicite e lifecycle verificabili.
 Non e un rifacimento da zero: migrare un percorso alla volta preservando
 comportamenti, protocolli e sequenze hardware gia validati.
 
+**App CD buffer, live 30 ottobre:** candidata `62d79ae7...` installata
+solo nello slot del boot correttivo temporaneo. Pioneer DVR-K06: TOC 14,
+tracce 01/08 udibili e fluide secondo l'utente, Seek, Next,
+Pausa/Riprendi, Stop e Eject comandato riusciti. UI shutdown durante FM
+udibile: cleanup, sync, p4/p10 smontate e kernel halt confermati. Dopo POR
+e di nuovo in esecuzione R07 `d7e47784...` con boot salvato R07, Home
+silenziosa, p4/p10 RO e `tainted=0`. Traccia 03 per 180 s senza Seek,
+Browser correttivo, Camera post-POR, DAB con riferimento RF e shutdown con
+writer/operazioni pendenti restano aperti.
+[Dossier](linux-6.18/application.md#app-cd-buffer-live-30-ottobre-2026).
+
 Nuova unita: CID `150100384753443452137d1358903400`, p10 2 GiB/p4 3616 MiB.
-Boot persistente R07 `p4-3f959fb2970a4564`, app corrente SHA-256
+Boot persistente R07 nel percorso `/bundles/p4-e49c0872ee18733a/boot`, app corrente SHA-256
 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`;
 scroll7 `p4-e26bcf787feff28d` resta rollback e consolidamento9
-`p4-ddc9b18f10b98f34` riferimento storico offline. Dopo le prove del
+`p4-ddc9b18f10b98f34` riferimento storico offline. Il correttivo
+`p4-7d80062f36a80506` e staged su p10 ma non selezionato: il live del
+30 ottobre ha superato identita, ritenzione disco e TOC, poi **FAIL** per
+audio CD intermittente confermato dall'utente. Rollback R07 riuscito;
+DAB RF BLOCCATO, Camera e shutdown sotto carico NON ESEGUITO.
+[Dossier](linux-6.18/application.md#correttivo-r07-live-30-ottobre-2026-rollback-dopo-fail-cd).
+Dopo le prove del
 29 ottobre: Prototype 1 ha coperto live i punti 1-9 nei limiti riportati nel
 [dossier](linux-6.18/application.md#prototype-1-r07-live-29-ottobre-2026).
 POR, rollback app-only e ripristino sono riusciti; p4/p10 RO e `tainted=0`.
@@ -32,8 +49,8 @@ CD espelle il disco prima del TOC, DAB RF resta a zero senza riferimento,
 Camera ha underflow Runtime PM dopo POR e shutdown richiede distacco del
 runtime Browser prima di smontare p10. Clip/YouTube, servizi DAB reali e
 copertura Web per formato restano aperti.
-Nessun backup esterno
-p4/p10; rollback scroll7, ponte compatibile e rescue RAM indipendente da p10
+Nessuna immagine esterna integrale
+p4/p10; e presente un backup esterno verificato dei dati applicativi. Rollback scroll7, ponte compatibile e rescue RAM indipendente da p10
 vanno preservati. P6 non contiene il rescue precedente.
 [Artefatti, fix ed evidenze](linux-6.18/application.md#r07-live-e-fix-fm-del-24-ottobre-2026).
 

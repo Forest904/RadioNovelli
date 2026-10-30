@@ -76,8 +76,10 @@ static bool cd_pcm_open(cd_audio_t *c)
     c->mixer=mixer_open(0); if(!c->mixer) return false;
     if(!mix(c,"Speaker Volume",2,0) || !mix(c,"Speaker Switch",2,0) ||
        !mix(c,"Left SPK Mixer INB1 Switch",1,0) || !mix(c,"Right SPK Mixer INB2 Switch",1,0)) return false;
-    struct pcm_config cfg={.channels=2,.rate=44100,.period_size=588,.period_count=4,
-        .format=PCM_FORMAT_S16_LE,.start_threshold=588,.stop_threshold=2352};
+    /* CD-DA reads arrive through a USB bridge. Hold enough PCM for short
+     * command-latency spikes before starting playback. */
+    struct pcm_config cfg={.channels=2,.rate=44100,.period_size=588,.period_count=16,
+        .format=PCM_FORMAT_S16_LE,.start_threshold=4704,.stop_threshold=9408};
     c->sink=pcm_open(0,0,PCM_OUT,&cfg);
     if(!c->sink || !pcm_is_ready(c->sink)) return false;
     return mix(c,"Left SPK Mixer Left DAC Switch",1,1) &&
@@ -234,8 +236,11 @@ static void order_prepare(cd_audio_t *c,unsigned count,unsigned first)
 static void *worker(void *arg)
 {
     cd_audio_t *c=arg; bool opened=false;
-    unsigned char data[CD_FRAMESIZE_RAW]; int16_t bt_data[640*2];
-    unsigned pending=0;
+    enum { CD_READ_BATCH=8 };
+    unsigned char read_buffer[CD_READ_BATCH*CD_FRAMESIZE_RAW];
+    int16_t bt_data[640*2];
+    unsigned pending=0,buffered=0,buffer_index=0;
+    bool batch_supported=true;
     unsigned old_volume=101; bool old_mute=false;
     c->fd=-1;
     while(!atomic_load(&c->done)) {
@@ -246,7 +251,7 @@ static void *worker(void *arg)
         pthread_mutex_unlock(&c->lock);
         if(has) fprintf(stderr,"CD_ACTION command=%u\n",command);
         if(stopping || atomic_load(&c->cancel)) {
-            cleanup(c,opened); opened=false; pending=0;
+            cleanup(c,opened); opened=false; pending=0; buffered=0;
             pthread_mutex_lock(&c->lock); c->stopping=false; c->selected=false; c->releasing=true; pthread_mutex_unlock(&c->lock);
             atomic_store(&c->cancel,false);
             continue;
@@ -258,7 +263,7 @@ static void *worker(void *arg)
             }
         } else if(has && command==CD_CMD_EJECT) {
             publish(c,CD_EJECTING);
-            if(opened) { cleanup(c,true); opened=false; pending=0; }
+            if(opened) { cleanup(c,true); opened=false; pending=0; buffered=0; }
             bool drive=open_drive(c);
             if(drive) (void)ioctl(c->fd,CDROM_LOCKDOOR,0);
             if(drive && ioctl(c->fd,CDROMEJECT,0)==0) {
@@ -298,7 +303,7 @@ static void *worker(void *arg)
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             }
-            pending=0;
+            pending=0; buffered=0;
         }
         if(active && !opened) {
             cd_snapshot_t s=cd_audio_snapshot(c);
@@ -321,7 +326,7 @@ static void *worker(void *arg)
                     cleanup(c,true); opened=false;
                     pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
                 }
-                c->bt_mode=true; pending=0;
+                c->bt_mode=true; pending=0; buffered=0;
                 bt_output_lock_target(address);
                 bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
                 fprintf(stderr,"CD_OUTPUT bluetooth switched=1 sector=%u\n",c->sector);
@@ -333,7 +338,7 @@ static void *worker(void *arg)
                         cleanup(c,true); opened=false;
                         pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
                     }
-                    pending=0;
+                    pending=0; buffered=0;
                     bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
                     fprintf(stderr,"CD_OUTPUT bluetooth waiting_link=1 sector=%u\n",c->sector);
                 }
@@ -353,29 +358,45 @@ static void *worker(void *arg)
                 old_volume=volume; old_mute=muted;
             }
             if(c->sector>=(unsigned)c->end_lba[c->cursor]) {
+                buffered=0;
                 if(c->repeat) {
                     fprintf(stderr,"CD_REPEAT track=%u\n",s.tracks[c->cursor]);
                     c->sector=c->start_lba[c->cursor];
                 } else if(c->order_pos+1<c->order_count) c->cursor=c->order[++c->order_pos];
                 else {
-                    (void)wait_cancel(c,80); /* Four 588-frame periods hold at most 53 ms. */
+                    (void)wait_cancel(c,80);
                     fprintf(stderr,"CD_END repeat=0\n"); cleanup(c,true); opened=false;
                     pthread_mutex_lock(&c->lock); c->ended=true; pthread_mutex_unlock(&c->lock);
                     continue;
                 }
                 if(!c->repeat) c->sector=c->start_lba[c->cursor];
             }
-            if(!pending) {
-                struct cdrom_read_audio read={.addr_format=CDROM_LBA,.nframes=1,.buf=data}; read.addr.lba=c->sector;
+            if(!pending && !buffered) {
+                unsigned count=(unsigned)c->end_lba[c->cursor]-c->sector;
+                if(count>CD_READ_BATCH) count=CD_READ_BATCH;
+                if(!batch_supported && count>1) count=1;
+                struct cdrom_read_audio read={.addr_format=CDROM_LBA,.nframes=(int)count,.buf=read_buffer};
+                read.addr.lba=c->sector;
                 int read_rc=-1, read_errno=0;
                 for(unsigned attempt=0;attempt<5 && !atomic_load(&c->cancel);++attempt) {
+                    uint32_t began=ticks();
                     read_rc=ioctl(c->fd,CDROMREADAUDIO,&read);
+                    uint32_t elapsed=ticks()-began;
+                    if(elapsed>25) fprintf(stderr,"CD_READ_SLOW sector=%u count=%u elapsed_ms=%u rc=%d errno=%d\n",
+                        c->sector,count,elapsed,read_rc,read_rc<0?errno:0);
                     if(read_rc>=0) {
                         if(attempt) fprintf(stderr,"CD_READ_RETRY sector=%u attempts=%u last_errno=%d\n",
                             c->sector,attempt+1,read_errno);
                         break;
                     }
                     read_errno=errno;
+                    /* Some bridges accept only a single CD-DA sector per ioctl. */
+                    if(count>1) {
+                        batch_supported=false;
+                        count=1; read.nframes=1;
+                        fprintf(stderr,"CD_READ_BATCH_FALLBACK sector=%u errno=%d\n",c->sector,read_errno);
+                        continue;
+                    }
                     if(attempt<4) sleep_ms(100);
                 }
                 if(read_rc<0) {
@@ -384,7 +405,11 @@ static void *worker(void *arg)
                     pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
                     continue;
                 }
-                for(unsigned i=0;i<sizeof(data);i+=2) {
+                buffered=count; buffer_index=0;
+            }
+            if(!pending) {
+                unsigned char *data=read_buffer+buffer_index*CD_FRAMESIZE_RAW;
+                for(unsigned i=0;i<CD_FRAMESIZE_RAW;i+=2) {
                     int16_t sample=(int16_t)((uint16_t)data[i]|((uint16_t)data[i+1]<<8));
                     sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
                 }
@@ -405,8 +430,13 @@ static void *worker(void *arg)
                 }
                 pending=c->bt_mode?640:588;
             }
+            unsigned char *data=read_buffer+buffer_index*CD_FRAMESIZE_RAW;
+            uint32_t write_began=ticks();
             int n=c->bt_mode?bt_output_write(&c->bt,bt_data+(640-pending)*2,pending,
                     volume,muted):pcm_writei(c->sink,data+(588-pending)*4,pending);
+            uint32_t write_elapsed=ticks()-write_began;
+            if(write_elapsed>25) fprintf(stderr,"CD_WRITE_SLOW sector=%u elapsed_ms=%u frames=%u rc=%d\n",
+                c->sector,write_elapsed,pending,n);
             if(c->bt_mode && n<0) {
                 (void)bt_output_close(&c->bt); pending=0;
                 bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
@@ -416,7 +446,7 @@ static void *worker(void *arg)
             if(n<0 || (unsigned)n>pending) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
             pending-=(unsigned)n;
             if(!pending) {
-                ++c->sector;
+                ++c->sector; ++buffer_index; --buffered;
                 pthread_mutex_lock(&c->lock);
                 c->snapshot.track=s.tracks[c->cursor]; c->snapshot.duration=s.durations[c->cursor];
                 c->snapshot.elapsed=(unsigned)(c->sector-c->start_lba[c->cursor])/75;

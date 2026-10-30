@@ -1,11 +1,35 @@
 # Stato delle periferiche
 
-**Nuovo correttivo offline `p4-7d80062f36a80506`: PASS** gate host 86/86,
+**App CD buffer `62d79ae7...`, live 30 ottobre: PASS CD mirato e UI shutdown
+durante FM.** Sul boot correttivo temporaneo il Pioneer ha trattenuto il CD,
+letto TOC 14 e riprodotto tracce 01/08 con Seek, Next, Pausa/Riprendi e
+Stop; l'utente conferma musica fluida. Eject solo su comando. App stop da
+Home e Arresta UI durante FM hanno cleanup confermato; sync, p4/p10
+smontate, GPIO sicuri, `tainted=0` e kernel halt. Dopo POR e tornato R07
+salvato: app `d7e47784...`, Home silenziosa, p4/p10 RO. Restano aperti
+traccia 03 lunga, Browser correttivo, Camera post-POR, DAB RF senza
+riferimento e shutdown con writer/operazioni pendenti.
+[Dettagli](linux-6.18/application.md#app-cd-buffer-live-30-ottobre-2026).
+
+Nel follow-up precedente sul correttivo, doppia rilettura DAB senza RF e
+reload dopo stop/start hanno lasciato DB vuoto e Play bloccato (**PASS**
+controllo, RF **BLOCCATO**). Browser **FAIL**: ritorno ripetuto a Impostazioni
+dopo pochi secondi anche con Wi-Fi; causa aperta.
+[Evidenza](linux-6.18/application.md#follow-up-dab-e-browser-sul-correttivo-30-ottobre-2026).
+
+**Correttivo `p4-7d80062f36a80506`: FAIL CD live il 30 ottobre.** Staging
+p10 e boot temporaneo riusciti, Home silenziosa; Pioneer DVR-K06 ha trattenuto
+il disco e letto TOC 14 tracce, ma traccia 03 udibile solo a tratti secondo
+l'utente. Stop/cleanup e rollback al boot/app R07 riusciti; CD espulso durante
+il POR di rollback. DAB RF BLOCCATO senza ricevitore indipendente; Camera e
+shutdown con writer/operazioni pendenti NON ESEGUITO. App R07 `d7e47784...`
+di nuovo in esecuzione, candidato solo staged. [Dettagli e hash](linux-6.18/application.md#correttivo-r07-live-30-ottobre-2026-rollback-dopo-fail-cd).
+
+**Gate offline del correttivo: PASS** host 86/86,
 R06/ARM-QEMU/fault, doppia build e payload identici. CD polling senza cicli
 power, modulo Camera con riferimenti PM bilanciati, teardown runtime Browser
-prima di p10. Nessuna nuova qualifica live: DAB RF BLOCCATO da riferimento,
-CD fisico e Camera SCCB restano aperti; collaudo candidato NON ESEGUITO.
-Installato d7e47784... preservato. [Consegna, hash e matrice requisiti](linux-6.18/application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+prima di p10. Questi esiti non qualificano audio CD, Camera o durabilita eMMC.
+[Consegna e gate offline](linux-6.18/application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
 
 **Prototype 1 R07 live, 29 ottobre 2026:** app-only
 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`

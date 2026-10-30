@@ -1,5 +1,28 @@
 # Alimentazione, standby e arresto
 
+## App CD buffer live, 30 ottobre 2026
+
+Sul boot temporaneo correttivo con nuova app `62d79ae7...`, stop app da
+Home RC0 con `UI_SHUTDOWN_TOTAL confirmed=1`, figli UI assenti e p4/p10 RO.
+Durante FM udibile confermata dall'utente, il comando **Arresta** della UI
+ha prodotto `U24_SHUTDOWN UI cleanup and GPIO confirmed`,
+`UI_SHUTDOWN_REQUEST cleanup=confirmed`, amplificatore/tuner/CD sicuri,
+`tainted=0`, `RADIO4G_MEDIA_P4_UNMOUNTED`, `U24_SYNC_COMPLETE`,
+`U24_STORAGE_UNMOUNTED` e infine kernel `System halted`. Il runtime Browser
+non era montato in quel boot; writer attivo, DAB/Camera pendenti e
+spegnimento elettrico restano **NON ESEGUITO**. POR successivo ha ripreso
+il boot R07 salvato senza `saveenv`. [Dossier](application.md#app-cd-buffer-live-30-ottobre-2026).
+
+## Live correttivo del 30 ottobre 2026
+
+**PASS limitato** per app stop e halt del candidato dopo FAIL CD: ricevuta
+`radio4g-app.clean`, `UI_AUDIO_CLEANUP release_confirmed=1`, nessun figlio UI,
+`BROWSER_RUNTIME_RELEASE confirmed=1`, backing loop assente, sync, p4/p10
+smontate, GPIO sicuri, `tainted=0` e kernel `reboot: System halted`.
+Anche lo shutdown prima del boot temporaneo e riuscito; nessun `saveenv`.
+UI shutdown, writer attivo, DAB/Camera pendenti e spegnimento elettrico
+**NON ESEGUITO**. Console diagnostica in `/tmp`. Il rollback ha ripreso R07.
+
 ## Correttivo teardown R07, offline
 
 Causa dimostrata live: squashfs Browser globale trattiene il backing file su
