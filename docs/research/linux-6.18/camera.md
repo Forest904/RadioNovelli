@@ -1,5 +1,32 @@
 # Camera OV5640
 
+## Follow-up live candidato, secondo boot del 3 novembre 2026
+
+Sul secondo boot temporaneo del bundle `p4-2437d4cf858088d6`, altri cinque
+cicli anteprima, scatto, Galleria, uscita e rientro sono riusciti secondo
+l'utente. Creati i record `00000010`-`00000014`, quattro file ciascuno;
+p4 tornata RO e `tainted=0`. Nessun `3503`, errore CSI o Runtime PM underflow
+osservato. Il boot R07 successivo ha riletto 14 record con zero corrotti.
+Sono dieci cicli complessivi su due boot candidati, cinque per boot; manca
+ancora la riproduzione o causa del difetto storico e non si estende la prova
+ad altre varianti. Backup esterno precedente ai nuovi scatti.
+Cattura: `firmware/evidence/serial/r07-browser-mmc-followup-20261103-01/`.
+
+## Live Browser/MMC del 3 novembre 2026
+
+Sul boot temporaneo `p4-2437d4cf858088d6` l'utente ha completato cinque
+cicli Camera con anteprima, scatto, Galleria, uscita e rientro riusciti.
+Creati i record `00000005`–`00000009`, quattro file ciascuno; SHA letti
+assieme ai precedenti `00000001`–`00000004`, p4 tornata RO e `tainted=0`.
+Nessun `3503`, errore CSI o Runtime PM underflow osservato. Dopo POR al boot
+R07 salvato, il servizio ha riletto nove record, zero corrotti, e i 20 file
+dei nuovi scatti hanno SHA invariati. L'utente ha
+fermato la prova a cinque cicli: secondo POR e altri cinque cicli non
+eseguiti. La ripetibilita post-POR e la causa storica SCCB/CSI restano
+aperte. Il backup esterno della sessione precede questi cinque scatti:
+aggiornarlo prima di interventi a rischio p4.
+[Dettagli](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 ## Collaudo del 3 novembre e prossimo contratto
 
 Sul correttivo temporaneo con app `62d79ae7...`, anteprima/scatto/rientro

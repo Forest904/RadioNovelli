@@ -27,7 +27,8 @@ def main():
         for raw in source:
             line = raw.strip()
             if state == 'seek':
-                if line == begin:
+                # The target shell can print its prompt before the begin marker.
+                if line.endswith(begin):
                     state = 'hash'
                 continue
             if state == 'hash':

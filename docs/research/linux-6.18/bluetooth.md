@@ -1,5 +1,31 @@
 # Bluetooth
 
+## Follow-up live candidato, 3 novembre 2026
+
+Con Beats Fit Pro associate ma non disponibili, il boot temporaneo
+`p4-2437d4cf858088d6` ha lanciato il reconnect automatico: PID 325
+`radio4g-ui --bt-run 15 bluetoothctl --timeout 12 connect F0:D3:1F:3D:29:F7`.
+Durante il tentativo, `radio4g-app shutdown` ha restituito RC1: p4 smontata,
+p10 RO ma `/persist` busy. Dopo quattro retry e
+`U27_RECONNECT result=unavailable`, il secondo shutdown ha restituito RC0,
+smontato p10 e raggiunto `System halted`, `tainted=0`. Difetto riprodotto
+anche sul candidato: occorre cancellare/raccogliere il helper prima dello
+smontaggio, senza affidarsi alla fine spontanea dei retry. Cattura COM8:
+`firmware/evidence/serial/r07-browser-mmc-followup-20261103-02-bt/`.
+
+## Shutdown R07 dopo live Browser/MMC del 3 novembre 2026
+
+Nel POR di ritorno al boot R07 salvato, `radio4g-app shutdown` ha fermato
+app e Camera, smontato p4 e sincronizzato p10 RO, ma ha rifiutato due volte
+lo smontaggio p10 (`Resource busy`). Il riferimento era un helper
+`radio4g-ui --bt-run ... bluetoothctl` del reconnect automatico, eseguito
+da p10. Dopo quattro tentativi (`U27_RECONNECT result=unavailable`), il
+terzo shutdown ha smontato p10 e confermato cleanup; GPIO sicuri,
+`tainted=0`, `System halted`. Nessun force/lazy umount. Difetto di
+coordinamento shutdown/reconnect da correggere; il rifiuto del gestore ha
+preservato la sicurezza, ma il completamento non deve dipendere dalla fine
+spontanea dei retry. [Sessione](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 ## Prototype 1 R07 live, 29 ottobre 2026
 
 Utente conferma snapshot aggiornato nella stessa schermata, pairing/reconnect,

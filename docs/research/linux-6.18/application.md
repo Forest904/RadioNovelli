@@ -61,12 +61,111 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ### Correttivo Browser/MMC del 3 novembre 2026, offline
 
-**Consegna PASS offline:** `firmware/ui-prototype/r07-browser-mmc-20261103-03-delivery/`,
+**Follow-up live, stesso candidato, 3 novembre 2026.** Il percorso R07
+salvato e stato verificato a U-Boot prima di ogni selezione temporanea del
+bundle; nessun `saveenv`. Un primo POR si e fermato alla riga U-Boot `Net:`;
+un nuovo POR ha completato il boot. Sul secondo boot candidato l'utente ha
+completato altri cinque cicli Camera con anteprima, scatto, Galleria,
+uscita/rientro, senza difetti visibili. Creati `00000010`-`00000014` (quattro
+file per record); p4 RO, `tainted=0`, nessun `3503`/CSI/PM underflow visto.
+Al boot R07 successivo il servizio ha riletto 14 record, zero corrotti.
+
+Con le Beats Fit Pro associate ma non disponibili, il reconnect automatico
+era attivo (`radio4g-ui --bt-run 15 bluetoothctl --timeout 12 connect ...`).
+Lo shutdown candidato ha restituito RC1 per `/persist` busy, con p4 smontata
+e p10 RO. Dopo quattro retry `U27_RECONNECT result=unavailable`, lo shutdown
+ha restituito RC0, smontato p10 e raggiunto `System halted`: difetto di
+coordinamento riprodotto anche sul candidato, pur con rifiuto sicuro.
+
+Su un ulteriore boot candidato l'utente ha avviato dalla UI una registrazione
+Microfono impostata a 10 s e premuto subito Arresta. La seriale mostra cleanup
+UI confermato, `tainted=0`, sync, p4/p10 smontate e halt a uptime 86 s.
+Sul POR R07 seguente `/data/radio4g/v1/microphone` contiene ancora solo i
+due WAV preesistenti, senza file parziali; gli hash WAV coincidono con i
+rispettivi sidecar. Il log seriale non espone in modo diretto start, stato
+writer all'ACK e decisione di cancel/commit: questo gate resta **non
+conclusivo** per un writer dimostrabilmente pendente, pur confermando lo
+shutdown sicuro in questa sequenza. Nel controllo R07, un primo shutdown
+ha rifiutato p4 busy per la shell di diagnostica rimasta in `/data`;
+spostata la shell in `/tmp`, RC0, p4/p10 smontate e `System halted`.
+Radio pronta a togliere alimentazione. Catture COM8:
+`firmware/evidence/serial/r07-browser-mmc-followup-20261103-01/`,
+`r07-browser-mmc-followup-20261103-02-bt/` e
+`r07-browser-mmc-followup-20261103-03-writer/`.
+
+Per il perimetro funzionale corrente l'utente considera il Browser
+**funzionante**: Home, Back e pagine leggere Google/Wikipedia sono riuscite.
+Restano documentate due chiusure iniziali, il falso avviso «Pagina occupata»
+e YouTube lento; fluidita UX, crash e video sono lavoro successivo F06. DAB
+con riferimento RF e rinviato alla prossima sessione prima della chiusura
+R07 offline/live sulla stessa variante.
+
+**Live successivo, 3 novembre 2026 (stesso bundle):** il bundle
+`p4-2437d4cf858088d6` e stato trasferito con XMODEM e SHA coincidente,
+staged nel nuovo slot p10 (`STAGE_RC=0`) e avviato con `setenv` temporaneo,
+senza `saveenv`. Il boot salvato resta R07. Preflight live: CID
+`150100384753443452137d1358903400`, 15269888 settori, geometria e UUID
+p4/p10 attesi, marker `radio4g-u28a-v2-2gib`, entrambi RO e `tainted=0`.
+Hash di R07, scroll7, ponte, app corrente/precedente e runtime coincidenti.
+Rescue RAM indipendente verificato sul PC per tre SHA; non avviato. Backup
+esterno aggiornato dei dati applicativi, incluso scatto `00000004`:
+`firmware/evidence/serial/r07-browser-mmc-live-20261103-02/data-backup.tar.gz`,
+9.018.880 byte, SHA-256
+`61e3c75aeb0c8b218e80948191fcb9523e04dbbafaf9878c52f8fef62f1b122a`;
+50 voci, non immagine integrale p4/p10. Payload SHA
+`b3732d39a83caf49825d61c3e318e986cb866cdbcaff4e9f347b60cbc37d9e98`,
+manifesto estratto 26/26. Spazio p10 1.459.896 KiB prima dello staging,
+1.419.695 KiB dopo, contro 56.692 KiB richiesti con margine. Hash dello slot
+ricontrollati, p10 RO, lock e staging parziale assenti.
+
+| Gate live del candidato | Risultato e limite |
+| --- | --- |
+| Browser | Runtime squashfs RO e loop backing del nuovo slot **PASS**: il difetto di mount del gestore precedente non si ripete. **Funzionante nel perimetro corrente**, con due uscite iniziali secondo l'utente; la prima catturata come `BROWSER_EXIT exit=1 signal=0 expected=0 protocol_failed=1`. Aperture successive, Home, Back, Google e Wikipedia riuscite secondo l'utente, con Wi-Fi connesso per la rete; Google ha mostrato anche un falso avviso «Pagina occupata». Uscite normali `expected=1 protocol_failed=0`, cleanup safe. Dieci cicli senza errore non completati; YouTube lento e senza contenuti, video non qualificato. Investigare launcher/bridge/protocollo e falso timeout prima di dichiarare stabile il Browser. |
+| MMC/CD | A lettore vuoto con app ferma, unico boardctl e `DVD_EN` alto stabile: Pioneer `sr0`/INQUIRY valido, TUR sense `02/3A/00`, `drive_status=2`; monitor 20/20 campioni uguali, **senza disco inserito durante il monitor**, quindi non prova espulsione. Dalla UI il disco e passato da status 2 a 3, poi TOC 14; `CD_MEDIA_WAIT power_retained=1`. Traccia 03 suonata >=180 s senza Seek, audio continuo confermato dall'utente; 01/08, Pausa/Riprendi, Next/Seek, Stop ed Eject riusciti. Solo Eject comandato secondo l'utente. Letture lente iniziali assorbite, nessun errore successivo nel log. **PASS mirato** su questo disco/boot; causa del precedente not-ready ancora aperta, monitor con inserimento non eseguito. |
+| Camera | **PASS parziale**: cinque cicli sul primo POR, con anteprima, scatto, Galleria, uscita/rientro confermati dall'utente. Nuovi record `00000005`â€“`00000009`, quattro file ciascuno e SHA letti; precedenti `00000001`â€“`00000004` ancora presenti, p4 RO e `tainted=0`. Nessun `3503`, CSI failure o Runtime PM underflow osservato. Secondo POR e altri cinque cicli NON ESEGUITO per scelta dell'utente; nessuna chiusura della causa storica post-POR. |
+| DAB | **BLOCCATO RF**: nessun ricevitore indipendente nello stesso punto; nessun nuovo claim su servizi/audio e nessun ClearDB. |
+| Shutdown | **PASS ordinario** da UI dopo Browser/CD/Camera: cleanup confermato, GPIO sicuri, `tainted=0`, sync, p4/p10 smontate, `System halted`; poweroff elettrico non disponibile. Writer Microfono e operazioni DAB/Camera pendenti al momento dell'Arresta NON ESEGUITO, rinviati dall'utente. |
+
+Catture COM8: `firmware/evidence/serial/r07-browser-mmc-live-20261103-02/`,
+`r07-browser-mmc-live-20261103-02-transfer/` e
+`r07-browser-mmc-live-20261103-03-boot/`; la prima sessione POR interrotta
+per un blocco del canale di invio e in `r07-browser-mmc-live-20261103-01/`.
+Il POR finale e in `r07-browser-mmc-live-20261103-04-r07/`, tutti con
+`SHA256SUMS`. U-Boot ha riconfermato il percorso R07 salvato, boot initramfs
+`554b1932...`, app `d7e47784...`, p4/p10 RO e `tainted=0`. Il servizio Camera
+ha riletto nove record con zero corrotti; i 20 file degli scatti
+`00000005`â€“`00000009` hanno SHA identici prima/dopo POR. Non e stato
+eseguito un nuovo ciclo anteprima/scatto Camera su R07 o sul candidato dopo
+questo POR.
+
+**Chiusura sicura:** il primo `radio4g-app shutdown` su R07 ha rifiutato lo
+smontaggio p10 (`Resource busy`), pur avendo fermato app/Camera, smontato p4,
+eseguito sync e mantenuto p10 RO. Il proprietario rilevato era un helper
+`radio4g-ui --bt-run ... bluetoothctl` lanciato dal reconnect Bluetooth
+automatico; un secondo tentativo durante i retry ha rifiutato ancora p10.
+Alla fine dei quattro retry (`U27_RECONNECT result=unavailable`), il terzo
+shutdown ha dato RC0 e smontato p10. GPIO audio, DAB e DVD sicuri,
+`tainted=0`, nessun figlio UI/Browser/writer, poi `halt -f` ha prodotto
+`reboot: System halted`. La radio e stata lasciata in halt, pronta a togliere
+alimentazione; nessun `saveenv`, scambio boot o intervento p6/bootloader.
+Il blocco transitorio p10 da helper BT in shutdown R07 e un difetto di
+coordinamento da correggere: il rifiuto del gestore e stato corretto, ma
+lo shutdown non deve dipendere dal completamento casuale del reconnect.
+
+Nessuna promozione persistente. Prossimi discriminanti: Browser dopo stop/start
+e POR con log launcher/bridge, MMC TUR/sense **durante** inserimento se il
+difetto ricompare, Camera sul secondo POR, shutdown con lavoro realmente
+pendente e teardown ordinato del reconnect BT. I cinque nuovi scatti sono
+dati da preservare; il backup esterno citato precede questi scatti e va
+aggiornato prima di qualsiasi intervento che possa compromettere p4.
+
+**Consegna PASS offline (stato al confezionamento):** `firmware/ui-prototype/r07-browser-mmc-20261103-03-delivery/`,
 bundle **`p4-2437d4cf858088d6`**, payload 38.283.133 byte. App+sistema,
-nessun accesso alla radio: resta in halt dopo il
+nessun accesso alla radio in questa fase: era in halt dopo il
 collaudo collettivo, selezione persistente R07. Il candidato precedente
-`62d79ae7...` rimane nello slot `p4-7d80062f36a80506`. Nessuna promozione
-Prototype 1: tutte le prove live del successore sono **NON ESEGUITO**.
+`62d79ae7...` rimane nello slot `p4-7d80062f36a80506`. In questa fase
+le prove live del successore erano **NON ESEGUITO**; gli esiti successivi
+sono riportati sopra. Nessuna promozione Prototype 1.
 
 | Componente consegnato | SHA-256 |
 | --- | --- |
@@ -823,7 +922,7 @@ durabilita dopo POR va registrato separatamente nella matrice.
 Il test UART con pseudo-terminale esercita trasporto e parser reali per
 frammentazione, NAK, cancel dopo invio, ACK tardivo, riapertura e perdita del peer.
 Un secondo banco usa scanner, player, UART e parser reali: il peer ritarda
-l'ACK della ricerca fino a dopo cancel, poi il player attraversa FM→DAB con
+l'ACK della ricerca fino a dopo cancel, poi il player attraversa FMâ†’DAB con
 identita DAB sintetica esplicita e osserva Stop, power off e rilascio del lease.
 Passa su host e sotto ARM/QEMU; preserva le attese reali del tuner.
 Il mock FM/DAB integrato applica la stessa invalidazione dopo cancel. La
@@ -843,14 +942,14 @@ S01/S03. La matrice corrente distingue i livelli realmente esercitati:
 
 | Funzione | Contratti offline esercitati | Limite delle prove |
 | --- | --- | --- |
-| FM | UART, scanner, player e audio su PTY nello stesso cambio FM→DAB | Nessuna nuova prova hardware |
-| DAB | Catalogo, guard legacy e player con UART/DB sintetici nello stesso cambio FM→DAB | La fixture non abilita DAB legacy |
-| CD | Worker audio con TOC/eject/fault, comandi del simulatore, cambio CD→Web→CD con worker e decoder Web reali su HTTP locale nello stesso player | Hardware CD e rete della radio non combinati live |
-| Web | Stream locale con stallo/perdita e Stop in diverse fasi, decoder/audio, runner rete; cambi CD→Web→CD e SD→Web→SD su HTTP locale nello stesso player; scritture temporanee del runner tracciate | Server HTTP sintetico, rete target non qualificata |
-| microSD | Storage/audio con rimozione/reinserimento e cambio SD→Web→SD con worker e decoder Web reali su HTTP locale; nello stesso ciclo passa a Microfono, Camera e Browser con lease condivisi | Media sintetici, nessuna prova di durabilita p4 |
+| FM | UART, scanner, player e audio su PTY nello stesso cambio FMâ†’DAB | Nessuna nuova prova hardware |
+| DAB | Catalogo, guard legacy e player con UART/DB sintetici nello stesso cambio FMâ†’DAB | La fixture non abilita DAB legacy |
+| CD | Worker audio con TOC/eject/fault, comandi del simulatore, cambio CDâ†’Webâ†’CD con worker e decoder Web reali su HTTP locale nello stesso player | Hardware CD e rete della radio non combinati live |
+| Web | Stream locale con stallo/perdita e Stop in diverse fasi, decoder/audio, runner rete; cambi CDâ†’Webâ†’CD e SDâ†’Webâ†’SD su HTTP locale nello stesso player; scritture temporanee del runner tracciate | Server HTTP sintetico, rete target non qualificata |
+| microSD | Storage/audio con rimozione/reinserimento e cambio SDâ†’Webâ†’SD con worker e decoder Web reali su HTTP locale; nello stesso ciclo passa a Microfono, Camera e Browser con lease condivisi | Media sintetici, nessuna prova di durabilita p4 |
 | Camera | Servizio, client, anteprima e archivio; acquisizione sintetica e chiusura finale dopo SD/Web/Microfono nello stesso ciclo; scritture dei worker tracciate | Fault di commit e perdita del processo provati separatamente dal ciclo integrato |
 | Microfono | Servizio, archivio e simulatore; registrazione sintetica fra SD/Web e Camera nello stesso ciclo con lease condiviso; scritture tracciate | Fault/restart e reaping provati separatamente dal ciclo integrato |
-| Browser | Sessione, bridge e Chromium host per crash/riapertura/frame lento; Browser→Web→Browser con client Chromium, audio/FIFO e trasporto Web reali nello stesso ciclo SD/Web/Microfono/Camera; profilo temporaneo tracciato | Chromium host, non prestazioni ARM/hardware |
+| Browser | Sessione, bridge e Chromium host per crash/riapertura/frame lento; Browserâ†’Webâ†’Browser con client Chromium, audio/FIFO e trasporto Web reali nello stesso ciclo SD/Web/Microfono/Camera; profilo temporaneo tracciato | Chromium host, non prestazioni ARM/hardware |
 
 La matrice operativa del gate distingue i contratti di modello dai percorsi
 reali: `source-matrix-contract` copre i 360 cambi direzionali al livello
@@ -862,14 +961,14 @@ usano i propri adattatori reali nei contratti indicati.
 
 | Funzione | Avvio e cambio | Cancel/Stop | Errore | Shutdown/rilascio |
 | --- | --- | --- | --- | --- |
-| FM | Scanner/player UART su PTY, FM→DAB | Cancel durante ricerca, ACK tardivo | NAK, timeout e peer perso | Stop tuner/audio e UART riaperta |
+| FM | Scanner/player UART su PTY, FMâ†’DAB | Cancel durante ricerca, ACK tardivo | NAK, timeout e peer perso | Stop tuner/audio e UART riaperta |
 | DAB | Identita sintetica verificata dopo FM; legacy bloccato | Stop e generation obsoleta | Guard legacy e NAK/disconnessione | Lease tuner/audio rilasciati |
-| CD | TOC/audio, CD→Web→CD su HTTP locale | Stop ed eject | Errore lettura e TOC assente | Worker, PCM e speaker rilasciati |
+| CD | TOC/audio, CDâ†’Webâ†’CD su HTTP locale | Stop ed eject | Errore lettura e TOC assente | Worker, PCM e speaker rilasciati |
 | Web | HTTP locale e cambi da CD/SD/Browser | Stop in apertura, buffer e ascolto | 404, troncamento, stallo e perdita | Decoder, PCM e figli reaped |
-| microSD | Audio/storage, SD→Web→SD e ciclo con acquisizione/Browser | Stop, pausa e rimozione | File corrotto, card rimossa e generation vecchia | Worker, PCM e lease storage rilasciati |
+| microSD | Audio/storage, SDâ†’Webâ†’SD e ciclo con acquisizione/Browser | Stop, pausa e rimozione | File corrotto, card rimossa e generation vecchia | Worker, PCM e lease storage rilasciati |
 | Camera | Client/servizio reale dopo SD/Web/Microfono | Cancel cattura e stop anteprima | Perdita servizio, commit/rilascio incerto nei contratti R05 | Finish sicuro, thread client e processo figlio reaped |
 | Microfono | Registrazione reale tra SD/Web e Camera | Cancel registrazione | Rename/sync, archivio corrotto e cleanup incerto | Worker reaped e lease rilasciato o trattenuto |
-| Browser | Chromium host e Browser→Web→Browser nello stesso ciclo | Back/Stop e chiusura | Crash, frame lento e riapertura | FIFO/audio, frame e processi reaped |
+| Browser | Chromium host e Browserâ†’Webâ†’Browser nello stesso ciclo | Back/Stop e chiusura | Crash, frame lento e riapertura | FIFO/audio, frame e processi reaped |
 
 Il simulatore SDL 1024x600 misura il lavoro di LVGL/input/runtime/refresh in
 una sequenza con Stop, standby/wake e FM/Web/Browser. Dieci ripetizioni WSL
@@ -896,7 +995,7 @@ picco 25.856 KiB RSS e 18.904 blocchi di output filesystem per test, entro i
 limiti. Due build ARM e due payload sono byte-identici; il verificatore triage8
 conferma il bundle. I limiti
 `r06/budgets.json` sono budget dell'harness, non dell'app. I contratti ARM/QEMU
-di UART, scanner/player FM→DAB, coordinatore e 360 cambi sorgente passano, ma non misurano
+di UART, scanner/player FMâ†’DAB, coordinatore e 360 cambi sorgente passano, ma non misurano
 il target fisico. L'output filesystem di `/usr/bin/time` include log e fixture,
 non e il conteggio delle sole scritture persistenti. Latenza e scritture del
 simulatore sono misurate. Due tracce per servizio attribuiscono 3.814.776 byte
@@ -2625,7 +2724,7 @@ Web MP3 ha prodotto 1163393 frame PCM e cleanup `safe=1`. microSD exFAT RO,
 Web verso cuffie Bluetooth udibile. DAB mostra `Errore DAB`; non eseguito
 ClearDB. CD audio inserito: nessun TOC, `CD_STATE state=7`, eject fallito
 (`CD_EJECT ok=0 errno=0`, worker senza fd aperto). Camera/Microfono non
-collaudati né autorizzati a salvare su p4; SAE/OWE/Enterprise/PPP non provati.
+collaudati nÃ© autorizzati a salvare su p4; SAE/OWE/Enterprise/PPP non provati.
 P10 ha mostrato ripetuti remount RW/RO dopo la selezione microSD, con
 `U27_PREFERENCES_SAVE committed=0` ogni circa 2 s. Discriminante nel sorgente:
 `RADIO_SD=4` ma `preferences_valid()` accettava `music_tab<=3` (confidenza
@@ -2796,7 +2895,7 @@ ancora aperto; JPEG e video/audio non sono qualificati da questa modifica.
 La UI mantiene `LV_DEF_REFR_PERIOD=16`, che non dimostra 60 FPS hardware.
 
 Gate performance solo PC: `test_frame_flow.py --executable <Chromium host>`
-su animazione locale misura 211–212 ms fra frame, media 212 ms; withholding
+su animazione locale misura 211â€“212 ms fra frame, media 212 ms; withholding
 dell'ACK per 1 s non blocca comandi e non genera coda pixel. Passano sei
 test CDP, smoke bridge, 55/55 CTest e simulatore `--browser-test`
 (tastiera, due aperture/Back, crash e cleanup). Build ARM riuscita,

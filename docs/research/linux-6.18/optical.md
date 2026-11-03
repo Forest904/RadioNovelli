@@ -1,5 +1,21 @@
 # Lettore ottico CD/DVD
 
+## Live Browser/MMC del 3 novembre 2026
+
+Sul boot temporaneo `p4-2437d4cf858088d6` l'app era ferma durante la
+diagnostica autonoma. Un solo boardctl, `DVD_EN` alto e Pioneer DVR-K06 su
+`/dev/sr0` verificati. TUR ha dato sense `02/3A/00` e Linux
+`drive_status=2`; INQUIRY valido. Il monitor ha raccolto 20 campioni uguali,
+ma **il CD non era ancora stato inserito**, quindi non misura la transizione
+fisica e non prova un'espulsione. Dopo DVD off e avvio app, il polling ha
+conservato alimentazione/fd in `CD_MEDIA_WAIT` (status 2 poi 3); il disco
+inserito dalla UI ha dato TOC 14. Traccia 03 per almeno 180 s senza Seek,
+audio continuo confermato dall'utente; 01/08, Pausa/Riprendi, Next/Seek,
+Stop ed Eject riusciti, senza espulsione spontanea riferita. Log: primi
+`CD_READ_SLOW` 741/80 ms e `CD_WRITE_SLOW` 28 ms, poi nessun errore rilevato.
+PASS mirato su questa sessione, senza attribuire la causa del precedente
+not-ready. [Cattura e stato generale](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 ## Diagnosi offline dopo il live del 3 novembre 2026
 
 Pioneer DVR-K06 Q609, stessa app CD buffer `62d79ae7...`: il 30 ottobre

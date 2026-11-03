@@ -1,10 +1,17 @@
 # Radio4G: risultati e documentazione
 
-Correttivo Browser/MMC `p4-2437d4cf858088d6` pronto **solo offline** come
-app+sistema: 87/87 host, R06/ARM-QEMU/fault e doppio payload identico PASS.
-La radio resta in halt, boot salvato R07; nessuna nuova qualifica live.
-Difetto del gestore Browser e polling not-ready CD corretti; causa iniziale
-Pioneer, Camera ripetuta/POR, DAB RF e shutdown con writer restano aperti.
+Correttivo Browser/MMC `p4-2437d4cf858088d6` staged su p10 e provato con
+boot temporanei; selezione salvata R07 invariata. CD traccia 03 >=180 s e
+comandi PASS mirato, dieci cicli Camera su due boot riusciti. Browser
+funzionante nel perimetro corrente (Home, Back, pagine leggere); due chiusure
+iniziali, falso timeout e fluidita UX restano da trattare in F06. Reconnect
+Bluetooth non disponibile riproduce p10 busy in shutdown; dopo retry,
+smontaggi e halt riescono. Microfono/Arresta ha raggiunto halt senza file
+parziali, ma il writer pendente all'ACK non e provato. DAB RF e il prossimo
+gate live. Causa iniziale Pioneer e causa storica Camera restano aperte.
+POR finale tornato a R07, scatti nuovi riletti con SHA invariati. Lo shutdown
+R07 ha atteso la fine dei retry Bluetooth che tenevano p10 busy; radio
+lasciata in `System halted` con volumi smontati e GPIO sicuri.
 [Consegna e piano live](linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
 
 La Radio4G entra nella fase di costruzione del prodotto: sistema Linux 6.18,

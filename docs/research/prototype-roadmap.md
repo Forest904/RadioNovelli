@@ -2,8 +2,16 @@
 
 ## Direzione e stato corrente
 
-Il prossimo correttivo Prototype 1 e **app+sistema**, `p4-2437d4cf858088d6`,
-consegnato **PASS solo offline** (87/87 host, R06, ARM/QEMU, fault, doppio
+Il correttivo Prototype 1 **app+sistema** `p4-2437d4cf858088d6` e staged
+su p10 e provato con boot temporanei. CD e Browser nel perimetro funzionale
+corrente sono riusciti; restano due chiusure Browser iniziali e la fluidita
+UX per F06. Dieci cicli Camera sono riusciti su due boot candidati.
+Il reconnect Bluetooth non disponibile blocca temporaneamente lo shutdown
+su p10; la prova Microfono/Arresta ha raggiunto halt e non ha lasciato file
+parziali, ma non prova lo stato del writer all'ACK. DAB con riferimento RF e
+il prossimo gate live, rinviato dall'utente. Il boot salvato resta R07.
+
+La consegna aveva superato il gate offline (87/87 host, R06, ARM/QEMU, fault, doppio
 payload identico):
 Browser ripristina avvio runtime/idle/API persi dal packaging correttivo;
 CD distingue deadline not-ready da guasto, conserva power/fd e aggiunge

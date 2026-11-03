@@ -1,8 +1,38 @@
 # Stato delle periferiche
 
+**Follow-up live Browser/MMC `p4-2437d4cf858088d6`, 3 novembre:**
+cinque altri cicli Camera sul secondo boot candidato riusciti (anteprima,
+scatto, Galleria, uscita/rientro); record `00000010`-`00000014`, poi 14
+record riletti senza corrotti. Reconnect Beats non disponibile riprodotto:
+`radio4g-app shutdown` ha rifiutato p10 busy mentre `--bt-run` era attivo;
+dopo i quattro retry ha completato smontaggi e halt. Arresta dalla UI subito
+dopo l'avvio di una registrazione Microfono di 10 s ha completato cleanup,
+sync, smontaggi e halt. Al POR R07 successivo nessun nuovo WAV o file parziale;
+i due WAV precedenti coincidono con i sidecar SHA. La seriale non espone lo
+stato interno del writer all'ACK: gate writer pendente non conclusivo.
+DAB RF rinviato. R07 salvato invariato; radio in `System halted` sicuro.
+
+**Live Browser/MMC `p4-2437d4cf858088d6`, 3 novembre, boot temporaneo:**
+staging p10 e shutdown ordinario riusciti, boot salvato R07 invariato.
+Browser **funzionante nel perimetro corrente** (Home, Back, Google e Wikipedia),
+runtime montato RO; restano due chiusure iniziali da diagnosticare e la
+fluidita UX da riprendere nella roadmap;
+poi navigazione leggera riuscita secondo l'utente, con falso avviso «Pagina
+occupata» su Google. CD **PASS mirato**: TOC 14, traccia 03 >=180 s con audio
+continuo confermato, 01/08 e comandi riusciti, Eject solo comandato. Il
+monitor MMC a power stabile ha osservato soltanto lettore vuoto: nessuna
+diagnosi dell'inserimento che falliva in precedenza. Camera **PASS parziale**
+per cinque cicli nel primo POR e scatti `00000005`–`00000009`; secondo POR
+non provato. DAB RF **BLOCCATO** senza riferimento; shutdown con writer
+pendente **NON ESEGUITO**. POR finale: R07 salvato ripristinato, nove record
+Camera riletti e SHA dei 20 file nuovi invariati. Shutdown R07 ha rifiutato
+due volte p10 busy per helper di reconnect Bluetooth; dopo i retry, cleanup,
+smontaggi e `System halted` riusciti. Radio lasciata in halt sicuro.
+[Evidenza e limiti](linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 **Successore Browser/MMC `p4-2437d4cf858088d6`, PASS offline 3 novembre:**
 87/87 host, R06 61 risultati, ARM/QEMU, sanitizer, transazioni e due build/
-payload identici. Live **NON ESEGUITO**. Dimostrata la
+payload identici. Al momento della consegna, live **NON ESEGUITO**. Dimostrata la
 perdita di runtime start/idle/API nel gestore confezionato, rispetto a
 scroll7/R07; ripristino nel gestore canonico. CD conserva power/fd anche dopo
 deadline not-ready, con snapshot di attesa e monitor MMC esplicito. Causa
