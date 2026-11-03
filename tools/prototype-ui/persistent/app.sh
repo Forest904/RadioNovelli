@@ -8,6 +8,9 @@ if [ -r /run/radio4g-app-root ]; then
 fi
 lock=/run/radio4g-ui.lock
 safe() {
+    if [ -x /usr/bin/radio4g-browser-launch ]; then
+        /usr/bin/radio4g-browser-launch --idle || return 1
+    fi
     [ ! -e /run/cellular/owned ] || return 1
     ! pidof pppd >/dev/null 2>&1 || return 1
     [ "$(cat /proc/sys/kernel/tainted)" = 0 ] || return 1
@@ -20,6 +23,9 @@ safe() {
 }
 verify() { (cd "$1" && sha256sum -c SHA256SUMS); }
 compatible() {
+    if [ -x /usr/bin/radio4g-browser-launch ]; then
+        [ "$("$1" --browser-api)" = radio4g-browser-v2 ] || return 1
+    fi
     [ "$("$1" --camera-api)" = radio4g-camera-v1 ] || return 1
     # Older dedicated Camera bundles retain their original API-only contract.
     [ -e /etc/radio4g-device-identity ] || return 0
@@ -34,6 +40,16 @@ case "${1:-}" in
 start)
     safe
     verify "$root/current"
+    if [ -x /usr/bin/radio4g-browser-runtime ]; then
+        [ "$("$root/current/radio4g-ui" --browser-api)" = radio4g-browser-v2 ]
+        # Optional runtime failure must not prevent local radio use. Preserve
+        # startup diagnostics in RAM; the launcher requires this verified mount.
+        if /usr/bin/radio4g-browser-runtime start > /run/radio4g-browser-runtime.log 2>&1; then
+            echo 'BROWSER_RUNTIME_START confirmed=1'
+        else
+            echo 'BROWSER_RUNTIME_START confirmed=0'
+        fi
+    fi
     if [ -x /usr/bin/radio4g-camera-service ]; then
         compatible "$root/current/radio4g-ui"
         if mount | grep -q '^/dev/mmcblk2p4 on /data type ext4 (ro,' &&

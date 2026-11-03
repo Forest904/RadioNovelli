@@ -21,6 +21,7 @@ args.output.mkdir(parents=True)
 report={'schema':'radio4g-r07-corrective-offline-v1','status':'OPEN','steps':{},'live':'NON ESEGUITO'}
 loop=json.loads(args.loop_report.read_text())
 assert loop['exit']==0 and 'BROWSER_RUNTIME_RELEASE confirmed=1' in loop['stdout']
+assert 'BROWSER_RUNTIME_START_TEST verified=1 bad_hash_refused=1 idempotent=1' in loop['stdout']
 assert loop['runtime_sha256']==hashlib.sha256((ROOT/'tools/prototype-ui/browser/runtime.sh').read_bytes()).hexdigest()
 (args.output/'runtime-loop.json').write_bytes(args.loop_report.read_bytes())
 report['steps']['runtime-loop']={'exit':0,'evidence':'runtime-loop.json'}
@@ -41,9 +42,13 @@ def digest(path):
 run('camera-pm',['python3',HERE.parent/'camera/test-runtime-pm.py',
                 Path(os.environ['RADIONOVELLI_BUILD_ROOT'])/'linux-microphone-r4'])
 run('mmc',['python3',HERE/'test_optical.py'])
+run('baseline-audit',['python3',HERE/'audit-baselines.py'])
 run('cd-eject-after-error',['python3',HERE/'test_cd_error.py',args.gate/'host'])
+run('cd-notready-before',['python3',HERE/'test_cd_notready.py',args.gate/'host'])
+run('cd-wait-ui',['python3',HERE/'test_cd_wait_ui.py',args.gate/'host',args.output/'cd-ui'])
 run('runtime-stop',['python3',ROOT/'tools/prototype-ui/browser/test_runtime_stop.py'])
 run('manager',['python3',ROOT/'tools/prototype-ui/tests/persistent_test.py'])
+run('browser-manager',['python3',HERE/'test_browser_manager.py'])
 for variant in ('a','b'):
     bundle=args.output/('bundle-'+variant)
     run('package-'+variant,['python3',HERE/'package.py','--gate',args.gate,

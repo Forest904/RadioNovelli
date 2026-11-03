@@ -252,6 +252,7 @@ add_test(NAME browser-url-contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT
 add_test(NAME browser-pipe-contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_cdp.py)
 add_test(NAME browser-staging-contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_stage.py)
 add_test(NAME browser-runtime-stop-contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_runtime_stop.py)
+add_test(NAME browser-service-start-contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/browser/test_service_start.py)
 add_executable(cellular-test tests/cellular_test.c platform/cellular_linux.c)
 target_include_directories(cellular-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(cellular-test PRIVATE RADIO_CELLULAR_HELPER="/proc/self/exe")

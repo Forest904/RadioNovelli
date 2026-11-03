@@ -1,5 +1,18 @@
 # Alimentazione, standby e arresto
 
+## Collaudo del 3 novembre e prossimo contratto
+
+Shutdown UI dopo CD/Browser/Camera/DAB: cleanup, GPIO sicuri, `tainted=0`,
+sync, p4/p10 smontate e `System halted`. Il kernel dichiara poweroff non
+disponibile: nessuna qualifica elettrica. Writer/operazione pendente assenti.
+Il successore ripristina anche il controllo Browser idle perso dal gestore
+correttivo; busy impedisce shutdown prima dello storage. Test offline con
+worker/lease trattenuti non autorizzano una ricevuta su timeout. Prova live:
+registrazione Microfono ancora attiva, Camera preview, scan DAB Searching,
+ciascuna con accettazione shutdown, esito commit/cancel, rilascio e successiva
+integrita documentati. Browser montato deve essere rilasciato prima di p10.
+[Piano e recupero](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 ## App CD buffer live, 30 ottobre 2026
 
 Sul boot temporaneo correttivo con nuova app `62d79ae7...`, stop app da

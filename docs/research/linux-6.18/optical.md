@@ -1,5 +1,40 @@
 # Lettore ottico CD/DVD
 
+## Diagnosi offline dopo il live del 3 novembre 2026
+
+Pioneer DVR-K06 Q609, stessa app CD buffer `62d79ae7...`: il 30 ottobre
+TOC 14 e tracce 01/08 riusciti; il 3 novembre FAIL prima del TOC, anche dopo
+Eject/reinserimento. Non e una prova contro buffer, lettura CD-DA o PCM:
+quei livelli non sono stati raggiunti. La prova lunga MATSHITA ram11l non
+qualifica il Pioneer; scroll7 ha ascolti 1/4 ma non traccia 03/180 s.
+
+Il sorgente Linux conservato `drivers/scsi/sr_ioctl.c:sr_drive_status`
+restituisce `CDS_TRAY_OPEN` anche per initialization-required e come fallback
+SCSI: `status=2` non dimostra da solo un'espulsione fisica. La cattura del
+3 novembre non contiene autosense durante il difetto; causa iniziale aperta.
+Il polling app conserva fd/power per absent/tray-open, ma dopo 10 s di
+`CDS_DRIVE_NOT_READY` pubblicava errore e spegneva DVD. Il log mostra
+`status=3` seguito da DVD power 0/1: questa gestione del transitorio e un
+difetto dimostrato, non prova della causa meccanica/RF/USB sottostante.
+
+Correzione: conservare fd e alimentazione anche dopo la deadline not-ready,
+snapshot `CD_WAITING`, messaggio di attesa e refresh della pagina visibile
+secondo la cadenza esistente. Nessun TOC/Play anticipato; errori ioctl/TOC e
+Stop/cancel conservano cleanup. Test discriminante contro il worker del
+30 ottobre, EIO/eject e regressione audio. Batch otto settori, fallback,
+PCM 16 periodi, formato/route/attenuazione restano invariati.
+
+`optical-control monitor /dev/sr0` e una diagnostica **esplicita**, con
+ownership esclusiva e alimentazione gia stabile: 20 campioni TUR, primo
+INQUIRY, timestamp monotono, autosense grezzo e decodifica fixed/descriptor,
+poi stato Linux. Un fd, nessun load/eject/power implicito; timeout comando
+5 s e intervallo 1 s. Exit nonzero conserva anche un errore iniziale seguito
+da GOOD. Host e ARM/QEMU simulano tutte le chiamate senza aprire hardware.
+Prossima prova: inserimento fisico correlato con TUR/sense, USB e rail; solo
+dopo GOOD/TOC traccia 03 per 180 s, tempi CDDA/PCM e ascolto utente. Se
+diverge, stesso disco/traccia/durata su scroll7 temporaneo.
+[Candidato e gate](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 ## App CD buffer live, 30 ottobre 2026
 
 Nuova app `62d79ae7...` sul boot correttivo temporaneo: Pioneer DVR-K06

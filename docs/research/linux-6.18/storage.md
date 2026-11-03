@@ -2,6 +2,10 @@
 
 ## Stato corrente e lavoro di prodotto
 
+Il correttivo offline successivo al 3 novembre separa attesa media MMC,
+TOC, CD-DA e PCM; non cambia formato audio o geometria/storage. Diagnosi,
+monitor esplicito e prova traccia 03/180 s nel [documento ottico](optical.md#diagnosi-offline-dopo-il-live-del-3-novembre-2026).
+
 Sulla nuova radio scroll7 sono riusciti CD/TOC/eject e microSD exFAT RO con
 54 file, WAV e un MP3 udibili. Un altro file non decodificato, seek/rimozione
 e ripetizione dopo POR restano aperti (F02). DVD dati/video e obiettivo F09.

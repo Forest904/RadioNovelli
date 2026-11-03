@@ -1,7 +1,25 @@
 Radio4G R07 corrective -- OFFLINE CANDIDATE, temporary system selection only
 
 Scope
-App: CD absent-media refresh no longer cycles DVD power or closes/reopens sr0.
+App: retains the CD buffer path validated on 30 October (eight-sector reads,
+single-sector fallback, 16 PCM periods). Adds numeric Browser child exit logs.
+System: restores Browser runtime start, idle and API checks lost when the
+previous corrective replaced the r8-patched service with the generic source.
+Runtime startup output is retained in /run/radio4g-browser-runtime.log.
+The regression test fails on the shipped corrective and exercises the new
+service extracted from each packaged initramfs. CD cause before TOC remains
+OPEN: status=2 can be a Linux SCSI fallback, not proof of physical eject.
+Explicit optical-control monitor records 20 TUR samples, first INQUIRY,
+raw/decoded sense and monotonic timestamps without load/eject/power changes.
+CD polling now also retains power/fd after a bounded DRIVE_NOT_READY wait;
+the previous fix only retained them for NO_DISC/TRAY_OPEN. A >10 s fixture
+detects the prior power-off, then verifies Eject and subsequent ready/TOC.
+Real ioctl errors still close/power off; Stop/cancel retains cleanup priority.
+The distinct CD_WAITING snapshot shows a not-ready message and participates
+in the existing visible-page 3 s refresh policy, so readiness can recover
+without requiring Eject. It never publishes ready/tracks/audio before TOC.
+This fixes the demonstrated polling divergence, not the unknown initial
+reason for the Pioneer to report not-ready or the status=2 SCSI fallback.
 System: radio4g-app shutdown stops the global Browser runtime before p4/p10;
 runtime stop checks the autoclearing loop backing file disappeared.
 Linux: OV5640 stream callback owns exactly one Runtime PM reference, handles
@@ -12,7 +30,8 @@ remain unchanged. No video work. No automatic ClearDB or FM strength 0x15.
 
 This payload is derived from the exact R07 boot, NOT a triage8 boot update.
 preservation.json lists every changed initramfs entry. Kernel and DTB remain
-byte-identical to R07; the matching OV5640 module is rebuilt twice. App and
+byte-identical to R07; the matching OV5640 module reuses the verified pair of
+identical corrective builds from 29 October, with source/patch checks. App and
 system changes require the new initramfs. The previous RAM manager is not
 installed separately into /usr/bin and cannot deliver the system correction.
 
@@ -33,16 +52,17 @@ Read application.md and confirm directly:
   record actual U-Boot printenv and prior selection, without saveenv.
 - current d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338;
   previous f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84.
-- preserve scroll7 p4-e26bcf787feff28d, bridge p4-497eb99b5e6c3249 and
-  their exact hashes. P6 is NOT the old rescue. Original v15 is not rollback.
+- preserve the exact boot/app paths above and their hashes (slot names have
+  changed roles after exchanges). P6 is NOT the old rescue. Original v15 is not rollback.
 - verify the storage-maintenance RAM rescue independently of p10, its host
   hashes, transfer/boot addresses and tools against application.md; do not
   boot it or perform a recovery merely to satisfy an offline checklist.
 - inventory existing Camera/WAV records and sidecars with hashes. Preserve
-  every record, including Camera 00000002/00000003 and m000002-s2-g0-f0.wav.
-- establish backup/recovery availability. No external p4/p10 backup was
-  recorded at the last live session; do not infer one now. Copy/verify the
-  data backup before proposing installation if recovery cannot preserve it.
+  every record, including Camera 00000002/00000003/00000004 and m000002-s2-g0-f0.wav.
+- establish backup/recovery availability. Verified historical application-data
+  backup SHA 7741616345434fae2993a5ad794951dd9ee80eae5fae8cf19ef6f4d2b86319af
+  predates photo 00000004. Update and verify the data backup at the authorized
+  live session; this is not a full external p4/p10 partition image.
 - record free RAM and p10 space. Staging needs system+app+rollback-app plus
   16 MiB margin, and reuses the verified unchanged Browser image by hardlink.
 Any mismatch blocks installation. Do not resize, flash, touch p6/bootloader,
@@ -69,7 +89,7 @@ Transfer and staged installation, only after the above live gate
    No saveenv. The new boot points to the new app directory and unchanged
    Browser runtime. R07 current/previous and boot stay untouched. Record the
    running kernel, module, manager, runtime helper, app identity/APIs/hashes.
-   Ordinary app-only update is NOT sufficient for Camera/shutdown.
+   Ordinary app-only update is NOT sufficient for Browser/Camera/shutdown.
 
 Recovery / rollback
 No persistent boot selection is changed. A subsequent agreed POR returns to
@@ -84,6 +104,16 @@ formats/identity/geometry are unchanged. Permanent boot promotion is NOT
 included; requires successful targeted live tests and explicit migration.
 
 Targeted live sequence (record PASS/FAIL/BLOCCATO/NON ESEGUITO per item)
+0 Browser first: after Home silent, record runtime helper/app hashes and
+  /run/radio4g-browser-runtime.log, /proc/mounts (squashfs RO) and loop backing.
+  If mount absent, stop here and diagnose startup before attributing to CDP.
+  Open the local fixture/blank page, Back and reopen ten times; then a known
+  simple network page after Wi-Fi/DNS. Record BROWSER_EXIT exit/signal and
+  protocol_failed independently from visible rendering. If needed select
+  RADIO_BROWSER_DIAGNOSTICS=1 on a clean app restart, recording the changed
+  diagnostic mode; inspect launcher/process/cgroup/bridge logs. No YouTube
+  claim. Back/Stop must release child, audio and FIFO; runtime may stay mounted
+  until system shutdown. Verify startup again after stop/start and next POR.
 1 DAB: reference receiver in the same point/antenna conditions, timestamp,
   multiplex/channel and actual reception. Then capture T4B protocol, DB
   reread and explicitly accepted RF scan, preserving original bytes/metadata.
@@ -98,10 +128,31 @@ Targeted live sequence (record PASS/FAIL/BLOCCATO/NON ESEGUITO per item)
 2 CD: with app stopped and exclusive ownership, verify USB/SCSI identity and
   sr0/sysfs mapping. After chmod 755 diagnostics/optical-control, run
   diagnostics/optical-control mmc /dev/sr0 to record TUR/INQUIRY sense;
-  no automatic close/eject. Compare stable powered insertion with the old
+  then diagnostics/optical-control monitor /dev/sr0 across manual insertion.
+  Each command has a 5 s timeout; monitor runs 20 samples with 1 s gaps and
+  may take longer if the transport times out. Nonzero aggregate exit preserves
+  an earlier not-ready sample even if later samples become GOOD. No automatic
+  close/eject. Keep stable power via the existing qualified boardctl ownership
+  sequence, recording DVD readback, USB resets and dmesg; app stop may turn DVD
+  off, so do not interpret absent power as a media fault. No competing poller.
+  After clean app stop and exactly one boardctl owner, use the qualified
+  command echo 'dvd_power 1' > /run/board.fifo; wait 5 s, inspect DVD GPIO
+  readback and sr0 identity. Never start a second boardctl. Run the monitor,
+  retaining its exit code and output. On diagnostic completion, request
+  echo 'dvd_power 0' > /run/board.fifo and verify low before app restart.
+  Do not power-cycle during the observation or issue commands against a
+  concurrent app reader. Failure to confirm ownership/readback blocks this test.
+  Compare stable powered insertion with the old
   power-cycle trace; known audio disc, then TOC/tracks/play/pause/resume/seek/
   Stop/source change. Verify absent disc, error, eject after error and only
   commanded physical eject. MMC failure before TOC is not a decoder defect.
+  Separate the stages: physical retention -> TUR/USB -> disc status/TOC ->
+  CD-DA reads -> PCM write/underrun -> user-confirmed audio. If GOOD/TOC succeed,
+  play the same track 03 for >=180 s without Seek, then 01/08, pause/resume,
+  Next/Seek/Stop and explicit Eject. Capture CD_READ_SLOW/CD_WRITE_SLOW/retries.
+  If reproduction differs, compare the same disc/track/duration on preserved
+  scroll7 under temporary boot, not the old MATSHITA long-play qualification.
+  Do not change PCM or use close/load automatically to hide a not-ready drive.
 3 Camera: from agreed POR, repeat open/preview/capture/Cancel/exit/reentry,
   at least ten cycles and two POR sessions. One bind per boot; no rebind or
   application retry masking. Capture full kernel log before cleanup. For
@@ -115,6 +166,23 @@ Targeted live sequence (record PASS/FAIL/BLOCCATO/NON ESEGUITO per item)
   tainted=0. Halt is confirmed only by kernel halt message; electrical off
   is not claimed. Fault injection is offline; a timeout or process exit is
   never cleanup. Runtime teardown failure must refuse halt, preserving state.
+  For pending-operation coverage, start a microphone recording (writer held)
+  and request UI shutdown before its configured end; also test Camera preview
+  and an explicitly requested DAB scan still Searching. Capture acceptance,
+  outstanding job/writer/lease, cancellation, commit outcome and release.
+  A job already finished when shutdown is accepted does not count. Verify WAV
+  and sidecar integrity or explicit uncommitted outcome after the next boot.
+
+Stop and recovery criteria
+Any identity/hash/layout mismatch blocks staging/boot. Unexpected eject,
+persistent MMC transport errors, audio discontinuity, Browser spontaneous exit,
+CSI/PM error, lost data, unsafe GPIO, taint or unconfirmed release is FAIL.
+Capture volatile evidence before changing power. Stop the affected operation;
+do not declare a timeout safe or force/lazy-unmount a busy volume. If clean
+shutdown succeeds, wait for kernel halt and use an agreed POR to saved R07.
+If cleanup is uncertain, keep power and diagnose ownership; do not continue
+other live tests. Use independent rescue for an unbootable candidate, without
+partition changes or automatic repair. Preserve the staged candidate for audit.
 
 All live items above are NON ESEGUITO for this candidate. RF discrimination
 is BLOCCATO pending reference. Existing successful functions remain baseline

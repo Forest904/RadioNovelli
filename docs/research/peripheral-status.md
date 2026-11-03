@@ -1,5 +1,26 @@
 # Stato delle periferiche
 
+**Successore Browser/MMC `p4-2437d4cf858088d6`, PASS offline 3 novembre:**
+87/87 host, R06 61 risultati, ARM/QEMU, sanitizer, transazioni e due build/
+payload identici. Live **NON ESEGUITO**. Dimostrata la
+perdita di runtime start/idle/API nel gestore confezionato, rispetto a
+scroll7/R07; ripristino nel gestore canonico. CD conserva power/fd anche dopo
+deadline not-ready, con snapshot di attesa e monitor MMC esplicito. Causa
+iniziale del Pioneer prima del TOC ancora aperta; CD-DA/PCM invariati dal
+30 ottobre. Bundle app+sistema, nessuna nuova qualifica live. Camera cicli/POR,
+DAB con riferimento RF e shutdown con writer pendente restano gate.
+[Diagnosi, consegna e piano](linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
+**Collaudo collettivo 3 novembre, boot correttivo temporaneo:** app CD buffer
+`62d79ae7...` confermata sullo slot candidato; boot salvato ancora R07.
+CD **FAIL prima del TOC** (`drive_status` tray open/not ready) anche dopo
+reinserimento; Browser **FAIL** (ritorno spontaneo a Impostazioni secondo
+l'utente). Camera **PASS mirato** per anteprima/scatto salvato/rientro;
+DAB scan RF completata con DB vuoto, senza qualifica di ricezione/audio;
+shutdown UI **PASS** per cleanup, sync, p4/p10 smontate e halt, senza
+poweroff elettrico o writer pendente.
+[Dettagli](linux-6.18/application.md#collaudo-collettivo-correttivo-3-novembre-2026).
+
 **App CD buffer `62d79ae7...`, live 30 ottobre: PASS CD mirato e UI shutdown
 durante FM.** Sul boot correttivo temporaneo il Pioneer ha trattenuto il CD,
 letto TOC 14 e riprodotto tracce 01/08 con Seek, Next, Pausa/Riprendi e

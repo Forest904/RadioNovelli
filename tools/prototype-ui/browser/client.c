@@ -80,6 +80,7 @@ bool browser_client_start(browser_client_t *c)
     posix_spawnattr_destroy(&attr); posix_spawn_file_actions_destroy(&actions);
     close(input[1]); close(output[1]);
     if(error) {
+        fprintf(stderr,"BROWSER_SPAWN errno=%d\n",error);
         close(input[0]); close(output[0]); c->pid=0;
         c->failed=true; notice(c,"Browser non disponibile"); return false;
     }
@@ -189,6 +190,9 @@ void browser_client_poll(browser_client_t *c,uint32_t now)
     pid_t result=waitpid(c->pid,&status,WNOHANG);
     if(result==c->pid) {
         bool expected=c->closing && !c->failed && WIFEXITED(status) && WEXITSTATUS(status)==0;
+        fprintf(stderr,"BROWSER_EXIT pid=%ld exit=%d signal=%d expected=%d protocol_failed=%d\n",
+            (long)c->pid,WIFEXITED(status)?WEXITSTATUS(status):-1,
+            WIFSIGNALED(status)?WTERMSIG(status):0,expected,c->failed);
         close(c->input); close(c->output); c->input=c->output=-1;
         c->pid=0; c->active=false; c->closing=false;
         c->failed=!expected; notice(c,expected?"Browser chiuso":"Browser terminato: chiudi e riapri");

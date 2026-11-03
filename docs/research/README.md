@@ -1,5 +1,12 @@
 # Radio4G: risultati e documentazione
 
+Correttivo Browser/MMC `p4-2437d4cf858088d6` pronto **solo offline** come
+app+sistema: 87/87 host, R06/ARM-QEMU/fault e doppio payload identico PASS.
+La radio resta in halt, boot salvato R07; nessuna nuova qualifica live.
+Difetto del gestore Browser e polling not-ready CD corretti; causa iniziale
+Pioneer, Camera ripetuta/POR, DAB RF e shutdown con writer restano aperti.
+[Consegna e piano live](linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 La Radio4G entra nella fase di costruzione del prodotto: sistema Linux 6.18,
 backend locale e frontend C/LVGL, futuro server Python nella stessa repository.
 R01-R07 sono chiuse come contratti offline; l'app R07 correttiva e installata

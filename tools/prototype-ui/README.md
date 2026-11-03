@@ -27,6 +27,15 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Il successore Browser/MMC del 3 novembre resta app+sistema: ripristina nel
+gestore canonico start runtime/idle/API Browser persi nel correttivo e tratta
+not-ready CD come attesa senza power-cycle. `corrective-r07/verify.py` include
+confronto baseline, test discriminanti precedenti/corretti, prova del gestore
+estratto dall'initramfs e loop reale con rifiuto hash errato/start/stop.
+Usare il report aggiornato di `test_runtime_loop.py`; il modulo Camera puo
+essere riusato dalla coppia identica verificata, con controllo patch/sorgente.
+[Dossier e limiti](../../docs/research/linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 Il correttivo successivo al live del 29 ottobre e app+sistema, non app-only.
 Dopo il gate R07, usare `tools/ram-test-6.18/camera/build-r07-corrective.sh`
 con output nuovo sotto `RADIONOVELLI_BUILD_ROOT`, quindi

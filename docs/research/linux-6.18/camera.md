@@ -1,5 +1,17 @@
 # Camera OV5640
 
+## Collaudo del 3 novembre e prossimo contratto
+
+Sul correttivo temporaneo con app `62d79ae7...`, anteprima/scatto/rientro
+riusciti: `CAM_CHILD job=2 status=0`, foto `00000004` verificata e p4 RO,
+nessun underflow osservato, `tainted=0`. PASS mirato, non ripetibilita.
+Il successore Browser/MMC conserva il modulo PM corretto, verificato contro
+le due build identiche; non introduce retry o rebind. Restano dieci cicli
+preview/scatto/Cancel/rientro su due POR, integrita RAW/sidecar/rilettura,
+archivi precedenti intatti e shutdown durante operazione realmente pendente.
+Un SCCB `3503`/CSI fallito resta FAIL anche senza underflow secondario.
+[Dossier](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 La sessione app-only CD buffer del 30 ottobre non ha esercitato Camera.
 Modulo e initramfs correttivi restano nello slot non selezionato; la causa
 SCCB/CSI post-POR e i dieci cicli richiesti restano aperti.

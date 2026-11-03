@@ -59,6 +59,97 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### Correttivo Browser/MMC del 3 novembre 2026, offline
+
+**Consegna PASS offline:** `firmware/ui-prototype/r07-browser-mmc-20261103-03-delivery/`,
+bundle **`p4-2437d4cf858088d6`**, payload 38.283.133 byte. App+sistema,
+nessun accesso alla radio: resta in halt dopo il
+collaudo collettivo, selezione persistente R07. Il candidato precedente
+`62d79ae7...` rimane nello slot `p4-7d80062f36a80506`. Nessuna promozione
+Prototype 1: tutte le prove live del successore sono **NON ESEGUITO**.
+
+| Componente consegnato | SHA-256 |
+| --- | --- |
+| `bundle/payload.tar.gz` | `b3732d39a83caf49825d61c3e318e986cb866cdbcaff4e9f347b60cbc37d9e98` |
+| App ARM | `059d57fca1d76fe65f62a23476c569c3e69986a4ff1e75620516fd91bca18960` |
+| Initramfs | `91faea589a2b671c63359f54876d29a382144acf3ffeb9c6a41956e7008bd7bf` |
+
+Gate `r07-browser-mmc-20261103-03`: **87/87 host**, R06 **61 risultati senza
+failure**, sei ARM/QEMU, ASan/UBSan, confini, manager 15/15, transazioni 16/16,
+due build ARM e payload identici, sorgenti stabili. Gate sistema
+`r07-browser-mmc-system-20261103-01`: **PASS**, doppio payload di consegna
+identico, nove casi staging per copia, API/identita ARM, regressioni prima/dopo
+Browser e CD, EIO/eject, monitor MMC host/ARM, Camera PM 100 cicli/fault,
+runtime squashfs reale RO con hash errato rifiutato/start idempotente/stop e
+loop rilasciato. UI CD_WAITING verificata anche visivamente a 1024x600.
+I due tentativi R07 precedenti sono interrotti/superati, non contati come PASS.
+
+`DELIVERY-SHA256SUMS`, report sistema, `gate/report.json`, `gate/r06-report.json`
+e immagini sono nella consegna. `bundle/comparison.json` verifica rispetto al
+correttivo precedente soltanto tre entry initramfs diverse: gestore app, boot
+helper con nuovo slot e UI; Camera PM, kernel/config/DTB, runtime e launcher
+Browser invariati. `preservation.json` confronta invece la base R07.
+Diagnostica ottica autonoma, sorgenti, manifesti, rollback app R07 e piano
+live inclusi; runtime squashfs esterno riusato solo dopo verifica hash.
+`recovery-reference.json` e `recovery-ram.txt` fissano rescue indipendente,
+hash/CRC/dimensioni e boot senza UUID persistente. Il modulo Camera riusa la
+coppia di build identiche del 29 ottobre, ricontrollata contro patch/sorgente.
+Lo snapshot immutabile del bundle precede questo riepilogo documentale finale.
+
+**Browser, causa dimostrata nel packaging di sistema.** Confrontati gli
+initramfs scroll7, R07 `554b1932...` e correttivo `846729a5...`:
+i primi due hanno lo stesso gestore app SHA `9c4dd3d1...`, con avvio runtime,
+controllo launcher idle e API Browser v2. Il correttivo sostituisce il gestore
+con il template generico `ded49cfe...`, perdendo tutte e tre le aggiunte che
+`package-r8.py` inseriva. La cattura del 3 novembre mostra runtime immagine
+corretta ma mount squashfs assente; il launcher richiede quel mount RO prima
+di avviare Chromium. L'uscita del figlio avvia cleanup e ritorno a Impostazioni:
+non e evidenza di un errore rete/CDP o del motore. Il test del gestore estratto
+dal vecchio payload fallisce; quello nuovo verifica idle, API, start e guasto
+runtime opzionale, mantenendo disponibili le funzioni locali.
+
+Il gestore canonico ora conserva questi contratti senza dipendere da aggiunte
+del packager storico. Startup runtime registrato in
+`/run/radio4g-browser-runtime.log`; app registra `BROWSER_SPAWN` e
+`BROWSER_EXIT` numerici (exit/signal/protocol_failed), senza URL/contenuti.
+Engine, bridge, sandbox, limiti memoria e runtime squashfs sono invariati.
+Il packager esercita il gestore estratto da ogni nuovo initramfs.
+
+**CD, difetto polling dimostrato e causa fisica ancora aperta.** Dopo dieci
+secondi not-ready il worker spegneva ancora DVD; conservava power/fd solo per
+absent/tray-open. La nuova attesa distingue `CD_WAITING`, conserva power/fd e
+consente refresh della pagina visibile, senza anticipare TOC o audio. Il test
+con il vecchio worker fallisce, il nuovo mantiene ritenzione ed Eject; errori
+reali conservano cleanup. `status=2` Linux puo essere anche fallback SCSI:
+non prova espulsione fisica. Nessun autosense durante il FAIL del 3 novembre,
+quindi il motivo iniziale del Pioneer non-ready resta aperto. Il monitor MMC
+esplicito serve al prossimo discriminante; CD-DA/PCM/route sono quelli del
+PASS mirato del 30 ottobre. [Diagnosi per livello](optical.md#diagnosi-offline-dopo-il-live-del-3-novembre-2026).
+
+Consegna con nuovo slot, initramfs da R07, modulo Camera corretto
+dalle due build identiche gia verificate, kernel/DTB/runtime invariati.
+Regressioni eseguite: host, R06/R07, ARM/QEMU, sanitizer, confini, transazioni,
+due build/payload identici, controllo sorgenti e test del gestore confezionato.
+I report storici/interrotti non qualificano lo snapshot finale.
+
+Piano live del bundle in `tools/ram-test-6.18/corrective-r07/delivery.txt`:
+identita CID/UUID/geometria/hash/recupero, cattura prima del POR concordato,
+backup aggiornato includendo foto 00000004, staging nuovo e boot temporaneo
+senza saveenv. Browser mount/launcher/processo prima di protocollo/pagina;
+dieci aperture/Back e riapertura post-POR. CD con ownership esclusiva,
+TUR/sense/inserimento e power stabile, poi TOC e traccia 03 >=180 s senza
+Seek, confronto stesso disco su scroll7 se necessario. Camera dieci cicli su
+due POR; DAB con servizi soltanto dopo riferimento RF indipendente; shutdown
+con writer Microfono e operazioni Camera/DAB effettivamente pendenti.
+Mismatch, perdita dati, taint, GPIO insicuri, uscita Browser, errore CSI o
+cleanup incerto impongono stop e cattura, senza force/lazy umount o POR cieco.
+Rollback di sistema al R07 salvato dopo halt; rescue RAM indipendente da p10
+se boot non praticabile. P6/v15 originale non sono rollback presunti.
+
+Il backup dati applicativi SHA `77416163...` precede foto 00000004 e non e
+un'immagine integrale p4/p10. Halt non significa spegnimento elettrico;
+nessun gate offline dimostra RF, ascolto, durabilita eMMC o ripetibilita Camera.
+
 ### Bundle correttivo successivo al live del 29 ottobre, solo offline
 
 Consegna `firmware/ui-prototype/r07-live-corrective-20261029-01-delivery/`,
@@ -118,6 +209,33 @@ integrale p4/p10; p6 e v15 originale non sono rollback presunti.
 Prossimo live limitato ai quattro percorsi della tabella, preservando foto/WAV
 e baseline delle funzioni riuscite. Niente video/YouTube. Log, stato Playing,
 conferma utente dell'audio udibile e halt restano evidenze separate.
+
+### Collaudo collettivo correttivo, 3 novembre 2026
+
+Nuovo POR sulla radio CID `150100384753443452137d1358903400`, catturato
+su COM8. U-Boot salvato puntava ancora a R07
+`/bundles/p4-e49c0872ee18733a/boot`; selezionato soltanto in RAM il boot
+correttivo `/bundles/p4-7d80062f36a80506/boot`, senza `saveenv`.
+Geometria p10 `3272704/4194304`, p4 `7475200/7405568`, UUID attesi,
+p4/p10 RO e `tainted=0`. L'app corrente nello slot correttivo e
+`62d79ae771b9eac46926860d1fbc49773f4ede4fdb30da535d3cccd3f32305f0`.
+
+| Percorso | Esito live |
+| --- | --- |
+| CD | **FAIL prima del TOC** con lo stesso disco secondo l'utente: disco inserito, UI `Errore lettura CD`; ripetuti `CD_TOC_FAILED phase=drive_status status=2` (tray open), una volta `status=3` (not ready). Eject UI `ok=1`, reinserimento e attesa non hanno risolto. Traccia 03/180 s e buffer PCM non esercitati; non attribuire il difetto al buffer. |
+| Browser | **FAIL** secondo l'utente: torna da solo a Impostazioni. Wi-Fi associato; l'immagine runtime candidata coincide con l'hash atteso `7687a1f2...`. Causa di launcher/processo ancora da isolare; nessuna prova di video. |
+| Camera | **PASS mirato**: anteprima, scatto e rientro confermati dall'utente; servizio `CAM_CHILD job=2 status=0` e `Foto salvata e verificata`, nuovo record `00000004` su p4, ritorno RO. Nessun underflow Runtime PM osservato, `tainted=0`; ripetibilita su due POR e dieci cicli ancora aperta. |
+| DAB | Scansione RF esplicita completata, `DAB_ENUM_COMPLETE count=0 rf_scan=1`, lista vuota e Play bloccato. Nessun ClearDB. Ricezione/audio non qualificati: serve riferimento RF indipendente o cattura protocollo. |
+| Shutdown | **PASS per arresto UI dopo i percorsi sopra**: cleanup UI/audio, GPIO sicuri, `tainted=0`, sync, p4/p10 smontate, `System halted`. Kernel: `Power off not available`; nessuna prova di poweroff elettrico. Writer attivo e operazione pendente al momento dello shutdown non esercitati. |
+
+Catture locali `firmware/evidence/serial/r07-collective-live-20261103-01/`
+(POR) e `r07-collective-live-20261103-01b/` (boot e test), con `SHA256SUMS`.
+Il primo controller seriale aveva stdin chiuso: e stato riaperto mentre U-Boot
+era fermo, senza reset o modifica dell'ambiente. Nessuna promozione
+persistente: al prossimo POR torna il boot R07 salvato. Prossimi discriminanti:
+stato MMC/SCSI del Pioneer durante inserimento e refresh, Browser con
+diagnostica launcher/processi, Camera su cicli/POR, DAB con riferimento RF;
+poi shutdown con writer realmente pendente.
 
 ### App CD buffer live, 30 ottobre 2026
 

@@ -5,7 +5,7 @@
 
 enum { CD_MAX_TRACKS=99 };
 typedef enum { CD_IDLE, CD_READING, CD_ABSENT, CD_READY, CD_PLAYING,
-    CD_PAUSED, CD_EJECTING, CD_ERROR } cd_state_t;
+    CD_PAUSED, CD_EJECTING, CD_ERROR, CD_WAITING } cd_state_t;
 typedef struct {
     cd_state_t state;
     unsigned first, last, count, track, elapsed, duration;

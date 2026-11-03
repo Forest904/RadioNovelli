@@ -22,6 +22,12 @@ data refresh during connected use. The server is planned, not implemented.
 Start with [`docs/research/README.md`](docs/research/README.md). The validated FM and speaker path is recorded in [`docs/research/linux-6.18/audio.md`](docs/research/linux-6.18/audio.md).
 
 For application development, start with [`tools/prototype-ui/README.md`](tools/prototype-ui/README.md).
+The November 3 Browser/MMC successor `p4-2437d4cf858088d6` is ready for
+targeted live testing as an **app+system** bundle: 87/87 host tests, R06,
+ARM/QEMU, transactional faults and identical dual builds/payloads passed.
+It restores Browser service startup and fixes CD not-ready power handling;
+the initial Pioneer media-readiness cause remains open. No radio access or
+installation was performed. [Delivery, hashes and live plan](docs/research/linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
 R07 is the persistent boot selection on the new unit. The current app-only
 correction has SHA-256 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`;
 scroll7 remains the rollback baseline and consolidamento9 the historical

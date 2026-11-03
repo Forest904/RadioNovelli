@@ -21,7 +21,7 @@ static void publish(cd_audio_t *c,cd_state_t state)
 {
     pthread_mutex_lock(&c->lock);
     c->snapshot.state=state;
-    if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR) { c->snapshot.count=0; c->snapshot.track=0;
+    if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR || state==CD_WAITING) { c->snapshot.count=0; c->snapshot.track=0;
         c->snapshot.elapsed=0; c->snapshot.duration=0; }
     c->snapshot.repeat=c->repeat; c->snapshot.shuffle=c->shuffle;
     ++c->snapshot.revision;
@@ -104,8 +104,9 @@ static bool open_drive(cd_audio_t *c)
     fprintf(stderr,"CD_OPEN phase=device ok=0 errno=%d\n",errno);
     return false;
 }
-static bool toc(cd_audio_t *c)
+static bool toc(cd_audio_t *c,bool *media_wait)
 {
+    if(media_wait) *media_wait=false;
     publish(c,CD_READING);
     /* Keep the powered drive and descriptor across absent-media polls. A
      * slot-loading drive must have time to accept media between refreshes. */
@@ -117,7 +118,16 @@ static bool toc(cd_audio_t *c)
     }
     if(status!=CDS_DISC_OK) {
         fprintf(stderr,"CD_TOC_FAILED phase=drive_status status=%d errno=%d\n",status,status<0?errno:0);
-        publish(c,status==CDS_NO_DISC || status==CDS_TRAY_OPEN?CD_ABSENT:CD_ERROR);
+        /* A bounded readiness wait is not a transport fault. Do not restart
+         * a slot-loading drive's spin-up by cutting its power on deadline.
+         * Publish a distinct wait state so a later visible refresh can recover;
+         * Stop/cancel and actual ioctl/TOC errors retain their cleanup path. */
+        if(media_wait && !atomic_load(&c->cancel))
+            *media_wait=status==CDS_NO_DISC || status==CDS_TRAY_OPEN || status==CDS_DRIVE_NOT_READY;
+        if(media_wait && *media_wait)
+            fprintf(stderr,"CD_MEDIA_WAIT status=%d power_retained=1\n",status);
+        publish(c,status==CDS_NO_DISC || status==CDS_TRAY_OPEN?CD_ABSENT:
+            status==CDS_DRIVE_NOT_READY && !atomic_load(&c->cancel)?CD_WAITING:CD_ERROR);
         return false;
     }
     int disc=ioctl(c->fd,CDROM_DISC_STATUS,0);
@@ -257,7 +267,8 @@ static void *worker(void *arg)
             continue;
         }
         if(has && command==CD_CMD_REFRESH) {
-            if(!toc(c) && cd_audio_snapshot(c).state!=CD_ABSENT) {
+            bool media_wait=false;
+            if(!toc(c,&media_wait) && !media_wait) {
                 if(c->fd>=0) { close(c->fd); c->fd=-1; }
                 (void)pin(BOARD_DVD_POWER,0);
             }
@@ -307,7 +318,7 @@ static void *worker(void *arg)
         }
         if(active && !opened) {
             cd_snapshot_t s=cd_audio_snapshot(c);
-            if(s.state!=CD_READY && !toc(c)) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
+            if(s.state!=CD_READY && !toc(c,NULL)) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
             s=cd_audio_snapshot(c);
             if(c->item>=s.count) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
             order_prepare(c,s.count,c->item);

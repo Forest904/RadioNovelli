@@ -2,6 +2,17 @@
 
 ## Direzione e stato corrente
 
+Il prossimo correttivo Prototype 1 e **app+sistema**, `p4-2437d4cf858088d6`,
+consegnato **PASS solo offline** (87/87 host, R06, ARM/QEMU, fault, doppio
+payload identico):
+Browser ripristina avvio runtime/idle/API persi dal packaging correttivo;
+CD distingue deadline not-ready da guasto, conserva power/fd e aggiunge
+diagnostica MMC esplicita. Le regressioni sono dimostrabili separatamente
+contro i sorgenti/payload precedenti; causa fisica del Pioneer resta aperta.
+Consegna e qualifiche in [sistema/UI](linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+Nessuna chiusura U29/Prototype 1 prima dei live sulla stessa variante,
+inclusi Camera ripetuta/POR, writer pendente e DAB con riferimento RF.
+
 Obiettivo: un prodotto mantenibile su hardware originale, con sistema Linux
 6.18, app C/LVGL composta da backend locale e frontend, e server Python nella
 stessa repository. I confini sono logici e testabili: nessun obbligo di processi
@@ -19,6 +30,17 @@ storici non definiscono piu da soli il perimetro commerciale.
 ha prodotto moduli coesi, dipendenze esplicite e lifecycle verificabili.
 Non e un rifacimento da zero: migrare un percorso alla volta preservando
 comportamenti, protocolli e sequenze hardware gia validati.
+
+**Collaudo collettivo del 3 novembre:** boot correttivo e app CD buffer
+`62d79ae7...` selezionati temporaneamente, senza promozione persistente.
+Camera ha superato anteprima/scatto/rientro e shutdown UI ha raggiunto halt
+con p4/p10 smontate. CD ha fallito prima del TOC anche dopo reinserimento;
+Browser torna da solo a Impostazioni. Scansione DAB esplicita completata con
+zero servizi: ricezione/audio restano aperti. Prossimo ciclo offline:
+discriminare stato MMC/SCSI del lettore e uscita Browser dai log/processi;
+poi nuovo live mirato su CD e Browser. Restano prove Camera ripetute/POR,
+DAB con riferimento RF e shutdown con writer pendente.
+[Dossier](linux-6.18/application.md#collaudo-collettivo-correttivo-3-novembre-2026).
 
 **App CD buffer, live 30 ottobre:** candidata `62d79ae7...` installata
 solo nello slot del boot correttivo temporaneo. Pioneer DVR-K06: TOC 14,
@@ -69,8 +91,9 @@ Camera dopo il difetto Runtime PM; microSD, Bluetooth, Microfono, Wi-Fi,
 controlli e persistenza hanno i percorsi live descritti
 secondo la [matrice R07](linux-6.18/application.md#r07-live-e-fix-fm-del-24-ottobre-2026).
 Il DB DAB vuoto sulla nuova unita e il PS RDS rifiutato restano problemi
-aperti, non risultati risolti dal packaging. La radio e attualmente accesa
-con app avviata e Home senza autoplay dopo l'ultimo test.
+aperti, non risultati risolti dal packaging. La radio e in halt Linux dopo
+il collaudo del 3 novembre; il boot salvato resta R07 e il poweroff elettrico
+non e dimostrato.
 
 ### Prossimo ciclo dopo il collaudo live del 29 ottobre
 

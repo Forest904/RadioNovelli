@@ -19,11 +19,28 @@ with tempfile.TemporaryDirectory(prefix='r07-loop-') as directory:
     script=(APP/'browser/test-loop-mount.sh').read_text()
     script=script.replace('SOURCE=$(cd -- "$(dirname -- "$0")" && pwd)',f'SOURCE="{APP}/browser"')
     runtime=temp/'runtime.sh'
-    runtime.write_text((APP/'browser/runtime.sh').read_text().replace('root=/opt/radio4g-browser','root=/tmp/radio4g-browser/target'))
+    runtime.write_text((APP/'browser/runtime.sh').read_text()
+        .replace('root=/opt/radio4g-browser','root=/tmp/radio4g-browser/target')
+        .replace('/run/radio4g-browser-image',str(temp/'image'))
+        .replace('/etc/radio4g-browser.sha256',str(temp/'hash')))
+    (temp/'image').write_text('/tmp/radio4g-browser/runtime.squashfs\n')
+    helper=temp/'radio4g-browser-loop'
+    helper.write_text('#!/bin/sh\nexec /tmp/radio4g-browser/loop-helper "$@"\n')
+    helper.chmod(0o755)
     launcher=temp/'radio4g-browser-launch'
     launcher.write_text('#!/bin/sh\n[ "$1" = --idle ]\n')
     launcher.chmod(0o755)
     script=script.replace('    umount /tmp/radio4g-browser/target',f'    sh "{runtime}" stop')
+    script=script.replace('    /tmp/radio4g-browser/loop-helper /tmp/radio4g-browser/runtime.squashfs',f'''
+    printf "%064d\\n" 0 > "{temp}/hash"
+    if sh "{runtime}" start; then exit 1; fi
+    ! grep -q " /tmp/radio4g-browser/target " /proc/mounts
+    hash=$(sha256sum /tmp/radio4g-browser/runtime.squashfs)
+    printf "%s\\n" "${{hash%% *}}" > "{temp}/hash"
+    sh "{runtime}" start
+    sh "{runtime}" start
+    echo BROWSER_RUNTIME_START_TEST verified=1 bad_hash_refused=1 idempotent=1
+''')
     test=temp/'test.sh'
     test.write_text(script)
     result=subprocess.run(['bash',str(test)],capture_output=True,text=True,

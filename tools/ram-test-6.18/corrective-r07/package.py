@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 import subprocess
 import tarfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
 APP = ROOT / 'tools/prototype-ui'
@@ -107,6 +108,12 @@ def main():
     archive_path.write_bytes(files['system/initramfs.cpio.gz'])
     assert cpio.entries(archive_path)==entries
     archive_path.unlink()
+    # Exercise the emitted service, not only the generic template. The previous
+    # corrective lost the Browser hooks injected by the historical r8 packager.
+    service_check=args.output/'service-check.sh'
+    service_check.write_bytes(entries['usr/bin/radio4g-app'][1])
+    subprocess.run(['python3',str(APP/'browser/test_service_start.py'),str(service_check)],check=True)
+    service_check.unlink()
     old_release=json.loads((baseline/'release-manifest.json').read_text())
     release={**old_release,'id':bid,'predecessor':R07,
         'components':dict(old_release['components'])}
@@ -161,11 +168,42 @@ run bootcmd_radio4g
         rollback_bundle=R07,rollback_boot='/bundles/'+ACTIVE_SLOT+'/boot',
         scroll7_boot='/bundles/'+R07+'/boot',recovery_bridge_bundle=triage.base.BRIDGE_ID)
     files['target.json']=encoded(target)
+    rescue=ROOT/'firmware/ui-prototype/storage-maintenance/ram-v15-ext4'
+    rescue_manifest=json.loads((rescue/'manifest.json').read_text())
+    rescue_files={}
+    for name,key,crc in (('zImage','kernel_sha256','ffde9e30'),
+                         ('initramfs.cpio.gz','initramfs_sha256','ca8a42e6'),
+                         ('board.dtb','dtb_sha256','aa56399d')):
+        data=(rescue/name).read_bytes()
+        assert sha(data)==rescue_manifest[key]
+        assert f'{zlib.crc32(data)&0xffffffff:08x}'==crc
+        rescue_files[name]={'bytes':len(data),'sha256':sha(data),'crc32':crc}
+    files['recovery-reference.json']=encoded({'host_directory':str(rescue.relative_to(ROOT)),
+        'files':rescue_files,'independent_of_p10':True,'no_persistent_uuid':True,
+        'live_evidence':'application.md: maintenance rescue after storage migration; original manifest predates that test',
+        'partition_repair_authorized':False})
+    files['recovery-ram.txt']=(rescue/'recovery-ram.txt').read_bytes()
     files['preservation.json']=encoded({'bundle_id':bid,'source_bundle':R07,
         'changed_entries':changed,'status':'OFFLINE_CANDIDATE','live_validated':False,
         'installed_current':CURRENT,'installed_previous':PREVIOUS,
         'selection':'temporary-only','boot_swap_included':False,
         'unchanged_entries':len(before)-len(changed),'runtime_sha256':runtime['sha256']})
+    prior=ROOT/'firmware/ui-prototype/r07-live-corrective-20261029-01-delivery/bundle'
+    prior_entries=cpio.entries(prior/'system/initramfs.cpio.gz')
+    delta=sorted(n for n in set(prior_entries)|set(entries) if prior_entries.get(n)!=entries.get(n))
+    assert delta==['usr/bin/radio4g-app','usr/bin/radio4g-boot','usr/bin/radio4g-ui'],delta
+    for name in ('zImage','board.dtb','kernel.config'):
+        assert files['system/'+name]==(prior/'system'/name).read_bytes()
+    assert files['browser/runtime-reference.json']==(prior/'browser/runtime-reference.json').read_bytes()
+    files['comparison.json']=encoded({
+        'previous_corrective_id':'p4-7d80062f36a80506',
+        'previous_corrective_initramfs_sha256':sha((prior/'system/initramfs.cpio.gz').read_bytes()),
+        'previous_live_app_sha256':'62d79ae771b9eac46926860d1fbc49773f4ede4fdb30da535d3cccd3f32305f0',
+        'changed_from_previous_corrective':{n:{'before':sha(prior_entries[n][1]),'after':sha(entries[n][1])} for n in delta},
+        'unchanged_from_previous_corrective':['zImage','board.dtb','kernel.config','modules/ov5640.ko',
+            'Browser runtime reference, launcher, loop helper and bridge','all other initramfs entries'],
+        'diagnostics':'standalone optical-control adds explicit bounded monitor and sense decoding',
+        'live_status':'NON ESEGUITO'})
     files['reports/app-gate.json']=encoded(gate)
     files['reports/camera-pm.txt']=(args.camera/'pm-contract.log').read_bytes()
     files['linux/ov5640.c']=(args.camera/'source/drivers/media/i2c/ov5640.c').read_bytes()

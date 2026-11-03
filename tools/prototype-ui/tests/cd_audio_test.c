@@ -28,6 +28,7 @@ static struct mixer_ctl controls[]={
 };
 static unsigned pins[BOARD_CONTROL_COUNT], writes, pcm_opens, pcm_closes;
 static bool disc_present;
+static atomic_bool drive_not_ready;
 static atomic_uint drive_opens,ejects;
 static unsigned sectors_per_track=6;
 static atomic_uint track2_first_reads;
@@ -127,7 +128,7 @@ int __wrap_ioctl(int fd,unsigned long request,...)
 {
     assert(fd==42);
     va_list args; va_start(args,request);
-    if(request==CDROM_DRIVE_STATUS) { va_end(args); return disc_present?CDS_DISC_OK:CDS_NO_DISC; }
+    if(request==CDROM_DRIVE_STATUS) { va_end(args); if(atomic_load(&drive_not_ready)) return CDS_DRIVE_NOT_READY; return disc_present?CDS_DISC_OK:CDS_NO_DISC; }
     if(request==CDROM_DISC_STATUS) { va_end(args); return disc_present?CDS_AUDIO:CDS_NO_INFO; }
     void *arg=va_arg(args,void *); va_end(args);
     if(request==CDROMREADTOCHDR) {
@@ -234,6 +235,16 @@ int main(int argc,char **argv)
     wait_state(&cd,CD_ABSENT);
     assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==before);
     assert(!atomic_load(&ejects));
+    /* A readiness deadline must not cut power or reopen the descriptor.
+     * No TOC/PCM is accepted until a subsequent ready response. */
+    atomic_store(&drive_not_ready,true);
+    send_command(&cd,CD_CMD_REFRESH);
+    wait_state(&cd,CD_READING);
+    for(unsigned i=0;i<2600 && cd_audio_snapshot(&cd).state==CD_READING;++i) usleep(5000);
+    assert(cd_audio_snapshot(&cd).state==CD_WAITING);
+    usleep(50000);
+    assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==before && !pcm_opens);
+    atomic_store(&drive_not_ready,false);
     send_command(&cd,CD_CMD_EJECT);
     for(unsigned i=0;i<1000 && !atomic_load(&ejects);++i) usleep(5000);
     assert(atomic_load(&ejects)==1 && atomic_load(&drive_opens)==before);

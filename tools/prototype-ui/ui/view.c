@@ -629,6 +629,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         const char *state=s->state==CD_IDLE?"Apri CD per leggere il disco":
             s->state==CD_READING?"Lettura disco in corso...":
             s->state==CD_ABSENT?"Nessun disco audio":
+            s->state==CD_WAITING?"Lettore non pronto: attesa disco...":
             s->state==CD_EJECTING?"Espulsione in corso...":
             s->state==CD_ERROR?"Errore lettura CD":"Disco audio pronto";
         ui_text(body,state,0,56,560,&radio_font_21,UI_INK);

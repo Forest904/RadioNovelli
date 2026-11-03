@@ -1103,7 +1103,7 @@ int main(int argc, char **argv)
         }
         if(fm_real && !probing && app_cd_refresh_due(
            view.page==PAGE_MUSIC && view.music_tab==RADIO_CD,
-           view.cd_status.state==CD_ABSENT,tick(),cd_refresh_at)) {
+           view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING,tick(),cd_refresh_at)) {
             if(app_runtime_media(&application,&cd_audio,cd_view_command,CD_CMD_REFRESH))
                 cd_refresh_at=tick();
         }

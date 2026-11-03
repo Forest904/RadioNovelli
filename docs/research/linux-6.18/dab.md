@@ -1,5 +1,15 @@
 # DAB
 
+## Collaudo del 3 novembre e prossimo contratto
+
+Scansione esplicita completata: `DAB_ENUM_COMPLETE count=0 rf_scan=1`,
+lista vuota e Play bloccato, senza ClearDB. Ricezione/audio restano aperti;
+il successore Browser/MMC non cambia protocollo o criteri RF. Servono un
+ricevitore indipendente nello stesso punto e servizi freschi verificati prima
+di qualificare Play/audio. Shutdown durante scan vale solo se Searching e
+ancora osservato all'accettazione, non se il lavoro e gia concluso.
+[Dossier](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+
 La sessione app-only CD buffer del 30 ottobre non ha esercitato DAB; il
 ricevitore indipendente resta assente e la discriminazione RF **BLOCCATO**.
 Nessun ClearDB. [Stato finale](application.md#app-cd-buffer-live-30-ottobre-2026).
