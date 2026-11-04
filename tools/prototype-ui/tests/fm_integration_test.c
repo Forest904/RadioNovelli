@@ -52,6 +52,8 @@ bool fm_mixer_volume(fm_mixer_t *m,unsigned percent,bool muted)
 }
 bool t4b_uart_open(t4b_uart_t *u,const char *path)
 { CHECK(!strcmp(path,"/dev/ttymxc4")); u->fd=1; u->failed=false; u->sent=0; return true; }
+bool t4b_uart_acquire(t4b_uart_t *u,const char *path) { u->configured=false; return t4b_uart_open(u,path); }
+bool t4b_uart_configure(t4b_uart_t *u) { u->configured=u->fd>=0 && !u->failed; return u->configured; }
 void t4b_uart_close(t4b_uart_t *u) { u->fd=-1; u->sent=0; u->transaction.status=T4B_IDLE; }
 void t4b_uart_cancel(t4b_uart_t *u)
 {

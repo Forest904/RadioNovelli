@@ -1,12 +1,17 @@
 # Sistema e applicazione Radio4G
 
-**Decisione corrente del 4 novembre 2026:** DAB chiusa operativamente fino
-a nuovo avviso; indagine e collaudi sospesi, ricezione/audio non qualificati.
+**Decisione corrente del 4 novembre 2026:** DAB riaperta per la sola indagine
+offline; collaudi hardware sospesi, ricezione/audio non qualificati. Riprodotte
+collisioni tra sessioni fino a zero completo su PTY; patch UART/GPIO nel
+working tree, candidato e bundle conservati invariati. Causa live ancora
+indimostrata, nessun avvio L01-L04. Prossime diagnosi interne, senza misure
+fisiche. [Prove e limiti](dab.md#isolamento-delle-sessioni-e-verifica-dello-schema).
 R01-R07 restano chiuse offline; il residuo di collaudo integrato e distinto
 nella [sintesi corrente della roadmap](../prototype-roadmap.md#stato-corrente-r01-r07-e-decisione-dab).
-Questa decisione prevale sui prossimi passi DAB delle sezioni storiche.
+Questa decisione prevale sulla precedente sospensione dell'indagine software
+e non autorizza i prossimi passi hardware delle sezioni storiche.
 
-Follow-up offline dello startup DAB: 102 casi worker/PTY PASS su host,
+Precedente follow-up offline dello startup DAB: 102 casi worker/PTY PASS su host,
 ARM/QEMU e sanitizer, con/senza diagnostica di link. L'ACK vecchio puo
 soddisfare Reset o Ready sotto input sintetico, ma non e dimostrata la
 catena fino al DB zero live. Nessuna modifica all'app o al sistema candidato,
@@ -50,7 +55,8 @@ ricezione. [Analisi e limiti](dab.md),
 [report R07](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/report.json),
 [report R06](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/r06/report.json),
 [dossier non installabile](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/README.txt).
-Nessuna patch prodotto o nuovo bundle derivato dall'indagine.
+Quel gate precede la patch di isolamento corrente; nessun nuovo bundle
+installabile deriva da questa indagine.
 
 ## Collaudo live del 4 novembre 2026: candidato p4-6588a40f203526c6
 
@@ -111,7 +117,8 @@ indipendente nello stesso punto/momento e cattura protocollo se DB resta zero.
 La [matrice periferiche](../peripheral-status.md) mantiene lo stato corrente
 senza duplicare qui una seconda tabella. R01-R07 sono chiuse offline;
 la qualifica integrata live residua e assegnata alle milestone L/F della
-roadmap. DAB resta sospesa, non qualificata. Camera ripetuta su due boot,
+roadmap. DAB resta non qualificata, con soli approfondimenti offline riaperti.
+Camera ripetuta su due boot,
 writer Microfono e shutdown Bluetooth pending hanno prove successive ai
 fallimenti storici riportati sotto.
 

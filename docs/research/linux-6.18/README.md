@@ -5,8 +5,10 @@ limiti del prodotto. I nomi dei file identificano il modulo, non il suo livello
 di qualifica. Le procedure RAM rimangono congelate con il contratto sotto;
 lo stato corrente e nella [matrice](../peripheral-status.md), le priorita nella
 [roadmap di prodotto](../prototype-roadmap.md). R01-R07 sono chiuse offline;
-la qualifica integrata residua e assegnata alle milestone L/F. DAB e sospesa
-fino a nuovo avviso, senza qualifica di ricezione/audio.
+la qualifica integrata residua e assegnata alle milestone L/F. DAB e riaperta
+solo per l'indagine offline; hardware sospeso, ricezione/audio non qualificati.
+Patch di isolamento UART/GPIO nel working tree dopo FAIL/PASS su PTY;
+candidato invariato, causa live aperta e prossime diagnosi solo interne.
 
 - [Audio/codec MAX98089](audio.md)
 - [Amplificatore TPA3116D2](amplifier.md)

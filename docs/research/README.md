@@ -2,7 +2,10 @@
 
 Linux 6.18, app C/LVGL locale, futuro server Python. R01-R07 sono chiuse
 offline; seguono Linux, funzioni app e servizi secondo la roadmap.
-**DAB sospesa fino a nuovo avviso**: ricezione/audio non qualificati.
+**DAB: riaperta solo l'indagine offline**; collaudi hardware sospesi,
+ricezione/audio non qualificati. Patch di isolamento sessioni verificata su
+PTY e schema ricontrollato; causa live ancora indimostrata, diagnosi future
+solo interne. [Prove e limiti](linux-6.18/dab.md).
 Il candidato del 4 novembre e stato provato con boot temporanei; il boot
 salvato resta R07. Stato per unita, hash e recupero sono nel documento sistema.
 

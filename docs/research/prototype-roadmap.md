@@ -3,11 +3,15 @@
 <a id="piano-del-prossimo-bundle-di-regressione-r07"></a>
 ## Stato corrente R01-R07 e decisione DAB
 
-Decisione utente del 4 novembre 2026: **DAB chiusa operativamente fino a
-nuovo avviso**. Indagine e collaudi DAB sospesi, esclusi dalle prossime
-attivita; non e un PASS di ricezione/audio e non risolve la causa del DB zero.
+Decisione utente aggiornata il 4 novembre 2026: **riaperta la sola indagine
+DAB offline**. Collaudi hardware sospesi; nessuna connessione radio o avvio
+L01-L04 in questo incarico. Patch offline di ownership UART/GPIO dopo
+collisioni riprodotte fino a DB zero su PTY; non dimostra la causa live e
+non qualifica ricezione/audio. Candidato e bundle invariati. Prossime
+diagnosi solo software interne, senza multimetro o oscilloscopio.
 Le prove e le ipotesi restano nel [documento DAB](linux-6.18/dab.md).
-Questa decisione prevale sui richiami storici sotto a DAB come prossimo gate.
+Questa decisione supera la sospensione software precedente; i richiami
+storici sotto non autorizzano collaudi hardware DAB.
 
 **R01-R07 non hanno lavoro di refactoring offline ancora da chiudere.**
 Contratti, confini, ownership, lifecycle, persistenza, test e revisione
@@ -159,8 +163,8 @@ La verifica completa del recupero e un requisito di chiusura L04.
 
 Le lacune live successive a R07 sono assegnate sotto a L02, L04, F01 e F02:
 non devono essere tutte chiuse prima di iniziare L01-L03 e non riaprono
-R01-R07 offline. DAB resta sospesa fino a nuovo avviso anche nei richiami
-alle transizioni audio e alle feature successive; nessuna riapertura implicita.
+R01-R07 offline. I collaudi hardware DAB restano sospesi anche nei richiami
+alle transizioni audio e alle feature successive; la riapertura e solo offline.
 
 ### L01 - Alimentazione, standby, display e batteria
 
@@ -269,7 +273,7 @@ valido con PI coerente sulla stessa sintonia e verificarne la presentazione
 nella UI, la freschezza dopo cambio frequenza e il fallback in assenza di
 nome. Il solo NAK o una fixture positiva non qualificano il nome live.
 Il fallback alla frequenza consente di procedere con L01-L04 senza questa
-prova; il ramo DAB rimane sospeso fino a riapertura esplicita.
+prova; il collaudo hardware DAB richiede una riapertura esplicita separata.
 [Riferimenti](linux-6.18/application.md#fm-e-rds).
 
 ### F02 - Audio coerente, media e uscite

@@ -27,7 +27,7 @@ arm-linux-gnueabihf-gcc "${common[@]}" \
   "$source_dir/services/mock_catalog.c" "$source_dir/platform/t4b_uart.c" \
   "$source_dir/services/t4b_transaction.c" "$source_dir/services/t4b_frame.c" \
   "$source_dir/core/player.c" "$source_dir/core/resources.c" \
-  -Wl,--wrap=t4b_uart_open -Wl,--wrap=pthread_create -lutil -o "$output/fm-scan-pty-arm"
+  -Wl,--wrap=t4b_uart_open -Wl,--wrap=t4b_uart_acquire -Wl,--wrap=pthread_create -lutil -o "$output/fm-scan-pty-arm"
 arm-linux-gnueabihf-gcc "${common[@]}" \
   "$source_dir/tests/dab_scan_test.c" "$source_dir/services/fm_rds.c" \
   -o "$output/dab-scan-arm"

@@ -1,10 +1,285 @@
 # DAB
 
-**Decisione utente, 4 novembre 2026: chiusa operativamente fino a nuovo
-avviso.** Indagine software e collaudi DAB sospesi; nessuna ulteriore attivita
-DAB va avviata implicitamente. Ricezione/audio e causa del DB zero restano
-NON CONCLUSIVI, senza trasformare la sospensione in qualifica tecnica.
-I prossimi test descritti sotto sono conservati per un'eventuale riapertura.
+**Decisione utente, 4 novembre 2026: riaperta la sola indagine offline.**
+La richiesta successiva supera la sospensione dell'indagine software;
+collaudi hardware ancora sospesi, nessuna connessione alla radio o avvio
+L01-L04. Ricezione/audio e causa del DB zero live restano NON CONCLUSIVI.
+Le procedure live sotto richiedono un incarico separato.
+
+## Isolamento delle sessioni e verifica dello schema
+
+La prosecuzione offline individua difetti reali di ownership, con FAIL prima
+della modifica e PASS dopo sullo stesso stimolo PTY. **La causa del DB zero
+del candidato live resta indimostrata.** Il working tree ora contiene una
+patch di prodotto; il candidato `p4-6588a40f203526c6`, i bundle conservati e
+il boot persistente non sono modificati. Nessuna connessione alla radio,
+L01-L04, ClearDB o misura fisica. La richiesta corrente esclude multimetro,
+oscilloscopio e misure esterne: i prossimi discriminanti sono software interni.
+I richiami a riferimenti RF nelle sezioni storiche non costituiscono il piano
+operativo corrente.
+
+### Difetti dimostrati e correzione
+
+| Caso indipendente dal modello RF | Prima | Dopo |
+| --- | --- | --- |
+| Due `open()` conclusi prima dei rispettivi `TIOCEXCL`, utente non privilegiato | Due proprietari accettati | Un solo proprietario |
+| Secondo proprietario con `CAP_SYS_ADMIN` | Apertura accettata; la sua chiusura rimuove anche l'esclusivita TTY del primo | Apertura rifiutata, esclusivita del primo conservata |
+| Scanner respinto all'apertura | Cleanup scrive tre GPIO e abbassa POWER dell'altro proprietario | Nessuna scrittura GPIO |
+| Player FM respinto | GPIO/mixer modificati prima di tentare UART: 19 scritture GPIO, tre operazioni mixer, POWER del proprietario abbassato nel test | Prenotazione prima degli effetti hardware; zero GPIO/mixer |
+| Rilascio del player | UART chiusa prima dei tre GPIO di spegnimento; nuova apertura possibile durante ciascuno | Prenotazione mantenuta fino al termine del cleanup GPIO |
+
+`TIOCEXCL` non e un lock interprocesso sufficiente: nel kernel locale
+6.18.52 `drivers/tty/tty_io.c` ammette l'apertura con `CAP_SYS_ADMIN`, e
+l'ioctl non rifiuta due fd gia aperti. Il launcher persistente avvia l'app
+come root senza una riduzione delle capability identificata nel percorso
+esaminato. **Non abbiamo una cattura di CapEff o dei concorrenti del live**:
+root da solo non dimostra che quella collisione sia avvenuta.
+
+La patch aggiunge `flock(LOCK_EX|LOCK_NB)` sul fd UART prima di esclusivita,
+termios e flush. Chi perde non configura, non svuota e non esegue `TIOCNXCL`
+sul proprietario. Non ci sono lockfile persistenti. Il player prenota il fd
+(`CONFIG_FILE_LOCKING=y` verificato nei kernel conservati r9 e candidato)
+prima dei GPIO/mixer, ma configura 115200 8N1 ed esegue il flush nella fase
+startup preesistente, prima di Reset. L'apertura fisica del fd e quindi
+anticipata: il PTY non qualifica gli effetti di apertura del driver i.MX.
+Scanner e player mantengono ownership durante il cleanup; un'apertura negata
+non autorizza lo spegnimento dell'altro. Stop/cancel, attese golden, comandi
+Reset/Ready/versione, livelli audio e AutoSearch restano quelli esistenti.
+Un timeout di cleanup resta un errore, non una prova di hardware sicuro.
+
+### Riproduzione fino ai servizi
+
+Il [peer concorrente](../../../tools/ram-test-6.18/dab/test-concurrent-workers.py)
+avvia **due processi scanner reali**, con UART/transazioni/clock reali e un
+solo PTY. Implementa il framing separatamente; dopo AutoSearch il suo DB
+diventa positivo a +2 s, salvo un vero Stop ricevuto prima. I GPIO stub non
+modificano il DB simulato. Nessun ACK vecchio viene iniettato.
+
+Il secondo processo parte dopo che il primo ha consumato Searching; viene
+cancellato dopo l'apertura, prima del proprio startup. Prima della patch
+manda realmente Stop sul PTY: il primo vede terminale e tre totali zero
+**freschi**, pubblica `complete=1 failed=0 count=0`. Nel caso conservato Stop
+arriva a +56,318 ms dalla ricerca. Senza contendente legge ed enumera un
+servizio. Con la patch il contendente fallisce senza TX o GPIO; la stessa
+scansione primaria completa la doppia enumerazione positiva. Questo dimostra
+una catena causale sintetica completa, non solo una collisione teorica.
+Non riproduce i 36,422 s live e non dimostra un secondo processo su quella
+unita. I tempi e il comportamento RF del peer sono costruiti per il test.
+
+I [test di ownership](../../../tools/ram-test-6.18/dab/test-session-ownership.c)
+usano ioctl/flock/PTYS Linux effettivi. Il test di race sincronizza due open
+gia riusciti; i controlli su GPIO/mixer e cleanup eseguono il player reale.
+La baseline del solo player e isolata con trasporto gia corretto, ma
+`fm_linux.c` ancora precedente: distingue il difetto del player dal lock.
+Il crash test dimostra rilascio del lock dopo SIGKILL e riapertura da root,
+non cleanup GPIO o stato sicuro del modulo dopo un crash.
+
+### OS, applicazione e limiti dell'isolamento
+
+Il lease di dominio e la generation proteggono le operazioni dentro l'app;
+non sono un mutex fra processi. Il lock del launcher protegge il suo percorso
+di avvio, non un binario lanciato direttamente. Gli script diagnostici
+storici hanno controlli processo/fd e lock propri: controlli seguiti da
+apertura restano soggetti a race e non condividono questa prenotazione.
+Non e stata trovata una violazione autonoma dell'arbiter in-process nei
+percorsi esaminati; questo non esclude gli altri percorsi interprocesso.
+
+`flock` e cooperativo e riferito all'inode: vecchi binari, accessi root che
+ignorano il lock, alias con inode distinti e scritture GPIO esterne non sono
+esclusi dalla patch. Non attribuire protezione universale a questo intervento.
+Inoltre, dopo chiusura/riapertura il seriale riparte: un test separato invia
+la risposta Reset della prima sessione **dopo** flush e TX della seconda e
+dimostra che viene ancora accettata. Questo test passa quando riproduce il
+limite noto; non e una correzione della freschezza. Nessun flush proposto
+come soluzione dell'epoca MCU/DSP.
+
+### Riscontro dello schema e inizializzazione MCU/DSP
+
+Controllati visivamente i fogli 7, 8, 16, 24, 25 di
+[RN_BOARD](<../../../hardware/10. Board/10.4 rn_board.pdf>) e incrociate le
+net con `hardware/3. DOC_17LK10401B_RN_BOARD_V4/OTHER/NEUTRAL-RN_BOARD_04.txt`.
+Sono fonti del progetto, non verifica dei componenti montati sulla specifica
+unita. Render, estrazioni e hash sono conservati nel dossier locale.
+
+| Segnale/percorso | Collegamento documentato | Conseguenza per la diagnosi interna |
+| --- | --- | --- |
+| Alimentazioni | Q67/Q66/L87 verso 3V3_RTC_DAB; Q74/PWR15_EN verso 3V3_DAB; U70 genera 1V2_DAB; jumper J55/J63 | POWER_ON non dimostra un ciclo completo delle rail |
+| PWRON / POWER_ON | CPU J43-47, Q68, J59-7 attivo basso; nota hold 5 s | Preservare polarita e attesa golden; readback GPIO misura la richiesta, non la rail |
+| Reset / NMI | Reset CPU J43-51 a J59-11, pull-up R660 alla rail RTC; NMI J59-13 con R661 alla rail principale | Non inventare un reset DSP indipendente accessibile da Linux |
+| PWR15_EN / RES_OUT | J59-6 controlla Q74; J59-10 con pull-up R651, nessuna net verso CPU nel netlist | Nessun feedback GPIO diretto di queste due condizioni |
+| UART | CPU J42-83/81 tramite R694/R695 a UART0; R693/R696 verso UART1 marcati NM | La dicitura FW UPDATE non prova modalita bootloader; nessun RTS/DTR collegato a Reset/POWER_ON in questo percorso |
+| I2C DAB | R654/R655 marcati NM isolano il ramo etichettato 0x20 da I2C1 | Non inferire un accesso software al modulo dal solo indirizzo sul foglio 8 |
+| Audio | LOUT/ROUT tramite filtri e R691/R690 a INB1/INB2 del MAX98089 | Conferma il percorso analogico golden; un errore mixer non spiega da solo totali UART zero |
+| MCU/DSP | Foglio 25 rappresenta T4B-6D60CDB come modulo, senza schema interno | Ready e versione MCU non certificano DSP/RF, clock o memoria interna inizializzati |
+
+Gli header locali elencano query Boot/ASP/All/Module oltre alla versione MCU,
+ma non qualificano il payload e il supporto del firmware montato. Non sono
+stati aggiunti comandi di inizializzazione o retry sulla base dei soli nomi.
+UART5 PIO, pinmux e configurazioni kernel confrontati nel dossier precedente
+restano senza una collisione statica dimostrata; cio non certifica il runtime.
+
+### Prove conservate e riesame
+
+[Dossier locale](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/README.txt):
+baseline fallite, controlli puliti, sorgenti esatti, log e byte PTY, hash,
+render dello schema e tentativi intermedi conservati senza sostituzione.
+
+- [Matrice finale](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/final/report.json):
+  **36/36 esperimenti**, sei build; host, ASan/UBSan e ARM/QEMU. Include tre
+  riproduzioni del limite `late-session`, non una sua correzione. Una matrice
+  precedente completa di 36 esperimenti passa anch'essa. Nei dodici casi
+  contesi delle due matrici il secondo processo risulta realmente lanciato
+  e respinto; il controllo non puo passare per assenza del contendente.
+- [Baseline con lo stesso peer finale](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/before/final-peer-check/report.json):
+  pulito PASS, conteso FAIL con zero completo; due ulteriori riproduzioni
+  precedenti della catena fino a zero conservate. Il primo tentativo aveva
+  avviato il contendente troppo presto e prodotto timeout: non e contato
+  come riproduzione dello zero.
+- [Regressioni canoniche](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/validation/report.json):
+  **89/89 host**, build ARM, quattro contratti ARM/QEMU ricompilati (UART,
+  scanner/player PTY con ritorno FM, DAB scan, identita) e confini PASS.
+  Non e un nuovo gate R07/R06 completo. ELF non installato
+  `120c552ae43ddc3acb5cb1efff7007d58eb7515d5f77a03d5d48430b4cf2e4ed`.
+- [Timeline](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/timeline/report.json):
+  **66/66** esperimenti ripetuti sui sorgenti modificati, compresi i falsi
+  zero avversi ancora attesi. [Replay parser](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/replay/report.json):
+  **4.291 risposte**, cinque totali 57 e controlli di seriale errato, su
+  host/sanitizer/ARM. Nessuna nuova equivalenza binaria col candidato.
+- [Riesame](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/review.json):
+  sorgenti finali corrispondenti alla matrice, prodotto non Markdown
+  identico a quello compilato, contesa effettiva e peer prima/dopo identico.
+
+I due giri intermedi falliti su ARM usavano `TIOCGEXCL`, non implementato
+dal QEMU user locale (`ENOTTY`). Il test finale controlla invece un vero
+`open()` da figlio senza privilegi su PTY con permessi 0666: deve fallire
+con `EBUSY`, senza passare da flock. Non viene ignorato l'errore del test.
+La fault injection di `tcgetattr` verifica il cleanup del player, non simula
+un errore osservato sulla radio. Nessuna variazione ai sorgenti di prodotto
+dopo la build canonica; le successive modifiche riguardano test/documenti.
+
+### Prossimo discriminante, esclusivamente dall'interno
+
+In una futura sessione **separatamente autorizzata**, acquisire nello stesso
+intervallo identita eseguibile, PID/UID/CapEff, fd verso UART e titolari GPIO,
+stato driver/pinmux disponibile e traccia byte/tempi di un unico proprietario
+da prima dell'apertura fino al rilascio. Registrare dinieghi di apertura,
+GPIO richiesti/readback, Reset, Ready, versione, ogni stato AutoSearch, totali,
+enumerazioni, Stop e cancel. Confrontare il candidato e la patch in modo
+sequenziale con le stesse condizioni dichiarate, senza ClearDB automatico.
+Un contendente osservato o un suo Stop sulla traccia discriminerebbe questa
+causa. Se resta zero con ownership verificata, seguire stato/identita del
+modulo e risposte tardive; il software da solo non misura la potenza RF o
+la tensione delle rail prive di feedback. Nessun requisito di multimetro,
+oscilloscopio o ricevitore esterno per proseguire l'indagine interna.
+
+## Freschezza delle risposte fino al risultato della scansione
+
+Ripartenza da `3e2de63`, working tree Windows inizialmente pulito. Il nuovo
+[peer temporale PTY](../../../tools/ram-test-6.18/dab/audit-scan-timeline.py)
+e il [driver del worker](../../../tools/ram-test-6.18/dab/test-scan-timeline.c)
+riproducono una **pubblicazione prematura di DB zero sotto input sintetico**,
+anche nella diagnostica r9. Non dimostrano la causa della scansione live
+negativa del candidato `p4-6588a40f203526c6`.
+
+Il worker, UART, parser, transazioni e clock sono quelli reali; solo percorso
+UART e GPIO sono sostituiti. Il peer Python implementa separatamente il
+framing e conserva TX/RX effettivamente trasferiti al PTY. Il suo stato
+avanza in base al tempo dalla ricezione di AutoSearch, non al numero delle
+query o all'ACK: Searching a +2 s, DB positivo a +4 s. Sono tempi inventati
+per il test, non un modello qualificato del firmware MCU/DSP/RF. Una variante
+inizia Searching immediatamente e una restituisce un DB realmente vuoto.
+Il controllo positivo deve completare entrambe le enumerazioni del servizio
+sintetico. Nessun servizio viene aggiunto al catalogo del prodotto.
+
+| Iniezione / controllo | Risultato del worker reale |
+| --- | --- |
+| Coda pulita, ACK AutoSearch ritardato a 900 ms, oppure vecchio ACK seriale 4 anticipato a 20 ms | Attende Searching e termine effettivi; totale 1, doppia enumerazione completa |
+| Un vecchio `01/10`, seriale 5, payload `01 00 00`, consegnato dopo la prima query di stato | Accetta Searching mentre il peer e ancora prima dell'avvio; il successivo Stop fresco e interpretato come termine, tre totali freschi zero concordano e viene pubblicato zero completo |
+| Stesso frame, flush idle prima di **ogni** comando, solo nel driver sperimentale | Stesso falso zero: il frame obsoleto arriva dopo TX e quindi dopo il flush |
+| Seriale, opcode o lunghezza del frame alterati | Frame rifiutato, scansione positiva completa |
+| Stesso vecchio Searching, ma ricerca del peer gia iniziata | Scansione positiva: la finestra prima dell'avvio e una premessa necessaria della riproduzione |
+| Un terminale obsoleto durante Searching autentico | La rilettura dello stato trova ancora Searching: errore, nessuno zero completo |
+| Un totale obsoleto zero dopo ricerca positiva | Il totale successivo e 1: errore, nessuno zero completo |
+| Reset duplicato tardivo, risposta di stato lenta, frammentazione | Correlazione/ricomposizione conservate, risultato positivo |
+| Timeout ACK AutoSearch; cancel durante ACK o stato | Timeout distinto da zero; cancel attende la risposta in-flight, poi Stop e rilascio. Nessun retry mutante |
+
+Il frame obsoleto decisivo e letterale `fe0110050003010000fd`; non deriva
+dal risultato atteso del worker. Il peer continua a generare le risposte
+nuove dalla stessa timeline anche quando quella vecchia e iniettata. Il
+worker conclude in circa 0,4 s dall'ACK e invia Stop prima dei +2 s: questa
+e una violazione sintetica del requisito di attendere la ricerca corrente,
+non una conversione di `00000001` in zero da parte del parser.
+La doppia enumerazione protegge dai cambi di DB, non identifica l'epoca
+della ricerca. La r9 presenta la stessa vulnerabilita, con exit 10; nei
+controlli positivi prosegue fino al suo Play simulato, senza alcun audio reale.
+Il suo harness GPIO storico e confrontato separatamente, non eseguito qui.
+
+### Confronto con le prove live e decisione sulla patch
+
+La cattura con antenna estesa contiene AutoSearch seriale 4 a `mono_ms=69153`,
+Searching a +80 ms, terminale a +36422 ms, totali seriali 128/130/132,
+Stop seriale 133. Con attesa minima di 250 ms fra poll possono esserci al
+massimo 146 query di stato in quella finestra: **nessun wrap del seriale
+nella stessa scansione**. Restano possibili collisioni fra sessioni, ma
+payload RX ed eta delle risposte non sono registrati. La singola risposta
+Searching obsoleta del riproduttore produce un termine molto piu precoce;
+non riproduce quella sequenza live di 36,422 s. La disponibilita attesa di
+servizi a Roma non aggiunge una misura RF sulla specifica unita.
+
+Il nuovo replay verifica di nuovo 4.291 risposte storiche, cinque totali 57,
+manifesti e sorgenti del candidato. Il confronto integrale dei sistemi
+conferma 1.302 entry identiche, 12 cambiate, 73 aggiunte e 5 rimosse;
+nessuna sovrapposizione degli offset mux di UART5/testcontrols con gli altri
+gruppi `fsl,pins` nei due DTS (21/27 gruppi). E un controllo statico, non
+una misura runtime. Restano le differenze di init/carico/kernel, apertura
+UART prima/dopo GPIO, attese, volume/inventario e contatore durante la scan
+gia documentate sotto. POWER_ON non equivale a una rail spenta; Ready e
+MCU `0.0.8.10` non attestano inizializzazione DSP/RF.
+
+**Nessuna patch per questo difetto di freschezza.** Flush, doppia lettura o attesa minima scelta
+dai tempi sintetici non provano freschezza. Una risposta identica dopo TX
+non contiene un'epoca distinguibile; variare seriali riduce alcune collisioni
+senza risolvere riavvio/wrap. Non esiste qui un FAIL-prima/PASS-dopo di una
+correzione che spieghi il live. FM/audio, ownership, Stop e livelli golden
+restano invariati; nessun ClearDB, bundle nuovo o installazione.
+
+Prossimo discriminante, solo con autorizzazione hardware separata: traccia
+dell'unico proprietario da apertura/GPIO a Stop, comprensiva di tutti i byte
+e poll, coda pre-TX e tempi. Confrontare ricerca e totali dell'app e r9 nelle
+stesse condizioni, conservando i servizi solo se freschi. La traccia puo
+dimostrare risposte gia accodate, ma non attribuisce da sola l'eta a un frame
+identico arrivato dopo TX. Se i totali sono realmente zero in entrambi,
+restano aperti RF e stato interno del modulo; il piano corrente esclusivamente
+software e nella sezione sull'isolamento sopra. Non correggere il decoder
+per esclusione.
+
+### Riproducibilita e limiti della verifica
+
+I report sono nel dossier locale
+`firmware/ui-prototype/dab-scan-timeline-20261104-delivery/`, non installabile.
+Matrice finale `dab-scan-timeline-20261104-04`: **66/66 esperimenti**,
+18 casi worker per host/ARM-QEMU/ASan-UBSan e sei casi r9 per host/ARM,
+cinque build riuscite. Ulteriori **24/24 ripetizioni** dei quattro casi
+decisivi su host/ARM, tre volte ciascuno. I 16 contratti host mirati passano
+sui binari del gate conservato; quattro contratti ARM (UART, scanner/player
+PTY con ritorno FM, DAB scan e identita) sono ricompilati con builder R07
+canonico e passano, come il controllo dei confini. I 437 file di prodotto
+non Markdown coincidono con il gate precedente: non e un nuovo R07 completo.
+[Matrice](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/final/report.json),
+[ripetizioni e regressioni](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/review/report.json),
+[replay](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/replay/report.json),
+[sistemi](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/system/report.json).
+
+`PASS` del riproduttore significa che l'esperimento ha verificato l'esito
+atteso, incluso il falso zero nei due casi avversi: **non** qualifica DAB.
+Log, byte PTY, snapshot sorgenti, comandi e tentativi falliti sono conservati.
+Il primo giro aveva nomi fixture senza terminatore; il primo confronto r9
+non gestiva ancora GetPlayMode/GetPlayIndex dopo il Play positivo. Sono
+difetti del nuovo test, corretti senza cambiare il prodotto; le 235 risposte
+storiche di label riesaminate hanno tutte il terminatore. Quei giri non
+sono contati come PASS della matrice finale. Il report iniziale WSL senza
+filtro LFS mostrava falsi modificati in `hardware/`; Git Windows e confronto
+dei sorgenti confermano che non sono state effettuate modifiche hardware.
 
 ## Follow-up offline: catena startup e diagnostica del worker
 
@@ -373,7 +648,8 @@ la scan del 29 ottobre era gia finita prima dello stop.
 
 La diagnostica storica `--catalog` include sintonie: non e una rilettura
 innocua. Mai ClearDB. Catture e varianti nei [collaudi di sistema](application.md).
-L'indagine resta sospesa; i piani sotto valgono solo dopo riapertura esplicita.
+I collaudi hardware restano sospesi; i piani sotto richiedono autorizzazione
+separata dalla sola indagine offline riaperta in testa al documento.
 
 ## Stato corrente e lavoro di prodotto
 

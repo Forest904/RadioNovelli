@@ -161,17 +161,26 @@ static fm_operation_result_t command(fm_linux_t *f,bool first,uint32_t now,
 static fm_operation_result_t operation(void *context,fm_operation_t op,bool first,uint32_t now)
 {
     fm_linux_t *f=context;
+    if(op==FM_SAFE_AUDIO && first && f->sequence.status==FM_SEQUENCE_STARTING) {
+        /* Claim across processes before touching GPIO/mixer. Configuration
+         * and the original startup flush remain at FM_SYSTEM_RESET. */
+        if(!t4b_uart_acquire(&f->uart,"/dev/ttymxc4")) return FM_OP_FAILED;
+    }
+    /* A denied owner must not run hardware cleanup on another session. */
+    if(f->uart.fd<0 && f->sequence.status==FM_SEQUENCE_STOPPING) return FM_OP_DONE;
+    if(op==FM_STOP_TUNER && !f->uart.configured) return FM_OP_DONE;
     if(op==FM_SAFE_AUDIO || op==FM_TUNER_OFF) {
         if(first) {
             if(op==FM_SAFE_AUDIO) {
                 fm_board_begin(&f->board,safe,sizeof(safe)/sizeof(*safe));
                 f->mixer_failed=false;
             } else {
-                t4b_uart_close(&f->uart);
                 fm_board_begin(&f->board,tuner_off,sizeof(tuner_off)/sizeof(*tuner_off));
             }
         }
         fm_operation_result_t result=fm_board_poll(&f->board,now);
+        if(op==FM_TUNER_OFF && result!=FM_OP_PENDING &&
+           f->sequence.status==FM_SEQUENCE_STOPPING) t4b_uart_close(&f->uart);
         if(op==FM_SAFE_AUDIO && result!=FM_OP_PENDING) {
             if(!f->mixer.handle && !fm_mixer_open(&f->mixer)) f->mixer_failed=true;
             if(!fm_mixer_route(&f->mixer,false)) f->mixer_failed=true;
@@ -201,7 +210,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
     t4b_frame_t request={0}; uint8_t type=0,message=1; size_t minimum=0,maximum=0;
     switch(op) {
         case FM_SYSTEM_RESET:
-            if(first && !t4b_uart_open(&f->uart,"/dev/ttymxc4")) {
+            if(first && !t4b_uart_configure(&f->uart)) {
                 fprintf(stderr,"FM_UART_OPEN_FAILED errno=%d\n",errno);
                 return FM_OP_FAILED;
             }
@@ -377,5 +386,8 @@ void fm_linux_poll(fm_linux_t *f,uint32_t now)
         }
     }
     if(f->sequence.status==FM_SEQUENCE_STOPPED || f->sequence.status==FM_SEQUENCE_ERROR ||
-       f->sequence.status==FM_SEQUENCE_FAULT) fm_mixer_close(&f->mixer);
+       f->sequence.status==FM_SEQUENCE_FAULT) {
+        t4b_uart_close(&f->uart); /* Also release after a bounded cleanup timeout. */
+        fm_mixer_close(&f->mixer);
+    }
 }

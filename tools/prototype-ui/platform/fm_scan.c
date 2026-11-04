@@ -206,11 +206,13 @@ static void *run(void *context)
     bool okay=false;
     bool cancelled=false;
     bool stop_confirmed=true;
+    bool tuner_owned=false;
     unsigned level;
     if(!board_read(BOARD_AMP_POWER,&level) || level ||
        !board_read(BOARD_AMP_UNMUTE,&level) || level ||
        !board_read(BOARD_AMP_FAULT,&level) || level!=1) goto cleanup;
     if(!t4b_uart_open(&uart,"/dev/ttymxc4")) goto cleanup;
+    tuner_owned=true;
     if(!gpio(BOARD_TUNER_ENABLE,0) || !gpio(BOARD_TUNER_POWER,0) ||
        !gpio(BOARD_TUNER_RESET,0) || !wait_ms(s,100) ||
        !gpio(BOARD_TUNER_RESET,1) || !wait_ms(s,100) ||
@@ -250,9 +252,15 @@ cleanup:
         stop_confirmed=ack(s,&uart,1,2,NULL,0);
         if(!stop_confirmed) fprintf(stderr,"FM_SCAN_STOP_UNCONFIRMED\n");
     }
-    bool safe=gpio(BOARD_TUNER_POWER,0);
-    safe=gpio(BOARD_TUNER_ENABLE,0) && safe;
-    safe=gpio(BOARD_TUNER_RESET,1) && safe;
+    /* A rejected session never acquired the tuner and must not shut down
+     * the GPIOs belonging to an existing owner. After acquisition, always
+     * attempt full cleanup, including partial startup and transport error. */
+    bool safe=true;
+    if(tuner_owned) {
+        safe=gpio(BOARD_TUNER_POWER,0);
+        safe=gpio(BOARD_TUNER_ENABLE,0) && safe;
+        safe=gpio(BOARD_TUNER_RESET,1) && safe;
+    }
     t4b_uart_close(&uart);
     atomic_store(&s->released,safe && uart.fd<0);
     if(!safe || !stop_confirmed || (!okay && !cancelled)) s->failed=true;

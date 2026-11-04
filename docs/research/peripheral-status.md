@@ -1,7 +1,7 @@
 # Stato delle periferiche
 
 Stato consolidato al 4 novembre 2026. **R01-R07 chiuse offline; qualifica
-integrata/produzione non completa. DAB sospesa fino a nuovo avviso**, con
+integrata/produzione non completa. DAB riaperta solo offline**, con
 ricezione/audio e causa del DB zero NON CONCLUSIVI.
 
 Il candidato `p4-6588a40f203526c6` ha prove temporanee positive per shutdown
@@ -54,7 +54,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
 | FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo UI e transizioni non provate restano aperti; cache distinta dalla ricezione, SNR n/d |
 | RDS | Baseline storica same-tune 87,6 MHz; R07 live: PI/PS provati su 101,9 e 87,6 MHz, PS NAK ripetuto; ultimo ELF mantiene UART `failed=0` dopo nove retry e audio/Stop corretti | Nessun nome positivo UI o cache validato; indagare risposta PS T4B su stazione corrente prima di assegnare nomi |
-| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: controllo DB zero, AutoSearch 0..40, Cancel e shutdown durante Searching sicuri | Sospesa fino a nuovo avviso. Ricezione/audio e causa DB zero NON CONCLUSIVI; nessun ClearDB o Play da indici storici |
+| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: controllo DB zero, AutoSearch 0..40, Cancel e shutdown durante Searching sicuri | Offline: collisioni interprocesso riprodotte fino a zero fresco; patch ownership UART/GPIO nel working tree, schema ricontrollato. Freschezza fra epoche resta aperta. Causa live NON CONCLUSIVA, nessun nuovo bundle o qualifica RF/audio; prossimo discriminante solo software interno. [Prove](linux-6.18/dab.md#isolamento-delle-sessioni-e-verifica-dello-schema) |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
 | Browser r8/YouTube6-scroll7 | Scroll consenso storico; candidato Browser/MMC: pagine leggere, Home/Back e riapertura funzionanti, cleanup | Chiusure iniziali/ProtocolError, falso timeout e fluidita restano F06; clip/YouTube e audio/video non qualificati |

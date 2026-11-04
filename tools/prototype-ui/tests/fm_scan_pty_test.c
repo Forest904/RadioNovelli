@@ -40,6 +40,12 @@ bool fm_mixer_volume(fm_mixer_t *m,unsigned volume,bool muted)
 { assert(m->handle && volume<=100); (void)muted; return true; }
 
 bool __real_t4b_uart_open(t4b_uart_t *,const char *);
+bool __real_t4b_uart_acquire(t4b_uart_t *,const char *);
+bool __wrap_t4b_uart_acquire(t4b_uart_t *uart,const char *path)
+{
+    assert(!strcmp(path,"/dev/ttymxc4"));
+    return __real_t4b_uart_acquire(uart,peer_path);
+}
 bool __wrap_t4b_uart_open(t4b_uart_t *uart,const char *path)
 {
     assert(!strcmp(path,"/dev/ttymxc4"));

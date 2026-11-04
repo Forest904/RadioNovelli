@@ -27,6 +27,41 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Collisioni fra processi tuner, solo PTY locali in WSL Ubuntu 24.04:
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/ram-test-6.18/dab/audit-session-ownership.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-session-NUOVO"
+sudo env RADIONOVELLI_BUILD_ROOT="$RADIONOVELLI_BUILD_ROOT" \
+  python3 tools/ram-test-6.18/dab/audit-session-ownership.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-session-NUOVO" --privileged
+```
+
+La prima fase deve essere non-root, la seconda root con `CAP_SYS_ADMIN`:
+verifica il bypass Linux di `TIOCEXCL`, usando solo `/dev/pts`, mai la radio.
+Snapshot e hash dei sorgenti devono coincidere fra le due fasi. Worker,
+trasporto e player reali; GPIO/mixer simulati. Include scansioni concorrenti
+fino all'enumerazione, dinieghi senza effetti hardware, cleanup, cancel prima
+della configurazione, errore termios e crash. Il caso `late-session` verifica
+un limite ancora presente: un vecchio ACK identico puo attraversare la nuova
+sessione. PASS complessivo non significa freschezza risolta o DAB qualificata.
+[Patch, schema e prove](../../docs/research/linux-6.18/dab.md#isolamento-delle-sessioni-e-verifica-dello-schema).
+
+Indagine delle risposte tardive fino al risultato DAB, solo offline in WSL:
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/ram-test-6.18/dab/audit-scan-timeline.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-scan-timeline-NUOVO"
+```
+
+Worker/trasporto reali, peer Python con framing indipendente e avanzamento
+temporale del DB; 18 casi host/ARM/sanitizer e sei confronti r9 host/ARM.
+Conserva byte PTY, log, comandi e sorgenti in output nuovo. Include controlli
+positivi/negativi e un falso zero sintetico anche dopo flush: PASS del test
+non significa DAB risolta. [Risultati e limiti](../../docs/research/linux-6.18/dab.md#freschezza-delle-risposte-fino-al-risultato-della-scansione).
+
 Follow-up startup DAB, solo offline in WSL Ubuntu 24.04:
 
 ```sh
