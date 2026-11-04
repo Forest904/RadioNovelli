@@ -1,5 +1,17 @@
 # Stato delle periferiche
 
+**Live 4 novembre `p4-6588a40f203526c6`:** staging e boot temporanei PASS;
+selezione salvata R07 invariata, ritorno R07 e halt finale sicuro. Bluetooth
+reconnect pendente: cancel/raccolta `release_confirmed=1` prima degli umount,
+bond e reconnect al boot successivo PASS. Microfono: cancel in acquisizione,
+writer `shutdown-accepted phase=4`, commit/reaping, quattro WAV con sidecar
+validi e record 4 udibile dopo POR PASS. Camera 14 record, zero corrotti.
+DAB con antenna estesa: DB senza RF zero, AutoSearch 0..40 completa con DB
+zero, Cancel e Power lungo durante Searching con cleanup sicuro PASS;
+ricezione/Playing/audio **NON CONCLUSIVI** senza ricevitore indipendente.
+Le prime scansioni della sessione erano con antenna ritratta e non valgono
+per la diagnosi RF. [Evidenze e hash](linux-6.18/application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+
 **Consegna 4 novembre `p4-6588a40f203526c6`: PASS offline** — 89/89 host,
 ARM riproducibile, otto contratti QEMU, R06, fault transazionali e doppio
 bundle sistema identico; [report/hash](linux-6.18/application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026).

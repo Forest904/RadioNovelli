@@ -1,5 +1,19 @@
 # DAB
 
+## Live 4 novembre con antenna estesa
+
+Sul candidato `p4-6588a40f203526c6`, la prima serie di scansioni della
+sessione e stata eseguita per errore con antenna ritratta: non discrimina
+il segnale RF. Ripetuta con antenna completamente estesa, rilettura DB senza
+RF: 0, due passate concordi. AutoSearch esplicita `0..40`: Searching visto,
+stato terminale dopo 36,4 s, `DAB_DB_TOTAL count=0`, doppia enumerazione
+zero, nessun ClearDB. Cancel durante Searching: Stop T4B con `cancel=1` e
+`FM_SCAN_CLEANUP safe=1 complete=0 cancelled=1`. Power lungo durante un'altra
+Searching: UI cleanup, GPIO sicuri, rilascio prima degli umount e halt.
+Senza ricevitore indipendente nello stesso punto, zero non attribuisce la
+causa a RF o software; servizi freschi, Playing e audio DAB+ NON CONCLUSIVI.
+Nessuna qualifica nazionale. [Sessione](application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+
 ## Successore offline del candidato Browser/MMC
 
 Consegna 4 novembre **`p4-6588a40f203526c6`**, gate offline PASS

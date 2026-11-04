@@ -1,5 +1,16 @@
 # Microfono
 
+## Live 4 novembre: writer e ritorno R07
+
+Sul candidato `p4-6588a40f203526c6`, cancel in acquisizione phase 3
+senza promozione WAV; registrazione normale con commit/directory-sync e
+playback udibile. Con `RADIO_MIC_WRITER_OBSERVE_MS=3000`, generation 3:
+`writer-observation-window phase=4`, `shutdown-accepted phase=4`, commit,
+sync, rilascio e reaping prima degli umount. Dopo halt/POR R07, quattro WAV
+con sidecar SHA concordi; record 4 riaperto e udibile secondo l'utente.
+PASS mirato; nessuna perdita alimentazione durante writer provata.
+[Evidenze](application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+
 ## Writer pendente: osservabilita e prova offline
 
 Consegna 4 novembre **`p4-6588a40f203526c6`**, gate offline PASS

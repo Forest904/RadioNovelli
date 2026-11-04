@@ -1,5 +1,15 @@
 # Roadmap del prodotto Radio4G
 
+**Aggiornamento live 4 novembre:** il candidato `p4-6588a40f203526c6`
+ha superato staging/boot temporaneo, reconnect Bluetooth pendente con
+rilascio prima degli umount e writer Microfono `shutdown-accepted phase=4`
+con WAV verificato/udibile dopo POR. DAB con antenna estesa ha completato
+AutoSearch 0..40 ma DB zero; Cancel e Arresta durante Searching hanno
+cleanup sicuro. Servizi freschi, Playing e audio DAB+ restano NON CONCLUSIVI
+senza riferimento RF indipendente. Boot salvato R07 ripristinato e halt
+finale sicuro. R07 live, DAB nazionale e preferiti/storico cross-regione F07
+restano aperti. [Dossier](linux-6.18/application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+
 ## Direzione e stato corrente
 
 **Successore offline Bluetooth/writer/DAB consegnato il 4 novembre:**

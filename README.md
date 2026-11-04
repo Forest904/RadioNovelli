@@ -1,5 +1,13 @@
 # Radio4G
 
+Live del 4 novembre 2026: il candidato `p4-6588a40f203526c6` e stato
+staged e provato con boot temporanei. Bluetooth reconnect pendente e writer
+Microfono hanno superato i gate mirati, incluso WAV riletto e udibile dopo
+POR. La scansione DAB ripetuta con antenna estesa ha completato 0..40 ma
+enumerato zero servizi; ricezione/audio e causa restano aperti senza
+ricevitore indipendente. Boot salvato R07 e halt finale sicuro.
+[Risultati e limiti](docs/research/linux-6.18/application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+
 Software product for the Radio4G on its original hardware: Linux 6.18,
 a C/LVGL radio application with local backend and frontend, and a planned
 Python server in the same repository. R01-R07 passed their offline gates;

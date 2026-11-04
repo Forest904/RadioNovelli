@@ -1,5 +1,16 @@
 # Bluetooth
 
+## Live 4 novembre: reconnect pendente
+
+Sul candidato `p4-6588a40f203526c6`, helper `radio4g-ui --bt-run` e
+`reconnect.active` osservati insieme con cuffie associate indisponibili.
+Arresta UI ha prodotto `BT_HELPER_RESULT result=124 release_confirmed=1` e
+`BT_RECONNECT_RELEASE confirmed=1` prima degli umount. P4/p10 smontate,
+GPIO sicuri, `tainted=0`, halt. I bond mantengono gli hash del backup e
+al boot successivo il reconnect automatico e ripartito. PASS mirato;
+il primo tentativo dopo la fine spontanea del retry era NON CONCLUSIVO.
+[Cattura e contesto](application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+
 ## Correzione offline reconnect e shutdown
 
 Consegna 4 novembre **`p4-6588a40f203526c6`**, gate host/ARM/QEMU e sistema

@@ -1,5 +1,59 @@
 # Sistema e applicazione Radio4G
 
+## Collaudo live del 4 novembre 2026: candidato p4-6588a40f203526c6
+
+COM8 aperta prima del primo POR; `printenv` completo conservato. CID
+`150100384753443452137d1358903400`, geometria/UUID p4-p10, marker,
+trio R07, app, mount RO e `tainted=0` concordi. Payload 38.318.663 byte,
+SHA-256 `9f1d694147c698a66d9a198cea980fb46bc64fb965f5c128f5ab7a982e90f148`
+verificato su PC e target prima dell'estrazione; 28/28 hash interni PASS.
+Backup esterno aggiornato di 77 file (14 record Camera, WAV, preferenze,
+cache, Wi-Fi e bond), 10.155.549 byte, SHA-256
+`eb99d34d10cb245ee223e11ad0a72ca95eff21b05e0e814758ab81ab9367a778`.
+Rescue RAM indipendente da p10 verificato per dimensione e hash. Lo script
+`stage-p10.sh` ha pubblicato il nuovo slot con RC0 e p10 di nuovo RO;
+boot R07 salvato mai modificato. Catture e backup locali in
+`firmware/evidence/serial/r07-pending-live-20261104-01-*`.
+
+- **Bluetooth PASS mirato:** con `--bt-run` e `reconnect.active` presenti,
+  Arresta UI ha prodotto `BT_HELPER_RESULT result=124 release_confirmed=1`,
+  poi `BT_RECONNECT_RELEASE confirmed=1` prima degli umount. Bond invariati;
+  al boot successivo il reconnect automatico e riapparso. GPIO sicuri,
+  `tainted=0`, p4/p10 smontate e halt. Un primo Arresta, dopo la fine
+  spontanea del retry, era NON CONCLUSIVO per il cancel.
+- **Microfono PASS mirato:** acquisizione annullata in phase 3 senza WAV
+  promosso; registrazione normale generation 2 con commit/directory-sync,
+  playback udibile confermato dall'utente. Con
+  `RADIO_MIC_WRITER_OBSERVE_MS=3000`, generation 3 ha registrato
+  `writer-observation-window phase=4`, `shutdown-accepted phase=4`, commit,
+  sync, rilascio e reaping prima di umount/halt. Dopo POR R07 quattro WAV
+  presenti, sidecar SHA concordi, record 4 riaperto e udibile; Camera 14
+  record, zero corrotti. Nessun test di perdita alimentazione durante commit.
+- **DAB controllo/cleanup PASS, ricezione NON CONCLUSIVA:** l'utente ha
+  segnalato che le prime scansioni erano con antenna ritratta; non valgono
+  come diagnosi RF. Con antenna estesa confermata, DB senza RF zero in due
+  passate; AutoSearch esplicita 0..40 ha osservato Searching e terminale in
+  36,4 s, poi DB zero stabile. Cancel durante Searching ha Stop T4B e
+  cleanup `safe=1`; Power lungo durante un'altra Searching ha arrestato
+  in sicurezza prima degli umount. Nessun ClearDB. Senza ricevitore DAB
+  indipendente nello stesso punto, la causa dello zero resta indeterminata;
+  nessun servizio fresco, Playing o audio DAB+ verificato. FIC/FIB, ECC,
+  codec e frame audio restano n/d. Il catalogo cache non e uno storico
+  nazionale e un valido zero puo salvarlo vuoto.
+
+POR finale: autoboot salvato R07, hash app
+`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`,
+initramfs `554b19325e841dfdcb031e45d147ed644ab1cfcb04d6e8ad1d8b918cf2a04bd4`,
+p4/p10 RO, `tainted=0`. Inventario finale 83 file: rispetto al backup
+iniziale sei nuovi file WAV/sidecar; i soli file preesistenti modificati
+sono cache DAB e preferenze con `.previous`. Incremento esportato e
+verificato (10 file, SHA-256
+`f3d555f332261e4de0d7af2918972c038636de95b7bb5f3994da0830b7d32342`).
+Shutdown R07 finale: primo rifiuto p10 busy per vecchio helper reconnect,
+poi raccolta naturale, umount e `System halted` con `tainted=0`. R07 live e
+qualifica DAB nazionale restano aperti. Prossimo discriminante DAB: ricevitore
+indipendente nello stesso punto/momento e cattura protocollo se DB resta zero.
+
 **Fase corrente: R07 chiusa offline, collaudo live in corso.** Le milestone
 architetturali e funzionali e i gate sono nella [roadmap](../prototype-roadmap.md).
 Le prove live del 24 e 28 ottobre 2026 hanno un perimetro distinto dal gate offline.
