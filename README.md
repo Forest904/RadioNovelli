@@ -1,5 +1,9 @@
 # Radio4G
 
+Audit DAB offline del 4 novembre: R07/R06 e replay storico PASS; causa del
+DB zero ancora indeterminata, nessuna patch speculativa o nuova installazione.
+[Risultati e prossimo test](docs/research/linux-6.18/dab.md#indagine-offline-del-4-novembre-confronto-riproducibile-r5r8r9).
+
 Live del 4 novembre 2026: il candidato `p4-6588a40f203526c6` e stato
 staged e provato con boot temporanei. Bluetooth reconnect pendente e writer
 Microfono hanno superato i gate mirati, incluso WAV riletto e udibile dopo

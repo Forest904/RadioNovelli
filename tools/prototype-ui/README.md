@@ -27,6 +27,22 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Audit DAB riproducibile, senza dispositivi o rete (WSL, output nuovo):
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/ram-test-6.18/dab/replay-evidence.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-replay-NUOVO"
+```
+
+Richiede catture/artefatti locali r5/r8/r9 e candidato del 4 novembre,
+GCC host/ARM, QEMU e dtc. Verifica manifesti, sorgenti, riproducibilita
+diagnostica, DTB/boardctl, parser su risposte decodificate e contratti PTY.
+Non riproduce il segnale RF o RX mancanti e non installa nulla. Report/log
+del giro finale `dab-replay-20261104-07` e gate R07 completo PASS sono nel
+[dossier canonico](../../docs/research/linux-6.18/application.md#audit-dab-offline-del-4-novembre-2026).
+Nessuna modifica app o bundle installabile nuovo da questo audit.
+
 Successore offline Bluetooth/writer/DAB: stesso gate canonico R07, ora con
 due contratti ARM/QEMU aggiuntivi (helper BT cancellato/raccolto e transazione
 WAV realmente pendente). `corrective-r07/package.py` confronta il delta con

@@ -1,5 +1,47 @@
 # Sistema e applicazione Radio4G
 
+## Audit DAB offline del 4 novembre 2026
+
+Follow-up: [alimentazione reale e coda UART prima del Reset](dab.md#approfondimento-alimentazione-e-coda-uart-4-novembre).
+Lo schema distingue POWER_ON dalle rail; il riproduttore PTY mostra ACK
+non fresco con input sintetico, su host/ARM/sanitizer. Causalita DAB live
+non dimostrata; app/sistema invariati, gate completo non rieseguito per
+queste sole aggiunte diagnostiche/documentali.
+
+**R07 offline PASS; causa DB zero e ricezione/audio DAB NON CONCLUSIVI.**
+[Confronto per livello e prossimo test](dab.md#indagine-offline-del-4-novembre-confronto-riproducibile-r5r8r9)
+con r5/r8/r9 e live con antenna estesa. Nessun accesso alla radio, POR,
+installazione o scrittura eMMC; L01-L04 non iniziate.
+
+Gate `r07-dab-audit-20261104-01`, WSL Ubuntu 24.04 sotto
+`/home/lucap/radionovelli-6.18/firmware/ui-prototype/`: 89/89 host,
+61 risultati R06 senza failure, otto contratti ARM/QEMU, ASan/UBSan,
+confini, 15 transazioni release e 16 bundle, manager app, sorgenti stabili,
+due build ARM e due payload identici. Processo terminato con exit 0;
+[report R07](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/report.json),
+[report R06](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/r06/report.json)
+e log conservati. TSan conserva il limite WSL, non e contato come PASS.
+
+ELF ARM `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5`,
+identico al candidato `p4-6588a40f203526c6` gia provato. Nessuna patch app o
+sistema giustificata dall'indagine; nessun nuovo aggiornamento installabile.
+I payload triage8 del gate servono alla verifica, non sono una procedura di
+installazione sul boot salvato. Dati/formati/API/rollback invariati.
+
+Nuovo `tools/ram-test-6.18/dab/replay-evidence.py`: manifesti, 4.291 coppie
+TX/RX storiche ricodificate, controlli negativi seriale, host/ARM/sanitizer e
+test PTY/harness/FIFO PASS. Diagnostica ARM ricompilata due volte identica a
+r9; pin risolti e tabelle tuner nei boardctl concordi. Il replay non riproduce
+un bug del DB zero e non include RX mancanti dell'app del 4 novembre.
+Nessuna regressione FAIL-prima/PASS-dopo di una correzione viene dichiarata.
+
+[Dossier non installabile](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/README.txt)
+con SHA256SUMS, report, log, sorgenti prodotto e sorgente esatto del replay.
+Il gate fotografa l'app prima di questo aggiornamento documentale; lo
+strumento esterno a `prototype-ui` ha il proprio hash nel report replay.
+Git iniziale pulito a `13c483b`; nessun commit creato. Boot persistente e
+stato finale hardware restano quelli del live riportato sotto.
+
 ## Collaudo live del 4 novembre 2026: candidato p4-6588a40f203526c6
 
 COM8 aperta prima del primo POR; `printenv` completo conservato. CID

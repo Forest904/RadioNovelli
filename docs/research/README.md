@@ -1,5 +1,9 @@
 # Radio4G: risultati e documentazione
 
+Audit DAB del 4 novembre: gate R07/R06 offline PASS e replay storico PASS,
+ma nessuna causa del DB zero dimostrata. Nessun nuovo live o aggiornamento
+installabile. [Confronto e ipotesi residue](linux-6.18/dab.md#indagine-offline-del-4-novembre-confronto-riproducibile-r5r8r9).
+
 Correttivo Browser/MMC `p4-2437d4cf858088d6` staged su p10 e provato con
 boot temporanei; selezione salvata R07 invariata. CD traccia 03 >=180 s e
 comandi PASS mirato, dieci cicli Camera su due boot riusciti. Browser

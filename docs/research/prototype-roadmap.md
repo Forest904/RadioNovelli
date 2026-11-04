@@ -1,5 +1,12 @@
 # Roadmap del prodotto Radio4G
 
+**Audit offline 4 novembre:** R01-R07 confermate soltanto nel perimetro
+offline dal gate `r07-dab-audit-20261104-01` PASS: 89/89 host, 61 risultati
+R06, ARM/QEMU, sanitizer, confini, fault e riproducibilita. App ricostruita
+identica al candidato gia provato; nessuna correzione causale DAB dimostrata
+e nessun nuovo bundle installabile. R07 live/ricezione/audio restano aperti;
+L01-L04 non iniziate. [Indagine e prossimo discriminante](linux-6.18/dab.md#indagine-offline-del-4-novembre-confronto-riproducibile-r5r8r9).
+
 **Aggiornamento live 4 novembre:** il candidato `p4-6588a40f203526c6`
 ha superato staging/boot temporaneo, reconnect Bluetooth pendente con
 rilascio prima degli umount e writer Microfono `shutdown-accepted phase=4`

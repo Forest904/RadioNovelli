@@ -58,6 +58,12 @@ La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC,
 
 ## Percorso FM e audio protetto
 
+Riesame offline DAB del 4 novembre: foglio 24 e netlist V4 distinguono
+`DAB_KEYST_PWRON` (ingresso POWER_ON attraverso Q68) dalle rail commutate
+Q66/L87 e Q74, con bypass J55 e J63 distinti. Un readback GPIO non dimostra
+power-cycle o tensioni effettive; nessuna nuova ispezione della popolazione
+sulla radio. [Analisi e limiti](linux-6.18/dab.md#approfondimento-alimentazione-e-coda-uart-4-novembre).
+
 Lo schema RN_BOARD, pp. 16-18 e 24, supporta il percorso poi verificato live:
 
 ```text

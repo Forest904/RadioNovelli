@@ -1,5 +1,154 @@
 # DAB
 
+## Approfondimento alimentazione e coda UART, 4 novembre
+
+Il riesame dello schema RN_BOARD 04_00_04, foglio 24, e della netlist V4
+mostra un punto non coperto dal solo confronto dei GPIO software:
+**`BOARD_TUNER_POWER` / `dab_power` non e il controllo diretto della rail.**
+E `DAB_KEYST_PWRON`, che attraverso Q68 porta basso `POWER_ON` a J59-7.
+Lo schema annota la pressione di cinque secondi per accendere. Il software
+lo tiene alto durante l'uso, come nelle prove golden: non viene modificato.
+
+| Circuito nello schema | Funzione | Cosa non dimostra il log software |
+| --- | --- | --- |
+| DAB_EN -> Q67 -> Q66 -> L87 -> 3V3_RTC_DAB | Abilitazione del primo stadio; J55 puo bypassarla portando basso il gate di Q66 | `dab_enable=0` non prova rail assente se J55 e chiuso; con J55 aperto e circuito nominale non abilita quel primo stadio |
+| PWR15_EN (J59-6, uscita OD modulo) -> Q74 -> 3V3_DAB | Secondo stadio comandato dal modulo; J63 puo forzarlo acceso | J63 non bypassa Q66/L87 e non seleziona una banda RF |
+| 3V3_DAB -> U70 -> 1V2_DAB | Rail 1,2 V separata | Ready/versione e readback dei GPIO non misurano tensione, assestamento o caduta sotto carico |
+| DAB_KEYST_PWRON -> Q68 -> POWER_ON | Ingresso di accensione del modulo | `dab_power=0` rilascia l'ingresso: non certifica un power-cycle o lo spegnimento fisico delle rail |
+
+Conseguenza: startup/cleanup software uguali non provano la stessa condizione
+elettrica iniziale fra le due unita. Popolazione/posizione effettiva di J55/J63
+e tensioni non sono state verificate in questo incarico. Il funzionamento FM
+e una controprova contro la semplice spiegazione "tuner completamente spento";
+non prova margine RF Band III o alimentazioni sotto carico DAB. Non si deduce
+da questo schema un guasto, ne si propone di muovere jumper, alzare GPIO o
+alimentare ANT_V. R666 NM e il vincolo su TP212 restano invariati.
+Estratto netlist e rendering ispezionato in
+`firmware/ui-prototype/dab-rf-investigation-20261104-01/`.
+
+Un secondo controllo ha riprodotto una **condizione di ACK non fresco** nel
+trasporto reale usando una PTY, senza tuner/GPIO:
+[test-startup-buffer.c](../../../tools/ram-test-6.18/dab/test-startup-buffer.c).
+Dopo `t4b_uart_open()` viene iniettato artificialmente un ACK seriale 0,
+prima del primo Reset; il successivo `t4b_uart_poll()` trasmette comunque
+Reset ma accetta l'ACK gia in coda, senza risposta successiva alla TX.
+Controlli: con coda vuota, oppure flush nello stato idle prima del Reset,
+serve una risposta nuova. Host, ARM/QEMU e ASan/UBSan riproducono tutti
+questo risultato; watchdog del processo 5 s.
+
+L'app apre/svuota la UART prima dei GPIO e delle attese di startup; r9 apre
+e svuota dopo. Questa e una finestra di differenza concreta. **Non e provato
+che il modulo emetta quell'ACK all'avvio**, ne che il fenomeno produca DB zero:
+Reset viene comunque trasmesso e Ready/versione successivi potrebbero
+ristabilire la sequenza corretta. Il test non e un replay di byte osservati
+nel live e non e una regressione FAIL-prima/PASS-dopo di una correzione.
+Nessun flush aggiunto alla produzione o al cleanup; mai scartare una risposta
+in-flight per aggirare un timeout. [Report del riproduttore](../../../firmware/ui-prototype/dab-rf-investigation-20261104-01/startup-buffer/report.json).
+
+Priorita del prossimo test autorizzato: registrare RX **dall'apertura UART,
+prima del Reset**, non soltanto risposte ai comandi; distinguere ACK gia
+accodati da quelli successivi alla TX. Separatamente osservare configurazione
+effettiva J55/J63 e, con procedura di misura appropriata, le tre rail durante
+startup/Searching e dopo cleanup, senza modificare la golden. Un vero ciclo
+di alimentazione non puo essere dedotto dai nomi `POWER_ON/OFF` del codice.
+Anche l'identificazione resta parziale: `0.0.8.10` e la versione MCU;
+Boot/ASP/ModuleVersion sono comandi distinti nella fonte locale `oceanus.h`,
+non risposte gia acquisite o prova di DSP/RF inizializzato. Eventuali letture
+future vanno qualificate senza assumere payload o compatibilita.
+
+Nessuna modifica app/sistema, nessun nuovo bundle e nessun accesso live.
+Il gate R07 completo precedente conserva il proprio snapshot PASS; questo
+follow-up aggiunge solo tre esecuzioni mirate del riproduttore e analisi
+documentale, non una nuova qualifica R07/RF o l'avvio di L01-L04.
+
+## Indagine offline del 4 novembre: confronto riproducibile r5/r8/r9
+
+**Causa del DB zero NON CONCLUSIVA; nessuna correzione software dimostrata.**
+Il gate `r07-dab-audit-20261104-01` e PASS, ma non chiude ricezione/audio
+o R07 live. Nessun collegamento alla radio, POR, installazione o scrittura
+eMMC; L01-L04 non iniziate. Git iniziale pulito, revisione `13c483b`:
+i documenti del live precedente erano gia committati.
+
+Il nuovo [replay offline](../../../tools/ram-test-6.18/dab/replay-evidence.py)
+verifica i manifesti delle sette catture r5/reconnect, r8/r9, r9 UI e dei tre
+log `r07-pending-live-20261104-01-{console,fast,candidate}`, oltre agli
+artefatti r5/r8/r9 e al bundle candidato. Accoppia TX/RX per seriale e ricava
+famiglia/opcode attesi dalla richiesta. Ricodifica le **risposte decodificate**
+storiche e le passa byte per byte al parser/transazione corrente: 4.291
+risposte, cinque totali 57, e 4.291 controlli negativi con seriale errato.
+Host, ARM/QEMU e ASan/UBSan PASS; nessuna risposta orfana nelle coppie
+selezionate. Non e una cattura elettrica UART, ne un replay dei tempi RF.
+I log del 4 novembre non contengono quei payload RX: contribuiscono
+all'audit e ai marker, non alle 4.291 risposte riprodotte.
+
+[Report e sorgente esatto del replay](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/replay/report.json).
+Gli esiti intermedi `dab-replay-20261104-01`..`-06` restano conservati;
+`-07` e il giro finale, con confronto dei pin e delle tabelle ELF boardctl.
+Il dossier e una raccolta di evidenze, **non un bundle installabile**.
+
+| Livello | Confronto verificato | Limite / differenza residua |
+| --- | --- | --- |
+| Provenienza | UART, frame e transazioni correnti hanno gli stessi hash registrati da r5/r8/r9. Sorgente diagnostica r9 e harness correnti coincidono con r9. | Le diagnostiche r5/r8 hanno hash diversi; non si assume identita dell'intero programma. |
+| Binario r9 | Due ricompilazioni con ricetta canonica e strip coincidono con l'ELF storico: `0b70584d8b9f4e8714e06f9f5e963492aaec9fe74741c01206dd121441c35ed0`. | L'identita binaria non rende uguali unita, kernel, antenna o RF. |
+| App candidata | Due ARM canonici riproducono `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5`, gia provato il 4 novembre. Scanner, runner, board port e UART coincidono con l'archivio sorgenti di quel bundle. | Nessuna nuova release funzionale. |
+| Sistema | Entrambi i DTB hanno UART5 `okay`, senza DMA; stessi pin UART5/testcontrols risolti, stessi clock/IRQ UART. Entrambi i config hanno `CONFIG_COMPAT_32BIT_TIME=y`. | Kernel, DTB complessivo e initramfs sono diversi; il confronto non esclude ogni regressione di sistema. Phandle diversi da soli non significano pin diversi. |
+| GPIO | Dai due ELF boardctl: enable `20a0000.gpio/5`, power `/25`, reset `20b4000.gpio/12`, iniziali 0/0/1. | Gli ELF boardctl differiscono; sono confrontate le tabelle tuner, non dichiarata equivalenza di tutto il gestore. Nessuna misura elettrica nuova. |
+| Apertura UART | Stesso adattatore PIO, 115200 8N1, esclusione `TIOCEXCL`, correlazione seriale/famiglia/opcode/lunghezza. | Scanner app apre prima della sequenza GPIO; r9 dopo power-on e attesa. Prima differenza operativa identificata, non causa dimostrata. |
+| Reset e attese | Stessi livelli enable/power/reset, Reset software payload `00`, attesa 1 s, Ready e MCU `0.0.8.10`. App attende realmente 100/100/5000 ms dopo readback. | Harness r9 aggiunge `sleep 0.1` in ogni `set_level`: reset basso/alto hanno circa 200 ms nominali ciascuno e power circa 5100 ms, piu overhead. Non sono misure dei fronti reali del live. |
+| Ready e timeout | App ritenta Ready dopo NAK, non dopo timeout; nessun retry mutante. | r9 prova fino a 40 volte con deadline 1 s; app finestra 4 s e transazione 4 s. Nei percorsi conclusi Ready/versione sono superati; questa differenza non spiega da sola il successivo zero. |
+| Prima differenza di protocollo dopo versione | r9 legge totale memorizzato `01/13`; app invia volume 2 `01/22`. Entrambi inviano poi AutoSearch `01/04`, due byte `00 28`. | Effetto di ordine/pausa/volume da discriminare, senza aggiungere comandi in produzione per ipotesi. |
+| Searching | Entrambi interrogano stato `01/10`, attesa nominale 250 ms e watchdog reale 180 s; Sorting/Reconfiguring non sono terminali. | r9 interroga anche `01/14` durante Searching; app no. Cambiano traffico e cadenza effettiva, non misurabili completamente dai marker attuali. |
+| Prima divergenza funzionale registrata | r8/r9: contatore 16 a 11.060 ms, 42 a 15.600, 54 a 27.880; stato 2 a 40.120, Playing a 41.920, totale 57. App con antenna estesa: Searching, Stop a 36.422 ms, totale zero. | Il contatore app manca: non si puo datare il primo istante di divergenza RF. Unita/luogo/RF diversi impediscono attribuzione causale al software. |
+| Totale e catalogo | BE32 a quattro byte, 57 entro capacita 64. App richiede stato stabile e due enumerazioni concordi, senza Play; zero e distinto da errore/incompleta. | r9 usa singolo totale e il suo catalogo storico esegue Play per indice; non e equivalente alla rilettura app. Il replay non prova metadati `0x49` assenti dalle catture storiche. |
+| Ownership e rilascio | Runner acquisisce lease tuner/audio, scanner chiude UART prima di dichiarare rilascio; player differito attende reaping/rilascio. Contratti scanner/player/Stop PASS. | r9 usa preflight processi/fd e lock di harness, app arbitro interno; nessun secondo proprietario dimostrato nella scan negativa. |
+
+Il replay non riproduce un errore che trasformi 57 in zero. Le fixture
+esistenti riproducono il comportamento **quando il tuner risponde zero**,
+non la causa per cui lo risponde. Nessun test FAIL-prima/PASS-dopo di un
+fix viene dichiarato: non e stato trovato quel fix. Anche PTY diagnostica
+(inspect, zero, positivo, stored, catalog, terminale precoce, timeout,
+signal e argomenti invalidi), harness GPIO e FIFO hanno esito PASS.
+Non cambiano dominio, cache, dati, FM/audio, Stop/cancel o cleanup.
+
+### Prossimo test discriminante, solo dopo nuova autorizzazione
+
+1. Identificare unita, ELF e sistema effettivi, layout/recupero e boot salvato
+   come nel [preflight canonico](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
+   Antenna estesa, posizione e alimentazione annotate e ferme. Ricevitore
+   indipendente nello stesso punto/momento, con multiplex e ascolto annotati,
+   idealmente prima e dopo ogni prova. Le scansioni con antenna ritratta
+   restano conservate ma escluse dal giudizio RF.
+2. Prima coppia A/B sullo **stesso sistema e sulla stessa unita**: scanner
+   del candidato verificato contro ELF r9 esatto in RAM. Separare i proprietari,
+   verificare rilascio e stato sicuro fra le prove, registrare ogni differenza
+   di mount/servizi attivi; harness r9 richiede storage interno smontato.
+   AutoSearch ricostruisce DB: consenso esplicito a ogni prova, mai ClearDB.
+   R9 dopo totale positivo tenta Play fresco indice 0 con amp disabilitato:
+   e parte della diagnostica storica, non un gate di ascolto o selezione app.
+3. **Prerequisito osservabilita ancora da preparare/validare offline:**
+   traccia dell'unico proprietario UART con timestamp monotono, byte TX/RX
+   completi, seriale e stato transazione, inclusi tutti i poll `0x10`, NAK,
+   timeout e frammenti; timestamp richiesta/readback GPIO e lease. Un secondo
+   lettore UART sottrarrebbe risposte e non e ammesso. I soli marker attuali
+   e la stampa del totale non soddisfano questa acquisizione. Registrare il
+   costo del tracing: se altera i tempi, anche il confronto con tracing spento
+   resta necessario. Nessun binario di tracing live e qualificato da questo audit.
+4. Se RX contiene `00000039` ma l'app pubblica zero, estrarre quella sequenza
+   come fixture e correggere parser/coordinamento responsabile. Se RX app e
+   `00000000` e r9 ottiene servizi, ripetere A/B in ordine invertito e cambiare
+   **una sola** differenza alla volta: ordine UART/alimentazione, pause,
+   inventario/volume iniziale, contatore durante Searching. Non cambiare
+   kernel e app insieme. Se entrambi danno zero con riferimento positivo,
+   restano sistema comune, modulo/antenna e RF locale: non e ancora prova di
+   guasto hardware. Senza riferimento positivo, esito RF NON CONCLUSIVO.
+5. Solo con servizi freschi: doppia enumerazione, identita, selezione attuale,
+   revalidazione prima di Play, Playing e ascolto utente separati; poi Stop,
+   DAB->FM golden e cleanup. FIC/FIB, ECC, codec e frame audio restano n/d.
+
+La nota storica del 24 ottobre su r9 negativo nella nuova unita resta sotto:
+il presente audit non ha riacquisito quel live e non lo conta fra le sette
+catture verificate. Non attribuire quella prova alla sessione del 3 novembre.
+
 ## Live 4 novembre con antenna estesa
 
 Sul candidato `p4-6588a40f203526c6`, la prima serie di scansioni della

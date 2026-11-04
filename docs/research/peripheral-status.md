@@ -1,5 +1,20 @@
 # Stato delle periferiche
 
+**Approfondimento DAB offline:** lo schema distingue POWER_ON dalle rail
+e dai bypass J55/J63; power-cycle non provato dal readback. Riprodotta con
+input sintetico l'accettazione di ACK seriale 0 gia accodato prima del Reset
+(host/ARM/sanitizer). Presenza nel live e nesso con DB zero **NON DIMOSTRATI**;
+nessuna patch speculativa. [Risultati e misura discriminante](linux-6.18/dab.md#approfondimento-alimentazione-e-coda-uart-4-novembre).
+
+**Audit DAB 4 novembre, solo offline:** nuovo gate R07 PASS (89/89 host,
+61 risultati R06, ARM/QEMU, sanitizer, confini, fault e riproducibilita).
+Replay di 4.291 risposte storiche PASS; diagnostica ricostruita identica a r9
+e app identica al candidato gia provato. Nessun bug causale dimostrato,
+nessuna patch/release installabile nuova. Ricezione/audio e R07 live
+**NON CONCLUSIVI**; startup/polling e RX mancanti richiedono A/B sulla stessa
+unita. [Confronto e test discriminante](linux-6.18/dab.md#indagine-offline-del-4-novembre-confronto-riproducibile-r5r8r9).
+Nessun accesso hardware; L01-L04 non iniziate.
+
 **Live 4 novembre `p4-6588a40f203526c6`:** staging e boot temporanei PASS;
 selezione salvata R07 invariata, ritorno R07 e halt finale sicuro. Bluetooth
 reconnect pendente: cancel/raccolta `release_confirmed=1` prima degli umount,
