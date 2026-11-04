@@ -212,8 +212,10 @@ def main():
             ["bash", str(APP / "r07/sanitizers.sh"), str(output / "sanitizers")],
             output, 300, env)
         if qemu_ok:
+            for name in ('bt-pending-arm','mic-writer-arm'):
+                command_step(report,name,['qemu-arm',str(qemu/name)],output,60,env)
             for name in ("coordinator-arm", "source-matrix-arm", "uart-arm", "fm-scan-pty-arm",
-                         "dab-scan-arm", "dab-identity-arm"):
+                         "dab-scan-arm", "dab-identity-arm", "bt-pending-arm", "mic-writer-arm"):
                 binary = qemu / name
                 if binary.is_file():
                     report["hashes"][f"qemu/{name}"] = digest(binary)

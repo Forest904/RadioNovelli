@@ -27,6 +27,17 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Successore offline Bluetooth/writer/DAB: stesso gate canonico R07, ora con
+due contratti ARM/QEMU aggiuntivi (helper BT cancellato/raccolto e transazione
+WAV realmente pendente). `corrective-r07/package.py` confronta il delta con
+`p4-2437d4cf858088d6`, include helper Bluetooth e CLI Microfono correnti,
+preserva kernel/DTB/Camera/runtime e allega
+[piano live separato](../ram-test-6.18/corrective-r07/pending-live.txt).
+`RADIO_MIC_WRITER_OBSERVE_MS=3000` e solo una finestra diagnostica esplicita
+per il live futuro, disabilitata normalmente; non qualifica durabilita.
+Piano DAB geografico descrittivo in `services/dab-plan-v1.json`: nessuna
+mappatura automatica tra frequenze e indici T4B, nessuna stazione precaricata.
+
 Il successore Browser/MMC del 3 novembre resta app+sistema: ripristina nel
 gestore canonico start runtime/idle/API Browser persi nel correttivo e tratta
 not-ready CD come attesa senza power-cycle. `corrective-r07/verify.py` include
@@ -552,3 +563,11 @@ sono generati da `wifi-test <directory>`. Serve root solo nel namespace per
 il socket PF_PACKET; non usare il driver nl80211 del PC. Queste prove non
 sono handshake WPA/EAP con un AP e non qualificano la WL1837.
 Procedura e gate hardware nel [documento Wi-Fi](../../docs/research/linux-6.18/wifi-network.md).
+
+## Consegna offline Bluetooth/writer/DAB del 4 novembre 2026
+
+Il successore `p4-6588a40f203526c6` di `p4-2437d4cf858088d6` ha superato
+i gate applicativo e sistema, 89/89 host, otto contratti QEMU, R06 e doppia
+produzione riproducibile. [Report e hash](../../docs/research/linux-6.18/application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026),
+[piano live separato](../ram-test-6.18/corrective-r07/pending-live.txt).
+Nessun accesso hardware; i gate R07 live restano aperti.

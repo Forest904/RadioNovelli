@@ -9,6 +9,15 @@
 #include <time.h>
 #include <unistd.h>
 static bool fail_cleanup;
+static atomic_bool hold_writer,writer_entered;
+void mic_test_writer_barrier(atomic_bool *cancel)
+{
+    if(!atomic_load(&hold_writer)) return;
+    atomic_store(&writer_entered,true);
+    while(!atomic_load(cancel)) { struct timespec t={0,1000000}; nanosleep(&t,NULL); }
+    /* Cancel while a real WAV transaction is pending: finish its commit,
+     * never abandon ownership because the caller requested shutdown. */
+}
 static unsigned played_source,played_boost,played_filter;
 bool mic_hardware(bool playback,unsigned source,unsigned boost,unsigned filter,
     int16_t *samples,unsigned frames,atomic_bool *cancel,atomic_uint *volume,
@@ -59,6 +68,22 @@ int main(void)
     assert(played_source==2 && played_boost==1 && played_filter==0);
     assert(wait_command(m,MIC_RECORD,1,0,0,0)); mic_cancel(m); assert(wait_done(m).count==1);
     assert(mic_close(m));
+    char writer_root[]="/tmp/radio-mic-writer-XXXXXX"; assert(mkdtemp(writer_root));
+    assert(!setenv("RADIO_MIC_TEST_ROOT",writer_root,1));
+    m=mic_start(false); wait_done(m);
+    atomic_store(&hold_writer,true);
+    assert(wait_command(m,MIC_RECORD,2,1,0,0));
+    for(unsigned i=0;i<5000 && !atomic_load(&writer_entered);++i) {
+        struct timespec t={0,1000000}; nanosleep(&t,NULL);
+    }
+    assert(atomic_load(&writer_entered) && mic_snapshot(m).busy);
+    mic_observe_shutdown(m,false);
+    mic_observe_shutdown(m,true);
+    bool writer_reaped=false;
+    assert(mic_close_observed(m,&writer_reaped) && writer_reaped);
+    atomic_store(&hold_writer,false);
+    m=mic_start(false); assert(wait_done(m).count==1); assert(mic_close(m));
+    assert(!setenv("RADIO_MIC_TEST_ROOT",root,1));
     char faults[]="/tmp/radio-mic-faults-XXXXXX"; assert(mkdtemp(faults));
     assert(!setenv("RADIO_MIC_TEST_ROOT",faults,1));
     assert(!setenv("MIC_TEST_FAIL","rename",1));

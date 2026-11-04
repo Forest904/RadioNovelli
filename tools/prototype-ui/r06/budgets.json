@@ -1,5 +1,6 @@
 {
   "schema": "radio4g-r06-offline-budgets-v1",
+  "pending_writer_fixture_rationale": "The 2026-11-04 pending-writer case adds exactly one real WAV transaction (1,920,044 bytes), report (410) and SHA sidecar (65) to the historical 9,602,667-byte Microfono fixture: expected total 11,523,186. This changes the enumerated fixture count, not a production write allowance. No other write paths are admitted.",
   "host_ctest": {
     "max_test_wall_s": 120,
     "sum_wall_s": 300,
@@ -37,7 +38,7 @@
     "microphone-test": {
       "min_processes": 1,
       "require_threads": true,
-      "expected_bytes": 9602667,
+      "expected_bytes": 11523186,
       "allowed_other_mutation_patterns": ["/tmp/radio4g-microphone\\.lock"]
     },
     "chrome-headless-shell": {

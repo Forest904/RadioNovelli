@@ -1,5 +1,29 @@
 # Bluetooth
 
+## Correzione offline reconnect e shutdown
+
+Consegna 4 novembre **`p4-6588a40f203526c6`**, gate host/ARM/QEMU e sistema
+PASS; [risultati e hash](application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026).
+Rilascio incerto simulato: nessun umount. Helper reale pendente: cancel,
+waitpid e rilascio verificati. Nessuna nuova prova sulla radio.
+
+Successore di `p4-2437d4cf858088d6`: ownership `reconnect.active` pubblicata
+prima di lanciare il worker, sotto lock del servizio. `quiesce` inibisce nuovi
+retry e chiede cancel tramite file RAM; il runner termina il gruppo figlio e
+usa waitpid. Exit 124 significa terminazione raccolta; 125 significa rilascio
+incerto. Solo il supervisore che ha atteso tutti gli helper elimina il marker.
+Shutdown chiama quiesce prima degli smontaggi; deadline/marker persistente
+rifiutano halt. Un crash del supervisore conserva il marker per ispezione.
+Nessun intervento sui bond, HCI, stack o routing audio. Dopo quiesce
+l'autoreconnect resta inibito fino al prossimo boot; Connect manuale resta
+disponibile, e un nuovo start non annulla l'inibizione durante shutdown.
+
+Test offline: helper realmente pendente e raccolto, cancel prima di spawn,
+owner incerto/lock concorrente, nessun umount con quiesce fallito. Il live
+resta da eseguire con cuffie indisponibili, log helper/rilascio, sync e halt,
+poi verifica bond dopo POR. [Piano](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
+
+
 ## Follow-up live candidato, 3 novembre 2026
 
 Con Beats Fit Pro associate ma non disponibili, il boot temporaneo

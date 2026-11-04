@@ -19,6 +19,8 @@ typedef enum { MIC_REFRESH, MIC_RECORD, MIC_PLAY } mic_command_t;
 mic_service_t *mic_start(bool persistent);
 bool mic_command(mic_service_t *,mic_command_t,unsigned source,unsigned boost,unsigned filter,unsigned id);
 void mic_cancel(mic_service_t *);
+/* Atomic lifecycle observation, no storage access or worker join. */
+void mic_observe_shutdown(mic_service_t *,bool accepted);
 void mic_volume(mic_service_t *,unsigned volume,bool muted);
 mic_snapshot_t mic_snapshot(mic_service_t *);
 bool mic_close(mic_service_t *);

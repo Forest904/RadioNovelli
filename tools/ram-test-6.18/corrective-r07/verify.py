@@ -43,6 +43,7 @@ run('camera-pm',['python3',HERE.parent/'camera/test-runtime-pm.py',
                 Path(os.environ['RADIONOVELLI_BUILD_ROOT'])/'linux-microphone-r4'])
 run('mmc',['python3',HERE/'test_optical.py'])
 run('baseline-audit',['python3',HERE/'audit-baselines.py'])
+run('pending-evidence-audit',['python3',HERE/'audit-pending.py'])
 run('cd-eject-after-error',['python3',HERE/'test_cd_error.py',args.gate/'host'])
 run('cd-notready-before',['python3',HERE/'test_cd_notready.py',args.gate/'host'])
 run('cd-wait-ui',['python3',HERE/'test_cd_wait_ui.py',args.gate/'host',args.output/'cd-ui'])
@@ -71,8 +72,10 @@ report.update(status='PASS',bundle=json.loads((left/'preservation.json').read_te
     payload_sha256=digest(left/'payload.tar.gz'),app_sha256=digest(left/'app/radio4g-ui'),
     initramfs_sha256=digest(left/'system/initramfs.cpio.gz'),
     source_stable=True,payload_reproducible=True,
-    limits=['No RF reference/live target test','Initial SCCB reg=3503 cause remains open',
-            'CD mechanical/SCSI cause requires live capture','No eMMC durability qualification',
+    limits=['No RF reference/live target test; DAB zero-service cause remains unassigned',
+            'Bluetooth pending reconnect and microphone writer at shutdown ACK require live proof',
+            'Acquired Camera/CD/Browser scope retained; no nationwide DAB qualification',
+            'No eMMC durability qualification',
             'Temporary boot selection only; no persistent activation'])
 (args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
 print(json.dumps(report,indent=2))

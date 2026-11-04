@@ -99,6 +99,9 @@ start)
             if [ "$shutdown_requested" -eq 1 ]; then
                 echo 'U24_SHUTDOWN UI cleanup and GPIO confirmed' >/dev/console 2>/dev/null || :
                 grep -E 'UI_SHUTDOWN_REQUEST|UI_AUDIO_CLEANUP|UI_BLUETOOTH_CLEANUP|UI_CONTROLS_CLEANUP' /run/radio4g-ui.log | tail -4 >/dev/console 2>/dev/null || :
+                # Preserve the discriminating lifecycle evidence before halt
+                # discards /run. No names, addresses or recorded audio here.
+                grep -E '^(MIC_JOB|MIC_SAVE_RESULT|DAB_RF_|DAB_ENUM_COMPLETE)' /run/radio4g-ui.log | tail -100 >/dev/console 2>/dev/null || :
                 grep -E 'ram-(dab_power|amp_power|amp_fault|amp_unmute)' /sys/kernel/debug/gpio >/dev/console 2>/dev/null || :
                 echo "U24_TAINTED $(cat /proc/sys/kernel/tainted)" >/dev/console 2>/dev/null || :
                 if "$0" shutdown; then
@@ -193,6 +196,13 @@ rollback)
 shutdown)
     # Never pin a persistent volume with this service's own working directory.
     cd /
+    # Reconnect is a system-owned worker, outside UI cleanup. Its owner must
+    # cancel and reap the p10 helper before any persistent volume is unmounted.
+    if [ -x /usr/bin/radio4g-bluetooth ]; then
+        /usr/bin/radio4g-bluetooth quiesce
+        grep -E '^(BT_HELPER_RESULT|U27_RECONNECT)' /run/radio4g-bluetooth/reconnect.status | tail -12 >/dev/console 2>/dev/null || :
+        echo 'BT_RECONNECT_RELEASE confirmed=1' >/dev/console 2>/dev/null || :
+    fi
     "$0" stop
     safe
     if [ -x /usr/bin/radio4g-camera-service ]; then radio4g-camera-service finish; fi

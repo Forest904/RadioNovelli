@@ -61,6 +61,7 @@ typedef struct {
     uint32_t last_activity;
     bool dimmed, wake_pending;
     app_runner_t *brightness_runner;
+    mic_service_t *microphone;
 } display_policy_t;
 static display_policy_t display_policy;
 static uint32_t tick(void);
@@ -152,7 +153,10 @@ static void control_action(void *context, input_action_t action, int value, uint
 {
     display_policy_t *d=context;
     radio_view_t *v=d->view;
-    if((action==INPUT_POWER_SHORT || action==INPUT_POWER_LONG) && microphone_view_blocks(v)) {
+    if(action==INPUT_POWER_LONG) mic_observe_shutdown(d->microphone,false);
+    /* Long press enters supervised shutdown with the worker still owned.
+     * Short standby retains the existing deferred capture-stop behavior. */
+    if(action==INPUT_POWER_SHORT && microphone_view_blocks(v)) {
         v->microphone_power_request=(unsigned)action+1;
         microphone_view_stop(v);
         return;
@@ -183,6 +187,7 @@ static void control_action(void *context, input_action_t action, int value, uint
         d->dimmed=false;
         (void)backlight_request(d,v->brightness);
         printf("UI_SHUTDOWN_PREPARE player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
+        mic_observe_shutdown(d->microphone,true);
         /* The application owns the notice deadline. Rendering remains in the
          * normal LVGL step while service cleanup keeps progressing. */
     }
@@ -791,8 +796,11 @@ int main(int argc, char **argv)
         if(argc==8 && !strcmp(argv[3],"bluetoothctl") && !strcmp(argv[4],"--timeout") &&
            !strcmp(argv[6],"connect")) {
             int connect_result=bounded_command((unsigned)seconds,&argv[3]);
+            if(connect_result==125 || connect_result==124) return connect_result;
             char *info[]={"bluetoothctl","--timeout","3","info",argv[7],NULL};
-            if(!bounded_command_expect(5,info,"Connected: yes")) return 0;
+            int info_result=bounded_command_expect(5,info,"Connected: yes");
+            if(info_result==125 || info_result==124) return info_result;
+            if(!info_result) return 0;
             return connect_result?connect_result:1;
         }
         return bounded_command((unsigned)seconds,&argv[3]);
@@ -950,6 +958,7 @@ int main(int argc, char **argv)
         if(camera && !radio_view_camera_state(&view,&camera->status,&camera->pixels,
                                               camera->preview_number)) stopping=1;
         if(fm_real) microphone=mic_start(persistent);
+        display_policy.microphone=microphone;
         view.microphone_available=microphone!=NULL;
         microphone_archive.microphone=microphone;
         app_runtime_bind_microphone(&application,&microphone_archive,

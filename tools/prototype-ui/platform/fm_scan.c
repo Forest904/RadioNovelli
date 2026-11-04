@@ -55,6 +55,11 @@ static bool command(fm_scan_t *scan,t4b_uart_t *uart,uint8_t type,uint8_t messag
         t4b_uart_poll(uart,clock_ms());
         pause_tick();
     }
+    /* Status transitions below replace repetitive successful poll logs. */
+    if(scan->mode && (message!=0x10 || uart->transaction.status!=T4B_DONE)) fprintf(stderr,"DAB_TRANSACTION mono_ms=%u serial=%u type=%u command=%02x status=%u length=%zu nak=%02x transport_failed=%u cancel=%u\n",
+        clock_ms(),uart->transaction.serial,type,message,uart->transaction.status,uart->transaction.reply.length,
+        uart->transaction.status==T4B_NAK && uart->transaction.reply.length?uart->transaction.reply.payload[0]:0,
+        uart->failed,atomic_load(&scan->cancel));
     return (cleanup_stop || !atomic_load(&scan->cancel)) && !uart->failed && uart->transaction.status==T4B_DONE;
 }
 static bool ack(fm_scan_t *s,t4b_uart_t *u,uint8_t type,uint8_t message,
@@ -112,31 +117,57 @@ static void observe_name(fm_scan_t *s,t4b_uart_t *u,unsigned khz,unsigned index)
 }
 static bool dab_stable(fm_scan_t *s,t4b_uart_t *u,unsigned *total)
 {
-    if(!query(s,u,0x10,1,3)) return false;
-    unsigned status=u->transaction.reply.payload[0];
-    if(status!=0 && status!=3) return false;
+    uint32_t began=clock_ms(); unsigned previous=255;
+    for(;;) {
+        if(!query(s,u,0x10,1,3)) return false;
+        unsigned status=u->transaction.reply.payload[0];
+        if(status!=previous) { fprintf(stderr,"DAB_DB_STATE status=%u\n",status); previous=status; }
+        if(status==0 || status==3) break;
+        /* Sorting/reconfiguration is not an empty DB. Let a bounded transient
+         * settle, then still require two identical complete enumerations. */
+        if((status!=4 && status!=5) || clock_ms()-began>=5000 || !wait_ms(s,100)) return false;
+    }
     if(!query(s,u,0x13,4,4)) return false;
     *total=value(u);
     return *total<=DAB_SERVICES_MAX;
+}
+static bool ready(fm_scan_t *s,t4b_uart_t *u)
+{
+    uint32_t began=clock_ms();
+    do {
+        if(ack(s,u,0,0,NULL,0)) return true;
+        /* Only retry the read-only Ready query after an explicit NAK.
+         * Timeout/transport failure is uncertain; never resend Reset/Search. */
+        if(!s->mode || u->failed || u->transaction.status!=T4B_NAK ||
+           !wait_ms(s,100)) return false;
+    } while(clock_ms()-began<4000);
+    return false;
 }
 static bool dab_enumerate(fm_scan_t *s,t4b_uart_t *u)
 {
     if(s->mode==2) {
         const uint8_t range[]={0,40};
+        fprintf(stderr,"DAB_RF_BEGIN adapter=t4b range=0..40 profile=none db_rebuild=explicit fic=unavailable codec=unavailable audio_frames=unavailable\n");
         if(!ack(s,u,1,4,range,2)) return false;
         uint32_t began=clock_ms();
-        bool searching=false,finished=false;
+        bool searching=false,finished=false; unsigned previous=255;
         while(clock_ms()-began<180000) {
             if(!query(s,u,0x10,1,3)) return false;
             unsigned status=u->transaction.reply.payload[0];
+            if(status!=previous) {
+                fprintf(stderr,"DAB_RF_STATE status=%u elapsed_ms=%u\n",status,clock_ms()-began);
+                previous=status;
+            }
             if(status==1) searching=true;
             else if(searching && (status==0 || status==3)) { finished=true; break; }
             if(status>5 || !wait_ms(s,250)) return false;
         }
+        fprintf(stderr,"DAB_RF_COMPLETE searching_seen=%u terminal_seen=%u elapsed_ms=%u\n",searching,finished,clock_ms()-began);
         if(!finished) return false;
     }
     unsigned total=0;
     if(!dab_stable(s,u,&total)) return false;
+    fprintf(stderr,"DAB_DB_TOTAL count=%u metadata_verified=0 audio_verified=0\n",total);
     for(unsigned pass=0;pass<2;++pass) {
         for(unsigned i=0;i<total;++i) {
             uint8_t index[]={0,0,0,(uint8_t)i,0};
@@ -186,7 +217,7 @@ static void *run(void *context)
        !gpio(BOARD_TUNER_POWER,1) || !wait_ms(s,5000)) goto cleanup;
     const uint8_t reset=0,volume=2,forward=1;
     if(!ack(s,&uart,0,1,&reset,1) || !wait_ms(s,1000) ||
-       !ack(s,&uart,0,0,NULL,0) ||
+       !ready(s,&uart) ||
        !command(s,&uart,0,2,NULL,0,0,2,4,4) || value(&uart)!=0x0000080a ||
        !ack(s,&uart,1,0x22,&volume,1)) goto cleanup;
     if(s->mode) { okay=dab_enumerate(s,&uart); goto cleanup; }

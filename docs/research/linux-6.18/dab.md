@@ -1,5 +1,78 @@
 # DAB
 
+## Successore offline del candidato Browser/MMC
+
+Consegna 4 novembre **`p4-6588a40f203526c6`**, gate offline PASS
+([risultati e hash](application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026)).
+Fixture host/ARM: DB zero dopo RF, Ready NAK, timeout, risposta corta,
+Sorting, riordino/cambio identita, omonimi, cancel e Stop; audit dei manifesti
+storici e della tabella vendor riuscito. Nessuna nuova misura RF/audio:
+causa del DB vuoto, ricezione DAB+ e copertura nazionale restano aperte.
+
+Riesame del 3 novembre: il conteggio zero della nuova unita non ha una causa
+dimostrata. App R07 e diagnostica r9 autonoma hanno entrambe completato una
+scan con zero; le ricezioni fresche storiche e Radio1 appartengono a un'altra
+unita/condizione RF. Il log collettivo del 3 novembre contiene
+`DAB_ENUM_COMPLETE count=0 rf_scan=1`; non contiene la traccia completa delle
+risposte T4B per discriminare tutti gli stati. Zero non dimostra antenna
+guasta, assenza di copertura o difetto del parser.
+
+Confronto sorgenti `dab/dab-diagnostic.c`, `platform/fm_scan.c`, API vendor
+`Module1.vb`, `oceanus.h` e prove richiamate sotto: stesso Reset 00,
+Ready/versione, AutoSearch `01/04` con due byte `00 28`, stato `01/10`,
+totale BE32 `01/13`. La diagnostica attende Ready con interrogazioni ripetute;
+il worker app aveva una sola interrogazione. La patch DAB ritenta soltanto
+Ready dopo NAK esplicito, per un intervallo limitato; timeout/errore trasporto
+resta failure. Non ritrasmette Reset/AutoSearch mutanti. La rilettura DB
+attende fino a 5 s Sorting/Reconfiguring, poi richiede ancora due enumerazioni
+identiche. Sono correzioni di robustezza, non diagnosi risolutiva del DB zero.
+Golden FM, UART5 PIO 115200 8N1, audio e sequenza power restano invariati.
+
+Eventi `DAB_TRANSACTION` includono monotono, seriale, famiglia/opcode, esito,
+lunghezza, NAK e cancel; `DAB_RF_STATE/COMPLETE` distinguono Searching e
+terminale; `DAB_DB_TOTAL` non dichiara metadati/audio verificati. Enumerazione,
+identita, selezione e guard prima di Play restano quelli R07, con fixture
+aggiuntive per Ready NAK, Sorting, timeout, watchdog, omonimi e zero dopo RF.
+Mai ClearDB, Play nascosto o deduplicazione per nome. Un indice del DB non e
+identita stabile e non viene rimappato implicitamente dopo riordino.
+
+Allegato valutato: `DAB_DABplus_Italia_specifica_agente_sviluppo.md` v1.0,
+SHA-256 `272b65af1292f37f6aaf1fb69ee975fb59e51ee04050c31ccab81b49f5e9d758`.
+Il [piano versionato](../../../tools/prototype-ui/services/dab-plan-v1.json)
+conserva 32 centri 5A-12D e suggerimenti Roma come dati forniti, non nuove
+assegnazioni normative verificate indipendentemente o ricezione. Nessuna
+stazione viene precaricata. Roma non e nel dominio; senza profilo/rete/GPS
+resta AutoSearch completa 0..40. Il riesame del 4 novembre trova `freqindex`
+nel demo vendor `Form1.vb`: i 32 centri sono tutti presenti nell'intervallo
+0..34, ma gli indici 21/26/31 sono centri aggiuntivi 210096/217088/224096 kHz.
+12B/12C/12D sono quindi 32/33/34, non 29/30/31. Fino a 40 la tabella arriva
+a 239200 kHz. Il piano conserva questa mappa come evidenza del demo, non
+conferma live della MCU T4B-6D60CDB-1.2. AutoSearch 0..40 e compatibile come
+superset a livello di quella fonte; restringere a 0..31 perderebbe blocchi.
+Sintonia individuale, ricerca non distruttiva cumulativa e ordine arbitrario
+non sono qualificati: quick scan territoriale non abilitata. La dichiarazione
+DLL `DABAutoSearchNoClear` non ne prova il contratto sulla MCU corrente.
+
+Capacita reali: DB, SCIdS/SID/EId secondo payload vendor, label/ensemble,
+Play/Stop/stato e qualita raw. FIC/FIB con CRC, ECC, codec, flusso MSC/frame
+audio non sono esposti/verificati dall'adattatore corrente: `n/d`, non
+`fic_verified`/`audio_verified` sintetici. L'impronta locale include byte 0
+non interpretato e versione MCU; non e un identificatore globale ECC risolto.
+Il vendor dichiara `GetServCompType` (opcode 0x40 in oceanus.h) e GetDataRate:
+sono piste per una futura misura raw, non prova corrente di codec o frame
+decodificati. Non trasformare una dichiarazione API in `audio_verified`.
+Playing e audio udibile restano prove distinte. Il TSV storico e i dati
+personali non vengono migrati/cancellati; la cache corrente non e uno storico
+permanente. Preferiti e storico cross-regione completi restano F07, non sono
+gia implementati da questo aggiornamento. Non introdurre riferimenti per nome
+o indice in quella futura persistenza.
+
+[Piano live separato](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt):
+confronto RF indipendente quando disponibile, servizi freschi e metadati,
+Playing/ascolto DAB+, Cancel e shutdown durante Searching, ritorno FM.
+Nessuna qualifica nazionale o chiusura R07 sulla base del solo offline/Roma.
+
+
 ## Collaudo del 3 novembre e prossimo contratto
 
 Scansione esplicita completata: `DAB_ENUM_COMPLETE count=0 rf_scan=1`,

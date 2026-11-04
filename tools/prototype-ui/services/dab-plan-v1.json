@@ -1,0 +1,47 @@
+{
+  "schema": "radio4g-dab-plan-v1",
+  "source": "DAB_DABplus_Italia_specifica_agente_sviluppo.md v1.0 2026-11-03",
+  "evidence": "planning-input-not-reception",
+  "regulatory_source_independently_checked": false,
+  "blocks_khz": {
+    "5A":174928,"5B":176640,"5C":178352,"5D":180064,
+    "6A":181936,"6B":183648,"6C":185360,"6D":187072,
+    "7A":188928,"7B":190640,"7C":192352,"7D":194064,
+    "8A":195936,"8B":197648,"8C":199360,"8D":201072,
+    "9A":202928,"9B":204640,"9C":206352,"9D":208064,
+    "10A":209936,"10B":211648,"10C":213360,"10D":215072,
+    "11A":216928,"11B":218640,"11C":220352,"11D":222064,
+    "12A":223936,"12B":225648,"12C":227360,"12D":229072
+  },
+  "profiles": {
+    "roma_rm": {
+      "priority_blocks": ["10C","10D","10A","12A","9D","9C","5B","9B","9A","10B"],
+      "source_url": "https://www.agcom.it/provvedimenti/delibera-145-25-cons",
+      "supplemental_probe_blocks": ["12D"],
+      "supplemental_evidence": "secondary-source-not-AGCOM-assignment"
+    }
+  },
+  "t4b_adapter": {
+    "scan_command": "STREAM_AutoSearch",
+    "command": 4,
+    "range_indices": [0,40],
+    "block_to_index_mapping_verified": false,
+    "vendor_table_source": "firmware/reference/keystone/demo-source/Form1.vb freqindex",
+    "vendor_table_indices": {
+      "5A":0,"5B":1,"5C":2,"5D":3,"6A":4,"6B":5,"6C":6,"6D":7,
+      "7A":8,"7B":9,"7C":10,"7D":11,"8A":12,"8B":13,"8C":14,"8D":15,
+      "9A":16,"9B":17,"9C":18,"9D":19,"10A":20,"10B":22,"10C":23,"10D":24,
+      "11A":25,"11B":27,"11C":28,"11D":29,"12A":30,"12B":32,"12C":33,"12D":34
+    },
+    "mapping_evidence": "vendor-demo-table-only; MCU 0.0.8.10 applicability requires live confirmation",
+    "profile_order_supported": false,
+    "single_block_tune_supported": false,
+    "full_scan_requires_profile_network_gps": false,
+    "fic_fib_exposed": false,
+    "ecc_verified": false,
+    "codec_verified": false,
+    "audio_frames_exposed": false,
+    "concurrent_scan_play": false,
+    "note": "Descriptive resource only: do not translate frequencies into AutoSearch indices. Keep the documented full range until its channel table is verified."
+  }
+}

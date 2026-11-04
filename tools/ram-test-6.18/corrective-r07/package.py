@@ -57,6 +57,8 @@ def main():
             assert sha((ROOT/name).read_bytes())==expected, name
     ui = (args.gate/'arm-a/radio4g-ui').read_bytes()
     assert ui == (args.gate/'arm-b/radio4g-ui').read_bytes()
+    microphone=(args.gate/'arm-a/radio4g-microphone').read_bytes()
+    assert microphone==(args.gate/'arm-b/radio4g-microphone').read_bytes()
     module = (args.camera/'build-a/drivers/media/i2c/ov5640.ko').read_bytes()
     assert module == (args.camera/'build-b/drivers/media/i2c/ov5640.ko').read_bytes()
     kernel = (baseline/'system/zImage').read_bytes()
@@ -78,8 +80,10 @@ def main():
     replacement = {
         'modules/ov5640.ko': module,
         'usr/bin/radio4g-app': (APP/'persistent/app.sh').read_bytes().replace(b'\r\n',b'\n'),
+        'usr/bin/radio4g-bluetooth': (APP/'persistent/bluetooth-services.sh').read_bytes().replace(b'\r\n',b'\n'),
         'usr/bin/radio4g-browser-runtime': (APP/'browser/runtime.sh').read_bytes().replace(b'\r\n',b'\n'),
         'usr/bin/radio4g-ui': ui,
+        'usr/bin/radio4g-microphone': microphone,
     }
     bid='p4-'+sha(b'r07-live-corrective-v1'+(baseline/'system/initramfs.cpio.gz').read_bytes()+
                        b''.join(replacement[n] for n in sorted(replacement)))[:16]
@@ -168,6 +172,20 @@ run bootcmd_radio4g
         rollback_bundle=R07,rollback_boot='/bundles/'+ACTIVE_SLOT+'/boot',
         scroll7_boot='/bundles/'+R07+'/boot',recovery_bridge_bundle=triage.base.BRIDGE_ID)
     files['target.json']=encoded(target)
+    files['diagnostics/dab-plan-v1.json']=(APP/'services/dab-plan-v1.json').read_bytes()
+    files['preflight-requirements.json']=encoded({
+        'schema':'radio4g-offline-preflight-v1','live_checks_completed':False,
+        'identity_and_layout':'target.json and release-manifest.json; reconfirm on target',
+        'space':'stage-p10.sh computes system+app+rollback-app plus 16 MiB; no slot deletion',
+        'backup':{'required_before_staging':True,'external_application_data_copy':True,
+            'verify_host_archive_and_target_file_hashes':True,'known_camera_records':14,
+            'preserve':['Camera records and sidecars','Microphone WAV and sidecars',
+                        'preferences','station caches and historical TSV','networks','Bluetooth bonds'],
+            'historical_backup_is_not_current':True,'full_partition_image_claimed':False},
+        'boot':'temporary only; record printenv; never saveenv',
+        'recovery':'recovery-reference.json and recovery-ram.txt; independent of p10',
+        'stop':['identity/layout/hash mismatch','backup or space unavailable',
+                'unconfirmed release','tainted kernel','unsafe GPIO','data discrepancy']})
     rescue=ROOT/'firmware/ui-prototype/storage-maintenance/ram-v15-ext4'
     rescue_manifest=json.loads((rescue/'manifest.json').read_text())
     rescue_files={}
@@ -188,17 +206,18 @@ run bootcmd_radio4g
         'installed_current':CURRENT,'installed_previous':PREVIOUS,
         'selection':'temporary-only','boot_swap_included':False,
         'unchanged_entries':len(before)-len(changed),'runtime_sha256':runtime['sha256']})
-    prior=ROOT/'firmware/ui-prototype/r07-live-corrective-20261029-01-delivery/bundle'
+    prior=ROOT/'firmware/ui-prototype/r07-browser-mmc-20261103-03-delivery/bundle'
     prior_entries=cpio.entries(prior/'system/initramfs.cpio.gz')
     delta=sorted(n for n in set(prior_entries)|set(entries) if prior_entries.get(n)!=entries.get(n))
-    assert delta==['usr/bin/radio4g-app','usr/bin/radio4g-boot','usr/bin/radio4g-ui'],delta
+    assert delta==['usr/bin/radio4g-app','usr/bin/radio4g-bluetooth','usr/bin/radio4g-boot',
+                   'usr/bin/radio4g-microphone','usr/bin/radio4g-ui'],delta
     for name in ('zImage','board.dtb','kernel.config'):
         assert files['system/'+name]==(prior/'system'/name).read_bytes()
     assert files['browser/runtime-reference.json']==(prior/'browser/runtime-reference.json').read_bytes()
     files['comparison.json']=encoded({
-        'previous_corrective_id':'p4-7d80062f36a80506',
+        'previous_corrective_id':'p4-2437d4cf858088d6',
         'previous_corrective_initramfs_sha256':sha((prior/'system/initramfs.cpio.gz').read_bytes()),
-        'previous_live_app_sha256':'62d79ae771b9eac46926860d1fbc49773f4ede4fdb30da535d3cccd3f32305f0',
+        'previous_live_app_sha256':'059d57fca1d76fe65f62a23476c569c3e69986a4ff1e75620516fd91bca18960',
         'changed_from_previous_corrective':{n:{'before':sha(prior_entries[n][1]),'after':sha(entries[n][1])} for n in delta},
         'unchanged_from_previous_corrective':['zImage','board.dtb','kernel.config','modules/ov5640.ko',
             'Browser runtime reference, launcher, loop helper and bridge','all other initramfs entries'],
@@ -227,7 +246,7 @@ run bootcmd_radio4g
     sources={os.fsdecode(n):(ROOT/os.fsdecode(n)).read_bytes() for n in sorted(set(source_paths)) if n and (ROOT/os.fsdecode(n)).is_file()}
     files['sources.tar.gz']=tar.tar_bytes(sources)
     files['source-hashes.json']=encoded({n:sha(d) for n,d in sources.items()})
-    files['README.txt']=Path(__file__).with_name('delivery.txt').read_bytes()
+    files['README.txt']=Path(__file__).with_name('pending-live.txt').read_bytes()
     files['SHA256SUMS']=''.join(f'{sha(data)}  {name}\n' for name,data in sorted(files.items())).encode()
     for name,data in files.items():
         path=args.output/name

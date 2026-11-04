@@ -1,5 +1,45 @@
 # Microfono
 
+## Writer pendente: osservabilita e prova offline
+
+Consegna 4 novembre **`p4-6588a40f203526c6`**, gate offline PASS
+([risultati e hash](application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026)).
+La fixture ARM registra `shutdown-accepted phase=4`, poi commit/sync con
+cancel attivo e reaping; archivio riaperto con SHA valido. Tracciamento
+scritture: 11.523.186 byte esatti delle fixture, nessuna scrittura extra.
+Questo non chiude il gate writer/ACK e recupero dopo POR sulla radio.
+
+La prova Arresta subito dopo l'avvio dei 10 s ha raggiunto halt e il POR non
+ha trovato WAV parziali, ma resta non conclusiva: acquisizione RAM non e
+scrittura p4 e la UI rinviava l'arresto quando il Microfono era occupato.
+Il successore Browser/MMC porta l'arresto lungo al cleanup supervisionato
+con il job ancora posseduto; standby corto conserva il comportamento differito.
+
+`MIC_JOB` registra tempo monotono/generazione e richiesta, accettazione,
+job attivo, cattura, writer, cancel, commit/sync e reaping. Fasi numeriche
+0 idle, 1 accepted, 2 active, 3 hardware, 4 writer, 5 sync, 6 done.
+`shutdown-request` e `shutdown-accepted` osservano la fase atomica, senza
+join o accesso storage dalla UI. `done-awaiting-reap` non autorizza rilascio;
+serve `reaped`, seguito dalla conferma dei lease/RO/shutdown.
+
+Fixture con WAV temporaneo reale scritto e fsync: barriera prima del commit,
+richiesta di chiusura mentre busy, completamento del commit e raccolta,
+riapertura archivio con SHA valido. Cancel prima del writer scarta la cattura;
+cancel dopo ingresso transazione completa commit e rilascio prima di chiudere.
+Fault rename/sync e residui conservati hanno controlli separati. Il riavvio
+del servizio host non equivale a POR o durabilita eMMC.
+
+Per un live discriminante, `RADIO_MIC_WRITER_OBSERVE_MS=3000` nell'ambiente
+di un restart app controllato mantiene per massimo 3 s il WAV temporaneo
+gia sincronizzato prima del commit. Disabilitato normalmente; non simula
+ioctl bloccate. Richiedere Arresta su `writer-observation-window` e verificare
+la stessa generation con `shutdown-accepted phase=4/5`; altrimenti NON
+CONCLUSIVO. Dopo commit/reaping, sync/smontaggi/halt e POR concordato,
+verificare inventario e SHA/sidecar e playback su R07. Nessun taglio di
+alimentazione durante scrittura autorizzato da questo piano.
+[Procedura completa](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
+
+
 ## Prototype 1 R07 live, 29 ottobre 2026
 
 Dopo FM/DAB, l'utente conferma voce registrata, playback, riapertura e Cancel.

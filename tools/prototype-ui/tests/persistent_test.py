@@ -39,6 +39,7 @@ class PersistenceTest(unittest.TestCase):
         code = re.sub(r'(?<![a-z])/(?:persist|run|proc|sys|tmp)(?=/|\b)',
                       lambda m: str(self.root) + m[0], code)
         code = code.replace('/usr/bin/radio4g-camera-service', str(self.root / 'bin/radio4g-camera-service'))
+        code = code.replace('/usr/bin/radio4g-bluetooth', str(self.root / 'bin/radio4g-bluetooth'))
         code = code.replace('/usr/bin/radio4g-browser-runtime', str(self.root / 'bin/radio4g-browser-runtime'))
         code = code.replace('/etc/radio4g-device-identity', str(self.root / 'device-identity'))
         self.script = self.root / 'service'
@@ -65,6 +66,14 @@ class PersistenceTest(unittest.TestCase):
         result = self.run_service('rollback')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+
+    def test_uncertain_reconnect_refuses_all_unmounts(self):
+        helper=self.root/'bin/radio4g-bluetooth'
+        helper.write_text('#!/bin/sh\n[ "$1" = quiesce ] || exit 2\nexit 1\n')
+        helper.chmod(0o755)
+        self.assertNotEqual(self.run_service('shutdown').returncode,0)
+        self.assertFalse((self.root/'mounts').exists())
+        self.assertTrue((self.root/'mounted').exists())
 
     def test_bad_hash_no_write(self):
         self.assertNotEqual(self.run_service('update', self.new, '0' * 64).returncode, 0)

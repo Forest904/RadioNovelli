@@ -1,5 +1,22 @@
 # Stato delle periferiche
 
+**Consegna 4 novembre `p4-6588a40f203526c6`: PASS offline** — 89/89 host,
+ARM riproducibile, otto contratti QEMU, R06, fault transazionali e doppio
+bundle sistema identico; [report/hash](linux-6.18/application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026).
+Bluetooth pendente, writer/ACK con controllo dopo POR e DAB RF/audio
+richiedono ancora live; R07 non chiusa.
+
+**Successore offline Bluetooth/writer/DAB:** prodotto sulla base
+`p4-2437d4cf858088d6`, nessun nuovo live. Reconnect ora ha cancel/raccolta
+supervisionati prima di umount, con rifiuto se incerto; Microfono espone
+generazione/fasi e prova con transazione WAV realmente pendente; DAB attende
+Ready NAK e Sorting limitati, registra transazioni/stati e conserva guard
+identita/Stop. DB zero e DAB nazionale NON RISOLTI. CD e Camera mantengono
+i gate acquisiti (traccia 03 >=180 s; dieci cicli su due boot, 14 record e
+zero corrotti); Browser funzionante nel perimetro concordato, follow-up F06.
+[Piano futuro](../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
+
+
 **Follow-up live Browser/MMC `p4-2437d4cf858088d6`, 3 novembre:**
 cinque altri cicli Camera sul secondo boot candidato riusciti (anteprima,
 scatto, Galleria, uscita/rientro); record `00000010`-`00000014`, poi 14

@@ -38,4 +38,13 @@ arm-linux-gnueabihf-gcc "${common[@]}" \
   "$source_dir/services/fm_rds.c" "$source_dir/services/mock_audio.c" \
   "$source_dir/services/mock_catalog.c" "$source_dir/core/player.c" \
   "$source_dir/core/resources.c" -o "$output/dab-identity-arm"
+arm-linux-gnueabihf-gcc "${common[@]}" \
+  "$source_dir/tests/bounded_command_test.c" "$source_dir/platform/bounded_command.c" \
+  -o "$output/bt-pending-arm"
+media=${RADIONOVELLI_BUILD_ROOT:?}/firmware/ui-prototype/media-arm/install
+identity=${RADIO_IDENTITY_INCLUDE:-$(dirname "$output")/arm-a/generated}
+arm-linux-gnueabihf-gcc "${common[@]}" -DMIC_TESTING -DMIC_WRITER_TEST -I"$media/include" -I"$identity" \
+  "$source_dir/microphone/test.c" "$source_dir/microphone/service.c" \
+  "$source_dir/microphone/wav.c" "$source_dir/platform/persistent_state.c" \
+  "$media/lib/libmbedcrypto.a" -lm -o "$output/mic-writer-arm"
 sha256sum "$output"/* > "$output/SHA256SUMS"

@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -37,6 +39,8 @@ static int execute(unsigned seconds,char *const argv[],const char *marker)
     if(!seconds || seconds>20 || !argv || !argv[0]) return 2;
     if(marker && (!*marker || strlen(marker)>128)) return 2;
     cancelled=0;
+    const char *cancel_file=getenv("RADIO_BT_CANCEL_FILE");
+    if(cancel_file && access(cancel_file,F_OK)==0) return 124;
     struct sigaction action={0},old_term,old_int;
     action.sa_handler=interrupt; sigemptyset(&action.sa_mask);
     sigaction(SIGTERM,&action,&old_term); sigaction(SIGINT,&action,&old_int);
@@ -71,17 +75,18 @@ static int execute(unsigned seconds,char *const argv[],const char *marker)
             }
             if(done<0 && errno!=EINTR) { result=125; break; }
             unsigned long long now=milliseconds();
-            if(!kill_at && (cancelled || now>=deadline)) { kill(-child,SIGTERM); kill_at=now+250; }
+            if(!kill_at && (cancelled || (cancel_file && access(cancel_file,F_OK)==0) || now>=deadline)) { kill(-child,SIGTERM); kill_at=now+250; }
             if(kill_at && now>=kill_at) {
                 kill(-child,SIGKILL);
                 /* No blocking wait on a child stuck in uninterruptible IO. */
-                if(now>=kill_at+750) { result=124; break; }
+                if(now>=kill_at+750) { result=125; break; }
             }
             const struct timespec delay={0,10000000}; nanosleep(&delay,NULL);
         }
     }
     if(marker) close(output[0]);
     sigaction(SIGTERM,&old_term,NULL); sigaction(SIGINT,&old_int,NULL);
+    if(cancel_file) fprintf(stderr,"BT_HELPER_RESULT result=%d release_confirmed=%u\n",result,result!=125);
     if(marker && result==0 && !matched) return 1;
     return result;
 }

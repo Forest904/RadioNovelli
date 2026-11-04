@@ -59,6 +59,66 @@ A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 
 ## Sistema persistente e recupero
 
+### Successore Bluetooth, writer e DAB: consegna offline del 4 novembre 2026
+
+Consegna **`p4-6588a40f203526c6`**, [bundle e piano live](../../../firmware/ui-prototype/r07-pending-20261104-01-delivery/bundle/README.txt),
+[report sistema](../../../firmware/ui-prototype/r07-pending-20261104-01-delivery/report.json)
+e [report applicativo](../../../firmware/ui-prototype/r07-pending-20261104-01-delivery/gate/report.json):
+entrambi **PASS offline**, live NON ESEGUITO. Payload 38.318.663 byte,
+SHA-256 `9f1d694147c698a66d9a198cea980fb46bc64fb965f5c128f5ab7a982e90f148`;
+app `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5`;
+initramfs `66e39386b094fe5c65cf73c64319b921c9fef47e63ed932aa8e3e4aa7083ba51`.
+`DELIVERY-SHA256SUMS` copre 73 file; manifesti interni e di trasferimento,
+sorgenti, preflight, rollback e riferimento rescue sono inclusi.
+
+WSL Ubuntu 24.04, builder canonici e `RADIONOVELLI_BUILD_ROOT`: 89/89 test
+host, due build ARM identiche, otto contratti QEMU, ASan/UBSan, confini,
+15 test transazionali release e 16 bundle, R06 completo PASS. Il gate sistema
+ha verificato runtime loop reale in namespace WSL, regressioni mirate
+Camera/CD/Browser, audit delle catture, stage con fault su entrambe le
+produzioni, identita/API e payload riproducibile byte per byte. Sorgenti
+stabili durante entrambi i gate; questo riepilogo documentale e successivo
+allo snapshot archiviato, senza ulteriori modifiche al codice collaudato.
+
+Il giro `r07-pending-20261103-01` interrotto e `-02` OPEN non sono PASS:
+il secondo ha rilevato il nuovo WAV non ancora contabilizzato nel budget,
+troppi log di polling DAB e un superamento CPU UART. Il budget ora enumera
+esattamente una transazione fixture aggiuntiva (1.920.044 + 410 + 65 byte),
+totale misurato 11.523.186, senza nuove scritture ammesse. I log DAB ripetuti
+sono sostituiti da transizioni. Soglie tempo/CPU invariate: il giro finale
+UART ARM misura 32,638 s, CPU 2,10 s; DAB ARM 56 blocchi di output.
+
+Base `p4-2437d4cf858088d6`, stessa identita/geometria, tree iniziale pulito.
+Nessun accesso alla radio, POR, flash o scrittura eMMC. Kernel, DTB, Camera
+e runtime Browser conservati; nuovi app, helper Bluetooth e gestore sistema.
+Il packager confronta ogni entry con il candidato Browser/MMC e conserva
+il rollback R07 e il rescue indipendente. Report/hash della nuova consegna
+devono essere verificati prima di qualunque uso live.
+
+Difetti affrontati: il reconnect di sistema sfuggiva al cleanup UI e teneva
+un ELF p10 in esecuzione; ora quiesce cancella/raccoglie prima degli umount,
+con marker conservato se incerto. Microfono distingueva male la prova:
+cattura RAM, writer p4 e accettazione arresto sono ora osservabili per job;
+l'arresto lungo entra nel supervisore senza attendere implicitamente fine
+cattura. Una transazione gia iniziata conclude commit/sync/RO e viene raccolta.
+DAB aggiunge attese Ready/Sorting limitate e diagnostica di protocollo,
+senza attribuire il DB zero a una causa non dimostrata.
+
+CD TOC/comandi/traccia 03 >=180 s e Camera dieci cicli su due boot sono gate
+acquisiti; 14 record e zero corrotti al ritorno R07. Browser funzionante nel
+perimetro corrente; difetti iniziali, falso busy, fluidita/YouTube restano F06.
+Non sono nuovi blocchi di questa preparazione. I gate ancora aperti sono
+Bluetooth pendente, writer dimostrato all'accettazione con controllo dati
+dopo POR, DAB fresco/Playing/audio e Stop durante scan pendente.
+
+[Piano live e recupero separato](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt):
+cattura COM8 prima dell'accensione, identita/layout/hash/spazio/backup dei
+14 record e dei WAV, nuovo slot e boot temporaneo senza saveenv, ritorno R07
+dopo halt. Il backup storico non copre gli ultimi scatti. P6/v15 originale
+non sono rollback presunti; nessun resize o cancellazione slot.
+Le prove host/ARM/QEMU non qualificano RF, audio udibile o durabilita eMMC.
+
+
 ### Correttivo Browser/MMC del 3 novembre 2026, offline
 
 **Follow-up live, stesso candidato, 3 novembre 2026.** Il percorso R07

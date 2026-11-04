@@ -1,0 +1,124 @@
+Radio4G: successore offline di p4-2437d4cf858088d6
+Piano LIVE futuro, non autorizzazione a collegarsi o scrivere sulla radio.
+
+Perimetro
+Bluetooth reconnect, osservabilita writer Microfono e DAB. CD TOC/comandi/
+traccia 03 >=180 s e Camera dieci cicli su due boot sono acquisiti; al ritorno
+R07 14 record, zero corrotti. Browser funzionante nel perimetro corrente;
+due chiusure iniziali, falso avviso pagina occupata, fluidita e YouTube sono
+follow-up F06, non gate da riaprire per questa consegna.
+Kernel, DTB, modulo Camera e runtime Browser invariati rispetto al candidato
+di base. comparison.json elenca il delta effettivo del nuovo initramfs.
+
+Preflight della futura sessione
+Avviare cattura COM8 PRIMA dell'accensione concordata; console cwd=/tmp.
+Registrare printenv completo e boot R07 salvato; nessun saveenv.
+CID 150100384753443452137d1358903400, disco 15269888 settori;
+p10 start/size 3272704/4194304, p4 7475200/7405568;
+p10 UUID 0d52e73e-cf1f-43d0-a574-ae29aab6fb90;
+p4 UUID 436b6660-170a-4ad0-b345-cf950b83b59f;
+marker radio4g-u28a-v2-2gib, mount RO, tainted=0.
+Verificare hash/trio e ruoli reali dei percorsi, senza dedurli dai nomi:
+R07 boot /bundles/p4-e49c0872ee18733a/boot;
+R07 app /persist/bundles/p4-3f959fb2970a4564/app;
+scroll7 boot /bundles/p4-3f959fb2970a4564/boot;
+ponte boot /bundles/p4-e26bcf787feff28d/boot.
+R07 current d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338;
+previous f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84.
+Verificare rescue indipendente da p10 con recovery-reference.json e
+recovery-ram.txt: hash/CRC/dimensioni/indirizzi. P6 non e il vecchio rescue;
+v15 originale non e rollback compatibile presunto. Nessuna modifica partizioni.
+Esportare e verificare backup esterno aggiornato dei dati applicativi,
+inclusi tutti i 14 record Camera, WAV/sidecar, preferenze, cache, reti e bond.
+Il backup precedente 61e3c75a... precede gli ultimi scatti; non basta.
+Inventario SHA prima/dopo, copia esterna verificata e spazio libero sono gate.
+La copia applicativa non equivale a immagine integrale delle partizioni.
+Stage richiede sistema+app+rollback-app e 16 MiB di margine; registrare RAM
+e p10 liberi attuali. Non eliminare slot per far spazio.
+
+Staging solo nella sessione successiva autorizzata
+Verificare TRANSFER-SHA256SUMS sul PC, trasferire in nuova directory /tmp,
+verificare SHA payload sul target PRIMA dell'estrazione, poi SHA256SUMS interno.
+Usare stage-p10.sh della consegna: controlli identita/hash/layout/spazio,
+nuovo slot, lock, copia, sync, pubblicazione e ritorno RO. Non scambia boot.
+Lo shutdown del vecchio R07 puo ancora incontrare il vecchio reconnect:
+attenderne la raccolta naturale, non applicare nuove ricevute al vecchio worker.
+Verificare smontaggi e halt prima del POR. boot-temporary.txt sceglie il nuovo
+slot solo in RAM, senza saveenv. Rileggere percorso prima di run bootcmd_radio4g.
+Registrare app/initramfs/helper/hash/identita/API e Home silenziosa.
+
+1. Bluetooth pendente
+Conservare bond, cuffie associate non disponibili. Catturare helper --bt-run
+realmente attivo e reconnect.active; richiedere Arresta UI mentre e pendente.
+Richiedere BT_HELPER_RESULT release_confirmed=1, rilascio reconnect.active,
+BT_RECONNECT_RELEASE confirmed=1 PRIMA di qualsiasi umount; nessun retry nuovo.
+Controllare assenza processi helper, ricevuta UI, GPIO sicuri, runtime/loop
+Browser rilasciato, sync, p4/p10 smontate, tainted=0 e kernel System halted.
+Un timeout con marker attivo deve rifiutare halt, preservando RO e dati.
+Quiesce inibisce autoreconnect per il resto del boot; connessione manuale UI
+resta disponibile. Verificare bond e reconnect normale nel boot successivo.
+
+2. Microfono: tre casi separati
+Eventi MIC_JOB: generation, mono_ms, request, accepted, active, hardware-begin,
+writer-begin, writer-observation-window, shutdown-request/shutdown-accepted,
+cancel-request, commit-sync-begin/completed, writer-committed-released,
+done-awaiting-reap, reaped oppure release-unconfirmed.
+Fasi: 0 idle, 1 accepted, 2 active, 3 hardware, 4 writer, 5 sync, 6 done.
+La registrazione acquisisce 10 s in RAM; avvio/capture non sono un writer p4.
+a) Arresta subito durante acquisizione: provare cancel senza promuovere WAV.
+b) Per prova discriminante, su restart app controllato impostare esplicitamente
+   RADIO_MIC_WRITER_OBSERVE_MS=3000 nell'ambiente del gestore start. E una
+   finestra diagnostica massima 3 s, non una simulazione di ioctl bloccata;
+   normale funzionamento senza variabile. Attendere writer-observation-window:
+   WAV temporaneo reale scritto/fsync, transazione non ancora pubblicata.
+   Richiedere Arresta e catturare shutdown-accepted phase=4/5 per la stessa
+   generation, poi cancel, commit+directory-sync, ritorno RO e reaped.
+   Se accepted e phase=6 o manca, il gate e NON CONCLUSIVO: ripetere, non PASS.
+   Non togliere alimentazione durante la transazione. Una volta entrata nel
+   writer, la policy conclude il commit e il rilascio prima dello shutdown.
+c) Registrazione normale senza variabile: commit, playback e Stop. Esportare
+   log prima dell'halt, la diagnosi e volatile. Una failure resta rifiuto sicuro.
+Al POR successivo R07: confrontare inventario/hash/sidecar, riaprire WAV
+committato, distinguere temporanei preservati da file validi. Nessun recupero
+automatico o cancellazione di prove. Un nuovo POR dopo halt prova persistenza;
+non e una prova distruttiva di perdita alimentazione durante commit.
+
+3. DAB, sempre lease tuner esclusivo e nessun ClearDB
+Rilettura DB senza RF; registrare startup Reset 00/Ready/versione 0.0.8.10,
+transazioni con seriale/opcode/esito/lunghezza/NAK, totale e due passate.
+Se disponibile, ricevitore indipendente nello stesso punto e momento,
+antenna/condizioni comparabili, blocco/multiplex e audio realmente ricevuti.
+Senza riferimento non attribuire DB zero a RF o software; la ricerca resta
+eseguibile, ma la discriminazione RF e limitata. La prova positiva locale
+puo verificare quel servizio, mai l'Italia intera.
+Scan RF solo esplicita/confermata: AutoSearch 0..40, senza profilo/rete/GPS.
+Non convertire il piano 5A-12D o Roma in 32 comandi: mappa indice/blocco e
+ricerca selettiva del T4B non sono ancora verificate. Nessuna voce pianificata
+entra nel catalogo. Separare DAB_RF_COMPLETE da DAB_DB_TOTAL e da metadati,
+Playing e ascolto. Se zero, niente Play; conservare cattura e confrontare r9.
+Con servizi freschi: identita SCIdS/SID/EId+payload vendor, nomi/ensemble,
+doppia enumerazione, cache/reload (nessun autoplay), selezione, Play,
+Playing, conferma utente audio DAB+, volume/mute/Stop e ritorno FM.
+FIC/FIB/CRC, ECC, codec e frame audio non esposti/verificati: n/d, non numeri
+inventati. Playing non prova DAB+ o suono. Identificare il servizio DAB+ con
+riferimento indipendente e ascolto; non attribuire un codec dalla sola label.
+Cancel e Arresta durante Searching ancora osservabile, non dopo completamento.
+Stop ACK, GPIO e reaping sono prove distinte. Conservare TSV storico e dati
+utente; cache corrente non e un archivio nazionale ne un database preferiti.
+Riordino/cambio identita richiede nuova rilettura, non Play per vecchio indice.
+
+Regressioni mirate, senza riaprire gate acquisiti
+Home silenziosa, FM udibile/Stop e transizione DAB->FM, foto/WAV preesistenti
+invariati, breve apertura Camera/Galleria, TOC/Play/Stop CD e pagina Browser
+leggera/Back. Nessuna nuova qualifica YouTube o diagnosi Pioneer imposta qui.
+
+Stop e recupero
+Mismatch identita/layout/hash, backup/spazio insufficiente, perdita dati,
+taint, GPIO insicuri, rilascio incerto: fermare il percorso, esportare log,
+nessun force/lazy umount, nessun POR cieco. Se shutdown confermato, attendere
+kernel halt e POR concordato: boot salvato R07. boot-rollback.txt seleziona
+R07 temporaneamente se necessario. Rescue RAM indipendente se non avviabile,
+senza mount eMMC/repair automatici. Non modificare p6/bootloader/layout.
+Rollback app nel solo nuovo slot non annulla le modifiche di sistema.
+R07 e DAB nazionale restano APERTI fino alle rispettive prove, anche se tutti
+i test offline passano o una ricezione a Roma riesce.

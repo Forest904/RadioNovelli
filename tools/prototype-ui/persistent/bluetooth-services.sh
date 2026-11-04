@@ -35,6 +35,9 @@ start)
     mkdir -p "$root"
     mkdir "$root/lock" || { echo 'Another service operation or incomplete lock'; exit 1; }
     trap 'rmdir "$root/lock"' EXIT
+    [ ! -e "$root/reconnect.active" ] || { echo 'Reconnect owner still active'; exit 1; }
+    # Quiesce inhibits automatic reconnect for the rest of this boot. Manual
+    # UI Connect remains available; a concurrent start cannot undo shutdown.
     trace "stage=start context=${RADIO_BT_START_CONTEXT:-manual}"
     # Reject an existing Bluetooth stack whose endpoint configuration we do not own.
     for service in bluetoothd bluealsa; do
@@ -104,25 +107,54 @@ start)
     [ "$ready" = 1 ] || { echo 'BlueALSA unavailable after retries'; exit 1; }
     trace 'stage=ready'
     preferred=$(/usr/bin/radio4g-data preferred || true)
-    if [ -n "$preferred" ]; then
+    if [ -n "$preferred" ] && [ ! -e "$root/reconnect.cancel" ]; then
         # Headphones may still be booting when BlueZ becomes ready. Retry in
         # the background without delaying Home or starting an audio player.
+        # Publish ownership before launch, under the service lock. Only the
+        # parent shell that waited for every helper may remove this marker.
+        mkdir "$root/reconnect.active"
         (
+            trap - EXIT
+            export RADIO_BT_CANCEL_FILE="$root/reconnect.cancel"
+            reconnect_command() {
+                [ ! -e "$RADIO_BT_CANCEL_FILE" ] || return 124
+                rc=0; timeout "$@" || rc=$?
+                # Unknown exit / failed reaping retains ownership permanently.
+                case "$rc" in 125|12[6-9]|1[3-9][0-9]|2[0-9][0-9]) exit 1;; esac
+                return "$rc"
+            }
             : > "$root/reconnect.status"
             for attempt in 1 2 3 4; do
-                if timeout 15 bluetoothctl --timeout 12 connect "$preferred" >> "$root/reconnect.status" 2>&1 &&
-                   timeout 4 bluetoothctl info "$preferred" > "$root/reconnect.info" 2>&1 &&
+                [ ! -e "$RADIO_BT_CANCEL_FILE" ] || break
+                if reconnect_command 15 bluetoothctl --timeout 12 connect "$preferred" >> "$root/reconnect.status" 2>&1 &&
+                   reconnect_command 4 bluetoothctl info "$preferred" > "$root/reconnect.info" 2>&1 &&
                    grep -q 'Connected: yes' "$root/reconnect.info"; then
                     echo "U27_RECONNECT attempt=$attempt result=connected" >> "$root/reconnect.status"
-                    exit 0
+                    break
                 fi
                 echo "U27_RECONNECT attempt=$attempt result=retry" >> "$root/reconnect.status"
-                sleep 8
+                tick=0
+                while [ "$tick" -lt 80 ] && [ ! -e "$RADIO_BT_CANCEL_FILE" ]; do
+                    sleep 0.1; tick=$((tick+1))
+                done
             done
-            echo 'U27_RECONNECT result=unavailable' >> "$root/reconnect.status"
+            echo 'U27_RECONNECT release_confirmed=1' >> "$root/reconnect.status"
+            rmdir "$root/reconnect.active"
         ) </dev/null &
     fi
     echo 'U27_SERVICES_READY source_only=1 bonds=p10-snapshot lifetime=boot no_audio=1'
+    ;;
+quiesce)
+    mkdir -p "$root"
+    mkdir "$root/lock" || { echo 'Service operation active; quiesce refused'; exit 1; }
+    trap 'rmdir "$root/lock"' EXIT
+    : > "$root/reconnect.cancel"
+    n=0
+    while [ -e "$root/reconnect.active" ] && [ "$n" -lt 60 ]; do
+        sleep 0.1; n=$((n+1))
+    done
+    [ ! -e "$root/reconnect.active" ] || { echo 'BT_RECONNECT_RELEASE confirmed=0'; exit 1; }
+    echo 'BT_RECONNECT_RELEASE confirmed=1 bonds=preserved'
     ;;
 status)
     owned bluetoothd
@@ -151,5 +183,5 @@ stop)
     done
     echo 'U21_SERVICES_STOPPED bonds=preserved bus=retained hci=bound wifi=untouched'
     ;;
-*) echo 'Usage: bluetooth-services.sh start|status|stop'; exit 2;;
+*) echo 'Usage: bluetooth-services.sh start|status|quiesce|stop'; exit 2;;
 esac

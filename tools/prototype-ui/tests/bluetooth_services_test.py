@@ -5,9 +5,12 @@ import socket
 import subprocess
 import tempfile
 import unittest
+import sys
+import time
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / 'persistent/bluetooth-services.sh'
+RUNNER = sys.argv.pop(1) if len(sys.argv)>1 else None
 
 class ServiceTest(unittest.TestCase):
     def setUp(self):
@@ -33,6 +36,9 @@ class ServiceTest(unittest.TestCase):
         code = code.replace('"${RADIO_U21_RUNNER:-/persist/app/current/radio4g-ui}" --bt-run', 'command timeout')
         code = re.sub(r'(?<![a-z])/(?:run|proc|sys|var|etc)(?=/|\b)', lambda m: str(self.root) + m[0], code)
         code = code.replace('kill -TERM', 'test-kill -TERM')
+        code = code.replace('/usr/bin/radio4g-data',str(self.root/'bin/radio4g-data'))
+        data=self.root/'bin/radio4g-data'
+        data.write_text('#!/bin/sh\nexit 0\n'); data.chmod(0o755)
         self.script = self.root / 'service'
         self.script.write_text(code); self.script.chmod(0o755)
         self.env = dict(os.environ, PATH=f'{self.root}/bin:' + os.environ['PATH'], CALLS=str(self.log), FIXTURE=str(self.root))
@@ -58,6 +64,44 @@ class ServiceTest(unittest.TestCase):
         r = self.run_service('start')
         self.assertNotEqual(r.returncode, 0); self.assertIn('Unowned bluetoothd', r.stdout)
         self.assertNotIn('KILL', self.log.read_text())
+
+    def test_quiesce_preserves_uncertain_owner(self):
+        active=self.root/'run/radio4g-bluetooth/reconnect.active'
+        active.mkdir()
+        r=self.run_service('quiesce')
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn('confirmed=0',r.stdout)
+        self.assertTrue(active.exists())
+        self.assertTrue((active.parent/'reconnect.cancel').exists())
+
+    def test_quiesce_idle_and_start_race(self):
+        r=self.run_service('quiesce')
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn('confirmed=1',r.stdout)
+        (self.root/'run/radio4g-bluetooth/lock').mkdir()
+        self.assertNotEqual(self.run_service('quiesce').returncode,0)
+
+    @unittest.skipUnless(RUNNER, 'real runner supplied by CTest')
+    def test_real_pending_helper_reaped_before_release(self):
+        self.owned()
+        (self.root/'proc/uptime').write_text('12.34 0\n')
+        (self.root/'bin/radio4g-data').write_text('#!/bin/sh\necho 01:02:03:04:05:06\n')
+        (self.root/'bin/sleep').write_text('#!/bin/sh\nexec /bin/sleep "$@"\n')
+        (self.root/'bin/bluetoothctl').write_text('#!/bin/sh\nif [ "$3" = connect ]; then echo $$ > "$FIXTURE/helper.pid"; exec /bin/sleep 20; fi\necho Controller\n')
+        self.script.write_text(self.script.read_text().replace('command timeout', '"'+RUNNER+'" --bt-run'))
+        with (self.root/'start.log').open('w') as log:
+            start=subprocess.Popen([self.script,'start'],env=self.env,stdout=log,stderr=log)
+            self.assertEqual(start.wait(timeout=5),0)
+            for _ in range(100):
+                if (self.root/'helper.pid').exists(): break
+                time.sleep(.02)
+            pid=int((self.root/'helper.pid').read_text())
+            self.assertTrue(Path(f'/proc/{pid}').exists())
+            r=subprocess.run([self.script,'quiesce'],env=self.env,text=True,capture_output=True,timeout=8)
+            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            self.assertFalse(Path(f'/proc/{pid}').exists())
+            self.assertFalse((self.root/'run/radio4g-bluetooth/reconnect.active').exists())
+            self.assertIn('release_confirmed=1',(self.root/'run/radio4g-bluetooth/reconnect.status').read_text())
 
     def test_unowned_stop_refused(self):
         self.assertNotEqual(self.run_service('stop').returncode, 0)

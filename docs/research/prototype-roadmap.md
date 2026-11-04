@@ -2,6 +2,24 @@
 
 ## Direzione e stato corrente
 
+**Successore offline Bluetooth/writer/DAB consegnato il 4 novembre:**
+`p4-6588a40f203526c6`, gate app e sistema PASS, payload riprodotto identico
+due volte; [risultati, hash e bundle](linux-6.18/application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026).
+89/89 host, ARM/QEMU, R06 e fault transazionali riusciti. Base
+`p4-2437d4cf858088d6`, stessa variante; nessun accesso alla radio. Gate residui:
+shutdown durante reconnect con raccolta helper, writer Microfono dimostrato
+attivo all'accettazione e verifica dopo POR, DAB con servizi freschi/metadati/
+Playing/audio e diagnosi distinta RF/protocollo. CD traccia 03 >=180 s,
+comandi e Camera dieci cicli su due boot (14 record, zero corrotti) sono
+acquisiti. Browser corrente accettato; crash iniziali, falso busy, fluidita e
+YouTube restano F06, senza riaprire questi gate per la consegna corrente.
+Il piano DAB Italia e una risorsa versionata, non una lista di servizi:
+AutoSearch 0..40 resta disponibile senza profilo/rete/GPS, mappa T4B per blocco
+non ancora verificata. FIC/codec/frame audio non diventano misure inventate.
+Preferiti/storico cross-regione completi restano F07. R07 live e qualifica
+nazionale restano aperti. [Piano live](../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
+
+
 Il correttivo Prototype 1 **app+sistema** `p4-2437d4cf858088d6` e staged
 su p10 e provato con boot temporanei. CD e Browser nel perimetro funzionale
 corrente sono riusciti; restano due chiusure Browser iniziali e la fluidita
