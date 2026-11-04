@@ -1,58 +1,33 @@
 # Camera OV5640
 
-## Follow-up live candidato, secondo boot del 3 novembre 2026
+## Stato corrente
 
-Sul secondo boot temporaneo del bundle `p4-2437d4cf858088d6`, altri cinque
-cicli anteprima, scatto, Galleria, uscita e rientro sono riusciti secondo
-l'utente. Creati i record `00000010`-`00000014`, quattro file ciascuno;
-p4 tornata RO e `tainted=0`. Nessun `3503`, errore CSI o Runtime PM underflow
-osservato. Il boot R07 successivo ha riletto 14 record con zero corrotti.
-Sono dieci cicli complessivi su due boot candidati, cinque per boot; manca
-ancora la riproduzione o causa del difetto storico e non si estende la prova
-ad altre varianti. Backup esterno precedente ai nuovi scatti.
-Cattura: `firmware/evidence/serial/r07-browser-mmc-followup-20261103-01/`.
+**PASS mirato sul candidato Browser/MMC `p4-2437d4cf858088d6`: dieci cicli
+su due boot il 3 novembre**, cinque per boot, con anteprima, scatto, Galleria,
+uscita/rientro confermati. Record `00000005`-`00000014`, quattro file ciascuno;
+p4 tornata RO, `tainted=0`, nessun `3503`, CSI failure o PM underflow osservato.
+Dopo il primo ritorno R07, i 20 file dei record 5..9 avevano SHA invariati;
+dopo il secondo, 14 record riletti e zero corrotti. Il backup del 4 novembre
+include i 14 record: i precedenti avvisi di backup incompleto sono superati.
 
-## Live Browser/MMC del 3 novembre 2026
+Le prove scroll7 VGA/foto/WAV dopo POR restano valide. Il guasto storico
+SCCB `3503`/CSI e la sua causa non sono dichiarati risolti in generale:
+la ripetibilita su altre varianti e il cleanup durante acquisizione realmente
+pendente hanno gate distinti. Nessun retry/rebind indiscriminato introdotto.
+Il 29 ottobre erano riusciti scatti e galleria, seguiti da errore post-POR;
+il 3 novembre con app `62d79ae7...` era riuscito il record 4 (p4 RO, safe).
 
-Sul boot temporaneo `p4-2437d4cf858088d6` l'utente ha completato cinque
-cicli Camera con anteprima, scatto, Galleria, uscita e rientro riusciti.
-Creati i record `00000005`–`00000009`, quattro file ciascuno; SHA letti
-assieme ai precedenti `00000001`–`00000004`, p4 tornata RO e `tainted=0`.
-Nessun `3503`, errore CSI o Runtime PM underflow osservato. Dopo POR al boot
-R07 salvato, il servizio ha riletto nove record, zero corrotti, e i 20 file
-dei nuovi scatti hanno SHA invariati. L'utente ha
-fermato la prova a cinque cicli: secondo POR e altri cinque cicli non
-eseguiti. La ripetibilita post-POR e la causa storica SCCB/CSI restano
-aperte. Il backup esterno della sessione precede questi cinque scatti:
-aggiornarlo prima di interventi a rischio p4.
-[Dettagli](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+Catture: `firmware/evidence/serial/r07-browser-mmc-followup-20261103-01/`,
+`r07-prototype1-live-20261029/` e [dossier candidato](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+L02 tratta la ripetibilita Linux; F03 galleria/acquisizione; oltre VGA richiede
+qualifica propria. Nessuna prova sulla vecchia unita promuove quella nuova.
 
-## Collaudo del 3 novembre e prossimo contratto
-
-Sul correttivo temporaneo con app `62d79ae7...`, anteprima/scatto/rientro
-riusciti: `CAM_CHILD job=2 status=0`, foto `00000004` verificata e p4 RO,
-nessun underflow osservato, `tainted=0`. PASS mirato, non ripetibilita.
-Il successore Browser/MMC conserva il modulo PM corretto, verificato contro
-le due build identiche; non introduce retry o rebind. Restano dieci cicli
-preview/scatto/Cancel/rientro su due POR, integrita RAW/sidecar/rilettura,
-archivi precedenti intatti e shutdown durante operazione realmente pendente.
-Un SCCB `3503`/CSI fallito resta FAIL anche senza underflow secondario.
-[Dossier](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
-
-La sessione app-only CD buffer del 30 ottobre non ha esercitato Camera.
-Modulo e initramfs correttivi restano nello slot non selezionato; la causa
-SCCB/CSI post-POR e i dieci cicli richiesti restano aperti.
-[Stato finale](application.md#app-cd-buffer-live-30-ottobre-2026).
-
-## Live correttivo del 30 ottobre 2026
-
-Modulo candidato `/modules/ov5640.ko` verificato SHA-256
-`f87414b8bcdf94e334822d8e260cf9bdd3e42355213edac74dc8b171384b9066`,
-ma non caricato o esercitato prima del rollback per FAIL CD. Dieci cicli,
-secondo POR, scatti/sidecar e causa SCCB `3503` **NON ESEGUITO**. Gli archivi
-Camera 00000002/00000003 precedenti sono stati inventariati e inclusi nel
-backup esterno dei dati applicativi, senza modifiche deliberate a p4.
-
+<a id="follow-up-live-candidato-secondo-boot-del-3-novembre-2026"></a>
+<a id="live-browsermmc-del-3-novembre-2026"></a>
+<a id="collaudo-del-3-novembre-e-prossimo-contratto"></a>
+<a id="live-correttivo-del-30-ottobre-2026"></a>
+<a id="prototype-1-r07-live-29-ottobre-2026"></a>
+<a id="stato-corrente-e-lavoro-di-prodotto"></a>
 ## Correttivo Runtime PM offline
 
 Il callback originale `s_stream(0)` eseguiva put anche senza stream attivo:
@@ -66,27 +41,6 @@ La scrittura SCCB `3503` che precede l'underflow non e spiegata da questo
 test: causa BLOCCATO fino alla riproduzione target; nessun retry applicativo.
 Preview/scatti/Cancel/rientro e POR con SHA/rilettura/p4 RO NON ESEGUITO sul
 [bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
-
-## Prototype 1 R07 live, 29 ottobre 2026
-
-Preview, due scatti VGA, galleria e rientro Camera riusciti secondo l'utente.
-Nuovi archivi p4 `00000002` e `00000003`, raw UYVY da 614400 byte; SHA
-registrati nella cattura `r07-prototype1-live-20261029`. p4 torna RO. Dopo
-POR un successivo avvio ha dato `ov5640_write_reg reg=3503`, underflow
-Runtime PM e pipeline CSI `-6`; servizio Camera in stato sicuro ma nuovi
-scatti disattivati fino al prossimo POR. Questo limite Linux/CSI resta da
-isolare con prova ripetuta e cattura kernel, senza attribuirlo al commit p4.
-
-## Stato corrente e lavoro di prodotto
-
-La nuova radio scroll7 ha acquisito e salvato foto VGA su p4, visibili dopo POR.
-Una preview successiva ha fallito Runtime PM/CSI: ripetibilita aperta (L02).
-Galleria avanzata e risoluzioni superiori sono obiettivi F03/F09, non qualifiche.
-
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
-[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
-Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
-non autorizzano nuove connessioni o promozioni hardware.
 
 ## Percorso verificato
 

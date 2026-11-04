@@ -18,13 +18,12 @@ Consegna 4 novembre **`p4-6588a40f203526c6`**, gate offline PASS
 La fixture ARM registra `shutdown-accepted phase=4`, poi commit/sync con
 cancel attivo e reaping; archivio riaperto con SHA valido. Tracciamento
 scritture: 11.523.186 byte esatti delle fixture, nessuna scrittura extra.
-Questo non chiude il gate writer/ACK e recupero dopo POR sulla radio.
+La qualifica live writer/ACK e rilettura dopo POR e quella del 4 novembre sopra; la fixture da sola non la dimostra.
 
-La prova Arresta subito dopo l'avvio dei 10 s ha raggiunto halt e il POR non
-ha trovato WAV parziali, ma resta non conclusiva: acquisizione RAM non e
-scrittura p4 e la UI rinviava l'arresto quando il Microfono era occupato.
-Il successore Browser/MMC porta l'arresto lungo al cleanup supervisionato
-con il job ancora posseduto; standby corto conserva il comportamento differito.
+La prova precedente con Arresta durante i 10 s di acquisizione non
+dimostrava writer pendente: acquisizione RAM e scrittura p4 sono fasi
+distinte. L'arresto lungo ora entra nel cleanup supervisionato con job
+posseduto; standby corto conserva il comportamento differito.
 
 `MIC_JOB` registra tempo monotono/generazione e richiesta, accettazione,
 job attivo, cattura, writer, cancel, commit/sync e reaping. Fasi numeriche
@@ -40,7 +39,7 @@ cancel dopo ingresso transazione completa commit e rilascio prima di chiudere.
 Fault rename/sync e residui conservati hanno controlli separati. Il riavvio
 del servizio host non equivale a POR o durabilita eMMC.
 
-Per un live discriminante, `RADIO_MIC_WRITER_OBSERVE_MS=3000` nell'ambiente
+Procedura usata per il live discriminante: `RADIO_MIC_WRITER_OBSERVE_MS=3000` nell'ambiente
 di un restart app controllato mantiene per massimo 3 s il WAV temporaneo
 gia sincronizzato prima del commit. Disabilitato normalmente; non simula
 ioctl bloccate. Richiedere Arresta su `writer-observation-window` e verificare

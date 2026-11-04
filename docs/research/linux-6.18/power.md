@@ -1,52 +1,43 @@
 # Alimentazione, standby e arresto
 
-## Collaudo del 3 novembre e prossimo contratto
+## Stato corrente e prove di shutdown
 
-Shutdown UI dopo CD/Browser/Camera/DAB: cleanup, GPIO sicuri, `tainted=0`,
-sync, p4/p10 smontate e `System halted`. Il kernel dichiara poweroff non
-disponibile: nessuna qualifica elettrica. Writer/operazione pendente assenti.
-Il successore ripristina anche il controllo Browser idle perso dal gestore
-correttivo; busy impedisce shutdown prima dello storage. Test offline con
-worker/lease trattenuti non autorizzano una ricevuta su timeout. Prova live:
-registrazione Microfono ancora attiva, Camera preview, scan DAB Searching,
-ciascuna con accettazione shutdown, esito commit/cancel, rilascio e successiva
-integrita documentati. Browser montato deve essere rilasciato prima di p10.
-[Piano e recupero](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+Il candidato temporaneo del 4 novembre ha verificato shutdown con reconnect
+Bluetooth pendente e writer Microfono attivo: commit/sync, rilascio e reaping
+prima degli umount, dati riletti dopo POR. DAB Searching ha verificato
+Stop/cleanup prima dello storage, senza qualificare ricezione. DAB ora sospesa.
+Camera con acquisizione pendente resta un caso distinto. Il boot R07 salvato
+conserva il vecchio helper reconnect: attende la sua fine naturale prima di
+smontare p10. Nessun force/lazy umount. [Prove e hash](application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
 
-## App CD buffer live, 30 ottobre 2026
-
-Sul boot temporaneo correttivo con nuova app `62d79ae7...`, stop app da
-Home RC0 con `UI_SHUTDOWN_TOTAL confirmed=1`, figli UI assenti e p4/p10 RO.
-Durante FM udibile confermata dall'utente, il comando **Arresta** della UI
-ha prodotto `U24_SHUTDOWN UI cleanup and GPIO confirmed`,
-`UI_SHUTDOWN_REQUEST cleanup=confirmed`, amplificatore/tuner/CD sicuri,
-`tainted=0`, `RADIO4G_MEDIA_P4_UNMOUNTED`, `U24_SYNC_COMPLETE`,
-`U24_STORAGE_UNMOUNTED` e infine kernel `System halted`. Il runtime Browser
-non era montato in quel boot; writer attivo, DAB/Camera pendenti e
-spegnimento elettrico restano **NON ESEGUITO**. POR successivo ha ripreso
-il boot R07 salvato senza `saveenv`. [Dossier](application.md#app-cd-buffer-live-30-ottobre-2026).
-
-## Live correttivo del 30 ottobre 2026
-
-**PASS limitato** per app stop e halt del candidato dopo FAIL CD: ricevuta
-`radio4g-app.clean`, `UI_AUDIO_CLEANUP release_confirmed=1`, nessun figlio UI,
-`BROWSER_RUNTIME_RELEASE confirmed=1`, backing loop assente, sync, p4/p10
-smontate, GPIO sicuri, `tainted=0` e kernel `reboot: System halted`.
-Anche lo shutdown prima del boot temporaneo e riuscito; nessun `saveenv`.
-UI shutdown, writer attivo, DAB/Camera pendenti e spegnimento elettrico
-**NON ESEGUITO**. Console diagnostica in `/tmp`. Il rollback ha ripreso R07.
+<a id="collaudo-del-3-novembre-e-prossimo-contratto"></a>
+<a id="app-cd-buffer-live-30-ottobre-2026"></a>
+<a id="live-correttivo-del-30-ottobre-2026"></a>
+**Prove precedenti conservate:** il 3 novembre, dopo CD/Browser/Camera/DAB,
+cleanup, GPIO sicuri, sync, p4/p10 smontate, `tainted=0` e `System halted`;
+nessun writer pendente in quella prova. Il 30 ottobre, app `62d79ae7...`,
+stop da Home RC0 e Arresta durante FM udibile: `UI_SHUTDOWN_TOTAL confirmed=1`,
+`U24_SHUTDOWN UI cleanup and GPIO confirmed`,
+`UI_SHUTDOWN_REQUEST cleanup=confirmed`, `RADIO4G_MEDIA_P4_UNMOUNTED`,
+`U24_SYNC_COMPLETE`, `U24_STORAGE_UNMOUNTED`, quindi halt. Runtime Browser
+assente in quel boot. Nel precedente rollback dopo FAIL CD erano stati
+verificati anche `radio4g-app.clean`, `UI_AUDIO_CLEANUP release_confirmed=1`,
+assenza figli e `BROWSER_RUNTIME_RELEASE confirmed=1` con backing loop assente.
+POR sul boot R07 salvato, senza `saveenv`. Queste prove non qualificavano
+writer/operazioni pendenti o poweroff elettrico.
+[Collaudi per candidato](application.md#app-cd-buffer-live-30-ottobre-2026).
 
 ## Correttivo teardown R07, offline
 
-Causa dimostrata live: squashfs Browser globale trattiene il backing file su
-p10 dopo uscita dei figli. Il gestore ora porta cwd a `/`, richiede stop app
-e Camera, ferma runtime Browser, poi sync/smontaggio p4/p10. Runtime verifica
-idle, umount ordinario e assenza backing loop prima della ricevuta; nessun
-lazy/force. PASS 15 test gestore, fault busy/umount/loop residuo e squashfs
-reale in namespace WSL. Console esterna in `/data` resta un errore di prova:
-cwd `/tmp` obbligatorio. Il fix richiede il nuovo initramfs, non app-only.
-UI shutdown, app stop, halt, writer attivo e GPIO/taint target NON ESEGUITO
-sul [bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
+Difetto dimostrato live: squashfs Browser globale tratteneva il backing file
+su p10 dopo uscita dei figli. Il gestore porta cwd a `/`, ferma app/Camera e
+runtime Browser, poi sync/smontaggio p4/p10. Verifica idle, umount ordinario
+e assenza backing loop prima della ricevuta; busy o timeout non provano
+rilascio. Il successore ripristina il controllo Browser idle perso dal gestore
+correttivo. Console esterna in `/data` e un errore di prova: usare `/tmp`.
+PASS offline: 15 test gestore, fault busy/umount/loop residuo e squashfs
+reale in namespace WSL; live nei perimetri sopra. Il fix richiede initramfs,
+non sola app. [Bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
 
 ## Percorso qualificato
 

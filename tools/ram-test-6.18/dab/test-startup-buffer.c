@@ -21,13 +21,18 @@ static void scenario(int queued,int flush_before_reset)
         usleep(20000);
     }
     if(flush_before_reset) t4b_uart_cancel(&uart);
+    if(queued==2) {
+        /* An old response arriving AFTER an idle flush remains indistinguishable. */
+        assert(write(master,ack,sizeof(ack))==(ssize_t)sizeof(ack));
+        usleep(20000);
+    }
     t4b_frame_t reset={.type=0,.message=1,.length=1,.payload={0}};
     assert(t4b_uart_begin(&uart,&reset,0,1,0,0,0,4000));
     t4b_uart_poll(&uart,1);
     unsigned char tx[8];
     assert(read(master,tx,sizeof(tx))==(ssize_t)sizeof(tx));
     assert(tx[0]==0xfe && tx[1]==0 && tx[2]==1 && tx[3]==0 && tx[6]==0 && tx[7]==0xfd);
-    if(queued && !flush_before_reset) {
+    if(queued && (!flush_before_reset || queued==2)) {
         assert(uart.transaction.status==T4B_DONE);
         puts("REPRODUCED: pre-TX serial-0 ACK satisfies first Reset without any post-TX reply");
     } else {
@@ -45,7 +50,7 @@ static void scenario(int queued,int flush_before_reset)
 int main(void)
 {
     alarm(5);
-    scenario(1,0); scenario(0,0); scenario(1,1);
+    scenario(1,0); scenario(0,0); scenario(1,1); scenario(2,1);
     puts("SYNTHETIC INPUT ONLY: live startup bytes and DAB causality remain unproven");
     return 0;
 }

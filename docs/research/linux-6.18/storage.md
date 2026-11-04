@@ -3,12 +3,13 @@
 ## Stato corrente e lavoro di prodotto
 
 Il correttivo offline successivo al 3 novembre separa attesa media MMC,
-TOC, CD-DA e PCM; non cambia formato audio o geometria/storage. Diagnosi,
-monitor esplicito e prova traccia 03/180 s nel [documento ottico](optical.md#diagnosi-offline-dopo-il-live-del-3-novembre-2026).
+TOC, CD-DA e PCM; non cambia formato audio o geometria/storage. La prova
+traccia 03 >=180 s e riuscita sul candidato Browser/MMC. Diagnosi e risultati nel [documento ottico](optical.md#diagnosi-offline-dopo-il-live-del-3-novembre-2026).
 
 Sulla nuova radio scroll7 sono riusciti CD/TOC/eject e microSD exFAT RO con
-54 file, WAV e un MP3 udibili. Un altro file non decodificato, seek/rimozione
-e ripetizione dopo POR restano aperti (F02). DVD dati/video e obiettivo F09.
+54 file, WAV e un MP3 udibili. R07 aggiunge seek, Stop e rimozione/reinserimento
+riferiti dall'utente. Il vecchio zero-frame resta aperto: diagnosi prima del
+freeze L04, eventuale correzione app/decoder in F02. DVD dati/video e F09.
 
 Fase corrente offline: [roadmap](../prototype-roadmap.md) e
 [matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
@@ -21,7 +22,7 @@ Sistema eMMC e recupero sono nel [documento UI](application.md#sistema-persisten
 U16/U17 e le baseline RAM restano acquisiti. Sulla nuova radio scroll7 CD e
 microSD hanno anche prove applicative: TOC 14 tracce, Play ed espulsione fisica;
 54 file SD indicizzati, WAV e un MP3 di 30 s ascoltati. Non estendere il risultato
-all'altro item fallito, seek o rimozione durante playback. Nessuna scrittura SD.
+all'altro item fallito; i controlli R07 sopra hanno evidenza distinta. Nessuna scrittura SD.
 [Limiti e gate applicativi](application.md#media-rete-e-bluetooth).
 Le procedure RAM sotto conservano il vincolo eMMC non montata; identita e
 percorsi device sono quelli delle rispettive sessioni, da riconfermare live.

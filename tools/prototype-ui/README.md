@@ -27,6 +27,27 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Follow-up startup DAB, solo offline in WSL Ubuntu 24.04:
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/ram-test-6.18/dab/audit-startup-worker.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-startup-worker-NUOVO"
+python3 tools/ram-test-6.18/dab/audit-system.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-system-NUOVO"
+```
+
+Il primo compila worker/trasporto reali e fixture PTY in sei varianti
+(host/ARM/sanitizer, normali e con tracing), esegue 17 scenari per variante
+e verifica che le tracce contengano trasferimenti reali, GPIO e lease.
+Il secondo inventaria gli archivi di sistema storici/candidati e produce
+diff init/config/DTS. Output nuovi; nessun accesso radio o rete.
+`trace-link.c` e uno strumento diagnostico separato, escluso dai builder
+app: wrapper e comandi esatti sono registrati nel report. Non basta
+impostare una variabile sull'app candidata per attivarlo.
+Non costituisce una patch di ricezione o un payload installabile.
+[Risultati, uso e limiti della traccia](../../docs/research/linux-6.18/dab.md#follow-up-offline-catena-startup-e-diagnostica-del-worker).
+
 Audit DAB riproducibile, senza dispositivi o rete (WSL, output nuovo):
 
 ```sh

@@ -30,36 +30,21 @@ l'autoreconnect resta inibito fino al prossimo boot; Connect manuale resta
 disponibile, e un nuovo start non annulla l'inibizione durante shutdown.
 
 Test offline: helper realmente pendente e raccolto, cancel prima di spawn,
-owner incerto/lock concorrente, nessun umount con quiesce fallito. Il live
-resta da eseguire con cuffie indisponibili, log helper/rilascio, sync e halt,
-poi verifica bond dopo POR. [Piano](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
+owner incerto/lock concorrente, nessun umount con quiesce fallito. Il live con cuffie indisponibili e verifica bond dopo POR e riuscito il 4 novembre, come sopra. [Piano](../../../tools/ram-test-6.18/corrective-r07/pending-live.txt).
 
 
-## Follow-up live candidato, 3 novembre 2026
+<a id="follow-up-live-candidato-3-novembre-2026"></a>
+<a id="shutdown-r07-dopo-live-browsermmc-del-3-novembre-2026"></a>
+## Origine del fix di shutdown
 
-Con Beats Fit Pro associate ma non disponibili, il boot temporaneo
-`p4-2437d4cf858088d6` ha lanciato il reconnect automatico: PID 325
-`radio4g-ui --bt-run 15 bluetoothctl --timeout 12 connect F0:D3:1F:3D:29:F7`.
-Durante il tentativo, `radio4g-app shutdown` ha restituito RC1: p4 smontata,
-p10 RO ma `/persist` busy. Dopo quattro retry e
-`U27_RECONNECT result=unavailable`, il secondo shutdown ha restituito RC0,
-smontato p10 e raggiunto `System halted`, `tainted=0`. Difetto riprodotto
-anche sul candidato: occorre cancellare/raccogliere il helper prima dello
-smontaggio, senza affidarsi alla fine spontanea dei retry. Cattura COM8:
+Il 3 novembre, sia sul candidato Browser/MMC sia sul boot R07 salvato,
+il helper `radio4g-ui --bt-run ... bluetoothctl` del reconnect teneva p10
+occupata dopo stop app/Camera e umount p4. Il gestore rifiutava umount/halt
+finche terminavano i quattro retry (`U27_RECONNECT result=unavailable`),
+poi chiudeva con GPIO sicuri e `tainted=0`, senza force/lazy umount.
+Il candidato del 4 novembre corregge il coordinamento; il boot salvato
+precedente conserva il comportamento storico. Cattura:
 `firmware/evidence/serial/r07-browser-mmc-followup-20261103-02-bt/`.
-
-## Shutdown R07 dopo live Browser/MMC del 3 novembre 2026
-
-Nel POR di ritorno al boot R07 salvato, `radio4g-app shutdown` ha fermato
-app e Camera, smontato p4 e sincronizzato p10 RO, ma ha rifiutato due volte
-lo smontaggio p10 (`Resource busy`). Il riferimento era un helper
-`radio4g-ui --bt-run ... bluetoothctl` del reconnect automatico, eseguito
-da p10. Dopo quattro tentativi (`U27_RECONNECT result=unavailable`), il
-terzo shutdown ha smontato p10 e confermato cleanup; GPIO sicuri,
-`tainted=0`, `System halted`. Nessun force/lazy umount. Difetto di
-coordinamento shutdown/reconnect da correggere; il rifiuto del gestore ha
-preservato la sicurezza, ma il completamento non deve dipendere dalla fine
-spontanea dei retry. [Sessione](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
 
 ## Prototype 1 R07 live, 29 ottobre 2026
 
@@ -71,8 +56,7 @@ FM/DAB->BT non sono route qualificate da questa prova.
 
 ## Stato corrente e lavoro di prodotto
 
-A2DP Source ha prove live dedicate; stato UI, transizioni e reconnect restano
-da qualificare nella release rifattorizzata. A2DP Sink e obiettivo opzionale
+A2DP Source, snapshot UI e reconnect hanno le prove sopra; le transizioni non esercitate restano aperte. A2DP Sink e obiettivo opzionale
 a fine fase Linux (L05); FM/DAB verso Bluetooth richiede prima PCM valido (F09).
 
 Fase corrente offline: [roadmap](../prototype-roadmap.md) e
@@ -100,30 +84,13 @@ esplicitamente dall'utente come chiusura del Modulo 5.
 
 ## Bug attuali segnalati
 
-- **Intermittenze audio Bluetooth: segnalazione chiusa.** Il 15 ottobre 2026
-  l'utente conferma che l'ultimo test ha riprodotto audio fluido e che il
-  problema non sussiste. Chiusura basata sulla conferma di ascolto dell'utente,
-  senza nuova cattura o misura eseguita in questa sessione; non e attribuita
-  a una specifica correzione software.
-- **Stato Bluetooth non aggiornato nelle Impostazioni: aperto.** Anche con
-  cuffie correttamente connesse, la scritta di stato resta non aggiornata.
-  La voce Wi-Fi si aggiorna invece correttamente. La conferma sull'audio
-  non chiude questo distinto difetto di visualizzazione.
-
-La segnalazione audio precedente comprendeva FM/DAB/Web; build, routing e
-cattura associati non erano identificati. La conferma attuale non dettaglia
-le coppie provate e non qualifica automaticamente FM/DAB->BT, ancora aperte
-nella matrice. I risultati ram13q/U22 restano prove delle rispettive sessioni.
-
-Prossimo test del bug residuo: connettere e scollegare le cuffie con
-Impostazioni aperte, confrontando testo UI e stato reale senza riaprire
-la pagina. La continuita audio resta parte della regressione integrata v1.
-
-La candidata integrata `p4-eba1163e404863c6` conserva il fix offline della riga
-Impostazioni e Diagnostica usando lo stato osservato e aggiornando la pagina
-al polling; distingue cuffie pronte da connessione audio in attesa.
-Il reconnect richiede anche `Connected: yes`. Test PC/ARM passati, verifica
-live di connessione/disconnessione ancora aperta.
+- Intermittenze audio: segnalazione chiusa sulla conferma utente del
+  15 ottobre, senza attribuzione a una correzione o nuova misura RF.
+- Stato nelle Impostazioni: il vecchio mancato refresh e superato nel
+  percorso R07 del 29 ottobre, con snapshot/reconnect confermati; altri
+  device e casi di errore richiedono prove proprie.
+- CD speaker->BT durante Play resta da qualificare nella variante corrente
+  (L02/F02). FM/DAB->BT non eredita la qualifica Web/CD; A2DP Sink e L05.
 
 ## Risultato live ram13q
 

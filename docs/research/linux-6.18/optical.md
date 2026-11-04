@@ -46,9 +46,7 @@ INQUIRY, timestamp monotono, autosense grezzo e decodifica fixed/descriptor,
 poi stato Linux. Un fd, nessun load/eject/power implicito; timeout comando
 5 s e intervallo 1 s. Exit nonzero conserva anche un errore iniziale seguito
 da GOOD. Host e ARM/QEMU simulano tutte le chiamate senza aprire hardware.
-Prossima prova: inserimento fisico correlato con TUR/sense, USB e rail; solo
-dopo GOOD/TOC traccia 03 per 180 s, tempi CDDA/PCM e ascolto utente. Se
-diverge, stesso disco/traccia/durata su scroll7 temporaneo.
+L'ascolto traccia 03 >=180 s e acquisito sopra. Per una ricorrenza del difetto, correlare inserimento con TUR/sense e tempi CDDA/PCM; confronto a disco/traccia/durata uguali, senza dedurre espulsione dal solo status=2.
 [Candidato e gate](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
 
 ## App CD buffer live, 30 ottobre 2026
@@ -67,67 +65,27 @@ traccia 03 che nel boot precedente era intermittente, ne un playback lungo
 senza Seek. Prossima prova: stessa traccia 03 e disco per almeno 180 s,
 registrando tempi CDDA/PCM e ascolto. [Sessione e rollback](application.md#app-cd-buffer-live-30-ottobre-2026).
 
-## Correttivo R07 live, 30 ottobre 2026
+<a id="correttivo-r07-live-30-ottobre-2026"></a>
+<a id="correttivo-offline-successivo-al-live-r07"></a>
+<a id="prototype-1-r07-live-29-ottobre-2026"></a>
+<a id="stato-corrente-e-regressione"></a>
+## Regressioni precedenti e limiti
 
-Il bundle `p4-7d80062f36a80506` e stato avviato temporaneamente e poi
-riportato a R07 dopo **FAIL audio CD**. Con app fermata, diagnostica MMC
-esclusiva: Pioneer DVR-K06 Q609 su sr0, TUR sense 3A con vassoio aperto,
-INQUIRY valido; dopo inserimento manuale TUR prima `becoming ready`, poi
-GOOD, `disc-ok/audio`. Nessun load/eject implicito. L'app ha trattenuto il
-disco e mostrato TOC 14 tracce. L'utente ha selezionato la traccia 03:
-`CD_PLAY` nel log, ma musica udibile solo a tratti. Stop con `CD_CLEANUP
-safe=1`, disco trattenuto; MMC post Stop ancora `disc-ok/audio`. Anche la
-traccia 01 e stata selezionata prima dello stop app, senza qualifica audio.
-Il disco e stato espulso durante il POR di rollback secondo l'utente.
-Nessun errore SCSI post TOC osservato nel log; causa di lettura/PCM/drive
-aperta, non attribuita al decoder. Questo FAIL non dimostra ancora una
-regressione del percorso gia riuscito: la qualifica RAM di 180 s riguardava
-MATSHITA UJ-85JS, mentre scroll7 sulla nuova unita ha confermato le tracce
-1 e 4 senza una misura lunga della traccia 03. Il confronto dei sorgenti
-scroll7/correttivo mostra invariati il ciclo `CDROMREADAUDIO`/`pcm_writei`,
-formato e route speaker; il correttivo cambia polling a disco assente e
-ownership dello scanner FM. Il log non registra tempi delle singole letture,
-riempimento PCM o underrun. Prossimo test: misurare questi valori durante
-play intermittente, con disco noto e proprieta esclusiva, poi ripetere
-stessa traccia/durata sul boot scroll7 conservato per un confronto diretto.
-[Cattura e rollback](application.md#correttivo-r07-live-30-ottobre-2026-rollback-dopo-fail-cd).
+Il 29 ottobre il CD fu espulso prima del TOC (`drive_status=2`); il 30 ottobre
+si osservarono not-ready e audio intermittente. Non erano prove contro il
+percorso MATSHITA ram11l, ne attribuivano la causa al decoder. Il polling
+che spegneva DVD a ogni TOC assente e quello che spegneva dopo 10 s not-ready
+sono difetti software corretti e riprodotti offline; la causa iniziale del
+Pioneer resta distinta. L'ascolto continuo del 3 novembre non prova che
+ogni drive/disco o una transizione non osservata sia qualificata.
 
-## Correttivo offline successivo al live R07
-
-Nel log live polling ogni circa 3 s con `CD_ACTION command=9` e DVD power
-1/0; il sorgente spegneva il drive ad ogni TOC assente. Corretto mantenendo
-alimentazione e fd fra poll assenti; errore reale conserva chiusura e eject
-indipendente dal TOC. PASS host, errore EIO/eject, transizioni CD/Web/CD.
-Diagnostica `optical-control mmc` aggiunge TUR/INQUIRY e autosense, status
-SCSI/host/driver, senza load/eject automatici; fault host e ARM/QEMU PASS.
-La causa dell'espulsione fisica resta BLOCCATO da prova live con drive/disco,
-alimentazione stabile e risposta MMC; non attribuita al decoder.
-Ritenzione/TOC/tracce/play/pausa/seek/Stop/eject e cambio sorgente NON ESEGUITO
-sul nuovo [bundle](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
-
-## Prototype 1 R07 live, 29 ottobre 2026
-
-Sulla nuova radio il CD audio inserito viene espulso subito. L'app riporta
-`CD_TOC_FAILED phase=drive_status status=2 errno=0`: nessun TOC o audio
-validato; tracce, pausa, seek e CD->BT restano bloccati. Stop app RC0 e DVD
-power riportato Off. Prossimo discriminante: disco e drive noti funzionanti,
-stato vassoio e risposta MMC/SCSI prima del TOC, distinguendo meccanica,
-Linux e app. Cattura `firmware/evidence/serial/r07-prototype1-live-20261029/`.
-
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
-indicati, non qualificano automaticamente il refactoring. Prima di una riprova
-seguire il [contratto comune](README.md#contratto-comune), identificare target,
-artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
-
-## Stato corrente e regressione
-
-Scroll7 nuova radio: TOC 14 tracce, ascolto tracce 1 e 4, cambio traccia e
-`CD_EJECT ok=1` con espulsione fisica. TOC fallisce a vassoio vuoto con
-`drive_status=2`, come atteso. Ripetizione dopo POR ancora aperta.
-Ripartire da ram11l: identita e TOC, WAV RAM/export con ascolto PC, dry-run,
-poi speaker ai livelli qualificati. Non riprendere il byte-swap errato ram11k.
-Sorgenti e catture in [storage](storage.md); DVD dati/video e masterizzazione
-non hanno un percorso live qualificato. F09 pianifica i primi due.
+Scroll7 aveva gia verificato TOC 14, tracce 1/4, cambio traccia ed Eject;
+il candidato aggiunge il risultato lungo sopra. Stop, errori ioctl/TOC ed
+Eject indipendente conservano cleanup. Nessun load/eject implicito nella
+diagnostica. Catture: `r07-prototype1-live-20261029/`,
+`r07-corrective-live-20261030-*` sotto `firmware/evidence/serial/`.
+DVD dati/video e masterizzazione non qualificati; F09 pianifica i primi due.
+Non riprendere il byte-swap errato ram11k: usare il contratto congelato sotto.
 
 ## Stato qualificato lettore ottico
 
@@ -314,4 +272,3 @@ mentre la manopola lo cambia in entrambe le direzioni entro 0..31.
 La candidata integrata `artifacts-ram11l-video-knob` e descritta nel documento
 FM: i sorgenti e il controllo live in `/tmp` sono verificati, il boot del nuovo
 initramfs integrato resta da ripetere.
-

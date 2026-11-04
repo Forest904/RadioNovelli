@@ -154,23 +154,11 @@ ulteriore. Nessuna estensione dei canali/regione implicita.
 
 ### Vincoli osservati nei sorgenti r6, prima dell'estensione
 
-- `tools/prototype-ui/core/wifi.c`: riconoscimento tramite due stringhe di
-  flag WPA2; configurazione sempre `WPA-PSK`, `RSN`, `CCMP`. Una rete mista
-  gia riconosciuta viene usata in WPA2, non in SAE.
-- `core/wifi.h`: un solo booleano `supported`, senza AKM/cifrari/PMF.
-- `platform/linux_wifi.c`: richiesta password unica, errori WPA2 generici,
-  autoconnect e salvataggio legati a SSID/password.
-- `platform/persistent_state.h`: otto reti, password da 64 byte incluso NUL;
-  mancano tipo sicurezza, identita EAP e riferimenti ai certificati.
-- `tools/ram-test-6.18/wifi-network/wpa_supplicant.config`: backend interno,
-  PMF compilato, nessuna abilitazione esplicita SAE/OWE/metodi EAP richiesti.
-  Il builder fissa 2.11. Questa configurazione sorgente non e un inventario
-  delle capacita del binario effettivamente contenuto nell'initramfs r6.
-- `package-v1.py` ricompone dalla v15, non importa automaticamente nuovi
-  strumenti Wi-Fi: aggiornare solo la app non completa questa estensione.
-
-Confidenza alta sui limiti applicativi; supporto WPA3/OWE end-to-end ancora
-ignoto. PMF compilato o versione firmware non bastano a provarlo.
+R6 aveva profili WPA2-PSK/RSN/CCMP, un solo flag `supported` e nessun
+profilo EAP/certificati. R7 estende parser, persistenza, supplicant e
+packager: il solo aggiornamento UI non aggiunge lo stack mancante.
+Versione firmware o PMF compilato non provano WPA3/OWE end-to-end.
+Le capacita implementate e i gate correnti sono nella sezione r7 sotto.
 
 ### Requisiti dell'implementazione
 

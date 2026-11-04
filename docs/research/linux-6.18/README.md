@@ -5,7 +5,8 @@ limiti del prodotto. I nomi dei file identificano il modulo, non il suo livello
 di qualifica. Le procedure RAM rimangono congelate con il contratto sotto;
 lo stato corrente e nella [matrice](../peripheral-status.md), le priorita nella
 [roadmap di prodotto](../prototype-roadmap.md). R01-R07 sono chiuse offline;
-il collaudo R07 sulla nuova radio e aperto.
+la qualifica integrata residua e assegnata alle milestone L/F. DAB e sospesa
+fino a nuovo avviso, senza qualifica di ricezione/audio.
 
 - [Audio/codec MAX98089](audio.md)
 - [Amplificatore TPA3116D2](amplifier.md)

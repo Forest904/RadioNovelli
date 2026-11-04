@@ -1,46 +1,56 @@
 # Sistema e applicazione Radio4G
 
-## Audit DAB offline del 4 novembre 2026
+**Decisione corrente del 4 novembre 2026:** DAB chiusa operativamente fino
+a nuovo avviso; indagine e collaudi sospesi, ricezione/audio non qualificati.
+R01-R07 restano chiuse offline; il residuo di collaudo integrato e distinto
+nella [sintesi corrente della roadmap](../prototype-roadmap.md#stato-corrente-r01-r07-e-decisione-dab).
+Questa decisione prevale sui prossimi passi DAB delle sezioni storiche.
 
-Follow-up: [alimentazione reale e coda UART prima del Reset](dab.md#approfondimento-alimentazione-e-coda-uart-4-novembre).
-Lo schema distingue POWER_ON dalle rail; il riproduttore PTY mostra ACK
-non fresco con input sintetico, su host/ARM/sanitizer. Causalita DAB live
-non dimostrata; app/sistema invariati, gate completo non rieseguito per
-queste sole aggiunte diagnostiche/documentali.
+Follow-up offline dello startup DAB: 102 casi worker/PTY PASS su host,
+ARM/QEMU e sanitizer, con/senza diagnostica di link. L'ACK vecchio puo
+soddisfare Reset o Ready sotto input sintetico, ma non e dimostrata la
+catena fino al DB zero live. Nessuna modifica all'app o al sistema candidato,
+nessun nuovo bundle/installazione; boot persistente R07 e halt restano
+l'ultimo stato documentato, senza nuova osservazione hardware.
+[Risultati, differenze di sistema e osservabilita](dab.md#follow-up-offline-catena-startup-e-diagnostica-del-worker).
 
-**R07 offline PASS; causa DB zero e ricezione/audio DAB NON CONCLUSIVI.**
-[Confronto per livello e prossimo test](dab.md#indagine-offline-del-4-novembre-confronto-riproducibile-r5r8r9)
-con r5/r8/r9 e live con antenna estesa. Nessun accesso alla radio, POR,
-installazione o scrittura eMMC; L01-L04 non iniziate.
+## Orientamento e identita corrente
 
-Gate `r07-dab-audit-20261104-01`, WSL Ubuntu 24.04 sotto
-`/home/lucap/radionovelli-6.18/firmware/ui-prototype/`: 89/89 host,
-61 risultati R06 senza failure, otto contratti ARM/QEMU, ASan/UBSan,
-confini, 15 transazioni release e 16 bundle, manager app, sorgenti stabili,
-due build ARM e due payload identici. Processo terminato con exit 0;
+Per funzioni e limiti usare la [matrice periferiche](../peripheral-status.md);
+per priorita e criteri di chiusura la [roadmap](../prototype-roadmap.md).
+Qui restano identita, prove per candidato e procedure di aggiornamento/recupero.
+
+| Elemento | Ultimo stato documentato sulla nuova unita |
+| --- | --- |
+| eMMC | CID `150100384753443452137d1358903400` |
+| p10 | start `3272704`, `4194304` settori (2 GiB); UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90` |
+| p4 | start `7475200`, `7405568` settori (3616 MiB); UUID `436b6660-170a-4ad0-b345-cf950b83b59f` |
+| Layout | `radio4g-u28a-v2-2gib`; p4/p10 RO a riposo |
+| Boot persistente | R07; app `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338` |
+| Candidato temporaneo del 4 novembre | `p4-6588a40f203526c6`; app `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5` |
+| Recupero | RAM indipendente da p10; p6 non contiene il rescue della vecchia radio. Rollback completo a scroll7 non eseguito, compatibilita da verificare |
+| Stato finale | Ritorno al boot R07, smontaggio e `System halted`; nessuna successiva osservazione hardware |
+
+Il percorso U-Boot salvato `/bundles/p4-e49c0872ee18733a/boot` non identifica
+da solo il contenuto: usare hash e manifesti. Le geometrie e i piani delle
+sezioni storiche valgono alla data indicata, non autorizzano nuove scritture.
+
+- [Ultimo collaudo live](#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+- [Aggiornamento app e arresto](#aggiornamento-e-arresto).
+- [Resize eseguito e recupero](#spazio-p10-e-gestore-delle-release-preparazione-offline).
+- [Baseline scroll7](#youtube6-con-barra-laterale-scroll7-offline).
+- [Vecchia unita: recupero non trasferibile](#radio-precedente-baseline-u26u28a-e-collaudo-v15).
+
+<a id="audit-dab-offline-del-4-novembre-2026"></a>
+Audit DAB offline: 89/89 host, 61 risultati R06 senza failure, ARM/QEMU,
+sanitizer, confini, fault transazionali e riproducibilita PASS; TSan limitato
+da WSL, non contato PASS. Due ELF identici al candidato, replay di 4.291
+risposte e diagnostica r9 ricompilata identica. Questi risultati non provano
+ricezione. [Analisi e limiti](dab.md),
 [report R07](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/report.json),
-[report R06](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/r06/report.json)
-e log conservati. TSan conserva il limite WSL, non e contato come PASS.
-
-ELF ARM `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5`,
-identico al candidato `p4-6588a40f203526c6` gia provato. Nessuna patch app o
-sistema giustificata dall'indagine; nessun nuovo aggiornamento installabile.
-I payload triage8 del gate servono alla verifica, non sono una procedura di
-installazione sul boot salvato. Dati/formati/API/rollback invariati.
-
-Nuovo `tools/ram-test-6.18/dab/replay-evidence.py`: manifesti, 4.291 coppie
-TX/RX storiche ricodificate, controlli negativi seriale, host/ARM/sanitizer e
-test PTY/harness/FIFO PASS. Diagnostica ARM ricompilata due volte identica a
-r9; pin risolti e tabelle tuner nei boardctl concordi. Il replay non riproduce
-un bug del DB zero e non include RX mancanti dell'app del 4 novembre.
-Nessuna regressione FAIL-prima/PASS-dopo di una correzione viene dichiarata.
-
-[Dossier non installabile](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/README.txt)
-con SHA256SUMS, report, log, sorgenti prodotto e sorgente esatto del replay.
-Il gate fotografa l'app prima di questo aggiornamento documentale; lo
-strumento esterno a `prototype-ui` ha il proprio hash nel report replay.
-Git iniziale pulito a `13c483b`; nessun commit creato. Boot persistente e
-stato finale hardware restano quelli del live riportato sotto.
+[report R06](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/r06/report.json),
+[dossier non installabile](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/README.txt).
+Nessuna patch prodotto o nuovo bundle derivato dall'indagine.
 
 ## Collaudo live del 4 novembre 2026: candidato p4-6588a40f203526c6
 
@@ -96,54 +106,26 @@ poi raccolta naturale, umount e `System halted` con `tainted=0`. R07 live e
 qualifica DAB nazionale restano aperti. Prossimo discriminante DAB: ricevitore
 indipendente nello stesso punto/momento e cattura protocollo se DB resta zero.
 
-**Fase corrente: R07 chiusa offline, collaudo live in corso.** Le milestone
-architetturali e funzionali e i gate sono nella [roadmap](../prototype-roadmap.md).
-Le prove live del 24 e 28 ottobre 2026 hanno un perimetro distinto dal gate offline.
-
-Linux 6.18 e LVGL avviano una Home silenziosa dalla eMMC. L'app si aggiorna
-separatamente via seriale; preferenze, reti Wi-Fi e bond Bluetooth sopravvivono
-al POR sulla radio precedente. Sulla nuova unita scroll7, autoboot/Home e
-foto/WAV riletti dopo POR hanno prove dedicate; questo supera il blocco p4 iniziale.
-R07 e ora il boot persistente; l'app corrente e
-`d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`.
-Scan/cache FM, selezione audio e gli shutdown app esercitati sono riusciti;
-il PS RDS ha dato NAK sulle due frequenze provate. Rollback della release
-rifattorizzata, POR dell'ultima app e retention degli altri dati richiedono
-proprie prove.
-La [matrice periferiche](../peripheral-status.md) distingue risultati
-live, conferme dell'utente e verifiche solo offline.
-
 ## Funzioni e limiti
 
-| Funzione | Risultato | Limite ancora aperto |
-| --- | --- | --- |
-| UI U01-U09 | Base LVGL, display/touch, encoder, pulsanti, tastiera/password e carosello | Contratti asincroni provati sul PC; rifiniture visive non tutte ricollaudate live |
-| FM U10-U12 | Ascolto, slider/card, ricerca avanti/indietro, scansione ordinata, volume/mute/Stop e POR | Filtro qualita e nome RDS UI positivo non qualificati |
-| Wi-Fi U13 | Ricerca, lista touch, WPA2, DHCP/DNS e POR | Errori password/DNS non indotti live nella qualifica U13 |
-| Web U14/U15 | Catalogo Italia/Roma e MP3 HTTP/HTTPS, AAC-LC, HE-AAC v1/v2, HLS | Catalogo non garantisce stream attivo; singolo HLS con timeout intermittenti |
-| CD U16/U17 | TOC, tracce, pausa/ripresa, seek, repeat/shuffle, eject e disco assente | Parte della chiusura deriva da conferma utente di prove in altra chat |
-| microSD U18-U20 | Nuova radio scroll7: exFAT RO, 54 file, WAV e un MP3 di 30 s udibili, Stop sicuro | Altro item fallito con zero frame; preferenze ricaricate dopo POR, valori specifici da confrontare |
-| Bluetooth U21/U22 | Pairing e Web/CD nelle Beats Fit Pro nelle prove precedenti | Intermittenze audio chiuse sulla conferma utente del 15 ottobre; stato Impostazioni non aggiornato, casi di errore e switch CD ancora aperti |
-| Display U23 | Quattro livelli, timeout che conserva FM, standby e wake in Home | Zero PWM resta acceso al minimo |
-| Arresto U24 | FM fermata, cleanup, sync, smontaggio e halt | Spegnimento elettrico non dimostrato; Web/CD/BT da riprovare |
-| Ora U25 | Regolazione manuale, sync NTP, RTC/Linux concordi, HTTPS e FM | Italia fissa v1; retention a radio realmente spenta aperta |
-| Persistenza U26-U28a/U27 | Autoboot, app update/rollback, preferenze, reti, bond e reconnect dopo POR | Non equivale a integrazione completa U28b/U29/U30 |
-| Camera C1/C2 | Nuova unita: anteprima VGA, scatto p4 e foto visibile anche dopo POR | Nuova anteprima dopo POR fallita con errore Runtime PM/CSI; ripetibilita da isolare |
-| Microfoni | Nuova unita: duale J18/J19, WAV p4 con SHA, playback udibile anche dopo POR | Bias dopo FM/DAB e lati fisici non qualificati |
+La [matrice periferiche](../peripheral-status.md) mantiene lo stato corrente
+senza duplicare qui una seconda tabella. R01-R07 sono chiuse offline;
+la qualifica integrata live residua e assegnata alle milestone L/F della
+roadmap. DAB resta sospesa, non qualificata. Camera ripetuta su due boot,
+writer Microfono e shutdown Bluetooth pending hanno prove successive ai
+fallimenti storici riportati sotto.
 
-L'Italia e il perimetro del catalogo Web preparato sul PC: 1617 voci Italia,
-2 nella selezione Roma iniziale, non esaustiva. Nessun editor di URL nel catalogo Web radio (il Browser ha la propria barra
-indirizzo). Multilingua, temi, catalogo aggiornabile e preferiti/preset/coda sono ora
-obiettivi della roadmap di prodotto; Bluetooth ricevente e opzionale a fine
-fase Linux. Queste decisioni non aggiungono implementazioni o qualifiche live.
-I riferimenti v1/v2 nelle sezioni storiche descrivono il perimetro di allora.
+Il catalogo Web iniziale contiene 1617 voci Italia e 2 nella selezione Roma,
+non esaustiva; nessun editor URL nella radio Web (il Browser ha la propria
+barra). Multilingua, temi, cataloghi aggiornabili e preferiti/preset/coda
+sono obiettivi di prodotto, non funzionalita gia qualificate.
 
 ## Matrice audio
 
 | Sorgente | Speaker interni | Speaker esterni / cuffie cablate | Bluetooth |
 | --- | --- | --- | --- |
 | FM | UI verificata | Endpoint esterni provati; T4B in cuffia udibile, integrazione UI non qualificata | Bloccata fino a PCM T4B riconoscibile |
-| DAB | Radio1 verificata in RAM e app persistente | Non qualificata dalla UI | Non qualificata |
+| DAB | Radio1 storica su altra unita/condizione RF; nuova unita DB=0 | Non qualificata dalla UI | Non qualificata |
 | Web | Verificato | Coppie non abilitate | Beats Fit Pro, anche collegamento durante Play |
 | CD | Verificato | Coppie non abilitate | Beats Fit Pro, link prima di Play; switch durante Play aperto |
 | microSD WAV/MP3 | WAV e un MP3 di 30 s udibili sulla nuova radio scroll7 | Non abilitate | Non abilitata |
@@ -404,6 +386,12 @@ se boot non praticabile. P6/v15 originale non sono rollback presunti.
 Il backup dati applicativi SHA `77416163...` precede foto 00000004 e non e
 un'immagine integrale p4/p10. Halt non significa spegnimento elettrico;
 nessun gate offline dimostra RF, ascolto, durabilita eMMC o ripetibilita Camera.
+
+<details>
+<summary>Collaudi e candidati R07: 24 ottobre - 3 novembre</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ### Bundle correttivo successivo al live del 29 ottobre, solo offline
 
@@ -982,6 +970,15 @@ Sequenza live, da autorizzare separatamente:
    stato registrare ACK, worker/figli raccolti, lease, GPIO audio/tuner,
    commit, p4/p10 RO o smontate, taint e ricevuta finale. Non eseguire un POR
    per nascondere un cleanup incerto. Obiettivo sano app stop <=30 s.
+
+
+</details>
+
+<details>
+<summary>Contratti e gate R01-R07, consolidamento9 e triage8</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ### R07: revisione architetturale e candidata, chiusa solo offline
 
@@ -1645,50 +1642,23 @@ binari e shell BusyBox ARM verificati in QEMU. Cambiano solo quattro voci
 initramfs: boot, UI, bridge e CDP. Kernel/config/DTB, runtime, Camera e
 Microfono sono byte-identici a scroll7. Nessuna nuova funzione live qualificata.
 
-**Piano concreto da approvare, non eseguito:**
+Il piano prospettico di questa revisione e superato dalle prove successive.
+Per lo stato operativo usare identita corrente, ultimo collaudo e roadmap.
 
-1. Aprire cattura COM8 prima di ogni POR concordato. Preflight read-only:
-   CID/UUID/start/size/marker esatti sopra, p4/p10 RO, `tainted=0`, app/boot
-   scroll7 e runtime SHA, ponte preservato. Il percorso U-Boot resta
-   `/bundles/p4-e49c0872ee18733a/boot`; nessun `saveenv`.
-2. Payload in RAM `/tmp/triage8`, confronto SHA host/target, estrazione e
-   `sha256sum -c SHA256SUMS`. Gate spazio: `df -k /persist` maggiore di
-   `sum(du -sk system app browser)+16384` KiB; stima host **52212 KiB**,
-   da ricalcolare sul target. Runtime esistente riusato per hard link solo
-   dopo SHA; nessuna cancellazione per liberare spazio. Cache FM massimo
-   80.748 byte per generazione, due generazioni, riserva dati 1 MiB.
-3. Solo dopo approvazione: `sh /tmp/triage8/stage-p10.sh /tmp/triage8`.
-   Ferma UI, verifica anche il ponte, pubblica nuova directory e torna RO.
-   Controllare RC/hash/mount, poi
-   `sh /tmp/triage8/switch-boot.sh /tmp/triage8 activate`. Scambio atomico
-   del solo boot; verifica hash dei due slot/app, sync e ritorno RO.
-   La cache FM e i suoi temporanei/previous su p10 sono le sole nuove
-   scritture dati previste; nessun nuovo scatto/WAV o cambio p4.
-4. `radio4g-app shutdown`, conferma cleanup audio/servizi, sync e p4/p10
-   smontate, `tainted=0`, `halt -f` e `System halted`. POR soltanto dopo
-   accordo e con cattura gia aperta. Controllare identita/app/RO; completare
-   scan FM, commit cache, Stop/audio, poi POR e reload senza nuova scan.
-   Camera preview/cancel e WAV gia presente->FM sono prove separate;
-   una nuova registrazione/scatto richiede il relativo gate p4.
-5. DAB: totale DB e metadati correnti prima di interpretare il vecchio
-   indice 3; nessuna ClearDB/AutoSearch. Browser: diagnostica completa
-   conservata prima del cleanup, non soltanto grep delle ultime righe.
-   Confermare Wi-Fi/IP/DNS/ora dopo ogni stop/start UI prima dei probe di
-   rete: lo stop UI puo arrestare Wi-Fi. Pipe/local, navigazione, risultati
-   ricerca, scroll e video restano gate separati; registrare per ciascuno
-   incluso, test eseguito, risultato osservato e limite residuo.
-6. Rollback immediato: stesso `switch-boot.sh /tmp/triage8 rollback`, con
-   hash/sync/RO e arresto prima del POR; riporta **scroll7**, lasciando i
-   dati cache ignorati dal vecchio software. Ponte compatibile indipendente
-   ancora in `/bundles/p4-e26bcf787feff28d/boot`, app `p4-497eb99b5e6c3249`;
-   boot temporaneo di recupero senza saveenv. Se Linux non avvia, usare il
-   rescue RAM di manutenzione gia provato senza UUID persistente: non dipende
-   da p10 e non usa p6. Nessun backup esterno p4/p10, nessuna modifica a
-   boot areas/tabella/hardware e nessun uso del release manager host.
+
+</details>
+
+<details>
+<summary>Identita iniziale della nuova unita e candidata R8</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ### Nuova radio in uso dal 15 ottobre 2026
 
-Questa e l'unita di lavoro corrente. Non applicare a essa CID, UUID p4,
+**Profilo storico al 15 ottobre, prima del resize e di scroll7.**
+Geometria, contenuti e blocco p4 sotto sono quelli di allora, superati dai
+collaudi successivi; non sono lo stato corrente. Non applicare a questa unita CID, UUID p4,
 contenuti di p6, archivio Camera/Microfono o recupero U-Boot della radio
 collaudata in precedenza, descritta piu sotto. Identita osservata via COM8:
 
@@ -1731,7 +1701,7 @@ dall'utente per completare prima p10. Non serve riformattare p4 per il
 difetto osservato: UUID e geometria coincidono, il superblock era `clean`
 e il remount RW/RO manuale e riuscito.
 
-**Blocco p4 da risolvere alla prossima connessione.** Anteprima OV5640
+**Blocco p4 storico, successivamente superato.** Anteprima OV5640
 funzionante, ma salvataggio Camera fallito con `CAM_CHILD job=2 status=768`
 (exit 3/`ENODEV`) e messaggio `Archivio p4 assente, errato o non scrivibile`;
 nessuna foto creata. L'utente riferisce lo stesso errore di archivio per
@@ -1744,18 +1714,11 @@ La correzione della sola app esterna p10 non poteva modificare i due servizi
 nell'initramfs. Questa e la causa piu probabile del rifiuto, da confermare
 con un test di scrittura dei servizi dopo la correzione completa.
 
-Il fix offline e ora preparato ricompilando tutti e tre i programmi da
-un unico profilo d'identita, con verifica delle sequenze UUID, SHA-256 e API;
-vedere la candidata integrata sotto. Non ripetere la patch della sola app.
-Prima di scrivere, rileggere su COM8 CID, geometria, UUID, U-Boot e hash
-installati. Installare su p10 il nuovo boot trio con staging, hash e sync;
-selezionarlo temporaneamente in U-Boot e salvare la nuova selezione solo
-dopo il collaudo, lasciando recuperabile il percorso v15 attuale. P4
-richiede solo le directory dati gia autorizzate.
-Al POR controllare mount p4 RO, scatto con record/hash e riapertura dopo POR,
-poi WAV/sidecar, ascolto e riapertura dopo POR. Chiudere con cleanup,
-smontaggio p4/p10, `tainted=0` e GPIO sicuri. Nessuna prova della vecchia
-unita promuove queste funzioni sulla nuova.
+La successiva build da un profilo d'identita comune ha incluso app e servizi.
+Il blocco iniziale e superato dalle prove scroll7 di foto/WAV riletti dopo
+POR: non ripetere la patch della sola app, che lasciava invariati i servizi
+nell'initramfs. Istruzioni di installazione di quella candidata superate;
+restano vincolanti identita completa, staging/hash/sync e prova del recupero.
 
 Alla fine della sessione l'app e stata fermata, p4 e p10 sincronizzate e
 smontate, `tainted=0`, amplificatore/DAB sicuri, poi `halt -f` e
@@ -2019,6 +1982,15 @@ nel boot completo. Wi-Fi si e connesso con DHCP e ora NTP attestata per
 HTTPS; il messaggio `Salvataggio rete non riuscito` e atteso perche p4 non
 e montata. La resa touch, la tastiera, Back e le regressioni legacy richiedono
 ancora la verifica visiva e il boot integrato.
+
+
+</details>
+
+<details>
+<summary>Resize p10 eseguito: geometria, rescue, controlli e gestore release</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ### Spazio p10 e gestore delle release: preparazione offline
 
@@ -2303,42 +2275,15 @@ e 3369400 KiB, `tainted=0`. La radio e rimasta avviata nel ponte; la
 vista fisica di Home non e stata riconfermata. Cattura finale e manifesti
 SHA-256 in `firmware/evidence/serial/2026-10-19-resize-bridge-boot-retry/`.
 
-Nella prima fase offline del 19 ottobre sono stati preparati ampliamento p10
-e gestione di almeno tre release, prima dei POR di audit riportati sopra.
-Artefatti revisionabili in
-`firmware/ui-prototype/release-layout-offline/final/`; sorgenti in
-`tools/prototype-ui/persistent/releases/`. Repair5 e i suoi manifesti restano
-immutati. L'audit live ha preceduto la scelta definitiva e il ridimensionamento.
-
-**Dimensionamento corretto: raccomandati 2 GiB; 1 GiB resta alternativa.**
-La prima stima da 1 GiB contava tre release complete ma non tutto il picco
-transazionale. Tre release da conservare piu una quarta in ingresso, con
-runtime tutti differenti, richiedono circa 886,4 MiB usando un budget di
-36 MiB per boot/app e 185,6 MiB per runtime. Con 128 MiB di riserva e 32 MiB
-per recupero esterno al gestore si arriva a circa 1046,4 MiB, prima degli
-ulteriori vincoli ext4. Quindi 1 GiB non garantisce questo caso. Con runtime
-condiviso il consumo scende molto, ma non va imposto un aggiornamento che
-elimini il rollback per fare spazio. Il gate usa spazio disponibile reale,
-non la sola dimensione nominale; la riserva non e occupabile dallo staging.
-
-Geometrie **proposte**, in settori da 512 byte, non una tabella da scrivere:
-
-| Elemento | Attuale osservato | Proposta 1 GiB | Proposta 2 GiB |
-| --- | --- | --- | --- |
-| p10 start | 3272704 | 3272704 | 3272704 |
-| p10 settori | 716800 | 2097152 | 4194304 |
-| p4 start | 3997696 | 5378048 | 7475200 |
-| p4 settori | 10883072 | 9502720 | 7405568 |
-| p4 dimensione | 5314 MiB | 4640 MiB | 3616 MiB |
-
-In entrambe le proposte restano 8192 settori (4 MiB) fra p10 e p4 e fine
-p4 esclusiva 14880768. P10 cresce di 674 o 1698 MiB. UUID p10/p4 da
-preservare, CID invariato; bootloader, p6 e altre partizioni dati fuori
-perimetro. P10 e numerata 10: se la tabella e DOS, occorre verificare e
-probabilmente estendere anche il contenitore extended e la catena EBR,
-senza cambiare le altre partizioni logiche. La sola aritmetica sopra non
-dimostra che la migrazione sia eseguibile. Ridurre ext4 alla fine di p4
-non sposta il suo inizio: non basta per liberare spazio adiacente a p10.
+**Motivo del dimensionamento a 2 GiB.** Tre release conservate piu una in
+ingresso, con runtime differenti, richiedono circa 886,4 MiB (36 MiB
+boot/app e 185,6 MiB runtime per release); riserva 128 MiB e recupero 32 MiB
+portano il picco a 1046,4 MiB prima dei vincoli ext4. L'alternativa iniziale
+da 1 GiB non lo garantiva ed e superata dalla geometria effettivamente
+applicata sopra. Usare spazio disponibile reale; staging non puo consumare
+la riserva o eliminare il rollback. Artefatti del progetto in
+`firmware/ui-prototype/release-layout-offline/final/`, sorgenti in
+`tools/prototype-ui/persistent/releases/`; repair5 e manifesti invariati.
 
 **Contratto del gestore preparato.** `manager.py` usa uno store locale con
 `objects/<sha256>`, `releases/<id>.json` e un unico `state.json` atomico.
@@ -2399,45 +2344,17 @@ python3 tools/prototype-ui/persistent/releases/manager.py \
   --root firmware/ui-prototype/release-layout-offline/final/store gc-plan
 ```
 
-**Piano live successivo, da revisionare dopo l'audit:**
+Il piano prospettico di questa revisione e superato dalle prove successive.
+Per lo stato operativo usare identita corrente, ultimo collaudo e roadmap.
 
-1. Cattura seriale e POR per confermare v15 salvata. Inventario read-only con
-   `audit-disk.sh`: identita, tutti gli start/size, tipo tabella, fdisk/sfdisk,
-   UUID, feature ext4, mount e spazio. Nessun mount aggiunto dallo script.
-   Registrare separatamente in U-Boot solo le variabili necessarie
-   (`radio4g_path`, `bootcmd`, `bootcmd_radio4g`), senza saveenv. Tool mancanti
-   o tabella incompleta sono informazioni da acquisire, non permesso di procedere.
-2. Conservare raw MBR e tutti gli EBR oppure header/array GPT, boot areas e
-   ambiente nelle loro posizioni accertate. Backup esterni verificati di
-   p10 e p4 con tutti i contenuti Android e archivi; preferibile immagine
-   completa user-area prima delle modifiche. Trasporto e tempi da scegliere
-   in base all'audit: RAM eMMC stessa non sono backup indipendenti. Verificare
-   hash, metadati/file e una prova di ripristino su immagine locale; annotare
-   settori e hash delle aree da preservare, compresa p6.
-3. Da RAM con filesystem coinvolti smontati: verificare filesystem, minimo
-   riducibile e feature, spazio del backup e stabilita dell'alimentazione.
-   Scegliere piano concreto fra spostamento verificato e ricostruzione/ripristino
-   p4; non eseguire una copia sovrapposta improvvisata. Presentare esattamente
-   tabella prima/dopo, modifiche al contenitore e procedura inversa prima
-   della prima scrittura. Nessun comando distruttivo e generato dai tool offline.
-4. **Prima della migrazione** preparare e verificare una build che accetti la
-   geometria scelta in UI, Camera, Microfono e script di mount/staging/check.
-   `geometry-contracts.json` elenca 40 riferimenti correnti, inclusi builder
-   e test storici: non sostituirli tutti indiscriminatamente. Le baseline
-   RAM e i bundle conservati restano congelati. V15 originale e repair5
-   controllano start/size vecchi: un boot Home non prova persistenza/p4 dopo
-   resize. V15 byte-identica rimane rollback del disco originale, tramite
-   ripristino della geometria e dei backup; serve un recupero separato e
-   qualificato per la geometria nuova. Non allentare i controlli d'identita.
-5. Solo con piano confermato e recupero pronto: migrazione, verifica tabella,
-   filesystem e hash delle aree preservate; boot temporaneo senza saveenv.
-   Collaudare tre release, aggiornamento/rifiuto/rollback, runtime condiviso
-   e differente, preferenze, foto/WAV e riapertura dopo POR. Arresto con sync,
-   smontaggi e stato sicuro. Il nuovo layout non promuove Browser/DAB/CD.
 
-Confidenza alta sui test dello store e sui calcoli; fattibilita/tempi della
-migrazione dipendono da tabella completa, contenuto attuale p4 e recupero.
-Primo discriminante minimo: audit read-only del disco reale, senza ridimensionare.
+</details>
+
+<details>
+<summary>Scroll7: baseline funzionante e prove sulla nuova unita</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ### YouTube6 con barra laterale: scroll7 offline
 
@@ -2672,6 +2589,15 @@ Confidenza alta sui casi locali; compatibilita e fluidita YouTube sul target
 ancora aperte. Non confondere la nuova UI ARM con la UI byte-identica del
 precedente YouTube6: questa variante richiede il proprio bundle coerente.
 
+
+</details>
+
+<details>
+<summary>Candidati precedenti: youtube6, repair5, integrato e offline3</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
+
 ### Bundle youtube6 offline
 
 Successore di repair5, **`p4-9b7defec28df7251`**, in
@@ -2810,43 +2736,8 @@ Confidenza alta sui difetti software riprodotti; causa RF/database DAB e
 causa originaria dei timeout Browser ancora aperte. `oom_kill=0` e picco
 211427328 byte non supportano l'attribuzione del fallimento osservato a OOM.
 
-**Piano della prossima sessione, non eseguito:**
-
-1. Cattura prima del POR; lasciare avviare v15 salvata e verificare Home,
-   CID `150100384753443452137d1358903400`, UUID p4/p10, boot/app hash e mount RO.
-   Questo e il primo gate di rollback, ancora aperto. Nessun rescue Linux p6.
-2. Inventario p10 RO con `df -k`, dimensioni bundle e hash runtime installato.
-   Staging repair5 supporta hard link del solo runtime verificato in
-   `/persist/bundles/p4-dfda89df0e10fa3c/browser/runtime.squashfs`; non altera
-   il vecchio file, boot o app. Budget: nuova app+boot+metadati e 16384 KiB
-   di riserva. `du` offline system/app/browser = 31516/4160/128 KiB,
-   soglia 52188 KiB, superiore di 15743 KiB agli ultimi 36445 KiB liberi.
-   Non e una misura del filesystem target dopo estrazione: rileggere `du`/`df`.
-   A parita di spazio osservato il gate rifiutera lo staging:
-   se il controllo fallisce, fermarsi senza remount/cancellazioni. Qualunque
-   liberazione di spazio richiede inventario, conservazione verificata e
-   piano separato autorizzato; mai toccare v15, p4, p6 o ridimensionare.
-3. Solo dopo revisione e autorizzazione del piano con spazio reale: payload
-   in RAM, SHA256SUMS, staging transazionale p10, sync/RO e halt; boot
-   temporaneo dai comandi del nuovo pacchetto, senza saveenv.
-4. Browser, UI/audio fermi: `radio4g-browser-probe pipe` per pagina locale
-   senza screencast/LVGL/rete; poi `local` con screencast e pixel scartati.
-   Confrontare Browser.getVersion e Runtime.evaluate, fase timeout, exit e
-   cgroup. Solo dopo `light`, quindi UI e YouTube/Play esplicito 144p/240p.
-   Confronto normale/diagnostico; audio speaker/BT, volume/mute, perdita BT
-   senza fallback, Back e cleanup. Non chiamare rete un timeout renderer.
-5. DAB da stato sicuro: verificare scanner rilasciato, Reset/Ready/versione,
-   interrogare database tuner senza scansione e confrontarlo col catalogo.
-   Play di un indice realmente presente, poi FM->DAB con cleanup osservato.
-   Se NAK persiste, conservare prima risposta/stato; nessun retry mutante
-   automatico, ClearDB o ricostruzione database implicita.
-6. CD: inserito da boot, Refresh e log della prima fase fallita; Eject dopo
-   errore senza fd, reinserimento/TOC, ascolto e Stop. Regressione FM/Web/SD,
-   Wi-Fi e Web->BT. Camera/scatto e Microfono/WAV richiedono il gate separato
-   di scrittura p4, record/sidecar/hash, ascolto e riapertura dopo POR.
-7. Selezionare microSD, osservare un commit preferenze riuscito e assenza di
-   remount periodici; halt sicuro/POR e rilettura. Verificare cleanup audio,
-   MIC Bias, processi, sync/smontaggio e tainted=0; ritorno v15 effettivo.
+Il piano prospettico di questa revisione e superato dalle prove successive.
+Per lo stato operativo usare identita corrente, ultimo collaudo e roadmap.
 
 ### Bundle integrato finale offline
 
@@ -2947,31 +2838,8 @@ software decode, niente promessa HD/VPU/H.264/AAC. I 5 FPS dello screencast
 non equivalgono ai FPS decodificati del video. Sincronizzazione AV, qualita
 sonora, CPU/RAM e stabilita sul target restano gate live aperti.
 
-**Prossimo gate richiesto: persistente, non una nuova sessione solo RAM.**
-`persistent-gates.txt` contiene comandi esatti di inventario, hash, staging,
-arresto, boot temporaneo e rollback. Prima di qualsiasi staging, acquisire
-CID/UUID, mount RO, `df -k /persist`, hash v15 e dimensione reale da `du`.
-Il bundle installato richiede 231.025.764 byte di file; lo staging controlla
-spazio disponibile maggiore di `sum(du -sk system app browser)+16384` KiB.
-Il budget geometrico da 350 MiB non e spazio libero osservato: dopo lo staging
-precedente erano disponibili 36445 KiB; una nuova candidata richiede un nuovo gate di capacita. Presentare questi numeri live e attendere
-approvazione esplicita del piano prima della scrittura p10. Nessuna scrittura
-p4/p6, modifica persistente U-Boot o `saveenv` prevista. Boot selezionato
-inalterato dallo staging; rollback preservato `/bundles/p4-e49c0872ee18733a/boot`.
-
-`RADIO_BROWSER_DIAGNOSTICS=1 radio4g-app start` sul futuro boot integrato,
-dopo `radio4g-app stop`, seleziona la diagnostica gia inclusa: memory/pids/CPU
-ogni 0,5 s, exit prima del cleanup, tempi DNS/TLS/TTFB/DOM, IPC/renderer,
-media frames/drop/time e ritardo presentazione. Nessun URL o contenuto nei
-log. Per repair5 il primo discriminante live e pipe/local, poi sito leggero e YouTube senza login,
-confrontando avvio normale e diagnostico; se fallisce, Stop/cleanup sicuro
-prima di qualsiasi altro gate. Poi regressioni periferiche sulla nuova unita,
-persistenza autorizzata e ritorno effettivo alla v15.
-
-Evidenze e comandi in `firmware/evidence/serial/r8-new-radio-playback-20261018/integrated/`,
-con manifesto SHA-256 della sessione. Nessuna connessione seriale o scrittura
-radio in questa fase; confidenza alta sull'integrita offline, prestazioni e
-compatibilita live ancora aperte.
+Il piano prospettico di questa revisione e superato dalle prove successive.
+Per lo stato operativo usare identita corrente, ultimo collaudo e roadmap.
 
 ### Candidata offline3 precedente
 
@@ -3200,6 +3068,15 @@ update/rollback, cambi sorgente/standby/perdita rete/arresto integrato.
 `radio4g-v1-check` raccoglie osservazioni in sola lettura senza avviare audio.
 FM/DAB->BT resta non qualificato: non e stato introdotto un percorso PCM
 presunto. U30/finitura grafica esclusa da questa candidata.
+
+
+</details>
+
+<details>
+<summary>Radio precedente: baseline, recupero e inventario storico</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ### Radio precedente: baseline U26/U28a e collaudo v15
 
@@ -3479,6 +3356,9 @@ Evidenza: `firmware/evidence/serial/emmc-layout-inspection-live/`, transcript,
 contatori decodificati e manifesto SHA-256. Nessuna scrittura eMMC o `saveenv`
 eseguita nell'ispezione; nessuna nuova qualifica funzionale delle periferiche.
 
+
+</details>
+
 ### Aggiornamento e arresto
 
 Trasferire l'app sotto `/tmp` via seriale e confrontare SHA-256 host/target.
@@ -3505,6 +3385,12 @@ quindi per le prove di boot e stato necessario un POR fisico.
 filesystem esistente; non formatta. Il trasporto `push-xmodem` controlla
 CRC/EOT e SHA-256: l'applet BusyBox `rx` usata ha exit status invertito,
 percio il solo codice di uscita non prova il trasferimento.
+
+<details>
+<summary>Contratti funzionali U27 e prove storiche per sorgente</summary>
+
+Riferimento storico: risultati e procedure valgono per unita e candidato
+indicati; i prossimi passi di allora non prevalgono sulla roadmap corrente.
 
 ## Persistenza e connessioni U27
 
@@ -3647,6 +3533,9 @@ voce verificata RAM r4, WAV v14 riaperto dopo POR e nuovo WAV v15
 salvato/riprodotto; riapertura del nuovo WAV dopo POR e bias dopo FM/DAB
 restano aperti.
 
+
+</details>
+
 ## Interazione e stile approvati
 
 Display 1024x600, navigazione Home/Radio/Musica/Impostazioni, mini-player
@@ -3681,8 +3570,8 @@ Chiusura: revisione di tutte le schermate principali a 1024x600,
 coerenza di tema/componenti e stati, assenza di
 testi troncati/sovrapposizioni, verifica di resa RGB565 e touch sulla radio,
 poi approvazione visiva dell'utente. Il solo simulatore non chiude la milestone.
-La dimostrazione finale v1 richiede anche i gate funzionali U29; il bug di stato
-Bluetooth mantiene una verifica dedicata e non si chiude con il polishing.
+La dimostrazione finale v1 richiede anche i gate funzionali U29; snapshot e
+reconnect Bluetooth hanno prove R07 dedicate, non derivano dal polishing.
 
 ## Architettura e build
 

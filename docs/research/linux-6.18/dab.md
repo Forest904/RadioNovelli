@@ -1,5 +1,152 @@
 # DAB
 
+**Decisione utente, 4 novembre 2026: chiusa operativamente fino a nuovo
+avviso.** Indagine software e collaudi DAB sospesi; nessuna ulteriore attivita
+DAB va avviata implicitamente. Ricezione/audio e causa del DB zero restano
+NON CONCLUSIVI, senza trasformare la sospensione in qualifica tecnica.
+I prossimi test descritti sotto sono conservati per un'eventuale riapertura.
+
+## Follow-up offline: catena startup e diagnostica del worker
+
+Baseline iniziale pulita `876032b`: i documenti e i due strumenti precedenti
+erano gia committati. Il candidato resta `p4-6588a40f203526c6`, ELF verificato
+`91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5`.
+Non e l'app del boot persistente R07. Nessun collegamento alla radio,
+installazione, modifica ai GPIO golden o avvio L01-L04.
+
+Il nuovo [test worker/PTY](../../../tools/ram-test-6.18/dab/test-startup-worker.c)
+usa `fm_scan.c`, trasporto, parser, transazioni, clock reale e thread reali;
+sostituisce solo percorso UART, readback/comandi GPIO e risposte del peer.
+Il peer positivo restituisce sempre lo stesso servizio sintetico, indipendente
+dall'ACK iniziale: non simula DSP, alimentazione o RF e non inserisce servizi
+nel prodotto. POWER e trattato come richiesta GPIO, mai come rail resettata.
+
+| Esperimento | Esito osservato | Conclusione consentita |
+| --- | --- | --- |
+| Coda pulita / ACK Reset preesistente senza nuovo ACK Reset | Entrambi raggiungono Searching, terminale, due enumerazioni positive e Stop | L'ACK vecchio da solo non trasforma il totale positivo in zero |
+| ACK Reset vecchio, nessuna risposta Ready | Timeout prima di AutoSearch, nessun catalogo completo | Non coincide con la scan live conclusa e DB zero |
+| ACK Reset + Ready + versione coalescenti prima di Reset | Ready va in timeout nel caso testato | I byte dopo la prima risposta accettata nella stessa `read` non vengono conservati per la transazione seguente |
+| ACK seriale 1 iniettato durante l'attesa di un secondo dopo Reset; nessuna nuova risposta Ready | Ready accettato, versione nuova, scansione positiva | La vulnerabilita di freschezza non e limitata al seriale 0; manca comunque il nesso con DB zero |
+| ACK Reset tardivo durante Ready | Risposta seriale 0 ignorata, serve la risposta correlata seriale 1 | Correlazione preservata, non va rimossa |
+| NAK Ready, frammenti, versione errata, timeout stato | Retry solo Ready dopo NAK; frammenti ricomposti; versione errata/timeout non pubblicano zero completo | Errore e DB zero restano distinti |
+| Cancel durante GPIO, Reset, Ready, versione, AutoSearch, stato, totale | Raccolta worker, rilascio e cleanup; Stop attende la risposta in-flight | Cancel non annulla byte gia trasmessi; su timeout il trasporto resta invalido e Stop non e dichiarato confermato |
+
+Reset e sempre trasmesso e l'attesa successiva resta almeno un secondo.
+Ready/versione attestano le risposte del protocollo MCU, non il completamento
+interno di DSP/RF. Un vecchio frame con seriale, famiglia, opcode e lunghezza
+identici a quelli attesi non contiene un campo epoca che il client possa
+verificare. La riapertura azzera `next_serial`; anche il wrap a 8 bit resta
+un limite. Il riproduttore di trasporto include ora un ACK vecchio arrivato
+**dopo** il flush idle: viene ancora accettato. Nessuna freschezza assoluta
+dedotta dal flush.
+
+### Scelta della patch
+
+Non viene modificato il prodotto per ottenere necessariamente un bundle.
+La catena semplice ACK Reset vecchio -> DB zero non e riprodotta. Restano
+possibili epoche sovrapposte e comportamenti MCU non descritti dal protocollo,
+ma attribuire loro lo zero osservato sarebbe un'ipotesi.
+
+| Alternativa | Beneficio possibile | Limite / decisione |
+| --- | --- | --- |
+| Aprire UART dopo startup come r9 | Elimina la finestra RX fra apertura e attese GPIO | Sposta anche l'acquisizione esclusiva dopo i GPIO; non blocca risposte tardive successive. R9 negativa sul sistema nuovo e documentata: non e una soluzione causale dimostrata |
+| Flush idle prima di Reset | Scarta la coda gia presente, senza flush in-flight | Non scarta risposte obsolete future; puo eliminare evidenza diagnostica. Non aggiunto |
+| Conservare/variare seriale fra sessioni | Riduce collisioni immediate in alcune condizioni | Spazio 8 bit, riavvio processo e wrap; nessuna epoca sul filo. Non equivale a un handshake fresco |
+| Attesa maggiore o query aggiuntive | Potrebbero cambiare la temporizzazione | Manca un contratto che provi inizializzazione RF; nessun retry mutante o ritardo arbitrario aggiunto |
+| Traccia opzionale del proprietario | Rende distinguibili richieste, byte trasferiti, coda e fasi | Implementata come strumento di link diagnostico separato, non inserita nell'app candidata |
+
+### Osservabilita preparata offline
+
+[trace-link.c](../../../tools/ram-test-6.18/dab/trace-link.c) si collega
+esplicitamente con wrapper del linker; i builder del prodotto non lo includono.
+`RADIO_DAB_LINK_TRACE=/run/NOME-NUOVO` abilita un buffer di 32.768 eventi;
+`/tmp/` e ammesso per i test. Senza variabile non viene allocato/esportato
+il buffer. Il file viene creato esclusivamente nuovo, mode 0600, all'uscita
+normale: crash, `_exit` o kill possono perdere la traccia. Non e un recorder
+persistente, ne un binario app qualificato per installazione.
+
+Registra CLOCK_MONOTONIC in ns, apertura/flush originali, BEGIN/attese,
+transizioni, read/write effettive con ritorno/errno, GPIO richiesta/accettazione/
+readback e lease richiesta/rilascio. RX e TX contengono solo i byte restituiti
+dalle syscall, anche frammentati; BEGIN contiene invece la richiesta logica.
+Il wrapper di `__read_chk` conserva il controllo fortificato. Prima di BEGIN,
+`FIONREAD` osserva il numero di byte accodati senza consumarli; non aggiunge
+un secondo lettore, flush o retry. RX ha il tempo di completamento della
+lettura, **non** il tempo elettrico di arrivo; un byte puo arrivare fra
+FIONREAD e TX. `dropped>0` rende la traccia incompleta. Il costo di mutex,
+timestamp e FIONREAD e presente nella variante diagnostica e va distinto
+dal prodotto. Token lease nei dati sono uint64 nativi; seriali/stati sono
+nei campi numerici. Il readback GPIO non misura tensioni.
+
+### Confronto esteso della combinazione storica
+
+[audit-system.py](../../../tools/ram-test-6.18/dab/audit-system.py) inventaria
+ogni entry initramfs e conserva diff completi di init, config e DTS.
+R9 contro candidato: 1.302 entry identiche, 12 cambiate, 73 aggiunte,
+5 rimosse. Cambiano init, boardctl, app/boot/install, Bluetooth, wpa tools
+e tre moduli wlcore/wl18xx; sono rimossi i cinque tool DAB del bundle RAM.
+L'ELF app incluso nel sistema candidato coincide con l'ELF candidato esterno.
+
+R9 avvia boardctl e console manuale, senza autostart UI/storage. Il candidato
+chiama `radio4g-boot`: con UUID persistente monta RO, prepara media e avvia
+il gestore app, che prepara runtime Browser, servizio Camera e Bluetooth
+prima della UI. Senza UUID resta il ramo rescue. Config kernel diversa
+(fra le altre: cgroup/namespaces/seccomp, CMA/media, loop/squashfs, PPP/USB);
+DTS completo diverso, mentre il replay verifica ancora UART5 PIO,
+clock/IRQ e gruppi pin tuner/UART coerenti, COMPAT_32BIT_TIME presente.
+Le tabelle tuner dei due boardctl coincidono, non tutti i loro byte.
+
+Queste differenze possono restare anche lanciando l'ELF diagnostico r9 nel
+sistema nuovo; il solo trapianto dell'ELF non riproduce la combinazione
+storica. Non provano contesa, interferenza o regressione kernel: mancano
+misure dei tempi runtime e un inventario completo contemporaneo alla scan
+negativa. La nota del 24 ottobre resta evidenza documentale conservata,
+non una nuova cattura UART acquisita da questo follow-up. Il difetto non
+viene attribuito al refactoring o alle differenze RF/unita per esclusione.
+
+Il prossimo discriminante software e una cattura del proprietario completa,
+da apertura a totale, che mostri coda pre-TX e risposte correlate; con i soli
+log attuali non si puo ricostruire l'eta degli ACK o l'inizializzazione RF.
+Una futura esecuzione hardware richiede un incarico separato. Non e un
+prerequisito imposto per completare questi esperimenti offline.
+
+### Report e perimetro dei PASS
+
+`dab-startup-worker-20261104-04`: 102/102 esecuzioni (17 scenari x
+host/ARM-QEMU/ASan-UBSan x normale/tracing), sei build riuscite. Il replay
+`dab-replay-20261104-08` verifica nuovamente manifesti, 4.291 risposte,
+diagnostica r9 riprodotta e sorgenti app del candidato. Confronto sistemi:
+`dab-system-20261104-03`. Dossier locale:
+`firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/`.
+
+La verifica della traccia ha prima fallito in sanitizer: `read` era compilata
+come `__read_chk`, quindi mancavano gli eventi RX. Il medesimo controllo
+presenza RX passa dopo il wrapper fortificato. E un difetto corretto nello
+strumento nuovo, non un FAIL-prima/PASS-dopo della ricezione DAB. Il giro
+`-03` incompleto e i tentativi precedenti restano conservati. Anche i tentativi
+interrotti per Git LFS WSL assente, formato entry cpio e confronto iniziale
+che includeva README gia cambiati sono conservati e non contati come PASS.
+
+I 437 file non Markdown sotto `tools/prototype-ui` coincidono con lo snapshot
+del gate R07 precedente. I suoi 89/89 host, R06/61, fault transazionali,
+sanitizer e doppio ARM restano qualifiche di **quello** snapshot; non vengono
+presentati come un nuovo gate integrale. Le nuove prove mirate includono
+scanner/player reale con ritorno FM e Stop, UART, identita DAB, confini,
+host e ARM/QEMU ricompilati con builder canonico. Nessuna regressione trovata
+nel perimetro esercitato; RF/audio, sistema live e R07 live restano aperti.
+
+Tre campioni host intercalati, processo completo incluso export: mediana
+7,1553 s normale, 7,1594 s con wrapper disattivati, 7,1602 s con tracing.
+Differenza osservata tracing-normale +4,9 ms; non e una stima del costo sul
+target, ne una garanzia sulle latenze UART. Nessuna conclusione di equivalenza
+temporale live da questi tempi PTY/WSL.
+Il singolo confronto ARM/QEMU misura 7,2751 / 7,2629 / 7,2594 s rispettivamente:
+la differenza negativa conferma che rumore e scheduling impediscono di
+interpretare il delta come costo CPU. Tracce senza eventi persi nei casi
+provati. [Report regressioni e tempi](../../../firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-followup-20261104-02/report.json),
+[matrice worker](../../../firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-startup-worker-20261104-04/report.json),
+[inventario sistemi](../../../firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-system-20261104-03/report.json).
+
 ## Approfondimento alimentazione e coda UART, 4 novembre
 
 Il riesame dello schema RN_BOARD 04_00_04, foglio 24, e della netlist V4
@@ -26,40 +173,14 @@ alimentare ANT_V. R666 NM e il vincolo su TP212 restano invariati.
 Estratto netlist e rendering ispezionato in
 `firmware/ui-prototype/dab-rf-investigation-20261104-01/`.
 
-Un secondo controllo ha riprodotto una **condizione di ACK non fresco** nel
-trasporto reale usando una PTY, senza tuner/GPIO:
-[test-startup-buffer.c](../../../tools/ram-test-6.18/dab/test-startup-buffer.c).
-Dopo `t4b_uart_open()` viene iniettato artificialmente un ACK seriale 0,
-prima del primo Reset; il successivo `t4b_uart_poll()` trasmette comunque
-Reset ma accetta l'ACK gia in coda, senza risposta successiva alla TX.
-Controlli: con coda vuota, oppure flush nello stato idle prima del Reset,
-serve una risposta nuova. Host, ARM/QEMU e ASan/UBSan riproducono tutti
-questo risultato; watchdog del processo 5 s.
-
-L'app apre/svuota la UART prima dei GPIO e delle attese di startup; r9 apre
-e svuota dopo. Questa e una finestra di differenza concreta. **Non e provato
-che il modulo emetta quell'ACK all'avvio**, ne che il fenomeno produca DB zero:
-Reset viene comunque trasmesso e Ready/versione successivi potrebbero
-ristabilire la sequenza corretta. Il test non e un replay di byte osservati
-nel live e non e una regressione FAIL-prima/PASS-dopo di una correzione.
-Nessun flush aggiunto alla produzione o al cleanup; mai scartare una risposta
-in-flight per aggirare un timeout. [Report del riproduttore](../../../firmware/ui-prototype/dab-rf-investigation-20261104-01/startup-buffer/report.json).
-
-Priorita del prossimo test autorizzato: registrare RX **dall'apertura UART,
-prima del Reset**, non soltanto risposte ai comandi; distinguere ACK gia
-accodati da quelli successivi alla TX. Separatamente osservare configurazione
-effettiva J55/J63 e, con procedura di misura appropriata, le tre rail durante
-startup/Searching e dopo cleanup, senza modificare la golden. Un vero ciclo
-di alimentazione non puo essere dedotto dai nomi `POWER_ON/OFF` del codice.
-Anche l'identificazione resta parziale: `0.0.8.10` e la versione MCU;
-Boot/ASP/ModuleVersion sono comandi distinti nella fonte locale `oceanus.h`,
-non risposte gia acquisite o prova di DSP/RF inizializzato. Eventuali letture
-future vanno qualificate senza assumere payload o compatibilita.
-
-Nessuna modifica app/sistema, nessun nuovo bundle e nessun accesso live.
-Il gate R07 completo precedente conserva il proprio snapshot PASS; questo
-follow-up aggiunge solo tre esecuzioni mirate del riproduttore e analisi
-documentale, non una nuova qualifica R07/RF o l'avvio di L01-L04.
+La vulnerabilita ACK accodato e il confronto worker/trasporto sono
+descritti nel [follow-up](#follow-up-offline-catena-startup-e-diagnostica-del-worker).
+Il primo riproduttore host/ARM/sanitizer e conservato in
+`firmware/ui-prototype/dab-rf-investigation-20261104-01/startup-buffer/report.json`.
+Non dimostra la presenza dell'ACK nel live. MCU `0.0.8.10` non identifica
+Boot/ASP/ModuleVersion, comandi distinti dichiarati in `oceanus.h`; i loro
+payload e la compatibilita non sono qualificati. Nessun livello GPIO,
+jumper o sequenza golden cambiato.
 
 ## Indagine offline del 4 novembre: confronto riproducibile r5/r8/r9
 
@@ -236,56 +357,23 @@ Playing/ascolto DAB+, Cancel e shutdown durante Searching, ritorno FM.
 Nessuna qualifica nazionale o chiusura R07 sulla base del solo offline/Roma.
 
 
-## Collaudo del 3 novembre e prossimo contratto
+<a id="collaudo-del-3-novembre-e-prossimo-contratto"></a>
+<a id="live-correttivo-del-30-ottobre-2026"></a>
+<a id="bundle-correttivo-successivo-al-live-r07"></a>
+<a id="prototype-1-r07-live-nuova-radio-29-ottobre-2026"></a>
+## Controllo DB e cleanup sulla nuova unita
 
-Scansione esplicita completata: `DAB_ENUM_COMPLETE count=0 rf_scan=1`,
-lista vuota e Play bloccato, senza ClearDB. Ricezione/audio restano aperti;
-il successore Browser/MMC non cambia protocollo o criteri RF. Servono un
-ricevitore indipendente nello stesso punto e servizi freschi verificati prima
-di qualificare Play/audio. Shutdown durante scan vale solo se Searching e
-ancora osservato all'accettazione, non se il lavoro e gia concluso.
-[Dossier](application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
+R07 29 ottobre: rilettura e scan esplicita DB=0, Cancel safe, cache 2/0
+riletta dopo restart; lista vuota e Play bloccato confermati. Il 30 ottobre
+due riletture senza RF e restart conservano DB=0 e UI reattiva. Il 3 novembre
+scan completa `DAB_ENUM_COMPLETE count=0 rf_scan=1`. Queste prove non
+qualificano ricezione/audio e non avevano una cattura TX/RX completa.
+Il 4 novembre sopra aggiunge antenna estesa e shutdown realmente pendente;
+la scan del 29 ottobre era gia finita prima dello stop.
 
-La sessione app-only CD buffer del 30 ottobre non ha esercitato DAB; il
-ricevitore indipendente resta assente e la discriminazione RF **BLOCCATO**.
-Nessun ClearDB. [Stato finale](application.md#app-cd-buffer-live-30-ottobre-2026).
-
-## Live correttivo del 30 ottobre 2026
-
-Un follow-up temporaneo sul candidato `817316e3...` ha eseguito due
-**Rileggi servizi DAB** dalla UI, entrambi `DAB_ENUM_COMPLETE count=0
-rf_scan=0`; la lista e rimasta vuota e la UI reattiva. Dopo stop/start app,
-lista ancora vuota e Play bloccato. **PASS** controllo DB/ownership senza
-RF, nessun ClearDB; servizi, ricezione e audio ancora **BLOCCATI**.
-[Cattura](application.md#follow-up-dab-e-browser-sul-correttivo-30-ottobre-2026).
-
-**BLOCCATO** per discriminazione RF: l'utente non disponeva di un ricevitore
-DAB indipendente nello stesso punto. Nessuno scan, ClearDB o test audio sul
-candidato; protocollo T4B non acquisito. Il boot temporaneo e terminato con
-rollback dopo FAIL CD. Il DB resta documentato dal live R07 precedente;
-nessuna nuova qualifica di ricezione o servizi.
-
-## Bundle correttivo successivo al live R07
-
-Protocollo, enumerazione, identita e UI DAB invariati; regressioni offline
-PASS. RF e causa del DB vuoto BLOCCATO fino a ricevitore indipendente nello
-stesso punto e cattura T4B TX/RX. Niente ClearDB o criteri allentati. Servizi,
-doppia enumerazione/cache/reload, Playing e ascolto utente, volume/mute/Stop,
-DAB->FM, Cancel e shutdown realmente pendente NON ESEGUITO sul
-[candidato](application.md#bundle-correttivo-successivo-al-live-del-29-ottobre-solo-offline).
-La diagnostica storica `--catalog` include sintonie: non e rilettura innocua.
-
-## Prototype 1 R07 live, nuova radio, 29 ottobre 2026
-
-App `d7e47784...`: rilettura DB senza RF (`count=0`), scan RF esplicita con
-antenna collegata (`count=0`), Cancel (`safe=1 cancelled=1`), cache 2/0 riletta
-dopo stop/start. L'utente conferma lista vuota e Play bloccato; p10 torna RO
-e GPIO sicuri. Il percorso app funziona per controllo, scansione e sicurezza,
-ma ricezione e audio DAB restano non qualificati. Nessun ricevitore RF di
-riferimento era disponibile. Prossimo discriminante: confronto nello stesso
-punto con ricevitore DAB noto, poi cattura protocollo T4B se il DB resta vuoto.
-Nessun ClearDB. Shutdown durante scan pendente non eseguito: la scan era
-terminata prima dello stop. Cattura `firmware/evidence/serial/r07-prototype1-live-20261029/`.
+La diagnostica storica `--catalog` include sintonie: non e una rilettura
+innocua. Mai ClearDB. Catture e varianti nei [collaudi di sistema](application.md).
+L'indagine resta sospesa; i piani sotto valgono solo dopo riapertura esplicita.
 
 ## Stato corrente e lavoro di prodotto
 
