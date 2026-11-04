@@ -6,6 +6,132 @@ collaudi hardware ancora sospesi, nessuna connessione alla radio o avvio
 L01-L04. Ricezione/audio e causa del DB zero live restano NON CONCLUSIVI.
 Le procedure live sotto richiedono un incarico separato.
 
+## Fault del worker e riesame dei test, solo offline
+
+Ripartenza da `eade2bc`, Git/diff iniziali puliti: la patch di isolamento
+della sezione successiva era gia committata. **La causa live di DB=0 sul
+candidato `p4-6588a40f203526c6` resta indimostrata.** Questa prosecuzione
+corregge un errore di segnalazione nel cleanup e due controlli incompleti
+nei test. Nessuna modifica al candidato conservato, bundle, sistema della
+radio o boot R07; nessuna connessione, misura fisica, L01-L04 o commit.
+
+### Difetto riprodotto prima della patch
+
+Il nuovo [peer indipendente](../../../tools/ram-test-6.18/dab/audit-worker-faults.py)
+usa il [driver PTY](../../../tools/ram-test-6.18/dab/test-scan-timeline.c):
+worker pthread, trasporto, parser e clock reali, solo pathname UART e GPIO
+sostituiti. Il peer Python codifica separatamente i frame e registra tutti
+i byte trasferiti. I suoi tempi Searching/terminale sono sintetici, non un
+modello di DSP/RF. Il controllo positivo enumera due identita diverse in
+entrambe le passate; il controllo vuoto termina correttamente con zero.
+
+| Stimolo | Prima | Dopo |
+| --- | --- | --- |
+| Cancel, poi nessuna risposta a Reset, Ready, versione, AutoSearch, stato o totale | Sei casi: `complete=0 failed=0 cancelled=1 released=1`, zero Stop trasmessi, nessun marker Stop non confermato | `failed=1`, marker `FM_SCAN_STOP_UNCONFIRMED`, ancora zero Stop e cleanup GPIO/rilascio eseguiti |
+| Timeout stato senza Cancel, o prefisso troncato prima del totale valido | Errore funzionale gia presente; manca il marker Stop non confermato | Stesso errore, ora marker presente |
+| Cancel con ACK AutoSearch entro deadline | Attesa risposta in-flight, poi Stop | Invariato: nessun retry o flush anticipato |
+
+Nel cleanup `stop_confirmed` partiva da vero; con `uart.failed` il ramo Stop
+era saltato e Cancel mascherava anche `!okay`. La patch lo rende falso
+quando il worker possiede il tuner ma il trasporto e fallito. Non tenta
+comandi su un trasporto invalido, non anticipa la chiusura UART e non
+trattiene il lease dopo cleanup GPIO confermato e reaping. `released=1`
+descrive quel contratto software, **non** un ACK Stop o una misura delle
+rail. Il difetto non pubblica uno zero completo e non spiega la scansione
+live conclusa: riguarda affidabilita dell'esito e della diagnosi su Cancel.
+
+### Enumerazione, framing e copertura precedente
+
+La matrice nuova verifica anche NAK stato/Stop, totale fuori capacita,
+totale cambiato, identita cambiata fra passate, duplicati, UTF-16 malformato,
+risposta totale troppo corta seguita da quella valida e rumore prima del
+frame. Gli errori di enumerazione non diventano un catalogo vuoto completo;
+un NAK Stop dopo enumerazione lascia `complete=1 failed=1`, che il runner
+esclude dalla pubblicazione. Nessuna conversione riprodotta da totale
+positivo valido a zero nel parser corrente.
+
+Un prefisso `fe 01 13 77 01 00` dichiara invece un payload di 256 byte,
+ammesso dal framing ma incompleto: assorbe la risposta totale valida che
+segue e porta a timeout. E un limite riprodotto, **non corretto**, distinto
+da zero completo. Il vecchio test di rumore/lunghezza fuori limite non
+copriva questo caso. Cercare indiscriminatamente un nuovo `fe` nel payload
+non e una correzione valida, poiche quel byte e ammesso nei dati. Non ci
+sono prove che questo prefisso fosse presente nel live.
+
+Il [controllo per mutazione](../../../tools/ram-test-6.18/dab/audit-reset-guards.py)
+ha inoltre trovato una lacuna in `dab_scan_test.c` e `test-startup-worker.c`:
+il divieto commentato come ClearDB verificava `01/05`, cioe StopSearch.
+L'header locale `firmware/ram-test-6.18/dab-research/pidab/oceanus.h` distingue
+Reset `00/01` con payload `00` (reboot), `01` (ClearDB e reboot), `02`
+(ClearDB); il vecchio `t4b-dab-probe.c` conferma l'uso esplicito di `01`.
+Copie isolate del worker mutate a `01` e `02` superavano entrambi i test:
+quattro falsi negativi. Dopo le asserzioni sul payload esatto, entrambe le
+mutazioni sono respinte dal guard specifico, mentre `00` passa. Il sorgente
+di prodotto non e stato mutato: continua a inviare Reset `00`. I peer Python
+timeline e fault controllano gia quel payload sul filo indipendentemente.
+
+I precedenti 102 PASS startup restano validi per gli stimoli eseguiti, ma
+non dimostravano ne il rifiuto di Reset distruttivi ne Cancel seguito da
+timeout. Il replay storico ricodifica risposte decodificate: non verifica
+prefissi mancanti, tempi o startup DSP. Non viene presentato qui come una
+nuova riproduzione binaria del candidato.
+
+### Pipeline OS/app e limiti causali
+
+Riesaminati init/boardctl, prenotazione UART e cleanup scanner/player,
+coordinamento e pubblicazione nel `fm_catalog_runner`, startup MCU,
+framing/transazioni, scan e doppia enumerazione. L'inventario ripetuto dei
+sistemi conservati conferma 1.302 entry identiche, 12 cambiate, 73 aggiunte,
+5 rimosse fra r9 e candidato. E confronto statico: non prova scheduling,
+assenza di concorrenti live o effetti del driver i.MX. La patch `flock`
+resta cooperativa; FIFO GPIO e programmi storici esterni non acquisiscono
+automaticamente quel lease. Nessuna nuova correzione OS o di alimentazione
+giustificata da questi test.
+
+Ready e MCU `0.0.8.10` non attestano DSP/RF: le query Boot/ASP/All/Module
+elencate nell'header non forniscono qui un contratto qualificato dei payload.
+Restano invariati attese golden, GPIO, UART5 PIO 115200 8N1, volume e FM.
+Le collisioni di epoca gia riprodotte sotto restano aperte; la nuova patch
+non ne corregge la freschezza. Il live antenna estesa resta Searching a
++80 ms, terminale a +36.422 ms, totali seriali 128/130/132: nessun RX grezzo
+contemporaneo disponibile per attribuire lo zero a quelle vulnerabilita.
+
+### Prove e prossimo discriminante
+
+[Dossier locale](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/README.txt)
+conserva sorgenti, comandi, report, log e byte PTY prima/dopo, compresi i
+tentativi incompleti. [Baseline](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/before/report.json):
+12/20 casi PASS, sei FAIL funzionali Cancel/timeout e due FAIL del marker.
+[Dopo](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/after/report.json):
+**60/60 casi** su host, ASan/UBSan e ARM/QEMU, tre build. Il caso prefisso
+troncato passa riproducendo il limite, non la sua correzione.
+[Mutazioni prima](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/guards-before/report.json)
+e [dopo](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/guards-after/report.json):
+quattro omissioni dimostrate, poi **6/6 verifiche PASS**, incluse le due sane.
+
+[Regressioni](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/validation/report.json):
+**89/89 host**, builder ARM canonico, confini e quattro contratti ARM/QEMU
+(UART, scanner/player PTY con ritorno FM, DAB scan e identita) PASS.
+[Startup](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/startup/report.json):
+**102/102** casi ricompilati con/senza tracing.
+[Ownership](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/ownership/report.json):
+**36/36** esperimenti, comprese tre riproduzioni del limite `late-session`.
+Nessun nuovo gate R07/R06 completo. ELF ARM non installato:
+`8807c065196237a91b1f66e9ce034a5374961c16d197b5a8a5b9832905ef7fde`.
+Il [riesame finale](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/review.json)
+verifica peer identico prima/dopo, sorgenti compilati concordi e manifesti
+del candidato e della cattura live; le evidenze precedenti restano conservate.
+
+Il prossimo discriminante resta una traccia software interna dell'unico
+proprietario, da apertura/startup a totali e cleanup, con byte RX/TX,
+seriali, code, tempi, PID/CapEff e GPIO richiesti/readback. Solo una futura
+sessione separatamente autorizzata puo acquisirla sulla radio: non e stata
+eseguita qui. Se tutti e tre i payload freschi sono `00000000`, il decoder
+non sta trasformando un totale positivo; occorre discriminare stato MCU/DSP
+e andamento interno della ricerca. Un timeout o un rilascio GPIO senza ACK
+Stop deve ora restare esplicito, senza ClearDB, retry mutanti o attese
+arbitrarie. Nessun requisito di misure fisiche per questa diagnosi interna.
+
 ## Isolamento delle sessioni e verifica dello schema
 
 La prosecuzione offline individua difetti reali di ownership, con FAIL prima

@@ -27,6 +27,24 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Fault DAB e riesame dei guard Reset, solo offline in WSL Ubuntu 24.04:
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/ram-test-6.18/dab/audit-worker-faults.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-worker-faults-NUOVO"
+python3 tools/ram-test-6.18/dab/audit-reset-guards.py \
+  "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/dab-reset-guards-NUOVO"
+```
+
+Il primo esegue 20 scenari su host/sanitizer/ARM con worker e UART reali,
+peer Python indipendente, Cancel seguito da timeout, errori di enumerazione
+e framing. Il secondo compila solo copie isolate con Reset 00/01/02:
+01/02 devono essere respinti dai test, mai installati. Output nuovi con
+log e sorgenti; nessun dispositivo radio o rete. Un PASS del caso prefisso
+troncato riproduce un limite ancora aperto, non certifica recupero del frame.
+[Difetti, FAIL prima/PASS dopo e limiti](../../docs/research/linux-6.18/dab.md#fault-del-worker-e-riesame-dei-test-solo-offline).
+
 Collisioni fra processi tuner, solo PTY locali in WSL Ubuntu 24.04:
 
 ```sh

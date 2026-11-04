@@ -66,6 +66,7 @@ bool board_request(board_control_t p,unsigned v) {
 static void respond(t4b_frame_t q) {
     t4b_frame_t r={.type=0,.message=1,.serial=q.serial};
     if(q.type==0 && q.message==1) {
+        assert(q.length==1 && q.payload[0]==0); /* Never Reset with ClearDB. */
         resets++; reset_time=now_ms();
         if(is("stale-ready")) {
             send_frame(r); usleep(500000);
@@ -92,7 +93,7 @@ static void respond(t4b_frame_t q) {
         if(is("bad-version")) r.payload[3]=9;
         if(is("cancel-version")) fm_scan_cancel(&scan);
     } else if(q.type==1) {
-        assert(q.message!=5 && q.message!=0); /* no ClearDB or Play */
+        assert(q.message!=5 && q.message!=0); /* no separate StopSearch or Play */
         if(q.message==2) stops++;
         else if(q.message==4) {
             searches++; assert(q.length==2 && q.payload[0]==0 && q.payload[1]==40);

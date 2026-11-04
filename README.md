@@ -1,11 +1,12 @@
 # Radio4G
 
-Indagine DAB esclusivamente offline: riprodotte collisioni tra sessioni fino
-a DB zero su PTY, corretta ownership UART/GPIO del working tree e verificato
-lo schema. Causa live ancora indeterminata; candidato/bundle invariati,
+Indagine DAB esclusivamente offline: dopo l'isolamento UART/GPIO, corretto
+il timeout mascherato da Cancel e rafforzati due test del divieto ClearDB.
+Prove con worker/trasporto reali e peer PTY indipendente; causa live del DB
+zero ancora indeterminata, candidato/bundle invariati,
 nessuna connessione radio o avvio L01-L04. Prossime diagnosi solo interne,
 senza misure fisiche.
-[Prove e prossimo discriminante](docs/research/linux-6.18/dab.md#isolamento-delle-sessioni-e-verifica-dello-schema).
+[Prove e prossimo discriminante](docs/research/linux-6.18/dab.md#fault-del-worker-e-riesame-dei-test-solo-offline).
 
 Live del 4 novembre 2026: il candidato `p4-6588a40f203526c6` e stato
 staged e provato con boot temporanei. Bluetooth reconnect pendente e writer

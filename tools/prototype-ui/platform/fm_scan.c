@@ -250,8 +250,12 @@ cleanup:
     if(uart.fd>=0 && !uart.failed) {
         t4b_uart_cancel(&uart);
         stop_confirmed=ack(s,&uart,1,2,NULL,0);
-        if(!stop_confirmed) fprintf(stderr,"FM_SCAN_STOP_UNCONFIRMED\n");
     }
+    /* Cancellation does not turn an in-flight timeout/I/O failure into a
+     * confirmed Stop. Keep functional failure separate from GPIO release:
+     * a poisoned transport cannot send Stop, but still needs full cleanup. */
+    if(tuner_owned && uart.failed) stop_confirmed=false;
+    if(!stop_confirmed) fprintf(stderr,"FM_SCAN_STOP_UNCONFIRMED\n");
     /* A rejected session never acquired the tuner and must not shut down
      * the GPIOs belonging to an existing owner. After acquisition, always
      * attempt full cleanup, including partial startup and transport error. */

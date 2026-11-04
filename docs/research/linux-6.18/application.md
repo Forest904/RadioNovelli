@@ -1,11 +1,12 @@
 # Sistema e applicazione Radio4G
 
 **Decisione corrente del 4 novembre 2026:** DAB riaperta per la sola indagine
-offline; collaudi hardware sospesi, ricezione/audio non qualificati. Riprodotte
-collisioni tra sessioni fino a zero completo su PTY; patch UART/GPIO nel
-working tree, candidato e bundle conservati invariati. Causa live ancora
+offline; collaudi hardware sospesi, ricezione/audio non qualificati. Dopo le
+collisioni fra sessioni riprodotte su PTY e la patch UART/GPIO, corretto nel
+working tree il timeout mascherato da Cancel e rafforzati due test ClearDB.
+Candidato e bundle conservati invariati. Causa live ancora
 indimostrata, nessun avvio L01-L04. Prossime diagnosi interne, senza misure
-fisiche. [Prove e limiti](dab.md#isolamento-delle-sessioni-e-verifica-dello-schema).
+fisiche. [Prove e limiti](dab.md#fault-del-worker-e-riesame-dei-test-solo-offline).
 R01-R07 restano chiuse offline; il residuo di collaudo integrato e distinto
 nella [sintesi corrente della roadmap](../prototype-roadmap.md#stato-corrente-r01-r07-e-decisione-dab).
 Questa decisione prevale sulla precedente sospensione dell'indagine software

@@ -28,10 +28,12 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *r,uint8_t type,uint8_t msg,
     t4b_frame_t *out=&u->transaction.reply;
     *out=(t4b_frame_t){.type=type,.message=msg,.length=min};
     u->transaction.status=T4B_DONE;
+    /* ClearDB is SYSTEM_Reset payload 01/02, not STREAM_StopSearch 01/05. */
+    if(r->type==0 && r->message==1) assert(r->length==1 && r->payload[0]==0);
     if(r->type==0 && r->message==2) { out->payload[2]=8; out->payload[3]=10; }
     if(r->type==0 && r->message==0 && ready_naks) { --ready_naks; u->transaction.status=T4B_NAK; }
     if(r->type!=1) return true;
-    assert(r->message!=0x05); /* Never ClearDB. */
+    assert(r->message!=0x05); /* No separate StopSearch in this worker. */
     if(r->message==0) ++plays;
     if(r->message==2) ++stops;
     if(r->message==4) { assert(active->mode==2 && r->length==2 && r->payload[1]==40); ++scan_commands; }
