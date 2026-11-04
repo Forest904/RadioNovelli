@@ -5,10 +5,11 @@ limiti del prodotto. I nomi dei file identificano il modulo, non il suo livello
 di qualifica. Le procedure RAM rimangono congelate con il contratto sotto;
 lo stato corrente e nella [matrice](../peripheral-status.md), le priorita nella
 [roadmap di prodotto](../prototype-roadmap.md). R01-R07 sono chiuse offline;
-la qualifica integrata residua e assegnata alle milestone L/F. DAB e riaperta
-solo per l'indagine offline; hardware sospeso, ricezione/audio non qualificati.
-Patch di isolamento UART/GPIO nel working tree dopo FAIL/PASS su PTY;
-candidato invariato, causa live aperta e prossime diagnosi solo interne.
+la qualifica integrata residua e assegnata alle milestone L/F. L'app-only DAB
+ha gate completo R07/R06 PASS e prova live conclusa con 0 servizi, Cancel
+sicuro e ritorno FM udibile; ricezione/audio DAB non qualificati.
+[Preflight e risultati](application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
+La precedente patch di isolamento UART/GPIO e nel tree; la causa live resta aperta.
 
 - [Audio/codec MAX98089](audio.md)
 - [Amplificatore TPA3116D2](amplifier.md)

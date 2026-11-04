@@ -1,14 +1,25 @@
 # Stato delle periferiche
 
 Stato consolidato al 4 novembre 2026. **R01-R07 chiuse offline; qualifica
-integrata/produzione non completa. DAB riaperta solo offline**, con
+integrata/produzione non completa. App-only DAB provata live**, con
 ricezione/audio e causa del DB zero NON CONCLUSIVI.
+Gate completo R07/R06 PASS, app `c5c717e2...`, geometria p10 2 GiB/p4 3616 MiB.
+Live: installazione app-only RC0, `current=c5c717e2...`,
+`previous=d7e47784...`, p4/p10 RO e boot salvato R07. Ricezione ancora aperta.
+Con antenna estesa confermata: scan `0..40` terminata in 43,7 s,
+tre totali zero e doppia enumerazione vuota; Stop/cleanup sicuri.
+Rilettura successiva zero. Cancel durante Searching con Stop ACK e cleanup
+sicuro; FM 98,7 MHz udibile e Stop confermati dall'utente. App current
+`c5c717e2...`, previous R07, p4/p10 smontate e `System halted` finale.
+Causa, ricezione e audio DAB non conclusivi.
+[Payload e preflight](linux-6.18/application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
 
 Il candidato `p4-6588a40f203526c6` ha prove temporanee positive per shutdown
 con reconnect Bluetooth pendente e writer Microfono attivo, dati riletti
 dopo POR. CD >=180 s e dieci cicli Camera su due boot sono acquisiti sul
-predecessore Browser/MMC. Il boot salvato resta R07 (`d7e47784...`), ultimo
-stato documentato `System halted`; non confonderlo con il candidato.
+predecessore Browser/MMC. Questa prova storica terminava con app R07
+`d7e47784...` e `System halted`; oggi la stessa app e `previous` dell'update
+app-only, mentre il boot salvato resta R07. Non confonderlo con il candidato.
 [Prove e hash](linux-6.18/application.md#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
 
 Le tabelle distinguono percorsi storici validati, risultati sulla nuova unita
@@ -54,7 +65,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
 | FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo UI e transizioni non provate restano aperti; cache distinta dalla ricezione, SNR n/d |
 | RDS | Baseline storica same-tune 87,6 MHz; R07 live: PI/PS provati su 101,9 e 87,6 MHz, PS NAK ripetuto; ultimo ELF mantiene UART `failed=0` dopo nove retry e audio/Stop corretti | Nessun nome positivo UI o cache validato; indagare risposta PS T4B su stazione corrente prima di assegnare nomi |
-| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: controllo DB zero, AutoSearch 0..40, Cancel e shutdown durante Searching sicuri | Offline: isolamento UART/GPIO verificato; corretto timeout mascherato da Cancel, rafforzati due test ClearDB. 60 casi worker/PTY PASS; prefisso troncato e freschezza fra epoche restano limiti. Causa live NON CONCLUSIVA, nessun nuovo bundle o qualifica RF/audio; prossimo discriminante software interno. [Prove](linux-6.18/dab.md#fault-del-worker-e-riesame-dei-test-solo-offline) |
+| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: app `c5c717e2...` installata; AutoSearch 0..40 con antenna estesa termina con tre totali 0, Cancel durante Searching e Stop T4B sicuri, poi FM udibile | Offline: isolamento UART/GPIO e timeout Cancel verificati; 60 casi worker/PTY, gate R07/R06 completo PASS. Prefisso troncato e freschezza fra epoche restano limiti. Causa live NON CONCLUSIVA; nessuna qualifica RF/audio DAB. La UI mostra un messaggio ambiguo dopo Cancel. [Prove](linux-6.18/dab.md) |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
 | Browser r8/YouTube6-scroll7 | Scroll consenso storico; candidato Browser/MMC: pagine leggere, Home/Back e riapertura funzionanti, cleanup | Chiusure iniziali/ProtocolError, falso timeout e fluidita restano F06; clip/YouTube e audio/video non qualificati |

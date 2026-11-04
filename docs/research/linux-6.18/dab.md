@@ -1,6 +1,28 @@
 # DAB
 
-**Decisione utente, 4 novembre 2026: riaperta la sola indagine offline.**
+**Aggiornamento del 4 novembre 2026:** autorizzati payload app-only e prova
+guidata DAB, Cancel/Stop e ritorno FM, con antenna estesa confermata e consenso
+prima di Play/ascolto. Gate completo R07/R06 PASS per l'app `c5c717e2...`,
+profilo corretto p10 2 GiB/p4 3616 MiB; bundle installato e prova live conclusa.
+[Hash, compatibilita e recupero](application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
+La build mirata `8807c065...` sotto era `legacy-350m`, non il payload corrente.
+Prima scansione live app-only con antenna estesa: `0..40`, terminale in
+43,7 s, totale 0 in tre letture e doppia enumerazione vuota; rilettura
+successiva ancora 0. Stop ACK e cleanup sicuri; UI «Nessun servizio DAB
+disponibile». Cancel ripetuto durante Searching: Stop ACK, cleanup
+`safe=1 cancelled=1 failed=0`, p4/p10 RO e tainted=0. UI mostra
+«Errore non verificato, rileggi i servizi prima dell'ascolto», limite di
+presentazione dopo Cancel. Nessun servizio fresco o Play/ascolto DAB;
+FM 98,7 MHz udibile confermata dall'utente e Stop riuscito. Log UI completo
+esportato, 83/83 file dati ricostruibili, boot R07 salvato invariato e halt
+finale sicuro. [Log, versione e hash](application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
+Servizi trovati sarebbero evidenza funzionale, non prova della causa del vecchio
+DB=0. Nessun ClearDB automatico, L01-L04 o misura fisica.
+Prossimo discriminante software interno: TX/RX e tempi dell'unico owner tuner
+fra startup, Searching, tre totali e cleanup. La prova corrente non cattura
+i byte RX grezzi e non attribuisce lo zero a RF, parser o risposte tardive.
+
+**Decisione precedente, 4 novembre 2026: riaperta la sola indagine offline.**
 La richiesta successiva supera la sospensione dell'indagine software;
 collaudi hardware ancora sospesi, nessuna connessione alla radio o avvio
 L01-L04. Ricezione/audio e causa del DB zero live restano NON CONCLUSIVI.

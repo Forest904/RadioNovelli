@@ -1,6 +1,14 @@
 # Radio4G
 
-Indagine DAB esclusivamente offline: dopo l'isolamento UART/GPIO, corretto
+Aggiornamento app-only DAB `c5c717e2...`: gate completo R07/R06 PASS,
+payload verificato e cattura COM8 aperta prima dell'accensione. Preflight
+live R07, geometria e inventario dati concordi; app installata con previous
+R07 conservata. Scansione DAB 0 servizi, Cancel durante Searching sicuro;
+ritorno FM udibile e Stop confermati. Chiusura con smontaggi e `System halted`.
+Ricezione e causa del precedente DB=0 restano indimostrate.
+[Payload e prove](docs/research/linux-6.18/application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
+
+Precedente indagine DAB offline: dopo l'isolamento UART/GPIO, corretto
 il timeout mascherato da Cancel e rafforzati due test del divieto ClearDB.
 Prove con worker/trasporto reali e peer PTY indipendente; causa live del DB
 zero ancora indeterminata, candidato/bundle invariati,

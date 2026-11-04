@@ -2,8 +2,10 @@
 
 Linux 6.18, app C/LVGL locale, futuro server Python. R01-R07 sono chiuse
 offline; seguono Linux, funzioni app e servizi secondo la roadmap.
-**DAB: riaperta solo l'indagine offline**; collaudi hardware sospesi,
-ricezione/audio non qualificati. Dopo l'isolamento sessioni, corretto un
+**DAB: app-only verificata e provata**; scansione completa 0 servizi,
+Cancel sicuro e FM udibile, ricezione/audio DAB non qualificati.
+[Payload e risultati](linux-6.18/application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
+Nella precedente indagine offline, dopo l'isolamento sessioni, corretto un
 timeout mascherato da Cancel e due guard dei test ClearDB; causa live
 ancora indimostrata, diagnosi future
 solo interne. [Prove e limiti](linux-6.18/dab.md).

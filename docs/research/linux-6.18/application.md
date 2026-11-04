@@ -1,6 +1,105 @@
 # Sistema e applicazione Radio4G
 
-**Decisione corrente del 4 novembre 2026:** DAB riaperta per la sola indagine
+## Aggiornamento app-only DAB del 4 novembre 2026
+
+Nuovo incarico: preparazione app-only e prova guidata DAB/Stop/Cancel/ritorno
+FM autorizzate; Play/ascolto subordinati alla conferma utente. Nessuna estensione
+a L01-L04, misure fisiche, kernel/DTB/bootloader/partizioni o boot salvato.
+La causa del vecchio DB=0 resta indimostrata anche in caso di servizi trovati.
+
+Gate canonico `r07-dab-app-20261104-01`: **PASS offline**, revisione `2fc4e18`,
+tree iniziale pulito e sorgenti stabili. WSL Ubuntu 24.04: 89/89 host, 61
+risultati R06 senza failure, otto contratti ARM/QEMU, ASan/UBSan, confini,
+16 test bundle, 15 release manager e 16 gestore app. Due build ARM e due
+payload completi identici; questi ultimi restano esclusivamente test offline.
+[Consegna app-only](../../../firmware/ui-prototype/r07-dab-app-20261104-01-delivery/README.txt),
+[report](../../../firmware/ui-prototype/r07-dab-app-20261104-01-delivery/report.json),
+[verifica identita/recupero](../../../firmware/ui-prototype/r07-dab-app-20261104-01-delivery/verification.json).
+
+| Artefatto | SHA-256 |
+| --- | --- |
+| App candidata | `c5c717e29e030fd55d0072ac1404888b6a6b0371add12097634d17634d4a0e36` |
+| `app-update.tar.gz`, 2.428.299 byte | `941d155cc912d472b97d6933455bb863606e2a2958a81e6a7c96c3b5dc5364ce` |
+| App R07 verificata live, ora previous | `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338` |
+
+Il nuovo ARM usa `proposed-2gib`, coerente con la geometria documentata.
+L'ELF mirato precedente `8807c065...` era costruito con `legacy-350m`:
+le prove software restano conservate, ma non e il payload per questa unita.
+CID/UUID e API Camera v1/Browser v2 verificati con QEMU; archivio, hash
+interni e gestore RAM LF/sintassi verificati. Il gestore non sostituisce
+quello dell'initramfs. Rescue indipendente verificato per SHA, dimensione e CRC.
+
+Distinguere boot R07 `/bundles/p4-e49c0872ee18733a/boot` e app root
+`/persist/bundles/p4-3f959fb2970a4564/app`: il campo storico `expected_boot`
+del packager indica lo slot app, non il percorso U-Boot salvato. Il candidato
+temporaneo `p4-6588a40f203526c6` resta invariato. Copia locale R07 conservata;
+prima dell'update occorrono verifica live ed esportazione di current/previous
+effettivi, dati, identita/layout, spazio, mount RO, taint e boot/recupero.
+
+**Stato live concluso:** COM8 aperta prima del POR in
+`firmware/evidence/serial/r07-dab-app-live-20261104-01/`.
+Utente conferma antenna completamente estesa. `printenv`: boot salvato R07,
+senza `saveenv`; CID, 15.269.888 settori, geometria/UUID p10-p4, marker,
+identita e mount RO concordi; `tainted=0`. Hash boot R07:
+zImage `fd190c302155314b4bc0bd10fca71d27578adbbce4653c1abd8032b92999104a`,
+initramfs `554b19325e841dfdcb031e45d147ed644ab1cfcb04d6e8ad1d8b918cf2a04bd4`,
+DTB `a14368d05a50c91bac13af73a2b6962812b9aea29dbf5bed59e91b6f6764af78`.
+Prima dell'update, current `d7e47784...`, previous `f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84`,
+entrambi con manifesto valido; spazio p10 1.379.484 KiB disponibile.
+Gli 83 file dati hanno nomi e hash identici all'ultimo inventario conservato.
+Il backup base e il delta precedente avevano quattro cache/preferenze non
+allineate all'inventario finale: esportato e verificato un nuovo delta di 467
+byte, SHA `bf949e7fed97237d22314b33dc1568798fb273578acffe590c307283cd3de6fc`.
+Base + due delta ricostruiscono 83/83 hash. Copia locale dell'app R07 identica
+all'hash live conservata nella nuova sessione.
+
+XMODEM RAM: payload host/target `941d155c...` concorde; archivio estratto
+in `/tmp`, SHA interni e API/identita verificati. Gestore RAM `update` RC0:
+current `c5c717e2...`, previous `d7e47784...`, p10 e p4 RO, tainted=0,
+lock libero. `start` RC0; amp e DAB power spenti a Home. Il catalogo cache
+iniziale carica zero voci non verificate. Antenna completamente estesa
+confermata dall'utente. Scansione UI esplicita `0..40` completata in 43,7 s,
+Searching e terminale osservati; totale tuner 0 in tre letture,
+`DAB_ENUM_COMPLETE count=0 rf_scan=1`, Stop ACK e cleanup
+`safe=1 complete=1 cancelled=0 failed=0`. Rilettura senza RF successiva:
+totale 0 e `DAB_ENUM_COMPLETE count=0 rf_scan=0`, cleanup sicuro.
+UI riferita dall'utente: «Nessun servizio DAB disponibile», senza totale
+numerico. Nessun servizio fresco: Play/ascolto non eseguiti. Causa del
+precedente DB=0 ancora indeterminata.
+Primo Cancel utente anticipato, prima di AutoSearch: Stop T4B ACK,
+`FM_SCAN_CLEANUP safe=1 complete=0 cancelled=1 failed=0 count=0`,
+UI pronta secondo l'utente, p4/p10 RO e tainted=0. Non qualifica ancora
+Cancel durante Searching; ripetizione richiesta dopo qualche secondo di ricerca.
+Ripetizione: AutoSearch ACK, `DAB_RF_STATE status=1` a 80 ms, Stop T4B ACK
+durante Searching e `FM_SCAN_CLEANUP safe=1 complete=0 cancelled=1 failed=0`.
+P4/p10 RO e tainted=0. La UI riferisce «Errore non verificato, rileggi i
+servizi prima dell'ascolto»: ascolto DAB correttamente bloccato, messaggio
+ambiguo dopo Cancel. Ritorno FM a 98,7 MHz confermato dal tuner; utente
+conferma audio udibile e Stop riuscito. GPIO amp/DAB sicuri, p4/p10 RO,
+tainted=0. Nessun servizio DAB fresco: Play DAB non eseguito.
+
+Inventario dopo prova: 83 file; cambiate soltanto cache DAB corrente e
+`.previous`, piu `preferences.v1.previous`. Archivio locale
+`r07-dab-final-evidence.tar.gz`, 4.210 byte, SHA-256
+`80f6208b05016dff10018e5d46acaa1477e000cf7b3c92eae4ccf81c113a5e03`:
+log UI completo, ricevuta cleanup e tre file mutati. La base, il delta
+precedente, il delta pre-prova e l'archivio finale ricostruiscono 83/83 file
+con SHA post prova;
+verificato da `verify-data-backup.py` nella cattura. App stop RC0, current
+`c5c717e2...`, previous `d7e47784...` verificati; gestore R07 shutdown RC0,
+sync e p4/p10 smontate. Kernel finale: `Power off not available: System halted
+instead`; alimentazione fisica da togliere a cura dell'utente. Boot U-Boot
+salvato R07 invariato. Nessun rollback necessario per FM/Stop; qualifica DAB
+RF/audio e causa DB=0 restano APERTE. Nessun commit Git. Se una regressione
+successiva richiede il ritorno manuale, usare la versione R07 verificata
+come `previous` e la copia esterna conservata nella cattura.
+Prossimo discriminante interno, in un incarico distinto: traccia RX/TX e
+tempi della singola sessione tuner da Reset/Ready/versione fino ai tre totali,
+con stato MCU/DSP e cleanup, per distinguere risposte effettivamente zero da
+collisioni o errori di epoca. Un ricevitore indipendente nello stesso luogo
+servirebbe a valutare RF, ma non e stato usato in questa prova.
+
+**Decisione precedente del 4 novembre 2026:** DAB riaperta per la sola indagine
 offline; collaudi hardware sospesi, ricezione/audio non qualificati. Dopo le
 collisioni fra sessioni riprodotte su PTY e la patch UART/GPIO, corretto nel
 working tree il timeout mascherato da Cancel e rafforzati due test ClearDB.
@@ -9,8 +108,8 @@ indimostrata, nessun avvio L01-L04. Prossime diagnosi interne, senza misure
 fisiche. [Prove e limiti](dab.md#fault-del-worker-e-riesame-dei-test-solo-offline).
 R01-R07 restano chiuse offline; il residuo di collaudo integrato e distinto
 nella [sintesi corrente della roadmap](../prototype-roadmap.md#stato-corrente-r01-r07-e-decisione-dab).
-Questa decisione prevale sulla precedente sospensione dell'indagine software
-e non autorizza i prossimi passi hardware delle sezioni storiche.
+Questa decisione allora superava la sospensione software precedente;
+la prova app-only corrente e descritta sopra.
 
 Precedente follow-up offline dello startup DAB: 102 casi worker/PTY PASS su host,
 ARM/QEMU e sanitizer, con/senza diagnostica di link. L'ACK vecchio puo
@@ -32,10 +131,10 @@ Qui restano identita, prove per candidato e procedure di aggiornamento/recupero.
 | p10 | start `3272704`, `4194304` settori (2 GiB); UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90` |
 | p4 | start `7475200`, `7405568` settori (3616 MiB); UUID `436b6660-170a-4ad0-b345-cf950b83b59f` |
 | Layout | `radio4g-u28a-v2-2gib`; p4/p10 RO a riposo |
-| Boot persistente | R07; app `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338` |
+| Boot persistente | R07 invariato; app provata `c5c717e29e030fd55d0072ac1404888b6a6b0371add12097634d17634d4a0e36`, previous R07 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338` |
 | Candidato temporaneo del 4 novembre | `p4-6588a40f203526c6`; app `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5` |
 | Recupero | RAM indipendente da p10; p6 non contiene il rescue della vecchia radio. Rollback completo a scroll7 non eseguito, compatibilita da verificare |
-| Stato finale | Ritorno al boot R07, smontaggio e `System halted`; nessuna successiva osservazione hardware |
+| Stato finale | App nuova current sul boot salvato R07; p4/p10 smontate e `System halted`; nessun POR successivo |
 
 Il percorso U-Boot salvato `/bundles/p4-e49c0872ee18733a/boot` non identifica
 da solo il contenuto: usare hash e manifesti. Le geometrie e i piani delle

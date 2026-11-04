@@ -3,7 +3,14 @@
 <a id="piano-del-prossimo-bundle-di-regressione-r07"></a>
 ## Stato corrente R01-R07 e decisione DAB
 
-Decisione utente aggiornata il 4 novembre 2026: **riaperta la sola indagine
+Nuovo incarico del 4 novembre: app-only DAB verificata con gate R07/R06 PASS,
+preflight live R07 concorde, scansione zero servizi, Cancel sicuro e FM
+udibile/Stop confermati. Play/ascolto DAB non eseguiti senza servizi freschi;
+non si avviano L01-L04 o misure fisiche. Il boot salvato R07
+e il candidato temporaneo `p4-6588a40f203526c6` restano distinti.
+[Dettagli e limiti](linux-6.18/application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
+
+Decisione precedente del 4 novembre 2026: **riaperta la sola indagine
 DAB offline**. Collaudi hardware sospesi; nessuna connessione radio o avvio
 L01-L04 in questo incarico. Patch offline di ownership UART/GPIO dopo
 collisioni riprodotte fino a DB zero su PTY; non dimostra la causa live e
@@ -163,8 +170,9 @@ La verifica completa del recupero e un requisito di chiusura L04.
 
 Le lacune live successive a R07 sono assegnate sotto a L02, L04, F01 e F02:
 non devono essere tutte chiuse prima di iniziare L01-L03 e non riaprono
-R01-R07 offline. I collaudi hardware DAB restano sospesi anche nei richiami
-alle transizioni audio e alle feature successive; la riapertura e solo offline.
+R01-R07 offline. La prova app-only DAB autorizzata sopra e conclusa; nuove
+prove hardware seguono i gate della fase pertinente. Lo zero servizi non
+chiude RF/audio.
 
 ### L01 - Alimentazione, standby, display e batteria
 
