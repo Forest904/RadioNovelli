@@ -1,5 +1,11 @@
 #include "services/t4b_transaction.h"
 #include <string.h>
+static void observe(t4b_transaction_t *t,const char *kind,const t4b_frame_t *f)
+{
+    if(t->observer) t->observer(t->observer_context,kind,f?f->serial:t->serial,
+        f?f->type:t->reply_type,f?f->message:t->reply_message,
+        f?f->payload:NULL,f?f->length:0);
+}
 void t4b_cancel(t4b_transaction_t *t)
 {
     t->status=T4B_IDLE;
@@ -26,6 +32,7 @@ size_t t4b_begin(t4b_transaction_t *t,const t4b_frame_t *command,
 void t4b_tick(t4b_transaction_t *t,uint32_t now)
 {
     if(t->status==T4B_WAITING && now-t->since>=t->timeout) {
+        observe(t,"TIMEOUT",NULL);
         t->status=T4B_TIMEOUT;
         memset(&t->parser,0,sizeof(t->parser));
     }
@@ -33,14 +40,21 @@ void t4b_tick(t4b_transaction_t *t,uint32_t now)
 void t4b_receive(t4b_transaction_t *t,const uint8_t *bytes,size_t length,uint32_t now)
 {
     t4b_tick(t,now);
-    for(size_t i=0;i<length && t->status==T4B_WAITING;++i) {
+    size_t i=0;
+    for(;i<length && t->status==T4B_WAITING;++i) {
         t4b_frame_t frame;
-        if(!t4b_feed(&t->parser,bytes[i],&frame) || frame.serial!=t->serial) continue;
+        if(!t4b_feed(&t->parser,bytes[i],&frame)) continue;
+        if(frame.serial!=t->serial) { observe(t,"IGNORE_SERIAL",&frame); continue; }
         if(frame.type==0 && frame.message==2 && frame.length==1 && frame.payload[0]>=0xf8) {
+            observe(t,"ACCEPT_NAK",&frame);
             t->reply=frame; t->status=T4B_NAK;
         } else if(t4b_matches(&frame,t->serial,t->reply_type,t->reply_message) &&
                   frame.length>=t->minimum && frame.length<=t->maximum) {
+            observe(t,"ACCEPT_REPLY",&frame);
             t->reply=frame; t->status=T4B_DONE;
-        }
+        } else observe(t,t4b_matches(&frame,t->serial,t->reply_type,t->reply_message)?
+                       "IGNORE_LENGTH":"IGNORE_OPCODE",&frame);
     }
+    if(i<length && t->observer) t->observer(t->observer_context,"UNCONSUMED_RX",
+        t->serial,t->status,0,bytes+i,length-i);
 }

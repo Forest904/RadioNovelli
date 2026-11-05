@@ -6,6 +6,7 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "platform/linux_audio.h"
+#include "platform/tuner_lease_trace.h"
 #include "platform/dab_catalog.h"
 #include "platform/web_audio.h"
 #include "platform/cd_audio.h"
@@ -923,6 +924,8 @@ int main(int argc, char **argv)
     if(fm_real) port=browser_audio_port(&browser_audio,port);
     resource_arbiter_t resources;
     resources_init(&resources);
+    tuner_lease_trace_t tuner_trace;
+    tuner_lease_trace_bind(&tuner_trace,&resources);
     async_audio_t audio_executor;
     if(!async_audio_start(&audio_executor,port)) {
         fprintf(stderr,"AUDIO_EXECUTOR_START_FAILED\n");

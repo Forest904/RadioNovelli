@@ -6,6 +6,8 @@
 #include "services/t4b_frame.h"
 #include "core/resources.h"
 #include "core/fm_request.h"
+#include "platform/tuner_lease_trace.h"
+#include "platform/t4b_trace.h"
 #include <assert.h>
 #include <errno.h>
 #include <poll.h>
@@ -25,6 +27,8 @@ static fm_scan_t scan;
 static atomic_bool dab_mode;
 static atomic_uint tuned_frequency;
 static bool fail_thread_create;
+static atomic_bool counter_seen,rds_seen;
+static bool fail_cleanup;
 int __real_pthread_create(pthread_t *,const pthread_attr_t *,void *(*)(void *),void *);
 int __wrap_pthread_create(pthread_t *thread,const pthread_attr_t *attr,
                           void *(*run)(void *),void *context)
@@ -54,7 +58,7 @@ bool __wrap_t4b_uart_open(t4b_uart_t *uart,const char *path)
 bool board_read(board_control_t pin,unsigned *value)
 { assert(pin<BOARD_CONTROL_COUNT); *value=levels[pin]; return true; }
 bool board_request(board_control_t pin,unsigned value)
-{ assert(pin<BOARD_CONTROL_COUNT && value<=1); levels[pin]=value; return true; }
+{ assert(pin<BOARD_CONTROL_COUNT && value<=1); if(fail_cleanup && pin==BOARD_TUNER_POWER && !value) return false; levels[pin]=value; return true; }
 static void reply(int fd,const t4b_frame_t *request)
 {
     t4b_frame_t response={.serial=request->serial};
@@ -74,14 +78,26 @@ static void reply(int fd,const t4b_frame_t *request)
         response.type=1; response.message=request->message;
         response.length=request->message==0x12?4:request->message==0x15?3:1;
         if(request->message==0x11) response.payload[0]=atomic_load(&dab_mode)?0:1;
+        if(request->message==0x10 && scan.running && scan.mode==2) response.payload[0]=1;
+        if(request->message==0x14) {
+            response.payload[0]=57; atomic_store(&counter_seen,true);
+            while(!atomic_load(&scan.cancel)) usleep(1000);
+            usleep(30000);
+        }
         if(request->message==0x12) {
             unsigned frequency=atomic_load(&tuned_frequency);
             for(unsigned i=0;i<4;++i) response.payload[i]=(uint8_t)(frequency>>(24-8*i));
+            if(!scan.running && !atomic_load(&dab_mode) && atomic_load(&rds_seen)) usleep(30000);
         }
     } else if(request->type==1 && request->message==0x48) {
         response.type=1; response.message=0x48; response.length=1;
     } else {
         response.type=0; response.message=1;
+    }
+    if(request->type==1 && request->message==0x68) {
+        atomic_store(&rds_seen,true);
+        usleep(30000);
+        response.type=0; response.message=2; response.length=1; response.payload[0]=0xfe;
     }
     if(request->type==1 && request->message==3) {
         atomic_store(&search_seen,true);
@@ -113,8 +129,11 @@ static void *peer(void *context)
     }
     return NULL;
 }
-int main(void)
+int main(int argc,char **argv)
 {
+    bool dab_counter=argc>1 && !strcmp(argv[1],"dab-counter");
+    bool cleanup_fault=argc>1 && !strcmp(argv[1],"cleanup-fault");
+    bool rds_scan=argc>1 && !strcmp(argv[1],"rds-scan");
     fm_scan_init(&scan);
     fail_thread_create=true;
     assert(!fm_scan_start(&scan));
@@ -127,16 +146,22 @@ int main(void)
     fm_scan_init(&scan);
     resource_arbiter_t resources;
     resources_init(&resources);
+    tuner_lease_trace_t lease_trace; tuner_lease_trace_bind(&lease_trace,&resources);
     resource_grant_t grant=resources_request(&resources,SERVICE_SCAN,1,
                                                RESOURCE_TUNER,true);
     assert(grant.result==RESOURCE_GRANTED);
     pthread_t responder;
     assert(!pthread_create(&responder,NULL,peer,&master));
+    scan.mode=dab_counter?2:0; scan.trace_token=grant.token; scan.trace_generation=1;
     assert(fm_scan_start(&scan));
-    for(unsigned i=0;i<10000 && !atomic_load(&search_seen);++i) {
+    for(unsigned i=0;i<10000 && !(dab_counter?atomic_load(&counter_seen):atomic_load(&search_seen));++i) {
         const struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
     }
-    assert(atomic_load(&search_seen));
+    assert(dab_counter?atomic_load(&counter_seen):atomic_load(&search_seen));
+    resource_grant_t blocked=resources_request(&resources,SERVICE_PLAYER,99,RESOURCE_TUNER|RESOURCE_AUDIO,true);
+    assert(blocked.result==RESOURCE_PENDING && blocked.blocker==SERVICE_SCAN);
+    assert(resources.slots[SERVICE_SCAN].token==grant.token);
+    resources_cancel_pending(&resources,SERVICE_PLAYER,99);
     fm_scan_cancel(&scan);
     for(unsigned i=0;i<5000 && scan.running;++i) {
         fm_scan_poll(&scan);
@@ -162,21 +187,69 @@ int main(void)
            player.lease_token && resources_valid(&resources,SERVICE_PLAYER,
                                                  player.request,player.lease_token));
     uint64_t fm_token=player.lease_token;
-    assert(player_request(&player,RADIO_DAB,0,12000));
-    for(uint32_t now=12000;now<26000 && player.status!=PLAYER_PLAYING;++now) {
+    /* Drive a real RDS request before changing ownership. */
+    for(uint32_t now=12000;now<16000 && !adapter.fm.rds_pending;++now) {
+        player_poll(&player,now); usleep(1000);
+    }
+    assert(adapter.fm.rds_pending && adapter.fm.uart.transaction.status==T4B_WAITING);
+    resource_grant_t waiting=resources_request(&resources,SERVICE_SCAN,2,RESOURCE_TUNER,true);
+    assert(waiting.result==RESOURCE_PENDING && waiting.blocker==SERVICE_PLAYER);
+    resources_cancel_pending(&resources,SERVICE_SCAN,2);
+    if(rds_scan) {
+        player_stop(&player,16000);
+        for(uint32_t now=16000;now<20000 && player.status!=PLAYER_STOPPED;++now) {
+            player_poll(&player,now); usleep(1000);
+        }
+        assert(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER]);
+        /* Immediate second request is legal only after the previous worker
+         * has been reaped and its matching lease confirmed. */
+        for(unsigned repeat=0;repeat<2;++repeat) {
+            grant=resources_request(&resources,SERVICE_SCAN,3+repeat,RESOURCE_TUNER,true);
+            assert(grant.result==RESOURCE_GRANTED);
+            fm_scan_reset(&scan); scan.mode=2;
+            scan.trace_token=grant.token; scan.trace_generation=3+repeat;
+            atomic_store(&counter_seen,false);
+            assert(fm_scan_start(&scan));
+            for(unsigned i=0;i<10000 && !atomic_load(&counter_seen);++i) usleep(1000);
+            assert(atomic_load(&counter_seen));
+            assert(!fm_scan_start(&scan));
+            fm_scan_cancel(&scan);
+            for(unsigned i=0;i<5000 && scan.running;++i) { fm_scan_poll(&scan); usleep(1000); }
+            assert(!scan.running && scan.released && !scan.failed);
+            assert(resources_release_request(&resources,SERVICE_SCAN,grant.token));
+            assert(resources_release_confirm(&resources,SERVICE_SCAN,grant.token));
+        }
+    }
+    if(cleanup_fault) fail_cleanup=true;
+    assert(player_request(&player,RADIO_DAB,0,16000));
+    uint32_t dab_tick=16000;
+    for(uint32_t now=16000;now<30000 && player.status!=PLAYER_PLAYING && player.status!=PLAYER_FAULT;++now) {
+        dab_tick=now;
         player_poll(&player,now);
         const struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
+    }
+    if(cleanup_fault) {
+        assert(player.status==PLAYER_FAULT);
+        assert(resources.slots[SERVICE_PLAYER].state==LEASE_UNCERTAIN);
+        assert(!player_request(&player,RADIO_FM,fm_request(98700,0),30000));
+        assert(resources_request(&resources,SERVICE_SCAN,3,RESOURCE_TUNER,true).result==RESOURCE_PENDING);
+        goto done;
     }
     assert(player.status==PLAYER_PLAYING && atomic_load(&dab_mode) &&
            player.lease_token!=fm_token &&
            resources_valid(&resources,SERVICE_PLAYER,player.request,player.lease_token));
-    player_stop(&player,26000);
-    for(uint32_t now=26000;now<32000 && player.status!=PLAYER_STOPPED;++now) {
+    for(uint32_t now=dab_tick+1;now<dab_tick+1000 && !adapter.fm.reception.quality_valid;++now) {
+        player_poll(&player,now); usleep(1000);
+    }
+    assert(adapter.fm.reception.quality_valid);
+    player_stop(&player,30000);
+    for(uint32_t now=30000;now<36000 && player.status!=PLAYER_STOPPED;++now) {
         player_poll(&player,now);
         const struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
     }
     assert(player.status==PLAYER_STOPPED && !levels[BOARD_TUNER_POWER] &&
            !player.lease_token && resources.slots[SERVICE_PLAYER].state==LEASE_FREE);
+done:
     atomic_store(&peer_done,true);
     assert(!pthread_join(responder,NULL));
     close(slave);

@@ -1,9 +1,27 @@
 # Stato delle periferiche
 
-Stato consolidato al 4 novembre 2026. **R01-R07 chiuse offline; qualifica
+Stato consolidato al 5 novembre 2026. **R01-R07 chiuse offline; qualifica
 integrata/produzione non completa. App-only DAB provata live**, con
 ricezione/audio e causa del DB zero NON CONCLUSIVI.
-Gate completo R07/R06 PASS, app `c5c717e2...`, geometria p10 2 GiB/p4 3616 MiB.
+
+Successore solo offline del 5 novembre: osservabilita integrata del worker
+DAB (GPIO, UART TX/RX, risposte accettate/ignorate, acquisizione/rilascio e
+totali) e contatore `01/14` durante Searching. Startup corrente conservato;
+90 test host e 75 casi worker/PTY PASS (host/sanitizer/ARM), TX/RX esatti
+contro peer, build ARM completata. Nessuna nuova prova RF o installazione.
+[Tracce e limiti](linux-6.18/dab.md#osservabilita-del-worker-corrente-5-novembre-2026-solo-offline).
+
+Estensione successiva: traccia anche del player FM/DAB (RDS/qualita,
+GPIO/Stop), sessioni correlate a request/generation/token e dinieghi
+dell'arbitro. Storico separato scanner/player; test delle transizioni con
+query pendente e cleanup fallito. [Ownership e prove](linux-6.18/dab.md#passaggi-di-proprieta-fmdab-successore-offline-del-5-novembre).
+
+Bundle app-only osservabilita `76f8c59d...` pronto, **solo offline**:
+93/93 host, gate R07/R06 PASS e ARM riproducibile; dossier e piano live
+[disponibili](linux-6.18/application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline).
+Nessuna installazione o nuova evidenza RF/audio.
+
+Precedente gate completo R07/R06 PASS, app `c5c717e2...`, geometria p10 2 GiB/p4 3616 MiB.
 Live: installazione app-only RC0, `current=c5c717e2...`,
 `previous=d7e47784...`, p4/p10 RO e boot salvato R07. Ricezione ancora aperta.
 Con antenna estesa confermata: scan `0..40` terminata in 43,7 s,
@@ -71,6 +89,13 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Browser r8/YouTube6-scroll7 | Scroll consenso storico; candidato Browser/MMC: pagine leggere, Home/Back e riapertura funzionanti, cleanup | Chiusure iniziali/ProtocolError, falso timeout e fluidita restano F06; clip/YouTube e audio/video non qualificati |
 | CD U16/U17 | Ram11l MATSHITA qualificata; nuova unita scroll7 tracce 1/4; candidato Browser/MMC Pioneer: TOC 14, traccia 03 >=180 s, 01/08, pausa/ripresa, Next/Seek, Stop ed Eject riusciti | PASS mirato al disco/boot; causa del not-ready precedente non dimostrata, CD->BT sul candidato da provare |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
+
+Riesame offline del 5 novembre: recuperati i sorgenti DAB r9 e dell'app
+persistente storica; diagnostica ARM riprodotta byte per byte, otto casi PTY
+PASS. Ricostruiti scan, catalogo con Play per indice, UI e percorso analogico;
+nessuna nuova qualifica RF. Identita dell'intera UI non ricompilata e hash
+storico del player ancora da riconciliare.
+[Pipeline dei 57 servizi](linux-6.18/dab.md#ricostruzione-della-pipeline-storica-dei-57-servizi).
 
 Riferimenti: [audio/FM/microfoni](linux-6.18/audio.md),
 [DAB](linux-6.18/dab.md), [matrice audio UI](linux-6.18/application.md#matrice-audio).

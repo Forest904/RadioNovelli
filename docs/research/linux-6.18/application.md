@@ -1,5 +1,59 @@
 # Sistema e applicazione Radio4G
 
+## Bundle app-only osservabilita tuner del 5 novembre 2026, solo offline
+
+Preparato per il prossimo collaudo, **non installato**. Include la traccia
+scanner/player FM-DAB, GPIO/readback/tempi, UART TX/RX e classificazione
+risposte, ownership/sessioni/dinieghi e contatore servizi durante Searching.
+Startup e policy tuner restano quelli correnti; nessuna riproduzione R9,
+ClearDB automatico o nuova evidenza di ricezione/audio DAB.
+
+[Bundle app-only](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/app-update.tar.gz),
+[checksum](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/SHA256SUMS),
+[piano di collaudo e raccolta log](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/LIVE-PLAN.txt),
+[report gate](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/report.json).
+
+| Artefatto | SHA-256 |
+| --- | --- |
+| App candidata | `76f8c59dd97d73a2592eb7e25e0fca9ac9bb7f0cd69d0b529bd49acb1b50312b` |
+| `app-update.tar.gz`, 2436590 byte | `f2a7d68c7ec5569fbd30e5ff91c56b002e5a371db1dbf3b863c9ec050ea390e7` |
+| Current attesa, da verificare live | `c5c717e29e030fd55d0072ac1404888b6a6b0371add12097634d17634d4a0e36` |
+
+Gate R07/R06 **PASS offline** in WSL Ubuntu 24.04: 93/93 test host,
+due build ARM identiche e payload riproducibili, contratti ARM/QEMU,
+ASan/UBSan, confini e transazioni dei gestori. Snapshot dei sorgenti
+modificati incluso (base `0e7ba1a`, non una release committata).
+Dossier handoff specifico 12/12 incluso separatamente.
+
+Il primo R06 superava il budget `fs_out` nei due contratti DAB per le
+nuove tracce e la cattura console su disco WSL. Ripetuto R06 con tracce
+e console DAB su tmpfs, poi copiate integralmente nel dossier: PASS,
+senza cambiare sorgenti o budget. Report iniziale e log conservati.
+I due log console positivi sono stati riacquisiti con gli stessi contratti
+dopo il reset della tmpfs WSL (ancora PASS, `fs_out=0`); misure originali
+e ricevuta della riacquisizione restano nel dossier.
+In particolare,
+la misura esclude la persistenza della console effettuata dal test,
+non autorizza scritture aggiuntive dell'app su storage persistente.
+
+Identita CID `150100384753443452137d1358903400`, UUID p4
+`436b6660-170a-4ad0-b345-cf950b83b59f`, layout `proposed-2gib`;
+API Camera v1/Browser v2 e archivio verificati. Il payload consegnato
+aggiorna solo l'app; gestore incluso da usare in RAM. Boot salvato
+`/bundles/p4-e49c0872ee18733a/boot` e app root
+`/persist/bundles/p4-3f959fb2970a4564/app` restano distinti:
+`expected_boot` nel manifest e l'etichetta storica dello slot app.
+
+Conservata copia offline current `c5c717e2...` per riferimento rollback;
+prima del futuro aggiornamento verificare ed esportare current/previous
+reali (ultimo previous noto `d7e47784...`), dati, geometria e recupero.
+Le tracce in `/run` sono volatili: ultimo scanner piu otto sessioni scanner
+e otto player, esportate al termine. Raccoglierle prima della rotazione
+o dello spegnimento e verificare `saved=1`, `dropped=0`.
+Il prossimo test discriminante resta scansione DAB con confronto fra
+contatori Searching, totali finali ed enumerazione, insieme alla sequenza
+UART/GPIO e ai passaggi FM/DAB. Nessuna azione live svolta in questa preparazione.
+
 ## Aggiornamento app-only DAB del 4 novembre 2026
 
 Nuovo incarico: preparazione app-only e prova guidata DAB/Stop/Cancel/ritorno

@@ -2,6 +2,8 @@
 #define RADIO_T4B_TRANSACTION_H
 #include "services/t4b_frame.h"
 typedef enum { T4B_IDLE, T4B_WAITING, T4B_DONE, T4B_NAK, T4B_TIMEOUT } t4b_status_t;
+/* Optional observer; no protocol policy or I/O in the callback. */
+typedef void (*t4b_observer_t)(void *,const char *,long,long,long,const void *,size_t);
 typedef struct {
     t4b_status_t status;
     uint8_t next_serial, serial, reply_type, reply_message;
@@ -9,6 +11,8 @@ typedef struct {
     size_t minimum, maximum;
     t4b_parser_t parser;
     t4b_frame_t reply;
+    t4b_observer_t observer;
+    void *observer_context;
 } t4b_transaction_t;
 /* One outstanding command. Caller transmits returned bytes using nonblocking I/O.
  * Deadline includes transmission. Cancel also discards partial receive state.

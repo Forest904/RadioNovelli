@@ -28,7 +28,8 @@ CASES = ('clean', 'empty', 'cancel-ack', 'cancel-timeout-reset',
          'cancel-timeout-status', 'cancel-timeout-total', 'timeout-status',
          'nak-status', 'nak-stop', 'short-total', 'oversize-total',
          'changed-total', 'changed-info', 'duplicate-info', 'malformed-name',
-         'noise-prefix', 'truncated-prefix')
+         'noise-prefix', 'truncated-prefix', 'counter-then-zero', 'nak-counter',
+         'timeout-counter', 'cancel-timeout-counter', 'ignored-replies')
 
 
 def frame(kind, opcode, serial, payload=b''):
@@ -58,6 +59,9 @@ def experiment(binary, runner, case, out):
         env.pop('DAB_TIMELINE_IDLE_FLUSH', None)
         env.pop('RADIO_DAB_LINK_TRACE', None)
         env['DAB_TIMELINE_PTY'] = os.ttyname(slave)
+        trace_dir=out/(binary.name+'-'+case+'-trace')
+        trace_dir.mkdir()
+        env['RADIO_DAB_TRACE_DIR']=str(trace_dir)
         with logpath.open('w') as log:
             proc = subprocess.Popen([*runner, str(binary)], env=env, stdout=log, stderr=log)
             buf = b''
@@ -110,11 +114,25 @@ def experiment(binary, runner, case, out):
                         # Time-driven, never advanced by ACK or number of polls.
                         state = 1 if time.monotonic()-search_at < .8 else 3
                         answer = frame(1, opcode, serial, bytes((state, 0, 0)))
+                    elif (kind, opcode) == (1, 0x14):
+                        assert not payload and search_at is not None
+                        stage = 'counter'
+                        answer = frame(1, opcode, serial, bytes((57 if case == 'counter-then-zero' else 2,)))
+                        if case == 'timeout-counter':
+                            injected = True
+                            event('reply-withheld', stage=stage)
+                            continue
+                        if case == 'ignored-replies' and not injected:
+                            injected = True
+                            # All reasons must be observable before the valid answer.
+                            answer = (frame(1, opcode, (serial+1)&255, b'\x09') +
+                                      frame(1, 0x13, serial, b'\x09') +
+                                      frame(1, opcode, serial, b'\x09\x09') + answer + b'\x55\xaa')
                     elif (kind, opcode) == (1, 0x13):
                         assert not payload and time.monotonic()-search_at >= .8
                         totals += 1
                         stage = 'total'
-                        total = 0 if case == 'empty' else 2
+                        total = 0 if case in ('empty','counter-then-zero') else 2
                         if case == 'oversize-total':
                             total = 0x10000000
                         if case == 'changed-total' and totals == 2:
@@ -177,17 +195,33 @@ def experiment(binary, runner, case, out):
         assert code == 0 and match, (code, text)
         actual = tuple(map(int, match.groups()))
         cancelled = case.startswith('cancel-')
-        error = case not in ('clean', 'empty', 'short-total', 'noise-prefix', 'cancel-ack')
+        error = case not in ('clean', 'empty', 'short-total', 'noise-prefix', 'cancel-ack',
+                             'counter-then-zero','nak-counter','ignored-replies')
         complete = not cancelled and (not error or case == 'nak-stop')
-        expected = (int(complete), int(error), (0 if case == 'empty' or not complete else 2), int(cancelled), 1)
+        expected = (int(complete), int(error), (0 if case in ('empty','counter-then-zero') or not complete else 2), int(cancelled), 1)
         result = dict(actual=actual, expected=expected, stop_requests=stops, totals=totals, info_reads=infos)
         assert actual == expected, result
         assert ('DAB_ENUM_COMPLETE' in text) == complete
-        if case.startswith('cancel-timeout-') or case in ('timeout-status', 'truncated-prefix'):
+        trace=(trace_dir/'radio4g-dab-trace.log').read_text()
+        assert 'dropped=0' in trace and 'kind=TUNER_ACQUIRE_BEGIN' in trace
+        assert 'kind=GPIO_REQUEST' in trace and 'kind=GPIO_READBACK' in trace
+        assert 'kind=TX_WRITE' in trace
+        assert ('kind=RX_READ' in trace) == (case != 'cancel-timeout-reset')
+        assert 'kind=TUNER_RELEASE' in trace and 'kind=WORKER_RESULT' in trace
+        assert trace.index('kind=TUNER_RELEASE') < trace.index('kind=WORKER_RESULT')
+        if case == 'counter-then-zero':
+            assert 'kind=SEARCH_COUNTER a=57 b=57' in trace and 'kind=DB_TOTAL a=0' in trace
+            assert 'peak=57' in text and 'count=0' in text
+        if case == 'nak-counter':
+            assert 'kind=SEARCH_COUNTER_UNAVAILABLE' in trace and 'kind=SEARCH_COUNTER a=' not in trace
+        if case == 'ignored-replies':
+            for tag in ('IGNORE_SERIAL','IGNORE_OPCODE','IGNORE_LENGTH','ACCEPT_REPLY','UNCONSUMED_RX'):
+                assert 'kind='+tag in trace,tag
+        if case.startswith('cancel-timeout-') or case in ('timeout-status', 'timeout-counter', 'truncated-prefix'):
             assert injected and stops == 0 and 'FM_SCAN_STOP_UNCONFIRMED' in text
         else:
             assert stops == 1
-        if complete and case != 'empty':
+        if complete and case not in ('empty','counter-then-zero'):
             assert totals == 3 and infos == 4
         if case == 'cancel-ack':
             stop = next(e for e in events if e['kind'] == 'tx' and e['hex'][2:6] == '0102')

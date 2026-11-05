@@ -1,5 +1,9 @@
 # Radio4G
 
+Pronto il [bundle app-only di osservabilita FM/DAB](docs/research/linux-6.18/application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline)
+`76f8c59d...`: gate completo PASS offline, non installato, destinato al
+prossimo collaudo con raccolta tracce.
+
 Aggiornamento app-only DAB `c5c717e2...`: gate completo R07/R06 PASS,
 payload verificato e cattura COM8 aperta prima dell'accensione. Preflight
 live R07, geometria e inventario dati concordi; app installata con previous

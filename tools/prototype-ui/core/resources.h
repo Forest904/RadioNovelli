@@ -29,6 +29,8 @@ typedef enum {
 } resource_trace_kind_t;
 typedef void (*resource_observer_t)(void *,resource_service_t,
                                     resource_trace_kind_t,uint64_t,uint64_t);
+typedef void (*resource_decision_observer_t)(void *,resource_service_t,uint64_t,
+    resource_result_t,resource_service_t,resource_mask_t,uint64_t);
 typedef struct {
     uint64_t token;
     uint64_t generation;
@@ -42,6 +44,8 @@ typedef struct {
     bool suspended;
     resource_observer_t observer;
     void *observer_context;
+    resource_decision_observer_t decision_observer;
+    void *decision_context;
 } resource_arbiter_t;
 typedef struct {
     resource_result_t result;

@@ -3,6 +3,16 @@
 #include <assert.h>
 #include <stdio.h>
 typedef struct { unsigned starts,stops; } fake_audio_t;
+static unsigned decisions;
+static resource_result_t last_result;
+static resource_service_t last_blocker;
+static uint64_t last_token;
+static void decision(void *context,resource_service_t service,uint64_t generation,
+    resource_result_t result,resource_service_t blocker,resource_mask_t mask,uint64_t token)
+{
+    (void)context; (void)service; (void)generation; (void)mask;
+    ++decisions; last_result=result; last_blocker=blocker; last_token=token;
+}
 static bool start(void *context,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
 { (void)source; (void)item; (void)request; (void)now; ++((fake_audio_t *)context)->starts; return true; }
 static bool stop(void *context,uint32_t request)
@@ -13,14 +23,17 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
 int main(void)
 {
     resource_arbiter_t a; resources_init(&a);
+    a.decision_observer=decision;
     resource_grant_t scan=resources_request(&a,SERVICE_SCAN,1,RESOURCE_TUNER,true);
     assert(scan.result==RESOURCE_GRANTED && resources_valid(&a,SERVICE_SCAN,1,scan.token));
     resource_grant_t fm=resources_request(&a,SERVICE_PLAYER,1,RESOURCE_TUNER|RESOURCE_AUDIO,true);
     assert(fm.result==RESOURCE_PENDING && fm.blocker==SERVICE_SCAN);
+    assert(decisions==1 && last_result==RESOURCE_PENDING && last_blocker==SERVICE_SCAN && last_token==scan.token);
     assert(!resources_mask(&a,SERVICE_PLAYER) || a.slots[SERVICE_PLAYER].state==LEASE_PENDING);
     resource_grant_t cd=resources_request(&a,SERVICE_PLAYER,2,RESOURCE_AUDIO,true);
     assert(cd.result==RESOURCE_PENDING && cd.blocker==SERVICE_SCAN);
     assert(resources_retry(&a,SERVICE_PLAYER,1).result==RESOURCE_STALE);
+    assert(last_result==RESOURCE_STALE);
     assert(resources_release_request(&a,SERVICE_SCAN,scan.token));
     assert(resources_uncertain(&a,SERVICE_SCAN,scan.token));
     assert(resources_retry(&a,SERVICE_PLAYER,2).result==RESOURCE_PENDING);

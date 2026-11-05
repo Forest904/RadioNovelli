@@ -1,4 +1,23 @@
+#define _GNU_SOURCE
 #include "platform/fm_linux.h"
+#include "platform/t4b_trace.h"
+static void player_trace(fm_linux_t *f,const char *kind,long a,long b,long c)
+{ t4b_trace_record(f->trace,kind,a,b,c,NULL,0); }
+static fm_operation_result_t traced_board_poll(fm_linux_t *f,uint32_t now)
+{
+    f->board.observer=t4b_trace_record; f->board.observer_context=f->trace;
+    return fm_board_poll(&f->board,now);
+}
+static void begin_trace(fm_linux_t *f)
+{
+    f->trace=t4b_trace_create();
+    if(f->trace) ((t4b_trace_t *)f->trace)->player=true;
+    f->trace_status=f->trace_step=~0u;
+    player_trace(f,"PLAYER_REQUEST",f->trace_request,f->dab_mode,f->dab_mode?f->dab_index:f->frequency);
+    if(f->trace) fprintf(stderr,"TUNER_PLAYER_SESSION pid=%ld session=%llu request=%u mode=%s target=%u\n",
+        (long)getpid(),(unsigned long long)((t4b_trace_t *)f->trace)->session_ns,
+        f->trace_request,f->dab_mode?"DAB":"FM",f->dab_mode?f->dab_index:f->frequency);
+}
 #include "platform/fm_codec.h"
 #include "core/fm_request.h"
 #include <errno.h>
@@ -12,7 +31,12 @@ static const fm_board_step_t tuner_off[]={
     {BOARD_TUNER_POWER,0},{BOARD_TUNER_ENABLE,0},{BOARD_TUNER_RESET,1}
 };
 static void cancel(void *context)
-{ fm_linux_t *f=context; t4b_uart_cancel(&f->uart); }
+{
+    fm_linux_t *f=context;
+    if(f->trace) ((t4b_trace_t *)f->trace)->cleanup=true;
+    player_trace(f,"PLAYER_CANCEL",f->uart.transaction.status,f->uart.sent,f->uart.failed);
+    t4b_uart_cancel(&f->uart);
+}
 static unsigned reply_value(const t4b_frame_t *reply)
 {
     unsigned value=0;
@@ -164,7 +188,12 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
     if(op==FM_SAFE_AUDIO && first && f->sequence.status==FM_SEQUENCE_STARTING) {
         /* Claim across processes before touching GPIO/mixer. Configuration
          * and the original startup flush remain at FM_SYSTEM_RESET. */
-        if(!t4b_uart_acquire(&f->uart,"/dev/ttymxc4")) return FM_OP_FAILED;
+        player_trace(f,"TUNER_ACQUIRE_BEGIN",0,0,0);
+        bool acquired=t4b_uart_acquire(&f->uart,"/dev/ttymxc4");
+        player_trace(f,"TUNER_ACQUIRE_END",acquired,f->uart.fd,acquired?0:errno);
+        if(!acquired) return FM_OP_FAILED;
+        f->uart.transaction.observer=t4b_trace_record;
+        f->uart.transaction.observer_context=f->trace;
     }
     /* A denied owner must not run hardware cleanup on another session. */
     if(f->uart.fd<0 && f->sequence.status==FM_SEQUENCE_STOPPING) return FM_OP_DONE;
@@ -178,7 +207,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
                 fm_board_begin(&f->board,tuner_off,sizeof(tuner_off)/sizeof(*tuner_off));
             }
         }
-        fm_operation_result_t result=fm_board_poll(&f->board,now);
+        fm_operation_result_t result=traced_board_poll(f,now);
         if(op==FM_TUNER_OFF && result!=FM_OP_PENDING &&
            f->sequence.status==FM_SEQUENCE_STOPPING) t4b_uart_close(&f->uart);
         if(op==FM_SAFE_AUDIO && result!=FM_OP_PENDING) {
@@ -200,7 +229,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
     }
     if(gpio) {
         if(first) fm_board_begin(&f->board,&f->single,1);
-        return fm_board_poll(&f->board,now);
+        return traced_board_poll(f,now);
     }
     if(op==FM_ROUTE) {
         if(!fm_codec_initialize()) return FM_OP_FAILED;
@@ -351,7 +380,7 @@ bool fm_linux_search(fm_linux_t *f,unsigned frequency,int direction)
     f->target=frequency;
     f->frequency=direction==2 && frequency>FM_MIN_KHZ+FM_NEAR_RADIUS_KHZ?
         frequency-FM_NEAR_RADIUS_KHZ:direction==2?FM_MIN_KHZ:frequency;
-    f->search_direction=direction; return true;
+    f->search_direction=direction; begin_trace(f); return true;
 }
 bool fm_linux_start_dab(fm_linux_t *f,unsigned index)
 {
@@ -361,10 +390,13 @@ bool fm_linux_start_dab(fm_linux_t *f,unsigned index)
     f->search_direction=0;
     f->rds_started=f->rds_pending=false; f->rds_stage=10;
     memset(&f->rds,0,sizeof(f->rds));
+    begin_trace(f);
     return true;
 }
 void fm_linux_stop(fm_linux_t *f)
 {
+    if(f->trace) ((t4b_trace_t *)f->trace)->cleanup=true;
+    player_trace(f,"PLAYER_STOP",f->uart.transaction.status,f->rds_pending,f->reception_stage);
     memset(&f->reception,0,sizeof(f->reception)); f->reception_stage=0;
     memset(&f->rds,0,sizeof(f->rds));
     f->rds_stage=10; f->rds_pending=false;
@@ -373,6 +405,10 @@ void fm_linux_stop(fm_linux_t *f)
 void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
     fm_sequence_poll(&f->sequence,now);
+    if(f->trace_status!=(unsigned)f->sequence.status || f->trace_step!=f->sequence.step) {
+        player_trace(f,"PLAYER_SEQUENCE",f->sequence.status,f->sequence.step,now);
+        f->trace_status=f->sequence.status; f->trace_step=f->sequence.step;
+    }
     if(f->sequence.status==FM_SEQUENCE_PLAYING) {
         /* FM strength query 0x15 times out on the live T4B, poisoning the
          * UART for later RDS retries. DAB quality uses a separate path. */
@@ -389,5 +425,12 @@ void fm_linux_poll(fm_linux_t *f,uint32_t now)
        f->sequence.status==FM_SEQUENCE_FAULT) {
         t4b_uart_close(&f->uart); /* Also release after a bounded cleanup timeout. */
         fm_mixer_close(&f->mixer);
+        if(f->trace) {
+            ((t4b_trace_t *)f->trace)->cleanup=true;
+            player_trace(f,"PLAYER_RELEASE",f->sequence.status,f->uart.fd,f->sequence.cleanup_failed);
+            f->uart.transaction.observer=NULL; f->uart.transaction.observer_context=NULL;
+            f->board.observer=NULL; f->board.observer_context=NULL;
+            t4b_trace_finish(f->trace); f->trace=NULL;
+        }
     }
 }

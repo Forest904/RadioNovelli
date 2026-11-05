@@ -1,5 +1,216 @@
 # DAB
 
+Bundle diagnostico app-only `76f8c59d...` pronto offline per il prossimo
+collaudo; gate R07/R06 PASS, 93/93 host e ARM riproducibile.
+[Payload, identita e limiti della verifica](application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline).
+Non installato; nessuna nuova prova RF/audio.
+
+## Passaggi di proprieta FM/DAB, successore offline del 5 novembre
+
+Estesa la strumentazione al player FM/DAB e alla scansione FM. L'arbitro
+esistente resta l'unico coordinatore applicativo: nessun nuovo gestore
+antenna, processo o lettore UART. Player e scanner conservano lock UART
+prima dei GPIO, cleanup e conferma di rilascio; un lease incerto impedisce
+nuove acquisizioni. Sono aggiunti osservatori, non nuove policy di priorita.
+
+Il player registra startup/step della sequenza, GPIO richiesti e letti,
+TX/RX e classificazione delle risposte anche durante RDS FM e qualita DAB,
+Stop, cancel della transazione e risultato del cleanup. La traccia e
+esportata sul thread audio dopo chiusura UART/mixer, prima del risultato
+terminale verso il player. In errore/cancel la riserva del recorder preserva
+gli eventi di cleanup anche dopo saturazione durante un ascolto lungo.
+La traccia descrive il comportamento corrente: Stop con query gia
+trasmessa puo invalidare UART e impedire un ACK Stop; non viene modificata
+questa policy per ottenere una traccia apparentemente piu positiva.
+
+### Correlazione e conservazione
+
+- `TUNER_LEASE`: tempo monotono ns, service, event, generation, token e mask.
+  Service 0=scanner, 1=player; event 0=granted, 1=release requested,
+  2=released, 3=uncertain. I callback core non eseguono I/O: il logger e
+  collegato dalla composizione Linux.
+- `TUNER_LEASE_DENIED`: generation del richiedente, result, blocker,
+  conflict mask e token del proprietario bloccante. Result 1=pending,
+  2=stale, 3=suspended, 4=invalid; blocker=SERVICE_COUNT significa nessun
+  proprietario specifico. Copre request/retry dell'arbitro; i retry identici
+  del medesimo richiedente sono deduplicati. Non rappresenta ogni intenzione
+  UI scartata prima di arrivare all'arbitro.
+- `TUNER_PLAYER_SESSION`: PID, sessione monotona ns, request, modo e target.
+  Il request iniziale coincide con la generation del lease player.
+  `TUNER_PLAYER_STOP_REQUEST` collega request iniziale e request di Stop:
+  il cambio request non cambia retroattivamente la generation del lease.
+- `TUNER_SCAN_SESSION`: PID, sessione, mode, generation e token copiati
+  dal runner prima di creare il thread. Mode 0=FM scan, 1=DAB read,
+  2=DAB AutoSearch. Un driver standalone senza arbitro puo riportare zero
+  per token/generation: non inventare un lease applicativo.
+- L'header `DAB_TRACE_V2` ora riporta PID/session/owner; seriali UART restano
+  nei record COMMAND/EXPECT/TX/RX e risposte. Session e una correlazione
+  host, non un identificatore trasmesso al T4B e non risolve la freschezza.
+
+Il percorso storico `/run/radio4g-dab-trace.log` contiene l'ultimo scanner
+terminato, anche FM. Otto slot `radio4g-scan-trace-0..7.log` conservano gli
+scanner precedenti tramite hard link; otto slot separati
+`radio4g-player-trace-0..7.log` conservano i player. Rotazione per avvio
+sessione, locale al processo: dopo riavvio o piu di otto sessioni i file
+possono essere sostituiti. I log `*_SESSION` e l'header identificano quale
+sessione e in ciascun file. Raccogliere insieme tracce e log app prima del
+POR. L'export scanner continua a funzionare anche se il link di storico
+fallisce, con marker esplicito. Allocation/export failure non autorizzano
+nuovi proprietari e non cambiano l'esito hardware.
+
+### Contratti di transizione verificati offline
+
+[Audit riproducibile](../../../tools/ram-test-6.18/dab/audit-tuner-handoff.py):
+scanner, player, arbiter e UART reali; PTY locale e GPIO/mixer simulati.
+Il peer ritarda risposte per lasciare transazioni effettivamente pendenti.
+
+1. DAB Searching con contatore pendente: richiesta concorrente respinta
+   dall'arbitro, Cancel drena la risposta, Stop/cleanup, raccolta worker e
+   rilascio del token; poi FM puo acquisire.
+2. FM con query RDS pendente: scanner bloccato dal token player; Stop e
+   cleanup precedono l'acquisizione della scansione DAB.
+3. Cancel e nuova ricerca: un secondo start mentre il worker e running e
+   respinto; dopo raccolta e release confermata partono due sessioni DAB
+   successive con token distinti.
+4. Fallimento GPIO nel cleanup del player: stato FAULT/LEASE_UNCERTAIN,
+   nuovo Play rifiutato e scanner ancora bloccato. La chiusura della UART
+   non viene scambiata per conferma dell'arbitro.
+
+Il test controlla anche presenza delle tracce GPIO/TX/RX/Stop/rilascio e
+dei collegamenti request/session/lease. Le prove non qualificano ricezione,
+tempi hardware, prestazioni della scrittura su /run o resistenza a POR.
+
+Esito finale: **93/93 test host dell'app PASS**; **12/12 scenari handoff
+PASS** (quattro su host, ASan/UBSan e ARM/QEMU), incluso controllo esplicito
+del comando qualita DAB `0x48` nella traccia finale. Gli intervalli di
+acquisizione/chiusura UART risultano non sovrapposti in tutte le dodici
+sessioni di test. Verificati anche observer dei dinieghi pending/stale e
+regressioni player, scanner, board, sequenza e runtime.
+
+[Dossier finale](../../../firmware/ui-prototype/tuner-handoff-20261105-03/README.txt)
+con report, log, tracce, sorgenti e manifesti. Build ARM canonica offline
+`proposed-2gib` con CID/UUID corretti; SHA-256 ELF
+`76f8c59dd97d73a2592eb7e25e0fca9ac9bb7f0cd69d0b529bd49acb1b50312b`.
+Nessun gate completo di release o installazione. La suite 93/93 precede
+la sola asserzione aggiuntiva sulla qualita nel test handoff, verificata
+poi nel giro finale 12/12 e ricompilata con i builder canonici. I 75
+confronti byte del dossier scanner precedente non sono nuove prove del
+player e conservano il proprio snapshot. Nessuna causa RF attribuita.
+
+## Osservabilita del worker corrente, 5 novembre 2026, solo offline
+
+Il worker DAB corrente integra una traccia di startup, ricerca e cleanup e
+la query del contatore intermedio `01/14` durante Searching. Non riproduce
+la sequenza r9: restano apertura UART prima dei GPIO, attese 100/100/5000 ms,
+Reset `00`, pausa 1 s, Ready/versione, volume 2 e AutoSearch `0..40`.
+L'unica nuova interrogazione funzionale e `01/14`, read-only, dopo ogni
+stato Searching; introduce un round-trip e cambia i seriali/tempi successivi.
+Non e una modifica puramente passiva e non e una correzione dimostrata del DB=0.
+Nessun Play/ClearDB aggiunto, nessun accesso radio, installazione o nuova
+prova RF. L'app installata resta `c5c717e2...`; i sorgenti modificati sono
+un successore offline, non un payload gia collaudato.
+
+### Dati registrati e lettura
+
+Il [worker](../../../tools/prototype-ui/platform/fm_scan.c) usa il
+[recorder](../../../tools/prototype-ui/platform/t4b_trace.h) solo per DAB
+(ricerca e rilettura). Il trasporto alimenta l'osservatore opzionale delle
+transazioni, senza cambiare la scelta delle risposte accettate.
+
+| Evento | Significato dei campi a/b/c e dei byte |
+| --- | --- |
+| `TUNER_ACQUIRE_BEGIN/END` | Intervallo apertura/lock/configurazione; END: successo, fd, errno su fallimento |
+| `UART_CONFIGURED` | Apertura conclusa: 115200, 8 bit, parita assente; configurazione corrente 8N1 |
+| `PREFLIGHT_GPIO` | Pin, valore letto (-1 se lettura fallita), valore atteso |
+| `GPIO_REQUEST/READBACK` | Pin e livello richiesto; readback: pin, livello (-1 se fallito), ms dalla richiesta completata |
+| `WAIT_BEGIN/END/CANCEL` | Attesa richiesta, tempo iniziale oppure trascorso; timestamp monotono per ogni evento |
+| `COMMAND`, `EXPECT`, `EXPECT_LENGTH` | Frame richiesto completo e seriale/deadline; famiglia/opcode/seriale attesi, limiti lunghezza |
+| `TX_WRITE/RX_READ` | Byte realmente scritti/letti; a=risultato syscall, b=errno, c=seriale della transazione pendente |
+| `ACCEPT_REPLY/ACCEPT_NAK` | a/b/c=seriale/famiglia/opcode ricevuti; data=payload |
+| `IGNORE_SERIAL/OPCODE/LENGTH` | Frame valido escluso e motivo, con seriale/famiglia/opcode/payload ricevuti |
+| `UNCONSUMED_RX` | Byte gia letti ma non consumati dopo risposta/timeout; non inventa una classificazione di frame |
+| `SEARCH_STATE` | Stato, ms dall'ACK AutoSearch, seriale |
+| `SEARCH_COUNTER` | Ultimo valore, massimo osservato, numero di letture valide |
+| `DB_TOTAL` | Totale BE32 dal tuner, seriale: ciascuna delle tre letture e distinta |
+| `CLEANUP_BEGIN`, `TUNER_RELEASE`, `WORKER_RESULT` | Inizio cleanup; ownership acquisita/GPIO sicuri/fd finale; complete/failed/count |
+
+I numeri GPIO sono quelli di `board_control_t` in `platform/board_port.h`:
+amp power/fault/unmute 0/1/2, speaker L/R 3/4, tuner enable/power/reset 5/6/7.
+`TUNER_RELEASE` riguarda GPIO e fd/lock UART, non il rilascio dell'arbitro
+applicativo. Il runner registra separatamente nel log app
+`DAB_LEASE_ACQUIRED`, `DAB_LEASE_RELEASE_BEGIN/END` e il fallimento di avvio
+del worker, con token e tempo monotono. La raccolta del worker e il rilascio
+logico restano successivi alla sua conclusione.
+
+`DAB_RF_COUNTER` nel log app conserva ogni lettura valida, con seriale,
+tempo, ultimo valore, massimo e numero di campioni; il riepilogo prima del
+totale ha `final=0`. Zero valido, NAK e timeout sono distinti:
+NAK produce `DAB_RF_COUNTER_UNAVAILABLE` e consente la ricerca; timeout/I/O
+fallito interrompono il percorso, conservano il cleanup e non pubblicano
+un totale zero completo. Cancel drena la transazione pendente prima di Stop.
+Se il worker esce prima del riepilogo, i campioni precedenti restano nei log.
+Il contatore e un byte di avanzamento del modulo: non rappresenta una lista
+di servizi gia validata e un successivo totale zero non prova da solo che
+l'app abbia scartato dei servizi.
+
+### Conservazione e limiti della traccia
+
+32768 record da massimo 64 byte ciascuno, RAM limitata (meno di 4 MiB),
+256 record riservati al cleanup. Nessun file I/O nel recorder durante le
+transazioni; byte lunghi suddivisi in record consecutivi. `dropped` segnala
+esplicitamente la saturazione: non presentare una cattura tronca come completa.
+I log sintetici gia presenti e quelli del contatore continuano su stderr.
+
+Dopo cleanup e chiusura UART il worker esporta, tramite temporaneo 0600 e
+rename, **`/run/radio4g-dab-trace.log`**, poi segnala done. E l'ultima sessione
+DAB terminata, sostituita dalla ricerca/rilettura successiva: esportarla
+prima di un nuovo tentativo. `DAB_TRACE_RESULT` comunica salvataggio,
+percorso, record e perdite; allocazione/output falliti non cambiano l'esito
+funzionale della ricerca. Il log sintetico dell'app conserva anche i campioni
+dei tentativi precedenti. `RADIO_DAB_TRACE_DIR` cambia la directory per i
+test offline; il default /run e volatile, senza scritture eMMC.
+
+L'export resta sul worker e precede done, quindi la UI non esegue join su
+un worker ancora impegnato nella scrittura. La traccia non sopravvive a
+crash/POR prima dell'export. I timestamp RX rappresentano il momento di
+registrazione dopo read in userspace, non l'arrivo elettrico dei byte.
+Non c'e secondo lettore UART, flush aggiuntivo o recupero delle risposte
+tardive: quei limiti restano visibili, non corretti da questa modifica.
+
+### Verifica offline conclusa
+
+[Dossier locale](../../../firmware/ui-prototype/dab-observability-20261105-02/README.txt)
+con sorgenti LF, hash, ELF, log e archivi delle tracce/peer; manifesto
+`SHA256SUMS`. Sorgenti confrontati con il working tree prima dell'export.
+
+- Suite app: **90/90 host PASS**; dopo gli ultimi marker del lease, rebuild
+  e tre controlli pertinenti runner/trace/intenzioni UI ancora PASS.
+- Worker e trasporto reali, peer PTY indipendente: **25 casi per ciascuno
+  di host, ASan/UBSan e ARM/QEMU, 75/75 PASS**. TX/RX del recorder coincidono
+  byte per byte con quelli del peer in tutte le 75 sessioni.
+- Incluso contatore 57 seguito da tre totali zero: il dato intermedio resta
+  nella traccia e nel log, il catalogo finale e zero, senza Play. Inclusi
+  NAK, timeout e Cancel sul contatore e risposte ignorate per seriale,
+  opcode o lunghezza; i byte residui dopo una risposta sono osservabili.
+- **18 casi timeline host PASS**, compresi limiti di freschezza riprodotti;
+  cinque startup mirati PASS (normale, NAK Ready, versione errata, Cancel
+  GPIO, timeout stato). Non costituiscono correzione di quei limiti.
+- Recorder: chunk RX, overflow dichiarato, riserva cleanup ed export
+  impossibile verificati su host, ASan/UBSan e ARM/QEMU.
+- Builder ARM canonico completato con `proposed-2gib` e CID/UUID della
+  nuova unita. ELF offline SHA-256
+  `1a87ee826dcdfb79c4b41b0417ace4b10c35f7ec2c1ddb872dd1e0fcd8ad1b3c`.
+  La prima compilazione di controllo usava il default legacy; non e questo
+  ELF finale. Nessun bundle installabile o gate completo di release R07
+  eseguito per il successore.
+
+Il primo giro PTY e conservato in WSL come `dab-observability-20261105-01`:
+tre assertion di test pretendevano RX anche nel caso Reset senza risposta.
+Corretta l'aspettativa, il giro definitivo `-02` passa. Build, snapshot e
+verifiche finali sono in `dab-observability-build-20261105-01`, confronti
+timeline/startup in `dab-observability-extra-20261105-01`, tutti sotto
+`/home/lucap/radionovelli-6.18`. Nessuna nuova evidenza RF/live.
+
 **Aggiornamento del 4 novembre 2026:** autorizzati payload app-only e prova
 guidata DAB, Cancel/Stop e ritorno FM, con antenna estesa confermata e consenso
 prima di Play/ascolto. Gate completo R07/R06 PASS per l'app `c5c717e2...`,
@@ -820,6 +1031,183 @@ sono inaffidabili: r9 riportava 229072 kHz per tutti gli indici dopo Stop.
 Il catalogo persistente usa quindi frequenze zero. Margine RF e altri
 multiplex restano aperti. Le vecchie scansioni negative non annullano FM
 ne spiegano la causa RF; nessuna modifica hardware e giustificata.
+
+## Ricostruzione della pipeline storica dei 57 servizi
+
+Riesame solo offline del 5 novembre 2026. Recuperati in directory separata
+WSL i sorgenti Git `933814ddf59e787458d6908779c1b4541c38b6e2` (r9) e
+`64b59c7276abaf068f5bd2aac9c7bffae73bf0b9` (app persistente).
+Non e un rollback del prodotto corrente. Fra questi commit l'app cambia
+soltanto il default del percorso catalogo in `platform/linux_main.c`, oltre
+a un commento in `dab_catalog.h`: in modalita persistente legge
+`/persist/app/dab-catalog.tsv`, altrimenti `/run/dab-catalog.tsv`.
+
+### Provenienza e verifica
+
+La ricompilazione della diagnostica da `933814d`, con la ricetta GCC ARM
+statica e strip del builder storico, riproduce byte per byte
+`0b70584d8b9f4e8714e06f9f5e963492aaec9fe74741c01206dd121441c35ed0`.
+Otto casi PTY storici PASS: inspect, zero, positivo, stored, catalog,
+terminale prematuro, timeout e segnale; PASS anche gli argomenti invalidi.
+Questa verifica riguarda la diagnostica e il protocollo sintetico, non RF.
+
+Il manifesto r9 identifica la UI RAM con `aea5a7fe...`; il binario
+persistente conservato e `2a00a4b4...`. Non e stata ripetuta la build
+completa delle due UI in questo riesame. Il manifesto sorgenti non va
+confuso con il commit: alcuni hash differiscono dalla rappresentazione Git
+(UART coincide convertendo LF in CRLF; il file diagnostica del working tree
+coincide esattamente col manifesto e, normalizzati i fine-riga, col commit;
+resta da riconciliare il player). La ricerca nelle revisioni Git del player
+non ha trovato l'hash atteso, ne in LF ne in CRLF. L'identita binaria dimostrata sopra riguarda
+specificamente `dab-diagnostic`, non tutta l'app.
+
+Sorgenti estratti, binari ricompilati, `report.json` e `pty.log`:
+`/home/lucap/radionovelli-6.18/dab-history-20261105-02/`, in WSL Ubuntu 24.04,
+con `RADIONOVELLI_BUILD_ROOT=/home/lucap/radionovelli-6.18`.
+Gli originali in `firmware/` sono rimasti invariati.
+
+### Tre percorsi distinti
+
+```text
+init RAM -> boardctl -> dab-test.sh -> dab-diagnostic --scan
+                                      -> totale fresco 57 -> Play indice 0 -> Stop
+                    -> dab-diagnostic --catalog
+                                      -> Play/Stop per indice -> TSV
+TSV -> linux_main/dab_catalog -> UI -> player -> linux_audio
+    -> fm_linux/fm_sequence -> T4B -> codec analogico -> amplificatore
+```
+
+La UI r9 non conteneva lo scanner DAB attuale. La ricerca era un comando
+diagnostico esplicito; il catalogo veniva generato separatamente e caricato
+all'avvio dell'app. Il percorso audio non decodifica DAB in C e non porta
+un flusso PCM DAB dalla UART: il tuner gestisce ricezione/decodifica,
+l'app controlla il tuner e il percorso analogico INB1/INB2.
+
+### Boot, ownership e accensione
+
+L'`init` conservato monta proc/sysfs/devtmpfs/devpts/debugfs, avvia
+`boardctl /run/board.fifo` e apre la shell. Non monta eMMC e non avvia UI.
+Il kernel/DTB storico usa UART5 PIO; la console di cattura e una UART
+diversa. `rx.bin` della sessione e la cattura console, non una registrazione
+elettrica diretta di tutti i byte della UART tuner.
+
+`dab-test.sh` esige root, FIFO e debug GPIO, un solo boardctl, taint zero,
+nessun mount `/dev/mmcblk`, nessun processo noto UI/tuner/audio e nessun FD
+gia aperto su `/dev/ttymxc4`; acquisisce `/run/dab-test.lock` con mkdir.
+Questi controlli storici non sono il lease cooperativo introdotto dopo:
+il controllo dei processi/FD non elimina tutte le gare fra processi.
+
+Stato iniziale e finale: `amp_unmute=0`, `amp_fault=1`, `amp_power=0`,
+`speaker_l/r=0`, `dab_power=0`, `dab_enable=0`, `dab_reset_n=1`.
+Ogni scrittura FIFO usa `dab-fifo`, attende 100 ms e verifica il readback.
+Poi reset basso, pausa 100 ms, reset alto, pausa 100 ms, power alto,
+pausa 5 s. Con la pausa interna di set_level sono nominalmente circa
+200/200/5100 ms, piu overhead. `dab_enable` resta zero: il nome non
+autorizza a invertirne il livello. Readback GPIO non misura le rail.
+
+### UART, framing e transazioni
+
+La diagnostica apre la UART dopo le attese GPIO: nonblocking, TIOCEXCL,
+115200 8N1 raw, senza RTS/CTS, flush iniziale. Frame:
+`FE type message serial length_hi length_lo payload FD`; lunghezza BE,
+payload massimo 512, nessun checksum aggiunto dal codec di frame.
+Una sola transazione pendente, seriale a otto bit, risposta correlata per
+seriale/famiglia/opcode/lunghezza. ACK generico `00/01` senza payload;
+NAK `00/02` con un byte >= F8. Le altre risposte vengono ignorate.
+
+`t4b_uart_poll` gestisce scritture parziali e fino a quattro read da 256
+byte per poll; `command` ripete poll con pausa 10 ms. Timeout rende il
+trasporto failed e fa flush: non ritrasmette automaticamente un comando
+mutante. Il ciclo Ready ha 40 tentativi da 1 s piu pausa 100 ms, ma dopo
+un timeout del trasporto gli ulteriori begin falliscono: non equivale
+a 40 nuove transazioni riuscite. Un NAK non rende failed il trasporto.
+
+Limiti storici: nessuna epoca oltre al seriale (wrap e riapertura), nessuna
+coda per i byte dopo la risposta accettata nella stessa read, prefissi
+incompleti di lunghezza ammessa possono assorbire la risposta successiva.
+I test recenti sopra dimostrano limiti sintetici, non la causa del DB zero live.
+
+### Sequenza RF e cronologia effettiva
+
+| Fase | Comando o controllo r9 |
+| --- | --- |
+| Reset software | `00/01`, payload `00`, ACK; pausa reale 1 s, nessun ClearDB |
+| Ready e versione | `00/00` ACK, poi `00/02`, quattro byte MCU; la diagnostica stampa la versione |
+| Inventario | `01/13`, totale BE32; etichetta `fresh=0` |
+| Ricerca | `01/04`, payload `00 28`, ACK; watchdog 180 s |
+| Avanzamento | `01/10` stato; in Searching=1 anche `01/14` contatore a un byte; pausa 250 ms |
+| Completamento | Deve avere visto Searching, poi Playing=0 oppure Stop=3; stati 2/4/5 non sono terminali |
+| Totale fresco | `01/13`, esattamente quattro byte BE32; un solo totale finale |
+| Positivo | Stereo `01/20=01`, volume `01/22=02`, Play `01/00` con modo DAB 0 e indice BE32 0 |
+| Verifica Play | Stato Playing, query strength best effort, modo `01/11=0`, indice `01/12=0`; audio ancora non verificato |
+| Uscita | Stop `01/02`, ACK distinto dal cleanup GPIO; chiusura UART, stato sicuro e rilascio lock |
+
+Nel log `2026-10-09T-dab-r8-r9-live/readable.log`: Searching a +60 ms,
+contatore 0 a +100 ms, 16 a +11060, 42 a +15600, 54 a +27880;
+stato 2 a +40120 e Playing a +41920. Segue
+`RESULT fresh_dab_total=57 search_counter=54`, poi Play di verifica e
+`R9_SCAN_RC=0`, cleanup GPIO sicuro, taint zero e storage non montato.
+Il contatore intermedio 54 non e il totale finale 57. Il Play per indice
+avviene dopo il totale: non spiega causalmente il primo risultato positivo.
+
+### Catalogo, UI e ascolto
+
+`--catalog` ripete startup e inventario, accetta 1..64 servizi. Per ogni
+indice legge nome `0x2d` e info `0x49` best effort, fa Play, attende Playing,
+verifica modo e indice, legge frequenza `0x46` ed ensemble `0x41` (con
+fallback del payload), scrive TSV e fa Stop. I nomi sono decodificati
+UTF-16BE, con controlli sui surrogate e caratteri di controllo; se il nome
+manca usa `DAB N`. Non e una enumerazione passiva e non controlla SID/EId
+come il prodotto attuale. Rimuove il TSV precedente prima di scrivere il
+temporaneo: in caso di errore non conserva il catalogo precedente.
+
+La frequenza osservata era inaffidabile (229072 kHz ripetuti); il catalogo
+riutilizzato/persistente contiene quindi frequenze zero. `dab_catalog_load`
+esige quattro campi TSV, righe complete, indici consecutivi da zero,
+massimo 64 e frequenze zero oppure 174000..240000 kHz. Un file invalido
+svuota la lista. Il file viene letto all'avvio, senza una nuova scansione.
+
+Touch su una riga -> `player_request` -> porta audio ->
+`linux_audio.start` -> `fm_linux_start_dab(index)` -> `fm_sequence`.
+Il player separa richiesta e completamento con un request ID, ferma la
+sorgente precedente prima della successiva e attende rilascio. Il controllo
+DAB storico e per indice/count; manca la verifica moderna dell'identita
+del servizio. Aprire la pagina non provoca autoplay.
+
+La sequenza audio esegue safe audio, tuner off, reset/power con attese,
+apertura UART, Reset/Ready/versione (qui MCU attesa esattamente 0.0.8.10),
+stereo 1, volume tuner 2, Play DAB indice, verifica Playing/modo/indice.
+Solo dopo inizializza MAX98089 via apertura/chiusura ALSA 48 kHz stereo
+S16_LE, **zero frame riprodotti**: serve ad attivare il codec tramite
+hw_params. Disabilita i mixer DAC, abilita INB1 sinistro/INB2 destro,
+imposta volume speaker, power amp +2 s, rilascio fault +1 s, unmute.
+Il volume UI scala percentuale a raw 0..16; mute porta raw a zero.
+Il valore 16/16 del gate audio esplicito non e ogni posizione del volume UI.
+
+Stop passa da safe audio/mixer, Stop tuner, chiusura UART e tuner off.
+La versione storica considera lo step Stop concluso senza ACK se UART e
+gia failed/chiusa, affidandosi al power-off successivo: e diverso dalla
+traccia diagnostica `stop_ack=1`. Un timeout del player non certifica
+rilascio. Il gate separato `dab-audio-test.sh` acquisisce anche PCM quiet/
+playing, ma le anomalie del quiet impediscono di usarlo come misura SNR;
+la qualifica di Radio1 viene dalla conferma di ascolto.
+
+### Conclusioni e prossimo discriminante
+
+La baseline utile e una catena composta da sistema RAM, diagnostica,
+catalogo esterno e UI/player. Ripristinare il solo vecchio ELF UI non
+ripristina lo scanner che trovo 57 servizi. Le differenze da confrontare
+sono ordine/tempi startup, totale prima della scan, poll del contatore,
+criterio terminale e rilettura finale, tenendo separata l'enumerazione
+con Play storica da quella attuale senza Play.
+
+La r9 non fornisce un contratto qualificato di inizializzazione interna
+DSP/RF; Ready/versione attestano il protocollo MCU. Mancano byte UART
+tuner grezzi e una condizione RF equivalente fra vecchia e nuova unita.
+Il prossimo discriminante resta una timeline dell'unico owner tuner con
+TX/RX e tempi prima/durante/dopo Searching, confrontabile con questa
+sequenza. Nessun risultato offline attribuisce oggi lo zero al software
+o giustifica un rollback live.
 
 ## Protocollo e vincoli
 

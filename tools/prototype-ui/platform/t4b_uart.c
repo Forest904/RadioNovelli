@@ -7,8 +7,13 @@
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+static void observe(t4b_uart_t *u,const char *kind,long a,long b,long c,const void *p,size_t n)
+{
+    if(u->transaction.observer) u->transaction.observer(u->transaction.observer_context,kind,a,b,c,p,n);
+}
 void t4b_uart_cancel(t4b_uart_t *u)
 {
+    observe(u,"CANCEL_FLUSH",u->transaction.serial,u->transaction.status,u->sent,NULL,0);
     /* Once bytes reached the tuner, flushing the host cannot undo them.
      * Require owner-controlled tuner reset/reopen before issuing new work. */
     if(u->transaction.status==T4B_WAITING && u->sent) u->failed=true;
@@ -18,12 +23,14 @@ void t4b_uart_cancel(t4b_uart_t *u)
 }
 void t4b_uart_close(t4b_uart_t *u)
 {
+    observe(u,"UART_CLOSE_BEGIN",u->fd,u->failed,u->exclusive,NULL,0);
     if(u->fd>=0) {
         if(u->exclusive) (void)ioctl(u->fd,TIOCNXCL);
         close(u->fd);
     }
     u->fd=-1; u->exclusive=u->configured=false; u->length=u->sent=0;
     t4b_cancel(&u->transaction);
+    observe(u,"UART_CLOSE_END",u->fd,u->failed,0,NULL,0);
 }
 bool t4b_uart_acquire(t4b_uart_t *u,const char *path)
 {
@@ -72,13 +79,18 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *command,
     size_t n=t4b_begin(&u->transaction,command,type,message,minimum,maximum,
                        now,timeout,u->output,sizeof(u->output));
     if(!n) return false;
-    u->length=n; u->sent=0; return true;
+    u->length=n; u->sent=0;
+    observe(u,"COMMAND",u->transaction.serial,timeout,now,u->output,n);
+    observe(u,"EXPECT",type,message,u->transaction.serial,NULL,0);
+    observe(u,"EXPECT_LENGTH",minimum,maximum,0,NULL,0);
+    return true;
 }
 void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
 {
     if(u->failed || u->fd<0) return;
     t4b_tick(&u->transaction,now);
     if(u->transaction.status==T4B_TIMEOUT) {
+        observe(u,"TIMEOUT_FLUSH",u->transaction.serial,u->sent,u->length,NULL,0);
         u->failed=true; /* Partial transmission or late reply requires resynchronization. */
         u->length=u->sent=0;
         (void)tcflush(u->fd,TCIOFLUSH);
@@ -87,12 +99,17 @@ void t4b_uart_poll(t4b_uart_t *u,uint32_t now)
     if(u->transaction.status!=T4B_WAITING) return;
     if(u->sent<u->length) {
         ssize_t n=write(u->fd,u->output+u->sent,u->length-u->sent);
+        int error=n<0?errno:0;
+        observe(u,"TX_WRITE",n,error,u->transaction.serial,u->output+u->sent,n>0?(size_t)n:0);
         if(n>0) u->sent+=(size_t)n;
         else if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR) u->failed=true;
         if(u->failed || u->sent<u->length) return;
     }
     for(unsigned i=0;i<4 && u->transaction.status==T4B_WAITING;++i) {
         uint8_t bytes[256]; ssize_t n=read(u->fd,bytes,sizeof(bytes));
+        int error=n<0?errno:0;
+        if(n>0 || (n<0 && error!=EAGAIN && error!=EWOULDBLOCK && error!=EINTR))
+            observe(u,"RX_READ",n,error,u->transaction.serial,bytes,n>0?(size_t)n:0);
         if(n>0) t4b_receive(&u->transaction,bytes,(size_t)n,now);
         else {
             if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR) u->failed=true;

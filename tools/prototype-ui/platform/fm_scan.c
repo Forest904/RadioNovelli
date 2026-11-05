@@ -2,11 +2,15 @@
 #include "platform/fm_scan.h"
 #include "platform/board_port.h"
 #include "platform/t4b_uart.h"
+#include "platform/t4b_trace.h"
 #include "core/fm_request.h"
 #include "services/fm_rds.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+/* Each worker owns its recorder, including concurrent rejected acquisitions. */
+static _Thread_local t4b_trace_t *scan_trace;
+#define TRACE(kind,a,b,c) t4b_trace_record(scan_trace,kind,a,b,c,NULL,0)
 
 static uint32_t clock_ms(void)
 {
@@ -19,21 +23,27 @@ static void pause_tick(void)
 static bool wait_ms(fm_scan_t *scan,unsigned ms)
 {
     uint32_t start=clock_ms();
+    TRACE("WAIT_BEGIN",ms,start,0);
     while(clock_ms()-start<ms) {
-        if(atomic_load(&scan->cancel)) return false;
+        if(atomic_load(&scan->cancel)) { TRACE("WAIT_CANCEL",ms,clock_ms()-start,0); return false; }
         pause_tick();
     }
+    TRACE("WAIT_END",ms,clock_ms()-start,0);
     return true;
 }
 static bool gpio(board_control_t pin,unsigned value)
 {
-    if(!board_request(pin,value)) return false;
+    TRACE("GPIO_REQUEST",pin,value,0);
+    if(!board_request(pin,value)) { TRACE("GPIO_REQUEST_FAILED",pin,value,errno); return false; }
     uint32_t start=clock_ms();
     do {
-        unsigned actual;
-        if(board_read(pin,&actual) && actual==value) return true;
+        unsigned actual=0;
+        bool read=board_read(pin,&actual);
+        TRACE("GPIO_READBACK",pin,read? (long)actual:-1,clock_ms()-start);
+        if(read && actual==value) return true;
         pause_tick();
     } while(clock_ms()-start<500);
+    TRACE("GPIO_TIMEOUT",pin,value,clock_ms()-start);
     return false;
 }
 static bool command(fm_scan_t *scan,t4b_uart_t *uart,uint8_t type,uint8_t message,
@@ -129,6 +139,7 @@ static bool dab_stable(fm_scan_t *s,t4b_uart_t *u,unsigned *total)
     }
     if(!query(s,u,0x13,4,4)) return false;
     *total=value(u);
+    TRACE("DB_TOTAL",*total,u->transaction.serial,0);
     return *total<=DAB_SERVICES_MAX;
 }
 static bool ready(fm_scan_t *s,t4b_uart_t *u)
@@ -151,18 +162,40 @@ static bool dab_enumerate(fm_scan_t *s,t4b_uart_t *u)
         if(!ack(s,u,1,4,range,2)) return false;
         uint32_t began=clock_ms();
         bool searching=false,finished=false; unsigned previous=255;
+        unsigned counter_last=0,counter_peak=0,counter_samples=0;
         while(clock_ms()-began<180000) {
             if(!query(s,u,0x10,1,3)) return false;
             unsigned status=u->transaction.reply.payload[0];
+            TRACE("SEARCH_STATE",status,clock_ms()-began,u->transaction.serial);
             if(status!=previous) {
                 fprintf(stderr,"DAB_RF_STATE status=%u elapsed_ms=%u\n",status,clock_ms()-began);
                 previous=status;
             }
-            if(status==1) searching=true;
+            if(status==1) {
+                searching=true;
+                /* Read-only progress, never a final total or a catalog. An
+                 * explicit NAK is unavailable, not zero. Timeout still poisons
+                 * the transport and cannot be disguised as completed RF. */
+                if(query(s,u,0x14,1,1)) {
+                    counter_last=value(u); ++counter_samples;
+                    if(counter_last>counter_peak) counter_peak=counter_last;
+                    TRACE("SEARCH_COUNTER",counter_last,counter_peak,counter_samples);
+                    fprintf(stderr,"DAB_RF_COUNTER mono_ms=%u elapsed_ms=%u serial=%u value=%u peak=%u samples=%u final=0\n",
+                        clock_ms(),clock_ms()-began,u->transaction.serial,counter_last,counter_peak,counter_samples);
+                } else {
+                    TRACE("SEARCH_COUNTER_UNAVAILABLE",u->transaction.status,u->failed,atomic_load(&s->cancel));
+                    fprintf(stderr,"DAB_RF_COUNTER_UNAVAILABLE status=%u transport_failed=%u cancel=%u\n",
+                        u->transaction.status,u->failed,atomic_load(&s->cancel));
+                    if(u->failed || u->transaction.status!=T4B_NAK || atomic_load(&s->cancel)) return false;
+                }
+            }
             else if(searching && (status==0 || status==3)) { finished=true; break; }
             if(status>5 || !wait_ms(s,250)) return false;
         }
         fprintf(stderr,"DAB_RF_COMPLETE searching_seen=%u terminal_seen=%u elapsed_ms=%u\n",searching,finished,clock_ms()-began);
+        TRACE("SEARCH_COUNTER_SUMMARY",counter_last,counter_peak,counter_samples);
+        fprintf(stderr,"DAB_RF_COUNTER_SUMMARY last=%u peak=%u samples=%u available=%u final=0\n",
+            counter_last,counter_peak,counter_samples,counter_samples!=0);
         if(!finished) return false;
     }
     unsigned total=0;
@@ -202,16 +235,30 @@ static bool dab_enumerate(fm_scan_t *s,t4b_uart_t *u)
 static void *run(void *context)
 {
     fm_scan_t *s=context;
+    scan_trace=t4b_trace_create();
+    if(scan_trace) fprintf(stderr,"TUNER_SCAN_SESSION pid=%ld session=%llu mode=%u generation=%llu token=%llu\n",
+        (long)getpid(),(unsigned long long)scan_trace->session_ns,s->mode,
+        (unsigned long long)s->trace_generation,(unsigned long long)s->trace_token);
+    TRACE("WORKER_BEGIN",s->mode,clock_ms(),0);
     t4b_uart_t uart={.fd=-1};
     bool okay=false;
     bool cancelled=false;
     bool stop_confirmed=true;
     bool tuner_owned=false;
     unsigned level;
-    if(!board_read(BOARD_AMP_POWER,&level) || level ||
-       !board_read(BOARD_AMP_UNMUTE,&level) || level ||
-       !board_read(BOARD_AMP_FAULT,&level) || level!=1) goto cleanup;
-    if(!t4b_uart_open(&uart,"/dev/ttymxc4")) goto cleanup;
+    const board_control_t pins[]={BOARD_AMP_POWER,BOARD_AMP_UNMUTE,BOARD_AMP_FAULT};
+    for(unsigned i=0;i<3;++i) {
+        bool read=board_read(pins[i],&level);
+        TRACE("PREFLIGHT_GPIO",pins[i],read?(long)level:-1,i==2);
+        if(!read || level!=(unsigned)(i==2)) goto cleanup;
+    }
+    TRACE("TUNER_ACQUIRE_BEGIN",0,0,0);
+    bool opened=t4b_uart_open(&uart,"/dev/ttymxc4");
+    TRACE("TUNER_ACQUIRE_END",opened,uart.fd,opened?0:errno);
+    if(!opened) goto cleanup;
+    uart.transaction.observer=t4b_trace_record;
+    uart.transaction.observer_context=scan_trace;
+    TRACE("UART_CONFIGURED",115200,8,0);
     tuner_owned=true;
     if(!gpio(BOARD_TUNER_ENABLE,0) || !gpio(BOARD_TUNER_POWER,0) ||
        !gpio(BOARD_TUNER_RESET,0) || !wait_ms(s,100) ||
@@ -246,6 +293,8 @@ static void *run(void *context)
         if(khz==FM_MAX_KHZ) { okay=true; s->complete=true; break; }
     }
 cleanup:
+    if(scan_trace) scan_trace->cleanup=true;
+    TRACE("CLEANUP_BEGIN",tuner_owned,uart.failed,atomic_load(&s->cancel));
     cancelled=atomic_load(&s->cancel);
     if(uart.fd>=0 && !uart.failed) {
         t4b_uart_cancel(&uart);
@@ -267,9 +316,12 @@ cleanup:
     }
     t4b_uart_close(&uart);
     atomic_store(&s->released,safe && uart.fd<0);
+    TRACE("TUNER_RELEASE",tuner_owned,safe,uart.fd);
     if(!safe || !stop_confirmed || (!okay && !cancelled)) s->failed=true;
     fprintf(stderr,"FM_SCAN_CLEANUP safe=%u complete=%u cancelled=%u failed=%u count=%u\n",
             safe,s->complete,cancelled,s->failed,atomic_load(&s->count));
+    TRACE("WORKER_RESULT",s->complete,s->failed,atomic_load(&s->count));
+    t4b_trace_finish(scan_trace); scan_trace=NULL;
     atomic_store(&s->done,true);
     return NULL;
 }

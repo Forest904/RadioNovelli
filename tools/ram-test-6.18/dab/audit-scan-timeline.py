@@ -157,7 +157,7 @@ def experiment(binary, runner, case, out):
                         answer = wire(1, 0x13, serial, total.to_bytes(4, 'big'))
                         if case == 'stale-total' and total_queries == 1:
                             schedule(0.02, wire(1, 0x13, serial, b'\0'*4), 'obsolete-total')
-                    elif diagnostic and (kind, opcode) == (1, 0x14):
+                    elif (kind, opcode) == (1, 0x14):
                         answer = wire(1, 0x14, serial, bytes((device_total(now),)))
                     elif diagnostic and (kind, opcode) == (1, 0x20):
                         assert payload == b'\x01' and device_total(now) == 1

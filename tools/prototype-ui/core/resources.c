@@ -32,7 +32,9 @@ static resource_grant_t acquire(resource_arbiter_t *a,resource_service_t service
            !(other->state==LEASE_PENDING && other->explicit_intent &&
              (service==SERVICE_PLAYER || !slot->explicit_intent))) continue;
         resource_mask_t overlap=wanted&conflicts((resource_service_t)i,other->mask);
-        if(overlap) return answer(RESOURCE_PENDING,slot->token,(resource_service_t)i,overlap);
+        if(overlap) {
+            return answer(RESOURCE_PENDING,slot->token,(resource_service_t)i,overlap);
+        }
     }
     slot->token=++a->next_token;
     if(!slot->token) slot->token=++a->next_token;
@@ -55,7 +57,7 @@ resource_service_t resources_blocker(const resource_arbiter_t *a,resource_servic
 }
 bool resources_active(const resource_arbiter_t *a,resource_service_t service)
 { return service<SERVICE_COUNT && a->slots[service].state!=LEASE_FREE; }
-resource_grant_t resources_request(resource_arbiter_t *a,resource_service_t service,uint64_t generation,
+static resource_grant_t request_impl(resource_arbiter_t *a,resource_service_t service,uint64_t generation,
                                    resource_mask_t mask,bool explicit_intent)
 {
     if(service>=SERVICE_COUNT || !generation || !mask) return answer(RESOURCE_INVALID,0,SERVICE_COUNT,0);
@@ -90,12 +92,27 @@ resource_grant_t resources_final_preferences(resource_arbiter_t *a,uint64_t gene
     trace(a,SERVICE_PREFERENCES,RESOURCE_TRACE_GRANTED);
     return answer(RESOURCE_GRANTED,slot->token,SERVICE_COUNT,0);
 }
-resource_grant_t resources_retry(resource_arbiter_t *a,resource_service_t service,uint64_t generation)
+static resource_grant_t retry_impl(resource_arbiter_t *a,resource_service_t service,uint64_t generation)
 {
     if(service>=SERVICE_COUNT || a->slots[service].state!=LEASE_PENDING ||
        a->slots[service].generation!=generation) return answer(RESOURCE_STALE,0,SERVICE_COUNT,0);
     return acquire(a,service);
 }
+static resource_grant_t observed_decision(resource_arbiter_t *a,resource_service_t service,
+    uint64_t generation,resource_grant_t grant)
+{
+    if(grant.result!=RESOURCE_GRANTED && a->decision_observer && service<SERVICE_COUNT)
+        a->decision_observer(a->decision_context,service,generation,grant.result,
+            grant.blocker,grant.conflict,grant.blocker<SERVICE_COUNT?a->slots[grant.blocker].token:0);
+    return grant;
+}
+resource_grant_t resources_request(resource_arbiter_t *a,resource_service_t service,uint64_t generation,
+                                   resource_mask_t mask,bool explicit_intent)
+{
+    return observed_decision(a,service,generation,request_impl(a,service,generation,mask,explicit_intent));
+}
+resource_grant_t resources_retry(resource_arbiter_t *a,resource_service_t service,uint64_t generation)
+{ return observed_decision(a,service,generation,retry_impl(a,service,generation)); }
 bool resources_release_request(resource_arbiter_t *a,resource_service_t service,uint64_t token)
 {
     if(service>=SERVICE_COUNT || !token || a->slots[service].token!=token) return false;

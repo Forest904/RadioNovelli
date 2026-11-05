@@ -15,6 +15,7 @@ typedef struct {
     char names[FM_SCAN_CAPACITY][96];
     uint16_t pi[FM_SCAN_CAPACITY];
     unsigned mode; /* 0 FM survey, 1 DAB DB enumeration, 2 explicit DAB RF rebuild. */
+    uint64_t trace_token,trace_generation;
     uint8_t dab_info[DAB_SERVICES_MAX][DAB_INFO_SIZE];
     char ensembles[DAB_SERVICES_MAX][64];
     unsigned cursor;

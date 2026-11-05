@@ -128,6 +128,8 @@ void fm_catalog_runner_init(fm_catalog_runner_t *r,bool enabled,radio_catalog_t 
 void fm_catalog_runner_start(fm_catalog_runner_t *r,app_runtime_t *runtime)
 {
     if(!r->enabled || !r->scan_enabled || !app_runtime_scan_acquire(runtime)) return;
+    r->scan.trace_token=app_runtime_scan_token(runtime);
+    r->scan.trace_generation=runtime->scan_generation;
     r->scan_owned=true;
     if(!fm_scan_start(&r->scan)) {
         app_runtime_scan_finished(runtime,true);
@@ -165,7 +167,11 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
     if(r->scan_owned && app_runtime_scan_token(runtime) && !r->scan.running) {
         /* Lease release is a hardware fact. A failed/incomplete catalog is
          * reported separately and must not strand subsequent FM playback. */
+        if(r->scan.mode) fprintf(stderr,"DAB_LEASE_RELEASE_BEGIN mono_ms=%u token=%llu hardware_released=%u\n",
+            clock_ms(),(unsigned long long)app_runtime_scan_token(runtime),(unsigned)atomic_load(&r->scan.released));
         app_runtime_scan_finished(runtime,atomic_load(&r->scan.released));
+        if(r->scan.mode) fprintf(stderr,"DAB_LEASE_RELEASE_END mono_ms=%u token=%llu\n",
+            clock_ms(),(unsigned long long)app_runtime_scan_token(runtime));
         r->scan_owned=false;
     }
     input.scan_running=r->scan.running;
@@ -186,9 +192,17 @@ bool fm_catalog_runner_step(fm_catalog_runner_t *r,app_runtime_t *runtime,
         dirty=true;
     }
     if(plan.start && app_runtime_scan_acquire(runtime)) {
+        r->scan.trace_token=app_runtime_scan_token(runtime);
+        r->scan.trace_generation=runtime->scan_generation;
+        if(r->scan.mode) fprintf(stderr,"DAB_LEASE_ACQUIRED mono_ms=%u token=%llu mode=%u\n",
+            clock_ms(),(unsigned long long)app_runtime_scan_token(runtime),r->scan.mode);
         r->scan_owned=true;
         if(fm_scan_start(&r->scan)) r->scan_recorded=false;
-        else { app_runtime_scan_finished(runtime,true); r->scan_owned=false; }
+        else {
+            app_runtime_scan_finished(runtime,true); r->scan_owned=false;
+            if(r->scan.mode) fprintf(stderr,"DAB_LEASE_START_FAILED mono_ms=%u token=%llu\n",
+                clock_ms(),(unsigned long long)app_runtime_scan_token(runtime));
+        }
     }
     unsigned available=atomic_load(&r->scan.count);
     bool finished=!r->scan.running && atomic_load(&r->scan.done) && !r->scan_recorded;

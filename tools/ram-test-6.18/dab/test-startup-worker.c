@@ -102,6 +102,8 @@ static void respond(t4b_frame_t q) {
             r.type=1; r.message=q.message; r.length=1; r.payload[0]=states++?3:1;
             if(is("timeout-state")) return;
             if(is("cancel-state")) fm_scan_cancel(&scan);
+        } else if(q.message==0x14) {
+            r.type=1; r.message=q.message; r.length=1; r.payload[0]=1;
         } else if(q.message==0x13) {
             r.type=1; r.message=q.message; r.length=4; r.payload[3]=1;
             if(is("cancel-total")) fm_scan_cancel(&scan);

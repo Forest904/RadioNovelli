@@ -27,6 +27,36 @@ Lo stato funzionale e i limiti sono nel [documento UI](../../docs/research/linux
 
 ## Comandi principali
 
+Passaggi di proprieta tuner, solo offline:
+
+```sh
+export RADIONOVELLI_BUILD_ROOT="$HOME/radionovelli-6.18"
+python3 tools/ram-test-6.18/dab/audit-tuner-handoff.py \
+  "$RADIONOVELLI_BUILD_ROOT/tuner-handoff-NUOVO"
+```
+
+Quattro scenari su host/sanitizer/ARM-QEMU: scanner con contatore pendente
+verso FM, RDS pendente verso scansione DAB, Cancel/nuova ricerca, cleanup
+fallito che blocca Play. Nessuna UART o GPIO della radio. Tracce player e
+scanner hanno session/PID; il log applicativo collega request, generation e
+token e spiega i dinieghi dell'arbitro. Otto slot player e otto scanner
+separati in /run conservano i passaggi precedenti, oltre all'ultimo scanner
+nel percorso storico. [Formato e limiti](../../docs/research/linux-6.18/dab.md#passaggi-di-proprieta-fmdab-successore-offline-del-5-novembre).
+
+Osservabilita DAB integrata nel worker (successore offline del 5 novembre):
+ogni ricerca/rilettura conserva in RAM startup, GPIO/readback, TX/RX reali,
+risposte accettate/ignorate, stati e totali. Dopo il cleanup esporta
+`/run/radio4g-dab-trace.log`, sostituito dalla sessione successiva;
+`DAB_TRACE_RESULT` nel log app riporta esito e record persi. I marker
+`DAB_LEASE_*` distinguono il lease applicativo dalla chiusura UART.
+Durante Searching viene interrogato anche `01/14`: `DAB_RF_COUNTER`
+conserva valore/massimo/campioni, senza usarli come totale finale.
+NAK significa indisponibile; timeout resta errore, non zero completo.
+[Formato e limiti](../../docs/research/linux-6.18/dab.md#osservabilita-del-worker-corrente-5-novembre-2026-solo-offline).
+Il recorder non richiede la vecchia strumentazione link `--wrap` e non
+introduce un secondo lettore UART. La query aggiuntiva cambia traffico e
+seriali; non e una riproduzione r9 ne una qualifica RF.
+
 Fault DAB e riesame dei guard Reset, solo offline in WSL Ubuntu 24.04:
 
 ```sh

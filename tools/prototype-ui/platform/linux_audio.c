@@ -10,6 +10,7 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     if((source!=RADIO_FM && source!=RADIO_DAB && !entry) ||
        (source==RADIO_DAB && item>=a->dab_count) || a->real_fm || a->stopping) return false;
     a->pending=false; a->request=request;
+    a->fm.trace_request=request;
     if(source!=RADIO_FM && source!=RADIO_DAB)
         return a->mock_port.start(a->mock_port.context,source,item,request,now);
     if(source==RADIO_DAB) {
@@ -48,6 +49,8 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
 static bool stop(void *context,uint32_t request)
 {
     linux_audio_t *a=context;
+    if(a->real_fm) fprintf(stderr,"TUNER_PLAYER_STOP_REQUEST start_request=%u stop_request=%u source=%u deferred=%u\n",
+        a->fm.trace_request,request,a->active_source,a->deferred);
     a->request=request; a->pending=false;
     if(!a->real_fm) return a->mock_port.stop(a->mock_port.context,request);
     if(a->deferred) { a->stopping=true; return false; }

@@ -34,6 +34,9 @@ typedef struct {
     uint8_t rds_name[96],rds_text[384];
     size_t rds_name_size,rds_text_size;
     bool rds_started,rds_pending;
+    void *trace;
+    uint32_t trace_request;
+    unsigned trace_status,trace_step;
 } fm_linux_t;
 /* Initializes state only. No hardware access until sequence polling. */
 void fm_linux_init(fm_linux_t *fm);
