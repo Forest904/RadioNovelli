@@ -1,5 +1,14 @@
 # RTC PCF85063
 
+## Diagnostica L02 offline del 6 novembre 2026
+
+Lo snapshot espone disponibilita di `RTC_VL_READ`, flag e invalidita dati;
+`--time-status` li esporta separatamente dall'attestazione HTTPS.
+La lettura non corregge l'ora e non cancella flag. Fault test con ioctl
+simulati coprono assenza, ioctl non supportato, power-loss e lettura fallita
+su host/sanitizer/ARM. Retention fisica resta aperta.
+
+
 ## Hardware e percorso osservato
 
 PCF85063 su bus Linux I2C0, indirizzo `0x51`, `/dev/rtc0`.

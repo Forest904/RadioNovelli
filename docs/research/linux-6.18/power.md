@@ -1,5 +1,15 @@
 # Alimentazione, standby e arresto
 
+## Preparazione L01 offline del 6 novembre 2026
+
+Il contratto `core/system_contract.*` distingue dimming, standby, suspend,
+halt e poweroff. La policy batteria richiede calibrazione identificata,
+campione valido/fresco, soglie esplicite e permanenza; dati assenti o stale
+azzerano l'attesa. L'intento usa `app_runtime_control(INPUT_POWER_LONG)`
+e il percorso supervisionato esistente. Nessuna soglia reale o monitor
+batteria automatico attivato. Poweroff e suspend restano non qualificati.
+
+
 ## Stato corrente e prove di shutdown
 
 Il candidato temporaneo del 4 novembre ha verificato shutdown con reconnect

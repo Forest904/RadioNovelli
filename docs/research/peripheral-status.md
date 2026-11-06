@@ -1,5 +1,13 @@
 # Stato delle periferiche
 
+Preparazione L01-L04 avviata offline il 6 novembre: adattatore backlight
+con readback, contratti energetici, fault RTC e osservabilita LTE.
+Nessuna nuova qualifica hardware o installazione. Candidato integrato
+`p4-fac40b728d90e0a2` verificato offline: R07/R06, 97/97 test host,
+ARM/QEMU, doppia build e staging con fault PASS. Freeze e recupero live
+ancora aperti; [consegna e protocollo](linux-6.18/application.md#blocco-l01-l04-preparazione-offline-e-protocollo-live).
+
+
 Stato consolidato al 5 novembre 2026. **R01-R07 chiuse offline; qualifica
 integrata/produzione non completa. App-only DAB provata live**, con
 ricezione/audio e causa del DB zero NON CONCLUSIVI.

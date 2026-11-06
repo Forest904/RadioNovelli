@@ -984,6 +984,13 @@ static void settings(radio_view_t *v, lv_obj_t *body)
                     "NTP: richiede rete, due server concordi, poi scrive Linux e RTC.",
                     0,288,976,&radio_font_18,UI_MUTED);
             }
+            const system_snapshot_t *system=&v->application->system;
+            ui_text(body,system->poweroff.qualified?"Spegnimento elettrico verificato":
+                "Arresto sicuro disponibile; spegnimento elettrico non verificato",
+                0,320,976,&radio_font_18,UI_MUTED);
+            ui_text(body,system->telemetry.qualified?"Misure batteria verificate":
+                "Batteria non calibrata; autonomia non disponibile",
+                0,344,976,&radio_font_18,UI_MUTED);
             return;
         }
         ui_text(body,values[v->detail],0,66,976,&radio_font_21,UI_INK);

@@ -1,5 +1,15 @@
 # Storage, microSD e CD
 
+## Riesame item=3 offline, 6 novembre 2026
+
+La cattura `2026-10-20-scroll7-2gib-boot/readable.log`, righe 3988-3994,
+mostra 54 elementi, item=2 MP3 48 kHz/30 s riuscito e item=3 a zero frame.
+Non contiene path, formato o hash dell'item=3; la ripetizione delle righe
+4003-4008 non aggiunge identita. Non e possibile attribuire il difetto al
+decoder o identificare i byte del file da questa cattura. Requisito aperto:
+recuperare il file/index storico o mantenere esplicito il limite al freeze.
+
+
 ## Stato corrente e lavoro di prodotto
 
 Il correttivo offline successivo al 3 novembre separa attesa media MMC,

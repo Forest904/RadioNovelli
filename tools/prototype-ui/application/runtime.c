@@ -31,6 +31,7 @@ void app_runtime_init(app_runtime_t *runtime, player_t *player,
     runtime->player=player;
     runtime->controls=controls;
     runtime->resources=resources;
+    runtime->system=system_snapshot_initial();
 }
 
 void app_runtime_step(app_runtime_t *runtime, uint32_t now_ms)
@@ -147,6 +148,15 @@ void app_runtime_control(app_runtime_t *runtime,input_action_t action,int value,
             runtime->shutdown_notice_armed=true;
         }
     }
+}
+
+bool app_runtime_battery(app_runtime_t *runtime,battery_guard_t *guard,
+                        const battery_policy_t *policy,const energy_sample_t *sample,uint64_t now)
+{
+    if(!runtime || runtime->controls->power==CONTROL_SHUTDOWN_PREVIEW ||
+       !battery_shutdown_due(guard,policy,sample,now)) return false;
+    app_runtime_control(runtime,INPUT_POWER_LONG,0,(uint32_t)now);
+    return true;
 }
 
 bool app_runtime_capture_expired(const app_runtime_t *runtime,uint32_t now_ms,

@@ -85,11 +85,22 @@ void time_status_read(time_status_t *s)
     int fd=open("/dev/rtc0",O_RDONLY|O_CLOEXEC);
     if(fd>=0) {
         struct rtc_time rtc;
+        unsigned flags=0;
+        s->rtc_validity_known=ioctl(fd,RTC_VL_READ,&flags)==0;
+        s->rtc_voltage_flags=flags;
+        s->rtc_data_invalid=s->rtc_validity_known && (flags & RTC_VL_DATA_INVALID);
         if(ioctl(fd,RTC_RD_TIME,&rtc)==0) {
             struct tm value={.tm_year=rtc.tm_year,.tm_mon=rtc.tm_mon,.tm_mday=rtc.tm_mday,
                 .tm_hour=rtc.tm_hour,.tm_min=rtc.tm_min,.tm_sec=rtc.tm_sec};
             format_utc(timegm(&value),s->rtc,sizeof(s->rtc)); s->rtc_available=true;
         } else snprintf(s->rtc,sizeof(s->rtc),"Lettura fallita (%d)",errno);
+        if(s->rtc_data_invalid) {
+            boot_rtc_valid=false;
+            if(!marked && !atomic_load(&network_valid) && !manual_valid) {
+                snprintf(s->source,sizeof(s->source),"RTC: perdita alimentazione");
+                snprintf(s->validity,sizeof(s->validity),"RTC invalido; correzione esplicita necessaria");
+            }
+        }
         close(fd);
     } else snprintf(s->rtc,sizeof(s->rtc),"Non disponibile (%d)",errno);
     if(nstate!=1) snprintf(s->error,sizeof(s->error),"%s",last_error);

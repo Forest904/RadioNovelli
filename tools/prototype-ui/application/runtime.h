@@ -1,5 +1,6 @@
 #ifndef RADIO_APPLICATION_RUNTIME_H
 #define RADIO_APPLICATION_RUNTIME_H
+#include "core/system_contract.h"
 
 #include "core/controls.h"
 #include "core/resources.h"
@@ -86,6 +87,7 @@ typedef struct {
     } microphone;
     uint32_t shutdown_notice_at;
     bool shutdown_notice_armed;
+    system_snapshot_t system;
     uint64_t scan_generation,scan_token;
     bool scan_rescan_requested;
     bool scan_cancel_requested;
@@ -122,6 +124,9 @@ bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item
 void app_runtime_stop(app_runtime_t *runtime,uint32_t now_ms);
 void app_runtime_control(app_runtime_t *runtime,input_action_t action,int value,
                          uint32_t now_ms);
+/* Trusted backend sample only; disabled until an explicit calibrated policy exists. */
+bool app_runtime_battery(app_runtime_t *,battery_guard_t *,const battery_policy_t *,
+                         const energy_sample_t *,uint64_t now_ms);
 void app_runtime_wake(app_runtime_t *runtime);
 bool app_runtime_wake_if_ready(app_runtime_t *runtime,bool requested,bool scan_running);
 bool app_runtime_display_should_dim(const app_runtime_t *runtime,bool already_dimmed,

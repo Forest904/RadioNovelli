@@ -34,13 +34,25 @@ ppp_owned() {
     [ "$(awk '{print $22}' "/proc/$pid/stat")" = "$start" ]
 }
 link_ready() {
+    step=ppp-owner
     ppp_owned || return 1
     [ "$(cat "/proc/$pid/comm")" = pppd ] || return 1
     [ "$(awk '{print $3}' "/proc/$pid/stat")" != Z ] || return 1
+    event observed || :
+    step=route
     [ "$(route -n | awk '$1=="0.0.0.0" {print $8}')" = ppp0 ] || return 1
+    event observed || :
+    step=ip
     ifconfig ppp0 | grep -q 'inet addr:' || return 1
-    [ -s /etc/ppp/resolv.conf ]
+    event observed || :
+    step=dns-config
+    [ -s /etc/ppp/resolv.conf ] || return 1
+    event observed || :
+    # This observes resolver configuration, not DNS resolution or Internet.
+    step=internet-unverified
+    return 0
 }
+
 case "${1:-}" in
 on)
     step=ownership

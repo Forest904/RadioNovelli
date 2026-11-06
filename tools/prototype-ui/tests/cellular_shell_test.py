@@ -108,7 +108,9 @@ echo 'nameserver 192.0.2.1' > "$ROOT/etc/ppp/resolv.conf"
         self.assertEqual((self.root/'etc/resolv.conf').read_text(),'original DNS')
         self.assertFalse((r/'owned').exists() or (r/'pppd.owner').exists())
         events=(r/'events.log').read_text()
-        self.assertIn('action=connect step=ppp-link result=0',events)
+        for phase in ('ppp-owner', 'route', 'ip', 'dns-config'):
+            self.assertIn(f'action=connect step={phase} result=observed',events)
+        self.assertIn('action=connect step=internet-unverified result=0',events)
         self.assertIn('action=off step=usb-release result=0',events)
         self.assertNotIn('test.apn',events)
     def test_logs_bounded_and_no_secrets(self):

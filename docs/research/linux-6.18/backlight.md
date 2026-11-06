@@ -1,5 +1,14 @@
 # Retroilluminazione
 
+## Adattatore L01 offline del 6 novembre 2026
+
+Estratto `platform/backlight.*` da `linux_main.c`: discovery univoca,
+validazione massimo/percentuale e rilettura brightness dopo scrittura.
+Il runner asincrono esistente resta proprietario dell'operazione.
+La rilettura conferma il livello programmato, non luce assente o consumo.
+Test host/sanitizer/ARM coprono input invalidi, dispositivo assente e readback.
+
+
 ## Hardware e prove live
 
 PWM1/GPIO_9, PWM 20 kHz. ram10 dimostra minimo -> livello 8 -> minimo;

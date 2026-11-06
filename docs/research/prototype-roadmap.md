@@ -1,5 +1,19 @@
 # Roadmap del prodotto Radio4G
 
+## Implementazione offline L01-L04 avviata il 6 novembre 2026
+
+Il nuovo incarico autorizza progettazione, implementazione e test offline
+L01-L04; supera i precedenti divieti di avvio della fase L limitatamente
+al software. Nessuna connessione radio o nuova qualifica hardware.
+Contratti energia/backlight/RTC, osservabilita LTE e strumenti di inventario
+sono implementati e verificati offline nel candidato `p4-fac40b728d90e0a2`.
+Consegna integrata riproducibile e staging con fault PASS; recupero live,
+qualifica L01-L03 e freeze restano aperti. Hash e riesame nel documento
+[sistema/app](linux-6.18/application.md#blocco-l01-l04-preparazione-offline-e-protocollo-live).
+[Strumenti e limiti](../../tools/ram-test-6.18/system-contract/README.md),
+[matrice requisiti](../../tools/ram-test-6.18/system-contract/requirements.json).
+
+
 <a id="piano-del-prossimo-bundle-di-regressione-r07"></a>
 ## Stato corrente R01-R07 e decisione DAB
 

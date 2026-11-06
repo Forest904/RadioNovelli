@@ -1,0 +1,195 @@
+{
+  "schema": "radio4g-system-requirements-v1",
+  "qualification": "NOT_RUN",
+  "requirements": [
+    {
+      "id": "L01.poweroff",
+      "requirement": "Meccanismo poweroff elettrico",
+      "implementation": "platform/shutdown_runner.c",
+      "gap": "Meccanismo PMIC/cablaggio non dimostrato",
+      "offline_tests": [
+        "shutdown-manager"
+      ],
+      "live_test": "Misurare rail e spegnimento reale",
+      "implementation_status": "blocked-physical",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Misurare rail e spegnimento reale con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L01.display",
+      "requirement": "Dimming/backlight/standby/wake",
+      "implementation": "platform/backlight.c",
+      "gap": "Buio fisico non dimostrato",
+      "offline_tests": [
+        "backlight"
+      ],
+      "live_test": "Misurare luminosita e cicli wake",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Misurare luminosita e cicli wake con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L01.energy",
+      "requirement": "INA226/LTC2944 raw e conversioni",
+      "implementation": "platform/energy_linux.c",
+      "gap": "Calibrazione, bus e popolazione da verificare",
+      "offline_tests": [
+        "energy-io",
+        "energy-policy"
+      ],
+      "live_test": "Confrontare raw/tensione/corrente con riferimento",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Confrontare raw/tensione/corrente con riferimento con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L01.low-battery",
+      "requirement": "Intento arresto batteria bassa",
+      "implementation": "core/system_contract.c",
+      "gap": "Monitor automatico disabilitato; calibrazione e soglie reali da qualificare",
+      "offline_tests": [
+        "energy-policy"
+      ],
+      "live_test": "Confermare calibrazione e soglie prima di abilitare",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Confermare calibrazione e soglie prima di abilitare con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L02.rtc",
+      "requirement": "Invalidita RTC e retention",
+      "implementation": "platform/time_status.c",
+      "gap": "Retenzione a radio realmente spenta non qualificata",
+      "offline_tests": [
+        "rtc-fault",
+        "time-status-contract"
+      ],
+      "live_test": "Spegnimento reale e riferimento esterno",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Spegnimento reale e riferimento esterno con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L02.camera",
+      "requirement": "Runtime PM e cleanup acquisizione",
+      "implementation": "camera/daemon.c",
+      "gap": "Riuso patch Runtime PM e CAM_TRANSITION; qualifica acquisizione pendente sul nuovo candidato aperta",
+      "offline_tests": [
+        "camera-runtime-pm",
+        "camera-service-contract"
+      ],
+      "live_test": "Cicli su piu boot, cancel e shutdown pendenti",
+      "implementation_status": "existing",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Cicli su piu boot, cancel e shutdown pendenti con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L02.audio",
+      "requirement": "Routing, bias, esclusivita e PCM T4B",
+      "implementation": "platform/linux_audio.c",
+      "gap": "Golden e MIC Bias Switch gia preservati; PCM T4B riconoscibile non dimostrato",
+      "offline_tests": [
+        "shutdown-audio"
+      ],
+      "live_test": "Ascolti, bias e identificazione PCM",
+      "implementation_status": "existing",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Ascolti, bias e identificazione PCM con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L03.lte",
+      "requirement": "LTE lifecycle/PPP/uplink",
+      "implementation": "persistent/cellular.sh",
+      "gap": "Identita/USB/SIM/traffico non qualificati",
+      "offline_tests": [
+        "cellular-shell",
+        "cellular-ppp",
+        "cellular-ports",
+        "cellular-at-host-pty",
+        "cellular-at-arm-pty"
+      ],
+      "live_test": "PWRMON USB AT SIM PPP IP DNS HTTP e cleanup",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; PWRMON USB AT SIM PPP IP DNS HTTP e cleanup con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L04.manifest",
+      "requirement": "Manifesti app/sistema e compatibilita",
+      "implementation": "../ram-test-6.18/system-contract/manifest.py",
+      "gap": "Manifesti separati e packaging implementati; gate sul pacchetto emesso obbligatorio",
+      "offline_tests": [
+        "manifest"
+      ],
+      "live_test": "Confrontare identita e hash reali",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Confrontare identita e hash reali con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L04.features",
+      "requirement": "Prerequisiti feature future",
+      "implementation": "platform/system_probe.c; system-contract/features.py",
+      "gap": "Prerequisiti inventariati; decoder DVD e feature complete fuori perimetro; capacita target non qualificate",
+      "offline_tests": [
+        "r07-r06"
+      ],
+      "live_test": "Sonde BT Sink Camera DVD Browser",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Sonde BT Sink Camera DVD Browser con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L04.microsd",
+      "requirement": "Attribuzione item=3 zero-frame",
+      "implementation": "platform/sd_audio.c",
+      "gap": "Cattura 2026-10-20-scroll7-2gib-boot identifica item=3 ma non path/hash/formato; nessuna attribuzione possibile da quel log",
+      "offline_tests": [
+        "sd-audio-contract"
+      ],
+      "live_test": "Riprodurre file identificato",
+      "implementation_status": "partial",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Riprodurre file identificato con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L04.recovery",
+      "requirement": "Rollback completo e rescue",
+      "implementation": "persistent/releases/",
+      "gap": "Rescue verificato per hash/CRC e dati compatibili; esecuzione del rollback completo ancora live",
+      "offline_tests": [
+        "shutdown-manager"
+      ],
+      "live_test": "Rollback sistema e rilettura dati",
+      "implementation_status": "implemented",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; Rollback sistema e rilettura dati con evidenze e nessun rilascio incerto"
+    },
+    {
+      "id": "L04.freeze",
+      "requirement": "Candidato riproducibile e freeze",
+      "implementation": "r07/verify.py",
+      "gap": "Freeze condizionato a gate finale, pacchetto riproducibile e qualifica live L01-L03",
+      "offline_tests": [
+        "r07-r06"
+      ],
+      "live_test": "L01-L03 e recupero qualificati",
+      "implementation_status": "partial",
+      "offline_status": "NOT_RECORDED",
+      "live_status": "NOT_RUN",
+      "closure_condition": "Gate offline pertinente PASS sul candidato identificato; L01-L03 e recupero qualificati con evidenze e nessun rilascio incerto"
+    }
+  ]
+}

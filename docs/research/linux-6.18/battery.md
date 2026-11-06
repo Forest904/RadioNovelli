@@ -1,5 +1,16 @@
 # Batteria e gauge LTC2944
 
+## Contratto L01 offline del 6 novembre 2026
+
+Sonda manuale LTC2944 a indirizzo 0x64: controllo, carica raw, tensione e
+corrente raw; nessuna modifica configurazione o lettura status che cancelli
+allarmi. Il driver Linux disponibile configura il chip durante il probe:
+non viene abilitato automaticamente nel DTB. Conversioni tensione/corrente
+basate sul driver Linux locale `ltc2941-battery-gauge.c`, con aritmetica
+64 bit e resistenza di sense esplicita anche nel segno. Carica raw non e
+una percentuale. Nessuna calibrazione o politica batteria reale abilitata.
+
+
 ## Hardware noto e fonti
 
 LTC2944 a `0x64` nel progetto; batteria e cablaggi descritti dalle specifiche

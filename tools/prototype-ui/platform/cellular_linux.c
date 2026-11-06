@@ -21,7 +21,7 @@ static const char *message(cellular_phase_t p)
     static const char *const messages[]={"Wi-Fi selezionato; cellulare spento", "Dati mobili spenti",
         "Avvio modem; attendere", "SIM: inserire il PIN (un solo tentativo)", "SIM assente o non pronta",
         "SIM bloccata: verificare PIN/PUK fuori dalla radio", "Ricerca rete LTE", "Roaming bloccato",
-        "Modem registrato. Imposta APN e premi Connetti.", "Connessione dati in corso", "Dati mobili connessi", "Chiusura rete e modem in corso",
+        "Modem registrato. Imposta APN e premi Connetti.", "Connessione dati in corso", "LTE: IP e DNS configurati; Internet non verificato", "Chiusura rete e modem in corso",
         "Operazione non riuscita; modem spento", "Chiusura non confermata: controllare diagnostica"};
     return (unsigned)p<sizeof(messages)/sizeof(*messages)?messages[p]:"Errore cellulare";
 }

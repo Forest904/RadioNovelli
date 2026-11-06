@@ -1,5 +1,21 @@
 # Cellulare LTE
 
+## Osservabilita L03 offline del 6 novembre 2026
+
+Il successore integrato dell'helper AT accetta soltanto righe terminali
+complete, evitando CONNECT troncato o CONNECTIVITY interpretati come
+successo. Test con peer PTY su host e ARM. La selezione porte integrata
+rifiuta parent Telit multipli e interfacce ambigue, preservando il controllo
+GPIO con readback. Harness RAM storico invariato. Un OK identico tardivo
+resta indistinguibile senza ID transazione e non e dichiarato risolto.
+
+Il controllo del bearer registra separatamente ownership PPP, route, IP
+e configurazione DNS; non registra credenziali o risposte AT grezze.
+L'esito finale e `internet-unverified`: resolver configurato non dimostra
+risoluzione DNS o raggiungibilita esterna. La UI descrive questo limite.
+I test shell e del vero helper PPP restano senza modem o rete reale.
+
+
 ## Stato corrente e lavoro di prodotto
 
 Servizio e UI sono preparati offline; identita modem, SIM, PPP e traffico

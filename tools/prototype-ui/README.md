@@ -1,5 +1,11 @@
 # Applicazione Radio4G
 
+Preparazione offline L01-L04: [orchestratore e contratti](../ram-test-6.18/system-contract/README.md).
+Include backlight con readback, fault RTC, telemetria esplicita, policy
+batteria disabilitata senza calibrazione, helper LTE e manifesti separati.
+Nessuna installazione o qualifica hardware implicita.
+
+
 Questa directory contiene l'app C/LVGL di prodotto e il simulatore PC.
 Il nome `prototype-ui` resta per compatibilita con builder e packager.
 Backend locale e frontend hanno responsabilita distinte senza obbligo di

@@ -47,7 +47,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <glob.h>
+#include "platform/backlight.h"
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -57,8 +57,7 @@ static void stop_signal(int sig) { (void)sig; stopping=1; }
 typedef struct {
     radio_view_t *view;
     linux_touch_t *touch;
-    char backlight[256];
-    unsigned maximum;
+    backlight_t backlight;
     uint32_t last_activity;
     bool dimmed, wake_pending;
     app_runner_t *brightness_runner;
@@ -82,15 +81,12 @@ static bool emergency_audio_safe(void)
     printf("UI_EMERGENCY_AUDIO_SAFE confirmed=%u\n",good);
     return good;
 }
-static bool backlight_set(display_policy_t *d,unsigned percent)
+static bool display_backlight_set(display_policy_t *d,unsigned percent)
 {
-    unsigned level=percent*d->maximum/100;
-    char value[24]; int length=snprintf(value,sizeof(value),"%u\n",level);
-    int fd=open(d->backlight,O_WRONLY|O_CLOEXEC);
-    bool good=fd>=0 && write(fd,value,(size_t)length)==length;
-    if(fd>=0) close(fd);
-    if(!good) { perror("UI_BACKLIGHT_WRITE"); atomic_store(&backlight_failed,true); }
-    else printf("UI_BACKLIGHT requested=%u level=%u zero_still_lit=1\n",percent,level);
+    bool good=backlight_set(&d->backlight,percent);
+    if(!good) { fprintf(stderr,"UI_BACKLIGHT_READBACK_FAILED\n"); atomic_store(&backlight_failed,true); }
+    else printf("UI_BACKLIGHT requested=%u level=%u readback=%u physical_off_qualified=0\n",
+                percent,d->backlight.requested,d->backlight.observed);
     return good;
 }
 static app_event_kind_t brightness_dispatch(void *context,const app_command_t *command,
@@ -100,7 +96,7 @@ static app_event_kind_t brightness_dispatch(void *context,const app_command_t *c
     if(command->kind==APP_SHUTDOWN || command->kind==APP_STOP)
         return APP_EVENT_RELEASED;
     if(command->kind!=APP_BRIGHTNESS) return APP_EVENT_FAILED;
-    return backlight_set(context,(unsigned)command->value)?APP_EVENT_OBSERVED:APP_EVENT_FAILED;
+    return display_backlight_set(context,(unsigned)command->value)?APP_EVENT_OBSERVED:APP_EVENT_FAILED;
 }
 static bool audio_controls_dispatch(void *context,unsigned volume,bool muted)
 { return linux_audio_controls(context,volume,muted); }
@@ -108,21 +104,6 @@ static bool backlight_request(display_policy_t *d,unsigned percent)
 {
     if(!d->brightness_runner) return false;
     return app_runner_submit(d->brightness_runner,APP_BRIGHTNESS,(int32_t)percent,0,NULL)==APP_ACCEPTED;
-}
-static bool backlight_open(display_policy_t *d)
-{
-    glob_t paths={0};
-    int result=glob("/sys/class/backlight/*/brightness",0,NULL,&paths);
-    if(result || paths.gl_pathc!=1) { globfree(&paths); fprintf(stderr,"UI_BACKLIGHT_NOT_UNIQUE\n"); return false; }
-    snprintf(d->backlight,sizeof(d->backlight),"%s",paths.gl_pathv[0]);
-    globfree(&paths);
-    char max_path[280]; snprintf(max_path,sizeof(max_path),"%.*smax_brightness",
-        (int)(strlen(d->backlight)-strlen("brightness")),d->backlight);
-    FILE *file=fopen(max_path,"r");
-    bool good=file && fscanf(file,"%u",&d->maximum)==1 && d->maximum>0 && d->maximum<=100000;
-    if(file) fclose(file);
-    if(!good) fprintf(stderr,"UI_BACKLIGHT_MAX_INVALID\n");
-    return good;
 }
 static void display_change(void *context,unsigned brightness,unsigned timeout_seconds)
 {
@@ -558,7 +539,7 @@ static bool linux_shutdown_services_work(void *context)
     if(s->brightness_started && !app_runner_close(s->brightness_runner))
         atomic_store(&backlight_failed,true);
     s->time_safe=!s->time_started || time_runner_close(s->time_runner);
-    if(!s->probing) (void)backlight_set(&display_policy,0);
+    if(!s->probing) (void)display_backlight_set(&display_policy,0);
     s->bluetooth_failed=!bluetooth_runner_close(s->bluetooth_runner);
     if(!s->probing && !linux_controls_close(s->keys)) s->controls_failed=true;
     return browser_reaped && s->time_safe && !s->bluetooth_failed &&
@@ -763,8 +744,9 @@ int main(int argc, char **argv)
     if(argc==2 && !strcmp(argv[1],"--browser-api")) { puts("radio4g-browser-v2"); return 0; }
     if(argc==2 && !strcmp(argv[1],"--time-status")) {
         time_status_t status; time_status_read(&status);
-        printf("UI_TIME_STATUS os=%s rtc=%s source=%s validity=%s error=%s https_trusted=%u\n",
-            status.os,status.rtc,status.source,status.validity,status.error,status.trusted);
+        printf("UI_TIME_STATUS os=%s rtc=%s source=%s validity=%s error=%s https_trusted=%u rtc_validity_known=%u rtc_invalid=%u rtc_voltage_flags=%u\n",
+            status.os,status.rtc,status.source,status.validity,status.error,status.trusted,
+            status.rtc_validity_known,status.rtc_data_invalid,status.rtc_voltage_flags);
         return 0;
     }
     if(argc==3 && !strcmp(argv[1],"--time-set")) {
@@ -847,7 +829,7 @@ int main(int argc, char **argv)
         linux_display_close(&display); lv_deinit(); return 1;
     }
     memset(&display_policy,0,sizeof(display_policy));
-    if(!backlight_open(&display_policy)) {
+    if(!backlight_open(&display_policy.backlight,"/sys/class/backlight/*/brightness")) {
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
     mock_audio_t mock;

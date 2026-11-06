@@ -703,6 +703,19 @@ int main(void)
     app_runtime_step(&other,993);
     assert(cellular_calls==cellular_before+1);
     assert(!app_runtime_cellular_pending(&other));
+    battery_guard_t battery={0};
+    battery_policy_t policy={false,9,100,120,50,100}; /* synthetic only */
+    energy_sample_t sample={.channel=ENERGY_LTC_VOLTAGE_UV,.value=90,
+        .mono_ms=1000,.validity=SAMPLE_VALID,.calibration_id=9};
+    assert(!app_runtime_battery(&other,&battery,&policy,&sample,1000));
+    assert(other_controls.power==CONTROL_AWAKE);
+    policy.enabled=true;
+    assert(!app_runtime_battery(&other,&battery,&policy,&sample,1000));
+    sample.mono_ms=1100;
+    assert(app_runtime_battery(&other,&battery,&policy,&sample,1100));
+    assert(other_controls.power==CONTROL_SHUTDOWN_PREVIEW && other.shutdown_notice_armed);
+    assert(!other.after_stop_pending);
+    assert(!app_runtime_battery(&other,&battery,&policy,&sample,1101));
     puts("shared application step passed");
     return 0;
 }

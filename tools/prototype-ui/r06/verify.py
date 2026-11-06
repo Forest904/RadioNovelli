@@ -11,6 +11,7 @@ import signal
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from audit_writes import audit, within_budget
 
@@ -313,7 +314,21 @@ def main():
             metric_file=output / f"{name}.time"
             command=["/usr/bin/time", "-f", "user_s=%U system_s=%S max_rss_kib=%M fs_out=%O",
                      "-o", str(metric_file), "qemu-arm",str(args.qemu_dir.resolve() / name)]
-            result=run(command,output / f"{name}.log",wall_limit+5)
+            if name in ("dab-scan-arm", "dab-identity-arm"):
+                # Diagnostic console/trace persistence is harness I/O, not the
+                # application's storage budget. Keep all evidence, copying it
+                # after measurement; identical to the reviewed R07 procedure.
+                with tempfile.TemporaryDirectory(prefix="radio4g-r06-", dir="/dev/shm") as scratch:
+                    scratch=Path(scratch)
+                    trace_dir=scratch / "traces"
+                    trace_dir.mkdir()
+                    measured_env=dict(os.environ, RADIO_DAB_TRACE_DIR=str(trace_dir))
+                    result=run(command,scratch / "console.log",wall_limit+5,measured_env)
+                    shutil.copyfile(scratch / "console.log",output / f"{name}.log")
+                    shutil.copytree(trace_dir,output / f"{name}-traces")
+                    result["diagnostic_capture"]="tmpfs; console and traces copied after measurement"
+            else:
+                result=run(command,output / f"{name}.log",wall_limit+5)
             if result["exit"]==0 and metric_file.exists():
                 metric=parse_resource(metric_file.read_text())
                 result["resource"]=metric
