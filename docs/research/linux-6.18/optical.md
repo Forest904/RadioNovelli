@@ -1,5 +1,30 @@
 # Lettore ottico CD/DVD
 
+## Collaudo sul candidato L01-L04 del 21 novembre 2026
+
+Sul boot temporaneo `p4-fac40b728d90e0a2`, prima inserzione CD audio
+espulsa fisicamente prima del TOC secondo l'utente. La UI ha ripetuto
+`CD_TOC_FAILED phase=drive_status status=2 errno=0` mantenendo il lettore
+alimentato; il codice 2 da solo non identifica la causa dell'espulsione.
+Una sonda RAM read-only `optical-control monitor` durante la seconda
+inserzione ha visto sense `02/3A/00` senza disco, poi `02/04/01`
+(inizializzazione in corso), infine TUR buono e `disc-ok`, tipo audio,
+stabile fino al campione 19. Il disco e rimasto dentro; la UI ha letto
+TOC 14, riprodotto audio udibile (log `CD_PLAY track=11`) e Stop con
+`CD_CLEANUP safe=1`. Dopo Stop p4/p10 RO, `tainted=0`.
+Il percorso CD e intermittente prima del TOC; la seconda riuscita non
+chiude la prima espulsione. Restano causa fisica/USB/SCSI e ripetibilita.
+
+## Ricorrenza live del 21 novembre 2026
+
+Boot persistente R07, app `c5c717e2...`, Pioneer riconosciuto come `/dev/sr0`.
+L'utente riferisce espulsione del CD. La prova dalla UI non raggiunge il TOC:
+`CD_TOC_FAILED phase=drive_status status=2 errno=0` ripetuto, seguito da
+`CD_MEDIA_WAIT status=2 power_retained=1`. La causa della mancata ritenzione
+fisica resta aperta; `status=2` non la dimostra da solo. p4/p10 RO e
+`tainted=0` al controllo. Cattura in
+`firmware/evidence/serial/feature-live-20261121-01/`.
+
 ## Live Browser/MMC del 3 novembre 2026
 
 Sul boot temporaneo `p4-2437d4cf858088d6` l'app era ferma durante la

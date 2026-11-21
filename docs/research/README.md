@@ -1,8 +1,11 @@
 # Radio4G: ricerca e documentazione
 
-Pronto il [bundle app-only di osservabilita FM/DAB](linux-6.18/application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline)
-`76f8c59d...`: gate completo PASS offline, non installato, destinato al
-prossimo collaudo con raccolta tracce.
+Il [bundle app-only di osservabilita FM/DAB](linux-6.18/application.md#app-only-osservabilita-tuner-installata-e-provata)
+`76f8c59d...` e installato e provato live: scan DAB zero servizi,
+tracce scanner senza drop, FM udibile e Stop riusciti. Ricezione DAB
+e causa dello zero restano aperte. L01-L04 e stato staged e avviato
+temporaneamente; il collaudo ha trovato un FAIL nell'helper LTE installato.
+SIM/PPP non provati per adattatore SIM mancante; boot salvato R07 invariato.
 
 Linux 6.18, app C/LVGL locale, futuro server Python. R01-R07 sono chiuse
 offline; seguono Linux, funzioni app e servizi secondo la roadmap.

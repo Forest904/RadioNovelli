@@ -246,6 +246,13 @@ frame non sostituisce una misura elettrica.
 
 ## Percorso di regressione
 
+Sul boot temporaneo L01-L04 del 21 novembre 2026, l'utente ha completato
+cinque cicli preview/scatto/ritorno alla Home. I nuovi record 16..20 su p4
+contengono ciascuno `first.uyvy` e `raw.uyvy` da 614.400 byte e miniatura
+RGB565 da 38.400 byte; dopo il quinto scatto p4/p10 RO e `tainted=0`.
+La ripetizione sul secondo boot, la revisione visiva dei frame esportati e
+shutdown con acquisizione pendente restano da eseguire.
+
 Ripartire da ram24/C1/C2 per isolare sensore/CSI dalla persistenza: identita
 0x5640, clock e rail documentati, HREF invertito solo al CSI, scena e barre
 con lunghezza/hash e ispezione visiva. Non riprendere i raw grigi come baseline.

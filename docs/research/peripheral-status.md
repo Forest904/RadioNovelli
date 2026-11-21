@@ -1,8 +1,51 @@
 # Stato delle periferiche
 
+Collaudo temporaneo L01-L04 del 21 novembre: `p4-fac40b728d90e0a2`
+installato e avviato senza `saveenv`; selezione persistente R07 conservata.
+Home silenziosa, FM 98,7 MHz/Stop, Microfono WAV udibile e cinque scatti
+Camera sul primo boot riusciti. Standby/wake torna alla Home senza autoplay,
+ma a luminosita software 0 il display resta visibilmente acceso. INA226:
+3,280/4,995 V non calibrati; LTC2944 su I2C2 risponde con tensione raw 0;
+RTC segnala power loss e l'app marca ora/HTTPS non attendibili. L03 FAIL nel
+bundle: `cellular-control` non riconosce i nomi GPIO troncati da debugfs.
+La correzione solo RAM ha permesso on/identita Telit, sei porte ACM/wwan0 e
+off sicuro; SIM assente per adattatore mancante, PPP/Internet bloccati.
+Browser: primo avvio
+`protocol_failed=1` dopo ~20 s, secondo `example.org`/Back riuscito e
+Chromium rilasciato. CD: prima inserzione espulsa prima del TOC; seconda
+inserzione stabile, TOC 14, audio e Stop riusciti. p4/p10 RO, `tainted=0`
+ai controlli. [Identita](linux-6.18/application.md#orientamento-e-identita-corrente),
+[LTE](linux-6.18/cellular.md), [CD](linux-6.18/optical.md).
+
+Successiva app-only del 21 novembre: osservabilita `76f8c59d...` installata
+con backup corrente 95/95 file verificato, previous `c5c717e2...`, boot R07
+invariato. Home silenziosa; DAB con antenna estesa completa in 44,4 s, 130
+campioni e tre totali sempre zero, enumerazione zero. Traccia scanner 2207
+eventi senza drop: 273 TX/risposte accettate, GPIO e rilascio coerenti.
+Ricezione/audio DAB e causa dello zero restano aperte. p4/p10 RO,
+`tainted=0`. [Dettagli](linux-6.18/dab.md#app-only-di-osservabilita-live-21-novembre-2026).
+
+Live 21 novembre 2026, boot salvato R07 con app `c5c717e2...` verificata per
+SHA, CID/layout attesi, p4/p10 RO e `tainted=0`: CD Pioneer si ferma prima
+del TOC con `drive_status=2` ripetuto e `CD_MEDIA_WAIT power_retained=1`;
+l'utente riferisce espulsione fisica. Il valore 2 da solo non prova la causa
+meccanica. Browser: primo avvio termina dopo circa 20 s con
+`BROWSER_EXIT exit=1 protocol_failed=1`, mentre il Wi-Fi si disconnette;
+dopo riconnessione, un secondo avvio mostra la Home in circa 15 s;
+`example.org` e Back riescono, con `BROWSER_EXIT exit=0 expected=1`
+e cleanup Web sicuro. Dopo riavvio app con diagnostica, Wi-Fi connesso,
+pagina leggera e Back riescono ancora (`BROWSER_LOAD`, frame presentati,
+`exit=0 expected=1`); app poi ripristinata senza diagnostica. Il primo
+crash resta intermittente, non attribuito alla rete. YouTube non qualificato.
+DAB con antenna estesa:
+scan `0..40` completa in 37,3 s, DB totale 0 ed enumerazione 0, confermati
+dalla UI; p4/p10 RO e `tainted=0`. Il successivo staging L01-L04 e descritto
+in apertura; recupero completo e qualifica restano aperti.
+Traccia `firmware/evidence/serial/feature-live-20261121-01/`.
+
 Preparazione L01-L04 avviata offline il 6 novembre: adattatore backlight
 con readback, contratti energetici, fault RTC e osservabilita LTE.
-Nessuna nuova qualifica hardware o installazione. Candidato integrato
+Il gate originario non dava nuova qualifica hardware. Candidato integrato
 `p4-fac40b728d90e0a2` verificato offline: R07/R06, 97/97 test host,
 ARM/QEMU, doppia build e staging con fault PASS. Freeze e recupero live
 ancora aperti; [consegna e protocollo](linux-6.18/application.md#blocco-l01-l04-preparazione-offline-e-protocollo-live).
@@ -24,10 +67,10 @@ GPIO/Stop), sessioni correlate a request/generation/token e dinieghi
 dell'arbitro. Storico separato scanner/player; test delle transizioni con
 query pendente e cleanup fallito. [Ownership e prove](linux-6.18/dab.md#passaggi-di-proprieta-fmdab-successore-offline-del-5-novembre).
 
-Bundle app-only osservabilita `76f8c59d...` pronto, **solo offline**:
+Al 5 novembre il bundle app-only osservabilita `76f8c59d...` era **solo offline**:
 93/93 host, gate R07/R06 PASS e ARM riproducibile; dossier e piano live
 [disponibili](linux-6.18/application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline).
-Nessuna installazione o nuova evidenza RF/audio.
+Installazione e nuova prova live sono registrate in apertura di questa matrice.
 
 Precedente gate completo R07/R06 PASS, app `c5c717e2...`, geometria p10 2 GiB/p4 3616 MiB.
 Live: installazione app-only RC0, `current=c5c717e2...`,
@@ -73,7 +116,7 @@ al resize sacrificati con autorizzazione, non recuperabili dalla sola inversa.
 | Manopole | Due rotary-encoder nei due versi; volume speaker FM/CD verificato | Copertura completa di tutte le pagine/sorgenti |
 | Power/mute | KEY_POWER/KEY_MUTE, press/release; volume/mute FM dalla UI | Arresto in tutte le combinazioni sorgente/servizi |
 | LED | PCA9685 I2C3 0x60, canale 0 ed entrambi gli anelli, ripristino OE/registri | Altri canali/colori |
-| Arresto U24 | Cleanup, sync, smontaggi e halt; sul candidato 4 novembre anche reconnect Bluetooth pendente e writer Microfono attivo | Poweroff elettrico non disponibile; combinazioni non provate e fault fisici restano distinti |
+| Arresto U24 | Cleanup, sync, smontaggi e halt; sul candidato 4 novembre anche reconnect Bluetooth pendente e writer Microfono attivo. Il 21 novembre `reboot -f` con app ferma e volumi RO termina `Reboot failed -- System halted`; recupero con POR utente | Poweroff elettrico e riavvio software non qualificati; combinazioni non provate e fault fisici restano distinti |
 
 Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 [display e controlli](linux-6.18/display.md),
@@ -91,7 +134,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
 | FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo UI e transizioni non provate restano aperti; cache distinta dalla ricezione, SNR n/d |
 | RDS | Baseline storica same-tune 87,6 MHz; R07 live: PI/PS provati su 101,9 e 87,6 MHz, PS NAK ripetuto; ultimo ELF mantiene UART `failed=0` dopo nove retry e audio/Stop corretti | Nessun nome positivo UI o cache validato; indagare risposta PS T4B su stazione corrente prima di assegnare nomi |
-| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: app `c5c717e2...` installata; AutoSearch 0..40 con antenna estesa termina con tre totali 0, Cancel durante Searching e Stop T4B sicuri, poi FM udibile | Offline: isolamento UART/GPIO e timeout Cancel verificati; 60 casi worker/PTY, gate R07/R06 completo PASS. Prefisso troncato e freschezza fra epoche restano limiti. Causa live NON CONCLUSIVA; nessuna qualifica RF/audio DAB. La UI mostra un messaggio ambiguo dopo Cancel. [Prove](linux-6.18/dab.md) |
+| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: app `76f8c59d...` installata; AutoSearch 0..40 con antenna estesa termina con 130 campioni e tre totali 0, enumerazione vuota; traccia 2207 eventi senza drop, poi FM udibile e Stop. Precedente `c5c717e2...`: Cancel durante Searching e Stop T4B sicuri | Causa live NON CONCLUSIVA; nessuna qualifica RF/audio DAB. Il valore zero non distingue RF e stato interno tuner. La UI mostra un messaggio ambiguo dopo Cancel. [Prove](linux-6.18/dab.md) |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
 | Browser r8/YouTube6-scroll7 | Scroll consenso storico; candidato Browser/MMC: pagine leggere, Home/Back e riapertura funzionanti, cleanup | Chiusure iniziali/ProtocolError, falso timeout e fluidita restano F06; clip/YouTube e audio/video non qualificati |

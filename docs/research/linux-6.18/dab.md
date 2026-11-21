@@ -1,9 +1,42 @@
 # DAB
 
-Bundle diagnostico app-only `76f8c59d...` pronto offline per il prossimo
-collaudo; gate R07/R06 PASS, 93/93 host e ARM riproducibile.
+Sul boot temporaneo L01-L04 del 21 novembre 2026, scansione con antenna
+estesa completata con zero servizi confermati dalla UI. Tre `DB_TOTAL`
+sono zero; la traccia termina con cleanup, UART chiusa e tuner rilasciato.
+p4/p10 RO e `tainted=0`. Nessuna nuova prova RF o audio DAB.
+
+## App-only di osservabilita live, 21 novembre 2026
+
+Update `76f8c59d...` installato dopo backup verificato (95/95 file), POR e
+`printenv` R07; previous `c5c717e2...`, boot salvato invariato. Antenna
+estesa; scan `0..40` completa in 44,4 s. Contatore: 130 campioni, ultimo e
+picco zero; tre totali DB zero, enumerazione zero confermata dalla UI.
+Traccia scanner salvata (`2207` eventi, `dropped=0`) ed esportata durante
+la sessione: 273 TX e 273 risposte accettate, nessuna ignorata, readback GPIO
+e rilascio tuner coerenti. Questo esclude per questa sessione un timeout o
+una collisione UART osservabile come spiegazione dello zero; non prova
+ricezione RF o stato interno del tuner. Ritorno FM 98,7 MHz udibile e Stop
+confermati dall'utente; traccia player `157` eventi, `dropped=0`.
+p4/p10 RO, `tainted=0`.
+Archivio `firmware/evidence/serial/feature-live-20261121-01/dab-observability-20261121.tar.gz`,
+SHA `1934285918732f2eae5762c88a8a4408998583e14deb4a76b8c6658ec7b5dac7`.
+
+## Ripetizione live del 21 novembre 2026
+
+Boot persistente R07, app `c5c717e2...`; antenna completamente estesa
+confermata dall'utente. AutoSearch `0..40` ha visto Searching e terminale
+in 37,3 s. T4B ha risposto ai comandi, `DAB_DB_TOTAL count=0` e
+`DAB_ENUM_COMPLETE count=0`, confermati dalla UI. Nessun servizio fresco
+per provare Play/audio; nessun ClearDB. Dopo la prova p4/p10 RO e
+`tainted=0`. La causa dello zero e la ricezione DAB restano non conclusive.
+Il bundle di osservabilita `76f8c59d...` non era installato, percio questa
+sessione non contiene le nuove tracce GPIO/UART per epoca.
+Cattura `firmware/evidence/serial/feature-live-20261121-01/`.
+
+Il bundle diagnostico app-only `76f8c59d...` era pronto offline dal 5 novembre;
+gate R07/R06 PASS, 93/93 host e ARM riproducibile.
 [Payload, identita e limiti della verifica](application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline).
-Non installato; nessuna nuova prova RF/audio.
+L'installazione e il live successivi sono registrati sopra.
 
 ## Passaggi di proprieta FM/DAB, successore offline del 5 novembre
 

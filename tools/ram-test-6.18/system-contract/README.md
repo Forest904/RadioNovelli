@@ -1,7 +1,10 @@
 # L01-L04: strumenti offline
 
 Consegna offline verificata: candidato `p4-fac40b728d90e0a2`, R07/R06 e
-riesame del pacchetto PASS; riferimenti e hash finali nel documento canonico
+riesame del pacchetto PASS. Il successivo staging e boot temporaneo live
+sono riusciti; l'helper GPIO LTE installato ha fallito per nomi troncati
+da debugfs. Il fix sorgente e stato verificato in RAM, senza aggiornare
+il bundle. Riferimenti e hash finali nel documento canonico
 [sistema/app](../../../docs/research/linux-6.18/application.md).
 I contratti verificati non chiudono le milestone. La matrice `requirements.json`
 separa implementazione, lacune e prove live. Nessun comando sotto apre la radio.
@@ -36,6 +39,14 @@ ARM, conserva kernel/DTB/Camera della baseline e ricompone l'initramfs.
 Genera staging separato dal boot temporaneo; resta `deployable=false`
 finche non sono verificate transazioni dello script emesso e recupero.
 Non esegue staging e non modifica gli artefatti di input.
+
+`rebase_current_app.py` riemette una consegna gia verificata quando la sola
+app installata e avanzata: richiede gli hash espliciti di app precedente e
+corrente, verifica i checksum di origine, aggiorna il riferimento rollback e
+lo script di staging, poi ricrea checksum e payload deterministico. Due
+emissioni identiche e `verify_delivery.py` hanno qualificato offline il
+payload `ce06f02b...` usato nello staging live; il nuovo bundle resta
+vincolato alle verifiche sul target.
 
 `verify_delivery.py BUNDLE_A BUNDLE_B NUOVO_OUTPUT` verifica checksum,
 manifesti, identita dei due archivi e fault dello script di staging emesso

@@ -15,7 +15,9 @@ int main(int argc,char **argv)
     int fd=open("/run/board.fifo",O_WRONLY|O_NONBLOCK|O_CLOEXEC); if(fd<0) return 1;
     char command[80]; int n=snprintf(command,sizeof(command),"%s %s\n",argv[1],argv[2]);
     ssize_t wrote=write(fd,command,(size_t)n); close(fd); if(wrote!=n) return 1;
-    char needle[80]; snprintf(needle,sizeof(needle),"|ram-%s",argv[1]);
+    /* gpiolib prints consumer labels in a 20-column field. Long boardctl
+     * labels are truncated there, including usb_vbus and hw_shutdown. */
+    char needle[80]; snprintf(needle,sizeof(needle),"|ram-%.16s",argv[1]);
     for(unsigned attempt=0;attempt<100;++attempt) {
         FILE *f=fopen("/sys/kernel/debug/gpio","r"); if(!f) return 1;
         char line[512]; unsigned found=0,good=0;

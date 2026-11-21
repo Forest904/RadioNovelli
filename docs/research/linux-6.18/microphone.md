@@ -1,5 +1,15 @@
 # Microfono
 
+## Regressione L01-L04, 21 novembre 2026
+
+Dopo FM udibile e Stop sul boot temporaneo `p4-fac40b728d90e0a2`,
+registrazione, Stop, riproduzione udibile e ritorno alla Home riusciti.
+Il nuovo `m000006-s2-g0-f0.wav` e RIFF/WAVE PCM stereo 48 kHz 16 bit,
+1.920.044 byte, SHA-256
+`51de1f5c2c5a90927989dc29114751a1cb4863f1ff2f037c40cc7bd69881a1bd`.
+Dopo playback p4/p10 RO e `tainted=0`. Writer pendente e interruzione
+alimentazione restano prove separate.
+
 ## Live 4 novembre: writer e ritorno R07
 
 Sul candidato `p4-6588a40f203526c6`, cancel in acquisizione phase 3

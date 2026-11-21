@@ -21,6 +21,12 @@ stima di carica non sono qualificati.
 
 ## Stato live
 
+Sul boot temporaneo L01-L04 del 21 novembre 2026, `0x64` non ha risposto
+su `/dev/i2c-0` ma ha risposto su `/dev/i2c-2`: controllo raw 60, carica
+raw 32766, tensione e corrente raw 0. La sonda ha marcato la tensione
+`uncalibrated`; lo zero non dimostra batteria scarica o assente. Serve
+verificare popolazione, alimentazione e condizioni di misura.
+
 Non esiste un percorso LTC2944 completo validato da proporre come golden
 baseline. La radio accesa a batteria con RTC avanzante dimostra quel solo
 comportamento; letture INA226 non equivalgono a misura della carica.

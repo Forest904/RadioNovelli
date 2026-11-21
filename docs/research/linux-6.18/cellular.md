@@ -1,5 +1,23 @@
 # Cellulare LTE
 
+## Collaudo live L03 del 21 novembre 2026
+
+Sul boot temporaneo `p4-fac40b728d90e0a2`, il primo `radio4g-cellular on`
+ha fallito prima dell'accensione. `cellular-control` confrontava il nome GPIO
+completo con `/sys/kernel/debug/gpio`, che tronca i consumer a 20 caratteri:
+`ram-cellular_usb_vbu` e `ram-cellular_hw_shut`. L'helper e stato corretto
+nel sorgente con confronto del prefisso stampato; l'ELF ARM statico verificato
+e stato caricato **solo in RAM**. Con `PATH` temporaneo, on/identita Telit
+LE910/USB (sei ttyACM e `wwan0`) sono riusciti; probe SIM ha restituito 11
+con SIM assente, coerente con la configurazione dichiarata dall'utente.
+Off ordinario ha rimosso porte, ownership e alimentazione; GPIO tutti bassi,
+PWRMON off, `tainted=0`. Il candidato installato resta FAIL per l'helper
+originale. La prova SIM/PPP e bloccata perche manca l'adattatore SIM corretto;
+non inserire la SIM a radio alimentata. La patch RAM non qualifica il bundle,
+PPP o Internet; preparare
+un successore riproducibile e ripetere il collaudo con SIM inserita a radio
+spenta e APN noto.
+
 ## Osservabilita L03 offline del 6 novembre 2026
 
 Il successore integrato dell'helper AT accetta soltanto righe terminali

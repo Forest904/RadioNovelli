@@ -18,6 +18,12 @@ con etichette controller SoC.
 
 ## Prove live e limiti
 
+Sul boot temporaneo L01-L04 del 21 novembre 2026, dopo POR il driver ha
+segnalato `Power loss detected, invalid time`; `hwclock -r -u` e fallito con
+`RTC_RD_TIME: Invalid argument`, Linux era al 1970. La nuova app ha riportato
+`rtc_invalid=1`, `rtc_voltage_flags=1`, `https_trusted=0`. Il fault viene
+quindi esposto senza promuovere un'ora inattendibile; la retention resta aperta.
+
 `hctosys=1` con ora valida; indicazione power-loss rifiutata. Senza batteria
 la retention fallisce nei cicli POR/WDOG. Con batteria principale e senza
 cavo la radio rimane accesa e RTC/Linux avanzano concordi: non dimostra

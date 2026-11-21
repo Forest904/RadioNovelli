@@ -12,6 +12,17 @@ batteria automatico attivato. Poweroff e suspend restano non qualificati.
 
 ## Stato corrente e prove di shutdown
 
+Sul boot temporaneo L01-L04 del 21 novembre 2026, Power breve ha portato
+`brightness` e `actual_brightness` da 10 a 0; l'utente vedeva ancora il
+display attenuato ma acceso. Il wake ha riportato entrambi a 10, con Home
+leggibile e silenziosa. Standby/wake applicativo riuscito, spegnimento fisico
+del backlight non qualificato. `tainted=0` dopo la prova.
+Power lungo dopo FM, Microfono, Browser, CD e DAB ha confermato cleanup UI,
+GPIO, p4 unmounted, sync e p10 unmounted prima di `System halted`.
+L'utente ha visto schermo e luci spente, ma il kernel ha riportato
+`Power off not available: System halted instead`: nessuna prova di rail
+spente o consumo minimo.
+
 Il candidato temporaneo del 4 novembre ha verificato shutdown con reconnect
 Bluetooth pendente e writer Microfono attivo: commit/sync, rilascio e reaping
 prima degli umount, dati riletti dopo POR. DAB Searching ha verificato

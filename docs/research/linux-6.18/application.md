@@ -1,5 +1,54 @@
 # Sistema e applicazione Radio4G
 
+## Ripresa live del 21 novembre 2026
+
+### App-only osservabilita tuner installata e provata
+
+Dopo backup corrente da p4/p10 RO, archivio host da 19.547.635 byte SHA
+`435a8f7c293ee5c6a08b2c17e8339a062aa36ee9edaee416763e64ae93f17118`:
+95/95 file confrontati con manifesto SHA del target. POR e `printenv`
+registrati, boot salvato R07 confermato, nessun `saveenv`. Il tentativo
+`reboot -f` a volumi RO, app ferma e `tainted=0` ha restituito
+`Reboot failed -- System halted`; l'utente ha eseguito POR per tornare a
+U-Boot. Questo non qualifica il riavvio software. Payload app-only
+SHA `f2a7d68c7ec5569fbd30e5ff91c56b002e5a371db1dbf3b863c9ec050ea390e7`
+trasferito via XMODEM e verificato in RAM, hash interni/API concordi.
+Gestore in RAM: update riuscito, current `76f8c59d...`, previous
+`c5c717e2...`, p4/p10 RO e `tainted=0`; Home silenziosa confermata.
+Con antenna estesa, scansione DAB terminata in 44,4 s con 130 campioni
+sempre zero, tre totali DB zero ed enumerazione zero confermata dalla UI.
+Traccia `DAB_TRACE_RESULT saved=1 events=2207 dropped=0`, acquisizione e
+rilascio tuner confermati. Archivio log/tracce SHA
+`1934285918732f2eae5762c88a8a4408998583e14deb4a76b8c6658ec7b5dac7`.
+Ritorno FM 98,7 MHz udibile dagli speaker e Stop confermati dall'utente;
+traccia player `157` eventi, `dropped=0`, esportata (SHA archivio
+`a359eea355f0a57600780399972e4fed753a0b721edc614df7e161f2ac501afd`).
+Nessuna qualifica di ricezione/audio DAB; candidato integrato L01-L04 non
+installato. Evidenza `firmware/evidence/serial/feature-live-20261121-01/`.
+
+Avvio normale da POR sulla nuova unita, seriale COM8 catturata prima
+dell'accensione. CID, p10/p4 (start, size e UUID) e layout
+`radio4g-u28a-v2-2gib` concordi; boot R07 salvato, app current
+`c5c717e2...` verificata per SHA, previous `d7e47784...`, p4/p10 RO e
+`tainted=0`. Il candidato L01-L04 `p4-fac40b728d90e0a2` non e installato.
+Il dossier offline lo marca `deployable=false`: il recupero completo e il
+preflight dedicato restano richiesti prima dello staging integrato. In questo
+primo avvio nessun trasferimento, saveenv o cambio boot fu eseguito. CD si
+ferma prima del TOC con status 2
+([modulo ottico](optical.md#ricorrenza-live-del-21-novembre-2026)). Browser:
+primo avvio con Wi-Fi poi disconnesso esce `protocol_failed=1`; dopo
+riconnessione, secondo avvio apre la Home in circa 15 s; `example.org`
+e Back riusciti, `BROWSER_EXIT exit=0 expected=1` e cleanup Web sicuro.
+Terza prova dopo riavvio della sola app con `RADIO_BROWSER_DIAGNOSTICS=1`:
+Wi-Fi connesso, pagina leggera caricata, frame presentati e Back regolare
+(`exit=0 expected=1`). L'app e poi ripartita in modalita normale, RO e
+`tainted=0`. Il primo crash non e attribuito con certezza alla rete;
+YouTube non qualificato.
+Con antenna estesa, DAB AutoSearch `0..40` completa in 37,3 s con DB totale
+0 ed enumerazione 0, confermati dalla UI; p4/p10 RO e `tainted=0` dopo la
+prova. Ricezione/audio e causa dello zero restano aperte.
+Traccia: `firmware/evidence/serial/feature-live-20261121-01/`.
+
 Per lo stato operativo: [consegna L01-L04](#blocco-l01-l04-preparazione-offline-e-protocollo-live),
 [identita installata](#orientamento-e-identita-corrente) e
 [aggiornamento/arresto](#aggiornamento-e-arresto).
@@ -9,11 +58,12 @@ di un artefatto; per questa usare i manifesti completi della relativa consegna.
 
 ## Blocco L01-L04: preparazione offline e protocollo live
 
-Consegna offline verificata il 6 novembre 2026, non installata. Contratti e
+Consegna offline verificata il 6 novembre 2026, poi staged e avviata
+temporaneamente il 21 novembre. Contratti e
 strumenti sono in [system-contract](../../../tools/ram-test-6.18/system-contract/README.md).
 Il candidato integrato `p4-fac40b728d90e0a2` supera R07/R06, contratti mirati
 e verifica della consegna. La qualifica hardware e il freeze L04 restano aperti.
-Stato installato e app-only osservabilita sotto restano invariati.
+La selezione persistente R07 e l'app-only di osservabilita restano conservate.
 
 Artefatti in WSL sotto `$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/`:
 `l01-l04-delivery-20261106-01/bundle-a` (consegna), `bundle-b` (seconda
@@ -37,17 +87,40 @@ Il predecessore installato e distinto dalla baseline di costruzione.
 Il runtime Browser e riusato solo dopo verifica dell'hash previsto.
 
 Il riesame offline non chiude poweroff elettrico, calibrazione/soglie,
-retention RTC, acquisizione Camera sul candidato, PCM T4B, LTE reale,
+retention RTC, ripetizione Camera sul secondo boot, PCM T4B, LTE reale,
 rollback live o il file microSD `item=3` non identificato. Sink, oltre VGA,
 DVD e YouTube hanno inventario/sonde, non implementazione completa.
-`preservation.json` resta conservativo (`deployable=false`); il PASS del
-riesame esterno non autorizza trasferimento, attivazione o promozione.
+`preservation.json` resta conservativo (`deployable=false`); il successivo
+staging e avvio temporaneo autorizzati non equivalgono a promozione.
 I documenti aggiornati dopo il packaging descrivono l'esito; lo snapshot
 immutabile nel pacchetto conserva la documentazione precedente ai risultati.
 
-La campagna futura usa un candidato identificato per hash; ogni risultato
+La campagna live usa un candidato identificato per hash; ogni risultato
 riporta requisito, unita, boot, app, strumenti, evidenze e PASS/FAIL/BLOCKED/
 NON CONCLUSIVO. Un FAIL non diventa PASS tramite una prova indipendente.
+
+### Esito live L01-L04 del 21 novembre 2026
+
+Boot temporaneo sul nuovo slot, Home silenziosa, p4/p10 RO e `tainted=0`.
+L01: standby/wake applicativo riuscito, ma backlight visibile a readback
+zero; INA226 3,280/4,995 V non calibrati, gauge 0x64 su I2C2 con tensione
+raw zero non interpretata. Power lungo ha completato cleanup, sync e
+umount prima di `System halted`; spegnimento elettrico non dimostrato.
+L02: RTC power-loss e HTTPS non attendibile segnalati; cinque scatti Camera
+e WAV Microfono udibile dopo FM/Stop sul primo boot. Retention e secondo boot
+Camera non provati. L03: **FAIL del bundle** nel readback GPIO di
+`cellular-control` per nomi troncati da debugfs. Fix sorgente e ELF ARM
+solo RAM: identita Telit, sei ttyACM/wwan0 e off ordinario riusciti. SIM,
+registrazione, PPP e Internet **BLOCKED**: manca l'adattatore SIM corretto;
+nessun PIN/APN usato. Il fix ha gate offline mirato PASS e richiede un
+nuovo bundle prima di qualificare L03. L04: manifesti e sonde di capacita
+verificati; DVD e Camera oltre VGA non qualificati, freeze aperto.
+Regressioni collaterali: Browser primo avvio `protocol_failed=1` dopo circa
+20 s, secondo `example.org`/Back riuscito con cleanup; CD prima inserzione
+espulsa prima del TOC, seconda con TOC 14, audio e Stop riusciti; DAB ancora
+zero servizi con cleanup sicuro. Cattura COM8 in
+`firmware/evidence/serial/l01-l04-boot-20261121-01/`. Al termine,
+arresto sicuro e nessun secondo POR; boot salvato R07 invariato.
 
 1. **Preflight:** cattura seriale prima dell'accensione, printenv integrale,
    CID/layout/UUID/mount e inventario current/previous effettivi. Verificare
@@ -105,7 +178,7 @@ al decoder o alla RF basate sul solo errore.
 ## Bundle app-only osservabilita tuner del 5 novembre 2026, solo offline
 
 App `76f8c59dd97d73a2592eb7e25e0fca9ac9bb7f0cd69d0b529bd49acb1b50312b`,
-**non installata**: aggiunge tracce scanner/player FM-DAB, GPIO, UART,
+**non installata al 5 novembre**: aggiunge tracce scanner/player FM-DAB, GPIO, UART,
 risposte, ownership e contatori Searching. Startup/golden invariati, nessun
 ClearDB o nuova qualifica RF/audio; L01-L04 ne conserva l'osservabilita.
 
@@ -176,16 +249,19 @@ Qui restano identita, prove per candidato e procedure di aggiornamento/recupero.
 | p10 | start `3272704`, `4194304` settori (2 GiB); UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90` |
 | p4 | start `7475200`, `7405568` settori (3616 MiB); UUID `436b6660-170a-4ad0-b345-cf950b83b59f` |
 | Layout | `radio4g-u28a-v2-2gib`; p4/p10 RO a riposo |
-| Boot persistente | R07 invariato; app provata `c5c717e29e030fd55d0072ac1404888b6a6b0371add12097634d17634d4a0e36`, previous R07 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338` |
+| Boot persistente | R07 invariato; app current `76f8c59dd97d73a2592eb7e25e0fca9ac9bb7f0cd69d0b529bd49acb1b50312b`, previous `c5c717e29e030fd55d0072ac1404888b6a6b0371add12097634d17634d4a0e36`; R07 `d7e47784...` conservata come release storica |
 | Candidato temporaneo del 4 novembre | `p4-6588a40f203526c6`; app `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5` |
 | Recupero | RAM indipendente da p10; p6 non contiene il rescue della vecchia radio. Rollback completo a scroll7 non eseguito, compatibilita da verificare |
-| Stato finale | App nuova current sul boot salvato R07; p4/p10 smontate e `System halted`; nessun POR successivo |
+| Candidato L01-L04, 21 novembre | `p4-fac40b728d90e0a2` in nuovo slot p10; app `8de1966bf6f0ece1696a595fedb0bed8c0d4a2c1059e062256685d5119306ed1`, rollback app `76f8c59d...`. Staging e avvio temporaneo riusciti; selezione persistente R07 invariata |
+| Stato finale 21 novembre | `V1_STAGED`, boot temporaneo del nuovo slot, Home silenziosa e collaudo mirato; Power lungo con cleanup/sync/umount, poi `System halted`. Nessun secondo POR o promozione. Catture `firmware/evidence/serial/l01-l04-live-20261121-01/` e `l01-l04-boot-20261121-01/` |
 
 Il percorso U-Boot salvato `/bundles/p4-e49c0872ee18733a/boot` non identifica
 da solo il contenuto: usare hash e manifesti. Le geometrie e i piani delle
 sezioni storiche valgono alla data indicata, non autorizzano nuove scritture.
 
-- [Ultimo collaudo live](#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
+Il payload L01-L04 ribasato sull'app corrente (`ce06f02b8ac11005a68e0ee66db3c6725525863ffd12f428b93d22c5474fd2c5`, 73.626.881 byte) ha superato la verifica offline dei due bundle riproducibili e i checksum sulla radio dopo trasferimento seriale. Lo staging ha verificato CID, geometria, UUID, RO, riferimenti di recupero, app di partenza e runtime Browser; hash dello slot finale corretti e `V1_STAGED` con codice 0. Il percorso U-Boot salvato resta R07; nessun `saveenv`. Dopo POR il boot temporaneo ha caricato il nuovo initramfs (SHA `411e4c9593adeb341f2386b946b77b68ac6f8ec53cfb1439271294d64f12baba`) e l'app con SHA `8de1966bf6f0ece1696a595fedb0bed8c0d4a2c1059e062256685d5119306ed1`. RTC ha segnalato perdita di alimentazione/ora invalida; il driver Wi-Fi ha caricato il firmware nonostante l'assenza di `wl1271-nvs.bin`. Le funzioni L01-L04 e il rollback completo richiedono ancora prove live.
+
+- [Ultimo collaudo live](#esito-live-l01-l04-del-21-novembre-2026).
 - [Aggiornamento app e arresto](#aggiornamento-e-arresto).
 - [Resize eseguito e recupero](#spazio-p10-e-gestore-delle-release-preparazione-offline).
 - [Baseline scroll7](#youtube6-con-barra-laterale-scroll7-offline).

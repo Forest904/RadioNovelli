@@ -1,8 +1,14 @@
 # Radio4G
 
-Pronto il [bundle app-only di osservabilita FM/DAB](docs/research/linux-6.18/application.md#bundle-app-only-osservabilita-tuner-del-5-novembre-2026-solo-offline)
-`76f8c59d...`: gate completo PASS offline, non installato, destinato al
-prossimo collaudo con raccolta tracce.
+Il [bundle app-only di osservabilita FM/DAB](docs/research/linux-6.18/application.md#app-only-osservabilita-tuner-installata-e-provata)
+`76f8c59d...` e installato sulla nuova radio. La scansione DAB live con
+antenna estesa ha dato zero servizi; tracce scanner salvate senza drop,
+FM udibile e Stop riusciti. Ricezione DAB e causa dello zero restano aperte.
+Il candidato integrato L01-L04 e stato installato in uno slot separato e
+avviato temporaneamente; il boot salvato R07 resta invariato. Il collaudo
+ha trovato un FAIL nell'helper GPIO LTE del bundle, corretto nel sorgente e
+provato solo in RAM. SIM dati non provata; il resto delle evidenze e nella
+[matrice](docs/research/peripheral-status.md).
 
 Aggiornamento app-only DAB `c5c717e2...`: gate completo R07/R06 PASS,
 payload verificato e cattura COM8 aperta prima dell'accensione. Preflight
@@ -60,10 +66,10 @@ boots. Bluetooth reconnect temporarily blocked shutdown; a Microphone/Stop
 sequence halted safely without partial files, though writer state at the
 shutdown ACK was not captured. DAB RF remains the next live gate. The saved
 boot remains R07. [Live results and recovery](docs/research/linux-6.18/application.md#correttivo-browsermmc-del-3-novembre-2026-offline).
-R07 is the persistent boot selection on the new unit. The current app-only
-correction has SHA-256 `d7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338`;
-scroll7 remains the rollback baseline and consolidamento9 the historical
-offline reference. Prototype 1 live tests covered Home, FM, Wi-Fi/Web,
+R07 is the persistent boot selection on the new unit. The current app is
+`76f8c59d...`, with `c5c717e2...` as previous; `d7e47784...` remains the
+historical R07 release, and consolidamento9 an offline reference.
+Prototype 1 live tests covered Home, FM, Wi-Fi/Web,
 Bluetooth, microSD, Camera, Microphone, Browser and persistence. DAB controls
 and scan worked but found no services; CD ejected the disc before TOC.
 Shutdown and Camera Runtime PM need further work. RDS names and untested

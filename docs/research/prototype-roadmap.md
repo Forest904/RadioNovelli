@@ -1,10 +1,29 @@
 # Roadmap del prodotto Radio4G
 
+## Stato live del 21 novembre 2026
+
+Boot salvato R07 invariato; app-only di osservabilita `76f8c59d...`
+installata dopo backup corrente 95/95 file verificato. DAB con antenna
+estesa: 130 campioni sempre zero, DB/enumerazione zero, UART/GPIO e
+rilascio osservati; FM 98,7 MHz udibile e Stop riuscito. F01 resta aperta
+per ricezione/audio DAB e causa dello zero. CD Pioneer si ferma prima del
+TOC con espulsione fisica riferita dall'utente; Browser primo avvio
+fallito, poi Home/pagina leggera/Back riusciti due volte. I residui CD e
+Browser restano F02/F06. Il candidato integrato L01-L04 e stato staged e
+avviato temporaneamente, senza promozione persistente; il collaudo ha
+identificato il FAIL dell'helper GPIO LTE. Il fix sorgente ha superato il
+gate mirato e la prova solo RAM, ma richiede un nuovo bundle. La prova SIM,
+registrazione e PPP e bloccata dall'assenza dell'adattatore SIM. Backlight
+fisicamente acceso a livello software zero, retention RTC, poweroff elettrico,
+recupero completo e freeze restano aperti.
+[Evidenza e identita](linux-6.18/application.md#ripresa-live-del-21-novembre-2026).
+
 ## Implementazione offline L01-L04 avviata il 6 novembre 2026
 
 Il nuovo incarico autorizza progettazione, implementazione e test offline
 L01-L04; supera i precedenti divieti di avvio della fase L limitatamente
-al software. Nessuna connessione radio o nuova qualifica hardware.
+al software. La consegna originale era solo offline; il successivo
+collaudo live e registrato sopra.
 Contratti energia/backlight/RTC, osservabilita LTE e strumenti di inventario
 sono implementati e verificati offline nel candidato `p4-fac40b728d90e0a2`.
 Consegna integrata riproducibile e staging con fault PASS; recupero live,
