@@ -19,9 +19,18 @@ from video_player import serve
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = (b'<meta name="viewport" content="width=device-width"><style>'
-                b'a{position:fixed;inset:0}</style><a href="https://www.youtube.com/'
-                b'watch?v=jNQXAC9IVRw">Play</a>')
+        if self.path == '/accepted':
+            self.server.accepted.set()
+        body = b'''<!doctype html><meta name="viewport" content="width=device-width">
+        <style>dialog{position:fixed;inset:0;margin:0;width:100%;height:100%}
+        button,a{display:block;width:250px;height:150px}</style>
+        <a href="https://www.youtube.com/watch?v=jNQXAC9IVRw">Riproduci</a>
+        <main></main><dialog><button>Accetta</button></dialog><script>
+        const feed=document.querySelector('main'), modal=document.querySelector('dialog');
+        for(let i=0;i<3000;i++){let card=document.createElement('article');
+        card.textContent='Video '+i;feed.append(card)}
+        modal.showModal();document.querySelector('button').onclick=()=>{
+        modal.close();fetch('/accepted')};</script>'''
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
@@ -37,6 +46,7 @@ def run(chrome, root, clip):
     evidence = tempfile.TemporaryDirectory()
     playback_log = Path(evidence.name) / 'playback.log'
     server = ThreadingHTTPServer(('127.0.0.1', 0), Page)
+    server.accepted = threading.Event()
     thread = threading.Thread(target=server.serve_forever)
     broker = os.fork()
     if broker == 0:
@@ -52,7 +62,9 @@ def run(chrome, root, clip):
             with playback_log.open('wb') as log:
                 kwargs.update(stdout=log, stderr=log)
                 process = spawn(['qemu-arm', '-L', str(root), '-E', 'LD_LIBRARY_PATH=' + library_path,
-                                 str(root / 'usr/bin/mpv'), '--no-config', '--vo=null', '--ao=null',
+                                 str(root / 'usr/bin/mpv'), '--no-config', '--vo=null', '--ao=pcm',
+                                 '--ao-pcm-file='+str(playback_log.with_suffix('.pcm')),
+                                 '--ao-pcm-waveheader=no', '--audio-format=s16',
                                  '--no-ytdl', str(clip)], **kwargs)
             playback_log.with_suffix('.pid').write_text(str(process.pid))
             return process
@@ -105,13 +117,18 @@ def run(chrome, root, clip):
                 command('navigate', text=page)
                 until(b'U', lambda b: b.decode() == page)
                 until(b'S', lambda b: b == b'Pronto')
+                command('touch', x=120, y=100)
+                assert server.accepted.wait(4), 'Consent choice did not reach the page'
                 for _ in range(2):
                     command('touch', x=120, y=100)
                     until(b'V', lambda b: b == b'1')
                     deadline = time.monotonic() + 8
-                    while not playback_log.exists() or b'AV: 00:00:01' not in playback_log.read_bytes():
+                    pcm = playback_log.with_suffix('.pcm')
+                    while not (pcm.exists() and pcm.stat().st_size >= 192000 and
+                               b'VO: [null]' in playback_log.read_bytes()):
                         if time.monotonic() >= deadline:
-                            raise RuntimeError('ARM playback never advanced to one second')
+                            tail = playback_log.read_bytes()[-1200:] if playback_log.exists() else b''
+                            raise RuntimeError(f'ARM decode or PCM missing: {tail!r}')
                         time.sleep(.05)
                     pid = int(playback_log.with_suffix('.pid').read_text())
                     command('video_back')
@@ -119,6 +136,9 @@ def run(chrome, root, clip):
                     until(b'S', lambda b: b == b'Pronto')
                     if Path(f'/proc/{pid}').exists():
                         raise RuntimeError('Player still running after Back')
+                    samples = pcm.read_bytes()
+                    assert len(samples)>=48000 and any(samples), 'Missing decoded PCM'
+                    pcm.unlink()
                     playback_log.unlink()
                 command('close')
                 bridge.stdin.close()
@@ -133,7 +153,7 @@ def run(chrome, root, clip):
         thread.join()
         server.server_close()
         evidence.cleanup()
-    print('PASS: two touch / fullscreen handoffs / Back on the original page; bridge closed')
+    print('PASS: consent, two touchscreen player selections, ARM decode with PCM, Back and cleanup')
 
 
 if __name__ == '__main__':

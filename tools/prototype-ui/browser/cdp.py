@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import queue
+import re
 import select
 import signal
 import sys
@@ -26,8 +27,9 @@ class ReplyTimeout(ProtocolError):
 
 
 class Chromium:
-    def __init__(self, executable, profile, extra=(), wake=None):
+    def __init__(self, executable, profile, extra=(), wake=None, event_methods=None):
         self.wake = wake
+        self.event_methods = event_methods
         if os.geteuid() == 0:
             raise ProtocolError('Chromium must run as an unprivileged user')
         if any('sandbox' in arg or 'certificate-errors' in arg or 'remote-debugging-port' in arg for arg in extra):
@@ -51,12 +53,12 @@ class Chromium:
         self.diagnostics = os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1'
         # Move all pipe endpoints above reserved Chromium descriptors 3 and 4.
         endpoints = []
-        for _ in range(2):
+        for _ in range(3 if self.diagnostics else 2):
             left, right = os.pipe2(os.O_CLOEXEC)
             for fd in (left, right):
                 endpoints.append(fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10))
                 os.close(fd)
-        child_read, self.write_fd, self.read_fd, child_write = endpoints
+        child_read, self.write_fd, self.read_fd, child_write = endpoints[:4]
         argv = [str(executable), '--headless', '--remote-debugging-pipe', '--lang=it',
                 '--user-data-dir=' + str(profile), '--no-first-run', '--no-default-browser-check',
                 '--disable-background-networking', '--disable-sync', '--disable-extensions',
@@ -71,6 +73,8 @@ class Chromium:
         actions = [(os.POSIX_SPAWN_DUP2, child_read, 3), (os.POSIX_SPAWN_DUP2, child_write, 4)]
         # Browser diagnostics must never enter the bridge's binary UI stream.
         actions.extend((os.POSIX_SPAWN_OPEN, fd, '/dev/null', os.O_WRONLY, 0) for fd in (1, 2))
+        if self.diagnostics:
+            actions.append((os.POSIX_SPAWN_DUP2, endpoints[5], 2))
         actions.extend((os.POSIX_SPAWN_CLOSE, fd) for fd in endpoints)
         try:
             # The tiny exec trampoline arms PDEATHSIG before Chromium starts.
@@ -83,9 +87,25 @@ class Chromium:
             raise
         os.close(child_read)
         os.close(child_write)
+        if self.diagnostics:
+            os.close(endpoints[5])
+            threading.Thread(target=self._fatal_site, args=(endpoints[4],), daemon=True).start()
         os.set_blocking(self.write_fd, False)
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
+
+    @staticmethod
+    def _fatal_site(fd):
+        # Only report Chromium source basenames and line numbers. Messages
+        # and assertions may contain URLs, so never copy the offending line.
+        with os.fdopen(fd, 'rb') as stream:
+            reported = 0
+            while line := stream.readline(8192):
+                match = re.search(rb':FATAL:(?:[a-zA-Z0-9_./-]+/)?([\w-]+\.(?:cc|cpp|c|h)):(\d{1,7})\]', line)
+                if match and reported < 8:
+                    print('BROWSER_FATAL_SITE ' + b':'.join(match.groups()).decode('ascii'),
+                          file=sys.stderr, flush=True)
+                    reported += 1
 
     def _read(self):
         buffer = bytearray()
@@ -145,6 +165,8 @@ class Chromium:
                                 raise ProtocolError('Too many outstanding frames')
                         if self.wake is not None:
                             self.wake.set()
+                        continue
+                    if 'id' not in message and self.event_methods is not None and method not in self.event_methods:
                         continue
                     target = self.responses if 'id' in message else self.events
                     try:

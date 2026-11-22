@@ -95,6 +95,12 @@ class PipeTest(unittest.TestCase):
             with self.assertRaises(ProtocolError):
                 Chromium(self.exe, self.temp.name, [arg])
 
+    def test_unsubscribed_event_burst_leaves_transport_responsive(self):
+        with Chromium(self.exe, self.temp.name, event_methods={'Inspector.targetCrashed'}) as browser:
+            browser.call('event_flood')
+            self.assertTrue(browser.events.empty())
+            self.assertEqual(browser.call('echo', {'ok': True}), {'echo': {'ok': True}})
+
     def test_control_flood_reports_cause_without_chromium_crash(self):
         with Chromium(self.exe, self.temp.name) as browser:
             with self.assertRaises(ProtocolError):

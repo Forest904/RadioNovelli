@@ -24,6 +24,18 @@ from url import navigation
 
 MAX_FRAME = 4 * 1024 * 1024
 
+# Temporary ARM compatibility workaround. The browser process aborts in
+# service_worker_registration.cc on the YouTube consent-to-home transition.
+# Keep normal network navigation and leave registration on other sites alone.
+YOUTUBE_WORKER_GUARD = '''(() => {
+    if (!['youtube.com','www.youtube.com','m.youtube.com','consent.youtube.com']
+            .includes(location.hostname) || !navigator.serviceWorker) return;
+    Object.defineProperty(navigator.serviceWorker, 'register', {
+        configurable: true, value: () => Promise.reject(
+            new DOMException('Service worker unavailable', 'NotSupportedError'))
+    });
+})();'''
+
 # Native scrollbars reflect document height/position without periodic JS probes.
 # Isolated world prevents page scripts from replacing our DOM helpers.
 SCROLLBAR_SCRIPT = '''(() => {
@@ -212,11 +224,20 @@ def main():
     command_reader.start()
     try:
         send(b'S', 'Avvio browser...')
-        browser = Chromium(args.executable, session_dir, wake=wake)
+        browser = Chromium(args.executable, session_dir, wake=wake, event_methods={
+            'Page.loadEventFired', 'Page.frameStartedLoading', 'Page.frameNavigated',
+            'Page.navigatedWithinDocument', 'Page.javascriptDialogOpening',
+            'Inspector.targetCrashed', 'Target.targetCreated', 'Page.fileChooserOpened'})
         if stop.is_set():
             browser.cancel.set()
         # First ARM launch can take ~15 s before DevTools answers on the radio.
-        target = browser.call('Target.createTarget', {'url': 'about:blank'}, timeout=30)['targetId']
+        # The launcher already requested about:blank in a fresh private profile.
+        # Reuse its renderer instead of starting a second one on cold launch.
+        pages = browser.call('Target.getTargets', timeout=30)['targetInfos']
+        target = next((page['targetId'] for page in pages
+                       if page.get('type') == 'page' and page.get('url') == 'about:blank'), None)
+        if target is None:
+            target = browser.call('Target.createTarget', {'url': 'about:blank'}, timeout=30)['targetId']
         session = browser.call('Target.attachToTarget', {'targetId': target, 'flatten': True})['sessionId']
 
         interactive = False
@@ -230,6 +251,7 @@ def main():
             browser.call('Browser.setPermission', {'permission': {'name': permission}, 'setting': 'denied'})
         browser.call('Target.setDiscoverTargets', {'discover': True})
         call('Page.enable')
+        call('Page.addScriptToEvaluateOnNewDocument', {'source': YOUTUBE_WORKER_GUARD})
         call('Inspector.enable')
         call('Page.addScriptToEvaluateOnNewDocument', {'source': SCROLLBAR_SCRIPT,
              'worldName': 'radio4g-scrollbar'})
@@ -386,9 +408,14 @@ def main():
                     if isinstance(x, int) and isinstance(y, int) and 0 <= x < 1024 and 0 <= y < viewport_height:
                         if player:
                             expression = f"document.elementFromPoint({x},{y})?.closest('a[href]')?.href"
-                            hit = call('Runtime.evaluate', {'expression': expression,
-                                                           'returnByValue': True})
-                            url = watch_url(hit.get('result', {}).get('value'))
+                            try:
+                                hit = call('Runtime.evaluate', {'expression': expression,
+                                                               'returnByValue': True})
+                                url = watch_url(hit.get('result', {}).get('value'))
+                            except ReplyTimeout:
+                                # Hit testing is read-only. The page still needs
+                                # the original tap even if link detection is late.
+                                url = None
                             if url:
                                 try:
                                     player.start(url)
@@ -425,8 +452,8 @@ def main():
                                 call('Input.dispatchMouseEvent', pointer)
             except ReplyTimeout:
                 # Unknown command outcome: never replay clicks/navigation.
-                # Browser heartbeat distinguishes renderer delay from dead IPC.
-                browser.call('Browser.getVersion', timeout=2)
+                # A busy browser can miss a browser-scope heartbeat as well.
+                # The pipe reader reports EOF and transport faults independently.
                 send(b'S', 'Pagina occupata. Puoi attendere o usare Back.')
                 health_failed = True
                 next_health = float('inf')

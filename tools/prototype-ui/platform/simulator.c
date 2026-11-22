@@ -1100,18 +1100,24 @@ static int browser_test(simulator_t *s,const char *directory)
         if(!lv_image_cache_is_enabled()) return 2;
         pump(s,150);
         if(s->view.browser.observed.active) return 2;
+        if(lv_obj_has_flag(s->view.browser.startup_youtube,LV_OBJ_FLAG_HIDDEN)) return 2;
+        const char *fixture=getenv("RADIO_BROWSER_TEST_URL");
+        if(fixture) {
+            click(s,200,80);
+            lv_textarea_set_text(s->view.browser.address,fixture);
+            click(s,960,88);
+            if(strcmp(s->view.browser.pending_address,fixture)) return 2;
+        }
         s->view.browser_resources_safe=true;
         uint32_t started=SDL_GetTicks();
         while(!s->view.browser.observed.frame && SDL_GetTicks()-started<20000) pump(s,25);
         if(!s->view.browser.observed.frame || s->view.browser.observed.failed) return 2;
         if(s->view.browser_audio_enabled && (!s->player.owned || s->player.source!=RADIO_BROWSER)) return 2;
-        if(strcmp(lv_textarea_get_text(s->view.browser.address),"")) return 2;
-        const char *fixture=getenv("RADIO_BROWSER_TEST_URL");
         if(fixture) {
-            click(s,200,80); pump(s,200);
-            lv_textarea_set_text(s->view.browser.address,fixture);
-            click(s,960,88); pump(s,1500);
-        }
+            started=SDL_GetTicks();
+            while(strcmp(s->view.browser.observed.url,fixture) && SDL_GetTicks()-started<8000) pump(s,25);
+            if(strcmp(s->view.browser.observed.url,fixture)) return 2;
+        } else if(strcmp(lv_textarea_get_text(s->view.browser.address),"")) return 2;
         if(!capture(s,directory,cycle?"browser-reopen":"browser-open")) return 2;
         if(getenv("RADIO_BROWSER_TEST_SCROLLBAR")) {
             drag(s,1000,140,430); pump(s,400);

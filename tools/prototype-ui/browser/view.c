@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,OUTPUT };
+enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,OUTPUT,YOUTUBE };
 
 static void frame_presented(lv_event_t *e)
 {
@@ -16,12 +16,28 @@ static void frame_presented(lv_event_t *e)
 
 static void keyboard(browser_view_t *v,bool show)
 {
-    app_runtime_browser_command(v->application,show?"{\"command\":\"keyboard\",\"visible\":true}\n":
+    /* The address field belongs to LVGL. Only an in-page editor needs
+     * Chromium to resize and bring the focused DOM element into view. */
+    app_runtime_browser_command(v->application,show && v->keyboard_page?"{\"command\":\"keyboard\",\"visible\":true}\n":
                                        "{\"command\":\"keyboard\",\"visible\":false}\n");
     if(show) {
         lv_obj_remove_flag(v->keyboard,LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(v->keyboard,LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void submit_address(browser_view_t *v,const char *address)
+{
+    if(!v->observed.frame && !v->observed.failed && !v->audio_wait_failed) {
+        if(strlen(address)>=sizeof(v->pending_address)) {
+            v->pending_address[0]='\0';
+            lv_label_set_text(v->status,"Indirizzo troppo lungo.");
+            return;
+        }
+        snprintf(v->pending_address,sizeof(v->pending_address),"%s",address);
+    } else if(!app_runtime_browser_text(v->application,"navigate",address)) {
+        lv_label_set_text(v->status,"Indirizzo non inviato. Riprova.");
     }
 }
 
@@ -39,9 +55,10 @@ static void action(lv_event_t *e)
     }
     else if(id==PREVIOUS) app_runtime_browser_command(v->application,"{\"command\":\"previous\"}\n");
     else if(id==RELOAD) app_runtime_browser_command(v->application,"{\"command\":\"reload\"}\n");
-    else if(id==GO) {
+    else if(id==GO || id==YOUTUBE) {
         v->address_editing=false;
-        app_runtime_browser_text(v->application,"navigate",lv_textarea_get_text(v->address)); keyboard(v,false);
+        if(id==YOUTUBE) lv_textarea_set_text(v->address,"https://www.youtube.com/");
+        submit_address(v,lv_textarea_get_text(v->address)); keyboard(v,false);
     } else if(id==KEYBOARD) {
         v->address_editing=false;
         v->keyboard_page=true;
@@ -76,7 +93,7 @@ static void keyboard_event(lv_event_t *e)
     if(lv_event_get_code(e)==LV_EVENT_CANCEL) { v->address_editing=false; keyboard(v,false); return; }
     if(lv_event_get_code(e)==LV_EVENT_READY) {
         v->address_editing=false;
-        if(!v->keyboard_page) app_runtime_browser_text(v->application,"navigate",lv_textarea_get_text(v->address));
+        if(!v->keyboard_page) submit_address(v,lv_textarea_get_text(v->address));
         keyboard(v,false);
     }
 }
@@ -166,6 +183,8 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESSING,v);
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_RELEASED,v);
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESS_LOST,v);
+    v->startup_youtube=ui_button(v->root,"Apri YouTube",48,208,236,64,false,action,YOUTUBE);
+    v->pending_address[0]='\0';
     v->keyboard=lv_keyboard_create(v->root);
     lv_obj_set_align(v->keyboard,LV_ALIGN_TOP_LEFT);
     lv_obj_set_pos(v->keyboard,0,336); lv_obj_set_size(v->keyboard,1024,264);
@@ -213,6 +232,12 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
         app_runtime_browser_frame_retired(v->application);
     }
     if(!v->root) return;
+    if(v->observed.frame || v->observed.failed || v->audio_wait_failed)
+        lv_obj_add_flag(v->startup_youtube,LV_OBJ_FLAG_HIDDEN);
+    if(v->pending_address[0] && v->observed.frame && !v->observed.failed && !v->close_requested) {
+        if(app_runtime_browser_text(v->application,"navigate",v->pending_address))
+            v->pending_address[0]='\0';
+    }
     if(v->audio_wait_failed) lv_label_set_text(v->status,"Risorse audio non rilasciate. Torna con Back e riprova.");
     if(v->observed.revision!=v->rendered) {
         if(!v->audio_wait_failed) lv_label_set_text(v->status,v->observed.status);

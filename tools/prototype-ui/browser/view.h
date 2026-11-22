@@ -6,6 +6,8 @@ typedef struct {
     app_runtime_t *application;
     browser_snapshot_t observed;
     lv_obj_t *root,*image,*status,*address,*keyboard,*output_button;
+    lv_obj_t *startup_youtube;
+    char pending_address[2049];
     lv_image_dsc_t frame;
     unsigned rendered, output;
     uint32_t opened_at;

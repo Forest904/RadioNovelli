@@ -2,6 +2,96 @@
 
 ### Navigazione Browser e candidato per il collaudo sulla radio
 
+**Prova offline di consenso e navigazione.** La Home LVGL accetta un URL o
+il tocco su Apri YouTube durante l'avvio del worker. L'intenzione viene
+inviata al primo frame della sessione. La tastiera dell'indirizzo mantiene
+la viewport Chromium a 1024x480. La tastiera dei campi web usa 1024x216.
+
+Il confronto con il bridge estratto da `v1-browser-r8-scroll7/sources.tar.gz`
+usa lo stesso Chromium host, entrambi i bridge su filesystem Linux e profili
+vuoti. `tools/prototype-ui/browser/test_consent_flow.py` serve in loopback
+3.000 schede, un dialogo modale e una clip VP8/Opus. In dieci aperture per
+variante, alternando accettazione e rifiuto, la clip ha superato un secondo
+di riproduzione e il profilo temporaneo è stato rimosso dopo ogni chiusura.
+
+| Mediana host su dieci aperture | scroll7 | Sorgenti correnti |
+|---|---:|---:|
+| Creazione worker → primo JPEG Home | 114 ms | 108,5 ms |
+| Invio URL → consenso pronto dopo due callback di rendering | 57,5 ms | 60 ms |
+| Invio tocco → evento di scelta ricevuto in loopback | 26,5 ms | 28,5 ms |
+| Invio scroll → evento di scorrimento ricevuto | 12,5 ms | 11 ms |
+| Picco campionato PSS dell'albero worker e Chromium | 248,1 MiB | 247,9 MiB |
+
+Per ripetizioni sullo stesso host adottiamo soglie di regressione di 170 ms
+per il primo JPEG, 90 ms per il consenso, 45 ms per il tocco, 25 ms per lo
+scroll e 280 MiB di PSS (massimo di dieci cicli). Il massimo corrente è
+rispettivamente 126, 73, 32, 18 ms e 249 MiB. La misura del consenso termina
+nel documento. La consegna sul pannello, l'uscita PCM, il passaggio al
+player YouTube e il carico dei servizi pubblici richiedono prove dedicate.
+Il crash storico dopo il consenso non si è riprodotto in questo scenario.
+
+Il candidato offline `p4-181e06c83f3661f0` è disponibile in
+`firmware/ui-prototype/browser-ux-delivery-01/payload.tar.gz` (316831190 byte,
+SHA-256 `4d584e86e28b8d772a213b0bfbdaf73e5a15afa74a92b7a9b1f4eaf5a3d79e48`).
+Il gate `browser-ux-r07-01` comprende 97/97 test host, due build ARM
+riproducibili, QEMU e R06. Dieci cicli con consenso, collegamento video
+e sorgente locale hanno prodotto PCM dal player ARM e venti ritorni alla
+pagina. Il simulatore LVGL ha verificato dieci aperture con cinque arresti
+forzati del worker e rilascio di audio e display simulati.
+Il player usa il connettore LVDS connesso e il profilo locale YUYV/ALSA
+descritto sotto. Il rollback manuale del pacchetto richiama in RAM il
+percorso registrato `/bundles/p4-e49c0872ee18733a/boot`. Sulla radio, dopo
+il POR e l'avvio da quel percorso, lo staging su p10 ha restituito
+`V1_STAGED` e codice 0. Kernel, DTB, initramfs, runtime e app sono stati
+riletti dallo slot finale. Prima del riavvio p4 e p10 erano RO e il kernel
+aveva `tainted=0`. La console ha registrato `Reboot failed -- System halted`.
+Dopo il secondo POR, U-Boot ha mostrato il percorso R07 salvato ed è stato
+selezionato temporaneamente lo slot candidato. Verificati app root
+`/persist/bundles/p4-181e06c83f3661f0/app`, montaggio del runtime,
+avvio di Chromium, indirizzo Wi-Fi e sincronizzazione dell'ora dopo il POR.
+Cattura in `firmware/evidence/serial/browser-ux-live-01/`. Restano aperti
+YouTube pubblico per 30 minuti e il successivo ascolto radio. Nel primo
+tentativo il worker è uscito con codice 1 e `protocol_failed=1` prima che
+il monitor rilevasse mpv. Nel secondo, il framebuffer 1024x600 mostrava
+la Home di YouTube con segnaposto grigi e l'avviso «Pagina lenta». In
+quell'intervallo il cgroup Browser ha raggiunto 272461824 byte con limite
+805306368 byte e contatori OOM a zero.
+
+**YouTube pubblico, prova del 22 novembre 2026.** La cattura COM8
+`firmware/evidence/serial/browser-ux-live-01/readable.log` distingue
+due guasti sul percorso Home → consenso → elenco video.
+
+1. Nel tentativo con supervisore PID 4180, dopo «Pagina occupata» il
+   controllo `Browser.getVersion` è scaduto a 2099 ms. Il bridge ha chiuso
+   la sessione mentre Chromium era ancora vivo. La prima correzione in RAM
+   elimina quel controllo dopo un timeout e consegna il tocco alla pagina
+   anche se scade la lettura del collegamento sotto il dito.
+2. Con la prima correzione Chromium è terminato prima della chiusura del
+   bridge. La ripetizione con supervisore PID 7146 ha registrato
+   `BROWSER_FATAL_SITE service_worker_registration.cc:114`, segnale 6
+   (SIGABRT) e chiusura della pipe. Nel sorgente browser ARM corrispondente
+   la riga controlla la transizione di stato di una registrazione.
+3. Il bridge di prova fa fallire la richiesta JavaScript di registrazione
+   del service worker sugli host YouTube e consenso indicati nel codice.
+   Il bridge verificato sulla radio ha SHA-256
+   `ed9d8a2dbc1dc42a73fb925dd2b69ea2515a971211e1b9b200ae75ec253f223c`.
+   Questa variante è stata applicata in RAM sopra il candidato. Al riavvio
+   torna il bridge del pacchetto originale.
+
+Con questa variante l'utente ha superato il consenso, selezionato un video
+musicale pubblico e osservato una riproduzione abbastanza fluida con audio
+in sincrono. La seriale mostra Chromium e mpv (PID 24940) insieme, con il
+player campionato da 19018,46 ad almeno 19270,53 s di uptime. L'intervallo
+di 4 min 12 s misura la presenza del processo. Il giudizio su fluidità e
+sincronia proviene dall'ascolto e dalla visione sul pannello.
+
+La navigazione fino al video resta lenta. In un tentativo precedente sullo
+stesso hardware, Navigation Timing riporta circa 6 s per scaricare il
+documento e altri 119 s fino a DOM interattivo. Per la prossima prova
+misurare separatamente consenso → primo elenco utilizzabile e selezione →
+primo fotogramma con audio. Restano da verificare 30 minuti di riproduzione,
+Stop/Indietro, rilascio delle risorse e nuovo ascolto radio.
+
 Il bridge aggiorna la vista LVGL in risposta agli eventi di Chromium. Nel
 benchmark host su una pagina da 500 righe, in cinque esecuzioni, il p95
 dal tocco alla ricezione del JPEG scende da 47,2 a 37,4 ms. Il primo
