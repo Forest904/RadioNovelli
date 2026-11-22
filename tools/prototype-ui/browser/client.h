@@ -9,7 +9,7 @@ enum { BROWSER_FRAME_MAX=4*1024*1024 };
 typedef struct {
     pid_t pid;
     int input, output;
-    bool active, closing, failed;
+    bool active, closing, failed, video_active;
     uint32_t close_at;
     unsigned char header[5];
     size_t header_used, used, length;

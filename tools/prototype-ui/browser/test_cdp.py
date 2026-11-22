@@ -28,7 +28,9 @@ while True:
     os.write(4,json.dumps({'method':'Network.requestWillBeSent',
       'params':{'url':'https://secret.invalid/token'}}).encode()+b'\\0')
    os.write(4,json.dumps({'method':'Media.playerPropertiesChanged','params':{'properties':[
-    {'name':'kVideoDecoderName','value':'VpxVideoDecoder secret-token'}]}}).encode()+b'\\0')
+    {'name':'kVideoDecoderName','value':'V4L2VideoDecoder secret-token'},
+    {'name':'kIsPlatformVideoDecoder','value':'true'},
+    {'name':'kIsPlatformVideoDecoder','value':'secret'}]}}).encode()+b'\\0')
   if m['method']=='frames':
    for i in range(3):
     os.write(4,json.dumps({'method':'Page.screencastFrame','sessionId':'test',
@@ -108,7 +110,8 @@ class PipeTest(unittest.TestCase):
                 browser.call('network_flood')
                 self.assertTrue(browser.events.empty())
                 self.assertIsNone(browser.failure)
-        self.assertIn('BROWSER_DECODER VpxVideoDecoder', output.getvalue())
+        self.assertIn('BROWSER_DECODER V4L2VideoDecoder', output.getvalue())
+        self.assertIn('BROWSER_DECODER platform=true', output.getvalue())
         self.assertNotIn('secret', output.getvalue())
 
     def test_diagnostics_do_not_log_payloads(self):

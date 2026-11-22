@@ -26,7 +26,8 @@ class ReplyTimeout(ProtocolError):
 
 
 class Chromium:
-    def __init__(self, executable, profile, extra=()):
+    def __init__(self, executable, profile, extra=(), wake=None):
+        self.wake = wake
         if os.geteuid() == 0:
             raise ProtocolError('Chromium must run as an unprivileged user')
         if any('sandbox' in arg or 'certificate-errors' in arg or 'remote-debugging-port' in arg for arg in extra):
@@ -59,7 +60,10 @@ class Chromium:
         argv = [str(executable), '--headless', '--remote-debugging-pipe', '--lang=it',
                 '--user-data-dir=' + str(profile), '--no-first-run', '--no-default-browser-check',
                 '--disable-background-networking', '--disable-sync', '--disable-extensions',
-                '--disable-component-update', '--disable-gpu',
+                '--disable-component-update',
+                *(['--enable-gpu', '--use-gl=angle', '--use-angle=gles']
+                  if self.diagnostics and os.environ.get('RADIO_BROWSER_GPU_PROBE') == '1'
+                  else ['--disable-gpu']),
                 *(['--alsa-output-device=radio', '--audio-buffer-size=1024']
                   if os.environ.get('RADIO_BROWSER_AUDIO') == '1' else ['--mute-audio']),
                 '--disk-cache-size=16777216', '--media-cache-size=8388608',
@@ -109,8 +113,13 @@ class Chromium:
                         if self.diagnostics and method == 'Media.playerPropertiesChanged':
                             allowed = {'kVideoDecoderName', 'kAudioDecoderName', 'kVideoTracks', 'kAudioTracks'}
                             decoders = ('FFmpegVideoDecoder', 'VpxVideoDecoder', 'Dav1dVideoDecoder',
-                                        'FFmpegAudioDecoder', 'OpusAudioDecoder', 'MojoVideoDecoder')
+                                        'FFmpegAudioDecoder', 'OpusAudioDecoder', 'MojoVideoDecoder',
+                                        'V4L2VideoDecoder', 'VideoDecoderPipeline')
                             for prop in message.get('params', {}).get('properties', []):
+                                if prop.get('name') == 'kIsPlatformVideoDecoder':
+                                    value = prop.get('value')
+                                    if value in ('true', 'false'):
+                                        print('BROWSER_DECODER platform=' + value, file=sys.stderr, flush=True)
                                 if prop.get('name') in allowed:
                                     value = prop.get('value', '')
                                     labels = [x for x in decoders + ('vp8', 'vp9', 'av1', 'h264', 'opus', 'aac')
@@ -134,10 +143,14 @@ class Chromium:
                             if len(self.frame_acks) > 16:
                                 self.failure_kind = 'frame_ack_limit'
                                 raise ProtocolError('Too many outstanding frames')
+                        if self.wake is not None:
+                            self.wake.set()
                         continue
                     target = self.responses if 'id' in message else self.events
                     try:
                         target.put_nowait(message)
+                        if target is self.events and self.wake is not None:
+                            self.wake.set()
                     except queue.Full:
                         self.failure_kind = 'response_queue_full' if 'id' in message else 'event_queue_full'
                         raise ProtocolError('Chromium event queue exceeds limit')

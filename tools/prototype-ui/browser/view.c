@@ -30,7 +30,9 @@ static void action(lv_event_t *e)
     browser_view_t *v=lv_obj_get_user_data(lv_obj_get_parent(lv_event_get_target_obj(e)));
     intptr_t id=(intptr_t)lv_event_get_user_data(e);
     if(!v) return;
-    if(id==BACK) { v->close_requested=true; app_runtime_browser_stop(v->application,lv_tick_get()); }
+    if(id==BACK && v->observed.video_active)
+        app_runtime_browser_command(v->application,"{\"command\":\"video_back\"}\n");
+    else if(id==BACK) { v->close_requested=true; app_runtime_browser_stop(v->application,lv_tick_get()); }
     else if(id==OUTPUT) {
         v->output=v->output?0:1;
         lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e),0),v->output?"Audio: BT":"Audio: speaker");

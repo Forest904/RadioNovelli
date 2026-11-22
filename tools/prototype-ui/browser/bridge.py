@@ -136,6 +136,7 @@ def main():
     parser.add_argument('--runtime', required=True, type=Path)
     args = parser.parse_args()
     commands = queue.Queue(maxsize=32)
+    wake = threading.Event()
     pending_scrollbar = [None]
     scrollbar_lock = threading.Lock()
     stop = threading.Event()
@@ -184,27 +185,34 @@ def main():
                         with scrollbar_lock:
                             if command.get('phase') == 'move':
                                 pending_scrollbar[0] = command
+                                wake.set()
                                 continue
                             pending_scrollbar[0] = None
                     commands.put_nowait(command)
+                    wake.set()
                 if len(pending) > 16384:
                     break
         except (ValueError, OSError, queue.Full):
             pass
         finally:
             stop.set()
+            wake.set()
             if browser:
                 browser.cancel.set()
 
     args.runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     session_dir = Path(tempfile.mkdtemp(prefix='session-', dir=args.runtime))
     browser = None
+    player = None
+    if 'RADIO_BROWSER_PLAYER_FD' in os.environ:
+        from video_player import PlayerConnection, watch_url
+        player = PlayerConnection(int(os.environ['RADIO_BROWSER_PLAYER_FD']))
     phase = 'startup'
     command_reader = threading.Thread(target=read_commands)
     command_reader.start()
     try:
         send(b'S', 'Avvio browser...')
-        browser = Chromium(args.executable, session_dir)
+        browser = Chromium(args.executable, session_dir, wake=wake)
         if stop.is_set():
             browser.cancel.set()
         # First ARM launch can take ~15 s before DevTools answers on the radio.
@@ -239,6 +247,14 @@ def main():
         quality = 75 if baseline else 65
         if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
             try:
+                gpu = browser.call('SystemInfo.getInfo', timeout=3).get('gpu', {})
+                renderer = gpu.get('auxAttributes', {}).get('glRenderer', '')
+                print('BROWSER_RENDERER ' + json.dumps({'renderer': renderer[:200],
+                    'compositing': gpu.get('featureStatus', {}).get('gpu_compositing')}),
+                    file=sys.stderr, flush=True)
+            except ProtocolError:
+                pass
+            try:
                 call('Media.enable')
                 call('Network.enable', {'maxTotalBufferSize': 0, 'maxResourceBufferSize': 0})
                 codec_metrics(browser, session)
@@ -258,10 +274,17 @@ def main():
         if os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe':
             browser.call('Page.startScreencast', {'format': 'jpeg', 'quality': quality, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1}, session=session, timeout=30)
         while not stop.is_set():
+            wake.clear()
+            if player and player.active:
+                result = player.poll()
+                if result is not None:
+                    player.active = False
+                    send(b'V', b'0')
+                    send(b'S', 'Pronto' if result == 0 else 'Riproduzione video non riuscita.')
             phase = 'health'
             if browser.failure:
                 raise ProtocolError('Browser terminato')
-            if not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
+            if not (player and player.active) and not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
                 # Missing frames may simply mean a static page. Separate
                 # browser-pipe health from renderer execution without reading
                 # page data; bounded probes run only in the diagnostic build.
@@ -293,14 +316,20 @@ def main():
                     pass
                 next_health = time.monotonic() + 10
             try:
-                command = commands.get(timeout=.01)
+                command = commands.get_nowait()
             except queue.Empty:
                 with scrollbar_lock:
                     command = pending_scrollbar[0] or {}
                     pending_scrollbar[0] = None
             action = command.get('command')
+            if action in ('navigate', 'touch', 'scroll', 'scrollbar', 'key') and not awaiting_ui:
+                next_frame = 0
             phase = 'command'
             try:
+                if player and player.active and action and action != 'frame_ready':
+                    if action in ('video_back', 'previous', 'touch'):
+                        player.close()
+                    continue
                 if action == 'frame_ready':
                     if awaiting_ui:
                         pacer.consumed(time.monotonic() - frame_sent_at)
@@ -355,6 +384,20 @@ def main():
                 elif action == 'touch':
                     x, y = command.get('x'), command.get('y')
                     if isinstance(x, int) and isinstance(y, int) and 0 <= x < 1024 and 0 <= y < viewport_height:
+                        if player:
+                            expression = f"document.elementFromPoint({x},{y})?.closest('a[href]')?.href"
+                            hit = call('Runtime.evaluate', {'expression': expression,
+                                                           'returnByValue': True})
+                            url = watch_url(hit.get('result', {}).get('value'))
+                            if url:
+                                try:
+                                    player.start(url)
+                                except OSError:
+                                    send(b'S', 'Player video non disponibile.')
+                                else:
+                                    send(b'V', b'1')
+                                    send(b'S', 'Video a schermo intero. Tocca per tornare.')
+                                continue
                         try:
                             call('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
                         finally:
@@ -389,7 +432,9 @@ def main():
                 next_health = float('inf')
             # Drain events even while idle; never expose page messages in logs.
             phase = 'events'
-            while not browser.events.empty():
+            for _ in range(16):
+                if browser.events.empty():
+                    break
                 event = browser.events.get_nowait()
                 method = event.get('method')
                 if method == 'Page.loadEventFired':
@@ -407,6 +452,8 @@ def main():
                     frame = event.get('params', {}).get('frame', {})
                     if not frame.get('parentId'):
                         main_frame = frame['id']
+                        # Present the first paint of the new document immediately.
+                        next_frame = 0
                         page_failed = bool(frame.get('unreachableUrl'))
                         # A queued load event from the welcome/previous page
                         # may have cleared the timer after navigate was sent.
@@ -416,6 +463,13 @@ def main():
                         if page_failed:
                             send(b'S', 'Pagina non raggiungibile. Controlla indirizzo, rete e data della radio.')
                         current_url = frame.get('unreachableUrl') or frame.get('url', '')
+                        send(b'U', current_url.encode('utf-8')[:2048].decode('utf-8', errors='ignore'))
+                elif method == 'Page.navigatedWithinDocument':
+                    # YouTube changes watch URLs with the History API while
+                    # keeping the current document and its player alive.
+                    params = event.get('params', {})
+                    if params.get('frameId') == main_frame:
+                        current_url = params.get('url', '')
                         send(b'U', current_url.encode('utf-8')[:2048].decode('utf-8', errors='ignore'))
                 elif method == 'Page.javascriptDialogOpening':
                     call('Page.handleJavaScriptDialog', {'accept': False})
@@ -461,7 +515,7 @@ def main():
             # events continue while the compositor produces its next frame.
             # ACK only after the UI has consumed the preceding frame. Thus a
             # slow decode reduces FPS instead of accumulating stale images.
-            if not awaiting_ui and time.monotonic() >= next_frame:
+            if not (player and player.active) and not awaiting_ui and time.monotonic() >= next_frame:
                 phase = 'frame'
                 event, acknowledgements = browser.take_frame()
                 if event:
@@ -488,6 +542,11 @@ def main():
                             browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
                         except ReplyTimeout:
                             pass  # ACK written fully; never duplicate it.
+            if commands.empty() and browser.events.empty():
+                delay = .05
+                if not awaiting_ui and next_frame > time.monotonic():
+                    delay = min(delay, max(0, next_frame - time.monotonic()))
+                wake.wait(delay)
     except (OSError, ValueError, KeyError, ProtocolError) as exc:
         if not graceful_stop.is_set():
             # No raw exception text: CDP errors can contain private page data.
@@ -508,6 +567,8 @@ def main():
     finally:
         stop.set()
         command_reader.join(timeout=1)
+        if player:
+            player.close()
         if browser:
             browser.close()
         shutil.rmtree(session_dir)

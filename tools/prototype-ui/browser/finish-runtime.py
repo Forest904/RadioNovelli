@@ -37,7 +37,7 @@ if not hyphenation.is_dir() or not any(hyphenation.rglob('*')):
     raise ValueError('Chromium hyphenation resources missing')
 shutil.copytree(hyphenation, destination / 'hyphen-data', dirs_exist_ok=True)
 # headless_shell embeds its en-US strings; this target does not produce a locales directory.
-for name in ('bridge.py', 'cdp.py', 'url.py'):
+for name in ('bridge.py', 'cdp.py', 'url.py', 'video_player.py'):
     shutil.copyfile(Path(__file__).with_name(name), root / 'opt/bridge' / name)
 policy_dir = root / 'etc/chromium/policies/managed'
 if 'const char kPolicyPath[] = "/etc/chromium/policies";' not in (

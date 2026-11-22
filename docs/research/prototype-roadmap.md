@@ -400,8 +400,32 @@ Il suo errore deve restare confinato, senza compromettere il sistema radio.
 **Lavoro/offline:** adattamento ai contratti R02-R04, limiti processi/memoria,
 crash/timeout/Back e cleanup audio/rete; nessun rifacimento Browser nel core.
 **Chiusura dell'isolamento:** guasti isolati e ritorno UI sicuro nei test.
-La qualifica Browser resta separata: clip locale, navigazione/risultati/scroll,
-poi YouTube 144/240p, audio/AV sync e risorse misurate sul target.
+**Obiettivo video.** Riprodurre in tempo reale sul display della radio prima
+la clip scaricata e poi un video YouTube selezionato dal Browser. File e
+stream devono condividere il player e il percorso video dal demux al display.
+Conservare il percorso audio validato, Stop, Indietro e ritorno alla radio.
+
+1. Usare come riferimento la clip H.264/Opus da 19,03 s, 320x240 a 15 fps.
+   Ripetere con uscita simulata e DRM. Correlare PTS e clock audio con tempi
+   monotoni di lettura/demux, invio e restituzione CODA, copie, conversione
+   colore, scaling, richiesta e completamento del page flip. Distinguere
+   tempo CPU, attese e code. Contare frame decodificati, presentati e scartati.
+2. Progettare la patch sul costo misurato. Provare una modifica per volta
+   sulla stessa clip, compresi formato e dimensioni di uscita se conversione
+   o scaling dominano. Se cresce il ritardo, verificare pacing e gestione dei
+   frame tardivi rispetto al clock audio. Valutare GPU Chromium con una prova
+   comparativa se il Browser partecipa al percorso video online.
+3. Verificare offline la patch con build host e ARM, test di riproduzione,
+   EOF, Stop, Indietro ed errore sorgente. Dopo il superamento dei test creare
+   un unico bundle candidato con il builder canonico e verificarne il contenuto.
+4. Trasferire e collaudare quel bundle sulla radio con recupero verificato.
+   Sulla clip misurare separatamente avvio e durata dal primo all'ultimo frame,
+   cadenza, scarti e deriva A/V. Richiedere durata coerente con i PTS, cadenza
+   prossima a 15 fps, audio continuo e assenza di ritardo crescente.
+5. Sullo stesso bundle selezionare dal touchscreen un video pubblico YouTube
+   a 144/240p. Registrare codec, decoder, attese di rete e le stesse misure
+   del file locale. Verificare Stop, Indietro e un nuovo ascolto radio.
+   Chiudere F06 solo dopo la prova in tempo reale da entrambe le sorgenti.
 [Gate](linux-6.18/application.md#youtube6-con-barra-laterale-scroll7-offline).
 
 ### F07 - Uso quotidiano e cataloghi

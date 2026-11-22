@@ -1,5 +1,95 @@
 # Sistema e applicazione Radio4G
 
+### Navigazione Browser e candidato per il collaudo sulla radio
+
+Il bridge aggiorna la vista LVGL in risposta agli eventi di Chromium. Nel
+benchmark host su una pagina da 500 righe, in cinque esecuzioni, il p95
+dal tocco alla ricezione del JPEG scende da 47,2 a 37,4 ms. Il primo
+fotogramma passa da 53,4 a 44,4 ms. La misura termina alla ricezione del
+JPEG sul PC. La latenza fino al pannello e il caricamento di YouTube sulla
+radio richiedono una misura live. Etnaviv resta un profilo diagnostico.
+
+Il candidato `p4-82761dd72355ec60` ha superato R07 (97/97 test host).
+La traccia `firmware/evidence/serial/youtube-timing-confirm/readable.log`
+registra la verifica dei file su p10, la selezione temporanea in U-Boot
+e l'avvio di Linux. Il percorso permanente resta `p4-e49c0872ee18733a`.
+Il collaudo completo comprende apertura da touch, selezione di un video
+online, riproduzione in sincrono, Stop e ritorno al Browser.
+
+### Candidato Browser con player diretto, verifiche su PC
+
+Il bundle `p4-5aa62e3c925dbaab` ha superato R07 con 97/97 test host,
+due build ARM identiche e R06 completo. Trasferito via Wi-Fi in RAM e
+verificato sul target: 316827953 byte, SHA-256
+`9812eed16e468af2587ef9130dd3fdaa44401654fd647bd70c4e0d8b78635514`.
+Staging su p10 concluso con `V1_STAGED` e codice 0. Riletti i checksum
+di kernel, DTB, initramfs, runtime e app. Boot salvato R07, p4/p10 RO e
+`tainted=0` prima del tentativo di riavvio. La console ha riportato
+`Reboot failed -- System halted`. Per la prova successiva occorre POR
+con cattura COM8 e selezione temporanea del candidato. Il POR successivo
+è stato acquisito: U-Boot ha mostrato il percorso R07 salvato e ha avviato
+temporaneamente `p4-5aa62e3c925dbaab`. Runtime Browser montato,
+app root del candidato confermato, `tainted=0`. Etnaviv ha identificato
+GC880 e GC320, imx-drm ha esposto `card1-LVDS-1`. CODA960 ha caricato
+il firmware 3.1.1 e registrato `coda-video-decoder` su `video7`.
+Il probe del driver precede la verifica del suo uso durante il filmato.
+Tracce in `firmware/evidence/serial/youtube-direct-{live-01,transfer-02,boot-01}/`.
+
+Il DTB di riferimento espone il display LVDS, due core Vivante e la VPU
+CODA960 del DualLite. Due compilazioni ARM separate con CODA ed Etnaviv
+hanno prodotto la stessa zImage, SHA-256
+`ba7a555d62dc913707b480b9445a2fb3ff75e3c32fcaa4518cb617b1ba9b963c`.
+Il firmware VPU DualLite proviene dal filesystem originale 2018.
+
+Dal PC il resolver Debian backports 2026.10.26 ha selezionato i flussi
+133+251 del video pubblico `jNQXAC9IVRw`. La stessa risoluzione ha
+funzionato con Python ARM emulato nel filesystem del player, UID 491.
+Con quei flussi acquisiti sul PC, mpv ARM ha riprodotto offline il file
+H.264/Opus a 240p di 19,028 s con uscite simulate. Una clip sintetica
+separata ha prodotto 4,01 s di PCM stereo a 48 kHz nel FIFO ALSA.
+Il resolver ha segnalato l'assenza di un runtime JavaScript supportato;
+la copertura di altri video e formati resta da misurare.
+
+Nel collaudo live avviato da seriale, mpv ha raggiunto EOF sul filmato di
+19 s. Ha aperto il decoder CODA su video7, il display DRM (NV12, 320×240)
+e il FIFO ALSA. L'utente conferma audio fluido, completo e della durata
+attesa dagli speaker. Il video era visibile ma avanzava molto lentamente
+e a scatti. Il contatore finale di mpv riportava tre frame scartati.
+Nel campionamento via COM8 il descrittore DRM risulta aperto tra gli uptime
+365,35 e 498,60 s (circa 133 s). Questo intervallo misura l'apertura del
+dispositivo; manca il timestamp di presentazione di ciascun frame.
+Confronto successivo sulla radio: copia locale degli stessi flussi,
+H.264/Opus 320×240 a 15 fps, 19,028 s, SHA-256
+`2c9c7b4ad3ee74f83a9fe849a07c0dd96025788706b283cf44ae6f6e8daf8585`.
+Stesso mpv e FIFO ALSA, decoder forzato a `h264_v4l2m2m`, clip in RAM.
+Con uscita null: EOF in 39,44 s, 285 buffer immagine restituiti da CODA
+in 34,009 s tra primo e ultimo, un frame scartato secondo mpv.
+Con uscita DRM: EOF in 130,14 s, 285 buffer in 123,928 s e 279 richieste
+di page flip accettate in 123,960 s, quattro frame scartati secondo mpv.
+I tempi di restituzione dei buffer includono l'attesa del consumatore.
+La misura individua una penalità aggiuntiva nel percorso DRM; non isola
+il costo di scaling, conversione, copia o sincronizzazione. Una ripetizione
+interrotta durante il cambio di sessione Browser ha riportato un'asserzione
+ALSA ed è esclusa dal confronto.
+Ripetizione completa: null 38,65 s, DRM 125,65 s, 285 immagini CODA per
+uscita. Su DRM, 281 flip accettati e 280 notifiche di completamento tra
+1137,164 e 1256,591 s di uptime: circa 2,34 aggiornamenti/s contro i 15 fps
+della sorgente. Entrambe le uscite a EOF, codici 0, kernel tainted=0.
+Restano aperti selezione dal touch, fluidità video, ritorno alla pagina e cleanup.
+Le prove successive sulla stessa clip hanno qualificato un profilo locale
+per il candidato: decoder software H.264, DRM YUYV, swscale fast-bilinear
+con zimg disabilitato, ALSA radio con buffer richiesto di 10000 microsecondi.
+Sul pannello, due esecuzioni hanno prodotto 277 e 278 richieste DRM accettate
+in 18,543 e 18,527 s. Le pause massime tra richieste erano 246 e 217 ms.
+La terza ha confermato 276 notifiche di presentazione in 18,518 s, EOF,
+sei frame scartati secondo mpv e kernel tainted=0. Il PCM diretto al FIFO
+ha prodotto 284 richieste in 19,872 e 19,877 s con una pausa oltre 1,15 s
+in entrambe. L'utente ha osservato video fluido con audio sincronizzato in
+una prova senza identificativo. Il collaudo online del nuovo profilo resta
+aperto. Traccia: `firmware/evidence/serial/youtube-timing-confirm/`.
+La selezione persistente della radio e le prove live precedenti sono
+descritte sotto.
+
 ## Ripresa live del 21 novembre 2026
 
 ### App-only osservabilita tuner installata e provata

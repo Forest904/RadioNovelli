@@ -139,6 +139,9 @@ static void packet(browser_client_t *c)
         if(c->retired_frame) { c->failed=true; return; }
         c->retired_frame=c->frame; c->frame=c->payload; c->frame_size=c->length;
         c->frame_height=height; c->payload=NULL; ++c->revision;
+    } else if(c->header[0]=='V' && c->length==1 && (c->payload[0]=='0' || c->payload[0]=='1')) {
+        c->video_active=c->payload[0]=='1';
+        ++c->revision;
     } else if(c->header[0]=='S' || c->header[0]=='U') {
         size_t limit=c->header[0]=='S'?sizeof(c->status):sizeof(c->url);
         char *dest=c->header[0]=='S'?c->status:c->url;

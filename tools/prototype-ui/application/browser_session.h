@@ -15,6 +15,7 @@ typedef struct {
     const unsigned char *frame;
     size_t frame_size;
     unsigned frame_height;
+    bool video_active;
     char status[256],url[2049];
     app_snapshot_t operation;
 } browser_snapshot_t;

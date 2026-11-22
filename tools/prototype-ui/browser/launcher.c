@@ -16,6 +16,7 @@
 #include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/statvfs.h>
@@ -24,11 +25,13 @@
 #ifndef ROOT
 #define ROOT "/opt/radio4g-browser"
 #endif
+#define PLAYER_ROOT ROOT "/opt/player"
 #ifndef BRIDGE_ROOT
 #define BRIDGE_ROOT "/usr/share/radio4g-browser"
 #endif
 #ifdef BROWSER_TESTING
 #include <time.h>
+static bool probe_gpu;
 
 /* Test build only. Numeric kernel counters, never cmdline, page data or stderr
  * from Chromium. Sample in the owning mount namespace before cgroup removal. */
@@ -123,6 +126,79 @@ static void bind_readonly(const char *source,const char *target)
     require(mount(source,target,NULL,MS_BIND,NULL));
     require(mount(NULL,target,NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL));
 }
+static void player_device(const char *host,const char *path)
+{
+    struct stat st;
+    require(lstat(host,&st));
+    if(!S_ISCHR(st.st_mode)) fail();
+    require(mknod(path,S_IFCHR|0600,st.st_rdev));
+    require(chown(path,491,UID));
+}
+
+/* This sibling sees the display and decoder. The Chromium namespace keeps
+ * its original four character devices. Both are reaped by the namespace init. */
+static void player_broker(int fd)
+{
+    close(STDIN_FILENO); close(STDOUT_FILENO);
+    require(unshare(CLONE_NEWNS));
+    require(mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+    require(mount("tmpfs",PLAYER_ROOT "/dev","tmpfs",MS_NOSUID|MS_NOEXEC,"size=1m,mode=0755"));
+    const char *basic[]={"null","zero","random","urandom"};
+    for(size_t i=0;i<sizeof(basic)/sizeof(*basic);i++) {
+        char src[32],dst[sizeof(PLAYER_ROOT)+32];
+        snprintf(src,sizeof(src),"/dev/%s",basic[i]);
+        snprintf(dst,sizeof(dst),PLAYER_ROOT "/dev/%s",basic[i]);
+        player_device(src,dst);
+    }
+    require(mkdir(PLAYER_ROOT "/dev/dri",0755));
+    for(int i=0;i<16;i++) {
+        char status[96],source[40],state[32];
+        snprintf(status,sizeof(status),"/sys/class/drm/card%d-LVDS-1/status",i);
+        FILE *f=fopen(status,"r");
+        if(!f) continue;
+        bool connected=fgets(state,sizeof(state),f) && !strcmp(state,"connected\n");
+        fclose(f);
+        if(connected) {
+            snprintf(source,sizeof(source),"/dev/dri/card%d",i);
+            player_device(source,PLAYER_ROOT "/dev/dri/card0");
+            break;
+        }
+    }
+    for(int i=0;i<64;i++) {
+        char path[80],name[80],source[32],target[sizeof(PLAYER_ROOT)+32];
+        snprintf(path,sizeof(path),"/sys/class/video4linux/video%d/name",i);
+        FILE *f=fopen(path,"r");
+        if(!f) continue;
+        bool decoder=fgets(name,sizeof(name),f) && !strcmp(name,"coda-video-decoder\n");
+        fclose(f);
+        if(!decoder) continue;
+        snprintf(source,sizeof(source),"/dev/video%d",i);
+        snprintf(target,sizeof(target),PLAYER_ROOT "/dev/video%d",i);
+        player_device(source,target);
+    }
+    require(mount("tmpfs",PLAYER_ROOT "/run","tmpfs",MS_NOSUID|MS_NODEV,"size=32m,mode=0755"));
+    require(mount(ROOT "/proc",PLAYER_ROOT "/proc",NULL,MS_BIND,NULL));
+    bind_readonly(ROOT "/etc/resolv.conf",PLAYER_ROOT "/etc/resolv.conf");
+    if(access(ROOT "/run/audio.pcm",F_OK)==0) {
+        int pcm=open(PLAYER_ROOT "/run/audio.pcm",O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600);
+        require(pcm); close(pcm);
+        require(mount(ROOT "/run/audio.pcm",PLAYER_ROOT "/run/audio.pcm",NULL,MS_BIND,NULL));
+    }
+    require(mkdir(PLAYER_ROOT "/run/player",0700)); require(chown(PLAYER_ROOT "/run/player",491,UID));
+    require(chroot(PLAYER_ROOT)); require(chdir("/"));
+    require(setgroups(0,NULL)); require(setgid(UID)); require(setuid(491));
+    require(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0));
+    clearenv();
+    require(setenv("PATH","/usr/bin:/bin",1));
+    require(setenv("HOME","/run/player",1));
+    require(setenv("TMPDIR","/run/player",1));
+    require(setenv("ALSA_CONFIG_PATH","/etc/asound-radio.conf",1));
+    require(setenv("PYTHONDONTWRITEBYTECODE","1",1));
+    char number[24]; snprintf(number,sizeof(number),"%d",fd);
+    require(fcntl(fd,F_SETFD,0));
+    execl("/usr/bin/python3","python3","/opt/bridge/video_player.py",number,(char *)NULL);
+    fail();
+}
 static void init_process(void)
 {
     /* Parent supervisor death, including SIGKILL/OOM, destroys this namespace. */
@@ -130,6 +206,13 @@ static void init_process(void)
     require(prctl(PR_SET_PDEATHSIG,SIGKILL));
     if(getppid()!=parent || parent==1) fail();
     require(mount("proc",ROOT "/proc","proc",MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL));
+    int player_fd=-1;
+    if(access(ROOT "/opt/bridge/video_player.py",R_OK)==0 && access(PLAYER_ROOT "/usr/bin/mpv",X_OK)==0) {
+        int pair[2]; require(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,pair));
+        pid_t broker=fork(); require(broker);
+        if(!broker) { close(pair[0]); player_broker(pair[1]); fail(); }
+        close(pair[1]); player_fd=pair[0];
+    }
     /* Overmount the namespace root before chroot: a plain chroot is rejected
      * by create_user_ns(current_chrooted), including Chromium's sandbox.
      * Unlike pivot_root this also works with an initramfs rootfs. The mount
@@ -156,6 +239,11 @@ static void init_process(void)
         baseline_frames=profile && !strcmp(profile,"baseline");
 #endif
         clearenv();
+        if(player_fd>=0) {
+            char number[24]; snprintf(number,sizeof(number),"%d",player_fd);
+            require(fcntl(player_fd,F_SETFD,0));
+            require(setenv("RADIO_BROWSER_PLAYER_FD",number,1));
+        }
         if(baseline_frames) require(setenv("RADIO_BROWSER_FRAME_PROFILE","baseline",1));
         require(setenv("PATH","/usr/bin:/bin",1));
         require(setenv("HOME","/run/browser",1));
@@ -168,12 +256,14 @@ static void init_process(void)
         }
 #ifdef BROWSER_TESTING
         require(setenv("RADIO_BROWSER_TEST_DIAGNOSTICS","1",1));
+        if(probe_gpu) require(setenv("RADIO_BROWSER_GPU_PROBE","1",1));
         if(pipe_probe) require(setenv("RADIO_BROWSER_PROBE_MODE","pipe",1));
 #endif
         execl("/usr/bin/python3","python3","/opt/bridge/bridge.py",
               "--executable","/opt/chromium/chrome","--runtime","/run/browser",(char *)NULL);
         fail();
     }
+    if(player_fd>=0) close(player_fd);
     close(0); close(1);
 #ifndef BROWSER_TESTING
     close(2);
@@ -242,6 +332,25 @@ int main(int argc,char **argv)
         require(placeholder); close(placeholder);
         bind_readonly(BRIDGE_ROOT "/asound.conf",ROOT "/run/asound.conf");
     } else if(errno!=ENOENT) fail();
+#ifdef BROWSER_TESTING
+    const char *gpu_option=getenv("RADIO_BROWSER_GPU_PROBE");
+    if(gpu_option && !strcmp(gpu_option,"1")) {
+        char driver[256];
+        ssize_t len=readlink("/sys/class/drm/renderD128/device/driver",driver,sizeof(driver)-1);
+        if(len>0 && len<(ssize_t)sizeof(driver)-1) {
+            driver[len]='\0';
+            const char *name=strrchr(driver,'/');
+            probe_gpu=name && !strcmp(name,"/etnaviv");
+        }
+    }
+    if(probe_gpu) {
+        require(mount("tmpfs",ROOT "/dev","tmpfs",MS_NOSUID|MS_NOEXEC,"size=1m,mode=0755"));
+        require(mkdir(ROOT "/dev/shm",0755));
+        require(mkdir(ROOT "/dev/dri",0755));
+        player_device("/dev/dri/renderD128",ROOT "/dev/dri/renderD128");
+        require(chown(ROOT "/dev/dri/renderD128",UID,UID));
+    }
+#endif
     require(mount("tmpfs",ROOT "/dev/shm","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"size=67108864,mode=1777"));
     /* Only these character devices exist in the browser image. */
     const char *devices[]={"null","zero","random","urandom"};
@@ -249,6 +358,9 @@ int main(int argc,char **argv)
         char source[40],target[sizeof(ROOT)+24];
         snprintf(source,sizeof(source),"/dev/%s",devices[i]);
         snprintf(target,sizeof(target),ROOT "/dev/%s",devices[i]);
+#ifdef BROWSER_TESTING
+        if(probe_gpu) require(close(open(target,O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600)));
+#endif
         require(mount(source,target,NULL,MS_BIND,NULL));
     }
     require(mkdir(ROOT "/run/cgroup",0700));

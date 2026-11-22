@@ -38,7 +38,7 @@ static void publish(browser_session_t *s)
     s->snapshot=(browser_snapshot_t){.generation=s->generation,.revision=c->revision,
         .active=c->active,.closing=c->closing,.failed=c->failed,.process_id=(int)c->pid,
         .frame=c->frame,.frame_size=c->frame_size,.frame_height=c->frame_height,
-        .operation=app_snapshot(&s->coordinator)};
+        .video_active=c->video_active,.operation=app_snapshot(&s->coordinator)};
     memcpy(s->snapshot.status,c->status,sizeof(c->status));
     memcpy(s->snapshot.url,c->url,sizeof(c->url));
     pthread_cond_broadcast(&s->published);
