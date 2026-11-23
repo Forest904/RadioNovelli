@@ -1,5 +1,10 @@
 # Sistema e applicazione Radio4G
 
+La selezione U-Boot corrente della radio punta allo slot LTE persistente
+`p4-bb4720d565220646`. Avvio automatico e checksum verificati dopo reset.
+[Installazione e percorso di rollback](cellular.md#installazione-persistente-sulla-radio).
+
+
 Il 23 novembre il bundle `cd-reinsert-20261123-01` ha superato il
 collaudo del lettore CD in RAM sul boot temporaneo L01-L04. La versione
 persistente R07 usa ancora la UI `76f8c59d...`. Rispetto al manifesto

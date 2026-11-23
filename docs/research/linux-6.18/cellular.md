@@ -16,7 +16,18 @@ Archivio di consegna composto dal payload base L01-L04 e da lte-overlay.tgz.
 Per riprodurre la versione LTE servono entrambi: dopo il boot base, caricare in
 RAM la UI e i tre helper dell'overlay come nella prova di arresto. Il payload
 base da solo avvia la sua UI precedente. SHA256SUMS identifica i due archivi;
-cold-SHA256SUMS identifica i quattro componenti. Installazione persistente differita.
+cold-SHA256SUMS identifica i quattro componenti.
+
+## Installazione persistente sulla radio
+
+Slot eMMC attivo: `p4-bb4720d565220646`. Dopo il boot di prova, U-Boot ha
+salvato su MMC(1) il percorso `/bundles/p4-bb4720d565220646/boot`.
+Dopo reset WDOG, l'autoboot ha caricato il nuovo slot. Su COM8 gli SHA-256
+dell'app in esecuzione e dei tre helper corrispondono a cold-SHA256SUMS;
+modem spento e kernel tainted=0. Il test di traffico LTE documentato sotto
+risale alla qualifica in RAM. Percorso U-Boot precedente conservato per
+rollback manuale: `/bundles/p4-e49c0872ee18733a/boot`.
+
 
 ## Verifica dell'arresto con LTE attivo
 
