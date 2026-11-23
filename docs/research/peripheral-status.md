@@ -1,5 +1,30 @@
 # Stato delle periferiche
 
+Pioneer Q609, 23 novembre: boot temporaneo L01-L04 dopo POR, probe e app
+in RAM. Disco da 10 tracce, Play 1, Espelli, secondo TOC e Play 6 con PCM
+sull'uscita interna. [Prova e limiti](linux-6.18/optical.md).
+
+Pioneer DVR-K06 Q609: con DVD_EN basso il lettore gia enumerato ha
+trattenuto lo stesso disco; UI corretta in RAM su L01-L04, TOC 14,
+tracce 1 e 4 e Stop sicuro, musica confermata. Reinserzione espulsa anche
+su Home appena avviata, DVD_EN basso e nessun fd sr0 della UI.
+Probe initramfs aggiornato offline per preservare DVD_EN sul Q609 gia
+enumerato. [Prova del Pioneer](linux-6.18/optical.md).
+
+CD, variante in RAM con pausa iniziale: apertura di sr0 dopo 5021 ms,
+espulsione confermata, nessun TOC. [Confronto dei boot e schema J8](linux-6.18/optical.md).
+
+CD post-POR nello slot Browser p4-181e06c83f3661f0: UI 96f0c004,
+prima inserzione espulsa; identificazione anticipata eseguita una volta,
+CDS_NO_DISC dopo 4,132 s, nessun TOC. Rollback app 43c58ca1.
+
+CD, 22 novembre: verificato offline il mantenimento di DVD_EN quando il disco
+scompare tra controllo del drive e identificazione del supporto. Candidato
+provato in RAM: prima inserzione espulsa, sense 02/3A/00, nessun Eject
+app o TOC. Due CD hanno dato inizializzazione di 3,57/3,78 s e ritorno ad assente.
+Espulsione riprodotta a UI e sonda ferme con zero richieste SCSI nella finestra.
+[Modulo e prova discriminante](linux-6.18/optical.md).
+
 Collaudo temporaneo L01-L04 del 21 novembre: `p4-fac40b728d90e0a2`
 installato e avviato senza `saveenv`; selezione persistente R07 conservata.
 Home silenziosa, FM 98,7 MHz/Stop, Microfono WAV udibile e cinque scatti
@@ -138,7 +163,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
 | Browser e YouTube | Audio speaker confermato. Dopo la prima prova CODA/DRM rallentata, la clip locale con H.264 software, YUYV e ALSA a 10 ms ha raggiunto 14,85 fps. Navigazione su host, p95 tocco-ricezione JPEG da 47,2 a 37,4 ms. Sul candidato p4-181e06c83f3661f0 con correzione in RAM per i service worker YouTube, superato il consenso e avviato mpv da touch. Video musicale pubblico abbastanza fluido e audio in sincrono secondo la conferma utente. [Prove Browser](linux-6.18/application.md#navigazione-browser-e-candidato-per-il-collaudo-sulla-radio) | Navigazione fino al video ancora lenta. Aperti prova di 30 minuti, Stop/Indietro e nuovo ascolto radio. Correzione da integrare nel pacchetto. |
-| CD U16/U17 | Ram11l MATSHITA qualificata; nuova unita scroll7 tracce 1/4; candidato Browser/MMC Pioneer: TOC 14, traccia 03 >=180 s, 01/08, pausa/ripresa, Next/Seek, Stop ed Eject riusciti | PASS mirato al disco/boot; causa del not-ready precedente non dimostrata, CD->BT sul candidato da provare |
+| CD U16/U17 | Ram11l MATSHITA qualificata; nuova unita scroll7 tracce 1/4; candidato Browser/MMC Pioneer: TOC 14, traccia 03 >=180 s, 01/08, pausa/ripresa, Next/Seek, Stop ed Eject riusciti | Ultimo collaudo CD, 23 novembre, L01-L04 in RAM: TOC 10, Play 1, Stop, Espelli, reinserimento e Play 6. Audio confermato. Da ripetere col disco da 14 tracce; CD->BT aperto. [Percorso collaudato](linux-6.18/optical.md) |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 
 Riesame offline del 5 novembre: recuperati i sorgenti DAB r9 e dell'app

@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <linux/cdrom.h>
 #include <limits.h>
+#include <scsi/sg.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -87,22 +88,75 @@ static bool cd_pcm_open(cd_audio_t *c)
 }
 static int lba(const struct cdrom_tocentry *entry)
 { const struct cdrom_msf0 *m=&entry->cdte_addr.msf; return ((int)m->minute*60+m->second)*75+m->frame-150; }
+static bool scsi_field_matches(const char *path,const char *expected)
+{
+    FILE *file=fopen(path,"r");
+    if(!file) return false;
+    char value[64]={0};
+    bool read_ok=fgets(value,sizeof(value),file)!=NULL;
+    fclose(file);
+    size_t len=strlen(value);
+    while(len && (value[len-1]==' ' || value[len-1]=='\n')) value[--len]=0;
+    return read_ok && !strcmp(value,expected);
+}
 static bool open_drive(cd_audio_t *c)
 {
     if(c->fd>=0) return true;
+    unsigned level;
+    if(scsi_field_matches("/sys/block/sr0/device/vendor","PIONEER") &&
+       scsi_field_matches("/sys/block/sr0/device/model","DVD-RW  DVR-K06") &&
+       scsi_field_matches("/sys/block/sr0/device/rev","Q609") &&
+       board_read(BOARD_DVD_POWER,&level) && level==0) {
+        /* This drive has accepted media and returned CD-DA with DVD_EN low. */
+        c->fd=open("/dev/sr0",O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+        if(c->fd<0) return false;
+        c->identified_while_not_ready=false;
+        fprintf(stderr,"CD_DRIVE_OPEN ms=%u pioneer_q609=1 dvd_en=0\n",ticks());
+        return true;
+    }
     if(!pin(BOARD_DVD_POWER,1)) {
         fprintf(stderr,"CD_OPEN phase=power ok=0\n"); errno=EIO; return false;
     }
+    /* Match optical-probe.sh: the bridge can enumerate before J8 is enabled.
+     * Leave the drive alone for five seconds on acquisition, once per fd. */
+    uint32_t enabled=ticks();
+    fprintf(stderr,"CD_POWER_ENABLE ms=%u readback=1\n",enabled);
+    while(ticks()-enabled<5000) {
+        if(atomic_load(&c->cancel) || atomic_load(&c->done)) {
+            errno=ECANCELED;
+            return false;
+        }
+        sleep_ms(25);
+    }
+    c->identified_while_not_ready=false;
     uint32_t began=ticks();
     do {
         if(atomic_load(&c->cancel)) { errno=ECANCELED; return false; }
         c->fd=open("/dev/sr0",O_RDONLY|O_NONBLOCK|O_CLOEXEC);
-        if(c->fd>=0) return true;
+        if(c->fd>=0) {
+            fprintf(stderr,"CD_DRIVE_OPEN ms=%u since_enable_ms=%u\n",ticks(),ticks()-enabled);
+            return true;
+        }
         if(ticks()-began>=10000) break;
         sleep_ms(100);
     } while(true);
     fprintf(stderr,"CD_OPEN phase=device ok=0 errno=%d\n",errno);
     return false;
+}
+/* sr can report TRAY_OPEN for several SCSI conditions. Sample the
+ * drive itself on the existing fd, without issuing a load or eject. */
+static void log_tray_status(int fd)
+{
+    unsigned char tur[6]={0}, sense[32]={0};
+    sg_io_hdr_t io={.interface_id='S', .cmdp=tur, .cmd_len=sizeof(tur),
+        .dxfer_direction=SG_DXFER_NONE, .sbp=sense, .mx_sb_len=sizeof(sense),
+        .timeout=1000};
+    int rc=ioctl(fd,SG_IO,&io);
+    char raw[2*sizeof(sense)+1]={0};
+    for(unsigned i=0;i<io.sb_len_wr && i<sizeof(sense);++i)
+        snprintf(raw+2*i,3,"%02x",sense[i]);
+    fprintf(stderr,"CD_TRAY_SAMPLE ms=%u rc=%d errno=%d scsi=%u host=%u driver=%u sense=%s\n",
+        ticks(),rc,rc<0?errno:0,io.status,io.host_status,io.driver_status,raw);
 }
 static bool toc(cd_audio_t *c,bool *media_wait)
 {
@@ -113,9 +167,23 @@ static bool toc(cd_audio_t *c,bool *media_wait)
     if(!open_drive(c)) { publish(c,CD_ERROR); return false; }
     int status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     uint32_t ready_at=ticks();
-    while(status==CDS_DRIVE_NOT_READY && ticks()-ready_at<10000 && !atomic_load(&c->cancel)) {
-        sleep_ms(200); status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+    if(status==CDS_DRIVE_NOT_READY && !c->identified_while_not_ready &&
+       !atomic_load(&c->cancel) && !atomic_load(&c->done)) {
+        c->identified_while_not_ready=true;
+        int type=ioctl(c->fd,CDROM_DISC_STATUS,0);
+        int error=type<0?errno:0;
+        fprintf(stderr,"CD_EARLY_IDENTIFY type=%d errno=%d elapsed_ms=%u\n",
+                type,error,ticks()-ready_at);
+        if(!atomic_load(&c->cancel) && !atomic_load(&c->done))
+            status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     }
+    while(status==CDS_DRIVE_NOT_READY && ticks()-ready_at<10000 && !atomic_load(&c->cancel) && !atomic_load(&c->done)) {
+        sleep_ms(200);
+        if(atomic_load(&c->cancel) || atomic_load(&c->done)) break;
+        status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+    }
+    if(atomic_load(&c->cancel) || atomic_load(&c->done)) return false;
+    if(status!=CDS_DRIVE_NOT_READY) c->identified_while_not_ready=false;
     if(status!=CDS_DISC_OK) {
         fprintf(stderr,"CD_TOC_FAILED phase=drive_status status=%d errno=%d\n",status,status<0?errno:0);
         /* A bounded readiness wait is not a transport fault. Do not restart
@@ -124,6 +192,7 @@ static bool toc(cd_audio_t *c,bool *media_wait)
          * Stop/cancel and actual ioctl/TOC errors retain their cleanup path. */
         if(media_wait && !atomic_load(&c->cancel))
             *media_wait=status==CDS_NO_DISC || status==CDS_TRAY_OPEN || status==CDS_DRIVE_NOT_READY;
+        if(status==CDS_TRAY_OPEN && media_wait && *media_wait) log_tray_status(c->fd);
         if(media_wait && *media_wait)
             fprintf(stderr,"CD_MEDIA_WAIT status=%d power_retained=1\n",status);
         publish(c,status==CDS_NO_DISC || status==CDS_TRAY_OPEN?CD_ABSENT:
@@ -131,6 +200,12 @@ static bool toc(cd_audio_t *c,bool *media_wait)
         return false;
     }
     int disc=ioctl(c->fd,CDROM_DISC_STATUS,0);
+    if(disc==CDS_NO_DISC && media_wait && !atomic_load(&c->cancel)) {
+        *media_wait=true;
+        fprintf(stderr,"CD_MEDIA_WAIT phase=disc_status status=%d power_retained=1\n",disc);
+        publish(c,CD_ABSENT);
+        return false;
+    }
     if(disc!=CDS_AUDIO) {
         fprintf(stderr,"CD_TOC_FAILED phase=disc_status status=%d errno=%d\n",disc,disc<0?errno:0);
         publish(c,CD_ERROR); return false;
@@ -277,7 +352,9 @@ static void *worker(void *arg)
             if(opened) { cleanup(c,true); opened=false; pending=0; buffered=0; }
             bool drive=open_drive(c);
             if(drive) (void)ioctl(c->fd,CDROM_LOCKDOOR,0);
+            if(drive) fprintf(stderr,"CD_EJECT_REQUEST ms=%u\n",ticks());
             if(drive && ioctl(c->fd,CDROMEJECT,0)==0) {
+                c->identified_while_not_ready=false;
                 fprintf(stderr,"CD_EJECT ok=1\n"); publish(c,CD_ABSENT);
             } else { fprintf(stderr,"CD_EJECT ok=0 errno=%d\n",errno); publish(c,CD_ERROR); }
         } else if(has && command==CD_CMD_PAUSE && opened && !c->pause) {

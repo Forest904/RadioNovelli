@@ -8,8 +8,17 @@ grep -H . /sys/class/regulator/regulator.*/name \
     /sys/class/regulator/regulator.*/state 2>/dev/null || true
 # Hub RESET_N is now released by each controller's DT supply before EHCI probe.
 # DAB power remains off throughout this probe.
-echo "dvd_power 1" > /run/board.fifo
-sleep 5
+scsi_field() {
+    sed 's/[[:space:]]*$//' "/sys/block/sr0/device/$1" 2>/dev/null
+}
+if [ "$(scsi_field vendor)" = PIONEER ] &&
+   [ "$(scsi_field model)" = 'DVD-RW  DVR-K06' ] &&
+   [ "$(scsi_field rev)" = Q609 ]; then
+    echo "Pioneer Q609 already enumerated: preserving DVD_EN"
+else
+    echo "dvd_power 1" > /run/board.fifo
+    sleep 5
+fi
 echo "--- USB topology ---"
 for d in /sys/bus/usb/devices/*; do
     [ -f "$d/idVendor" ] || continue

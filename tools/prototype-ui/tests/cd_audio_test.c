@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <linux/cdrom.h>
 #include <stdarg.h>
+#include <scsi/sg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +29,15 @@ static struct mixer_ctl controls[]={
 };
 static unsigned pins[BOARD_CONTROL_COUNT], writes, pcm_opens, pcm_closes;
 static bool disc_present;
+static atomic_bool absent_during_identification;
+static atomic_bool tray_open;
+static atomic_uint tur_samples;
 static atomic_bool drive_not_ready;
+static uint32_t now_ms(void);
+static uint32_t dvd_enabled_at;
+static bool pioneer_fixture;
+static atomic_uint early_identifications;
+static atomic_bool ready_after_identification;
 static atomic_uint drive_opens,ejects;
 static unsigned sectors_per_track=6;
 static atomic_uint track2_first_reads;
@@ -89,7 +98,7 @@ int bt_output_write(bt_output_t *b,const int16_t *data,unsigned frames,unsigned 
 }
 bool bt_output_close(bt_output_t *b)
 { if(b->fd>=0) atomic_fetch_add(&bt_closes,1); b->fd=-1; b->pid=0; return true; }
-bool board_request(board_control_t p,unsigned v) { pins[p]=v; return true; }
+bool board_request(board_control_t p,unsigned v) { if(p==BOARD_DVD_POWER && v) dvd_enabled_at=now_ms(); pins[p]=v; return true; }
 bool board_read(board_control_t p,unsigned *v) { *v=pins[p]; return true; }
 struct mixer *mixer_open(unsigned card) { assert(card==0); return &fake_mixer; }
 void mixer_close(struct mixer *m) { assert(m==&fake_mixer); }
@@ -122,15 +131,53 @@ int pcm_writei(struct pcm *p,const void *data,unsigned frames)
     assert(bytes[0]==0x8d && bytes[1]==0x04); /* 0x1234 >> 2, no byte swap. */
     ++writes; usleep(12000); return (int)frames;
 }
+FILE *__real_fopen(const char *path,const char *mode);
+FILE *__wrap_fopen(const char *path,const char *mode)
+{
+    static char vendor[]="PIONEER \n", model[]="DVD-RW  DVR-K06 \n", rev[]="Q609\n";
+    const char prefix[]="/sys/block/sr0/device/";
+    if(strncmp(path,prefix,sizeof(prefix)-1)) return __real_fopen(path,mode);
+    const char *field=path+sizeof(prefix)-1;
+    if(!pioneer_fixture) { errno=ENOENT; return NULL; }
+    char *value=NULL;
+    if(!strcmp(field,"vendor")) value=vendor;
+    if(!strcmp(field,"model")) value=model;
+    if(!strcmp(field,"rev")) value=rev;
+    assert(value && !strcmp(mode,"r"));
+    return fmemopen(value,strlen(value),"r");
+}
 int __wrap_open(const char *path,int flags,...)
-{ assert(!strcmp(path,"/dev/sr0") && (flags&O_NONBLOCK)); atomic_fetch_add(&drive_opens,1); return 42; }
+{
+    assert(!strcmp(path,"/dev/sr0") && (flags&O_NONBLOCK));
+    if(pioneer_fixture) assert(!dvd_enabled_at && !pins[BOARD_DVD_POWER]);
+    else assert(pins[BOARD_DVD_POWER] && now_ms()-dvd_enabled_at>=5000);
+    atomic_fetch_add(&drive_opens,1);
+    return 42;
+}
 int __wrap_ioctl(int fd,unsigned long request,...)
 {
     assert(fd==42);
     va_list args; va_start(args,request);
-    if(request==CDROM_DRIVE_STATUS) { va_end(args); if(atomic_load(&drive_not_ready)) return CDS_DRIVE_NOT_READY; return disc_present?CDS_DISC_OK:CDS_NO_DISC; }
-    if(request==CDROM_DISC_STATUS) { va_end(args); return disc_present?CDS_AUDIO:CDS_NO_INFO; }
+    if(request==CDROM_DRIVE_STATUS) { va_end(args); if(atomic_load(&tray_open)) return CDS_TRAY_OPEN; if(atomic_load(&drive_not_ready)) return CDS_DRIVE_NOT_READY; return disc_present?CDS_DISC_OK:CDS_NO_DISC; }
+    if(request==CDROM_DISC_STATUS) {
+        va_end(args);
+        if(atomic_load(&drive_not_ready)) {
+            atomic_fetch_add(&early_identifications,1);
+            if(atomic_load(&ready_after_identification)) atomic_store(&drive_not_ready,false);
+            return CDS_AUDIO;
+        }
+        if(atomic_exchange(&absent_during_identification,false)) return CDS_NO_DISC;
+        return disc_present?CDS_AUDIO:CDS_NO_INFO;
+    }
     void *arg=va_arg(args,void *); va_end(args);
+    if(request==SG_IO) {
+        sg_io_hdr_t *io=arg;
+        unsigned char tur[6]={0};
+        assert(io->cmd_len==6 && !memcmp(io->cmdp,tur,6) && io->dxfer_direction==SG_DXFER_NONE);
+        atomic_fetch_add(&tur_samples,1);
+        errno=ENOTTY;
+        return -1;
+    }
     if(request==CDROMREADTOCHDR) {
         struct cdrom_tochdr *h=arg; h->cdth_trk0=1; h->cdth_trk1=2; return 0;
     }
@@ -166,7 +213,7 @@ int __wrap_ioctl(int fd,unsigned long request,...)
 }
 static void wait_state(cd_audio_t *cd,cd_state_t state)
 {
-    for(unsigned i=0;i<1000;++i) {
+    for(unsigned i=0;i<1500;++i) {
         if(cd_audio_snapshot(cd).state==state) return;
         usleep(5000);
     }
@@ -201,6 +248,18 @@ int main(int argc,char **argv)
     fm_scan_t scan={0}; atomic_init(&scan.released,true); atomic_init(&scan.cancel,false);
     cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,(audio_port_t){
         .start=upstream_start,.stop=upstream_stop,.poll=upstream_poll},&scan);
+    if(!strcmp(argv[1],"--pioneer-low")) {
+        pioneer_fixture=true;
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_ABSENT);
+        disc_present=true;
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_READY);
+        assert(cd_audio_snapshot(&cd).count==2);
+        assert(atomic_load(&drive_opens)==1 && !dvd_enabled_at);
+        assert(cd_audio_close(&cd));
+        return 0;
+    }
     scan.running=true;
     assert(port.start(port.context,RADIO_CD,0,100,0));
     assert(atomic_load(&scan.cancel));
@@ -244,14 +303,35 @@ int main(int argc,char **argv)
     assert(cd_audio_snapshot(&cd).state==CD_WAITING);
     usleep(50000);
     assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==before && !pcm_opens);
+    assert(atomic_load(&early_identifications)==1);
+    send_command(&cd,CD_CMD_REFRESH);
+    wait_state(&cd,CD_READING);
     atomic_store(&drive_not_ready,false);
+    wait_state(&cd,CD_ABSENT);
+    assert(atomic_load(&early_identifications)==1);
     send_command(&cd,CD_CMD_EJECT);
     for(unsigned i=0;i<1000 && !atomic_load(&ejects);++i) usleep(5000);
     assert(atomic_load(&ejects)==1 && atomic_load(&drive_opens)==before);
     wait_state(&cd,CD_ABSENT);
+    atomic_store(&tray_open,true);
+    send_command(&cd,CD_CMD_REFRESH);
+    for(unsigned i=0;i<200 && !atomic_load(&tur_samples);++i) usleep(5000);
+    assert(atomic_load(&tur_samples)==1);
+    wait_state(&cd,CD_ABSENT);
+    atomic_store(&tray_open,false);
     disc_present=true;
+    atomic_store(&absent_during_identification,true);
+    send_command(&cd,CD_CMD_REFRESH);
+    for(unsigned i=0;i<200 && atomic_load(&absent_during_identification);++i) usleep(5000);
+    assert(!atomic_load(&absent_during_identification));
+    wait_state(&cd,CD_ABSENT);
+    assert(pins[BOARD_DVD_POWER] && atomic_load(&ejects)==1 && !pcm_opens);
+    atomic_store(&drive_not_ready,true);
+    atomic_store(&ready_after_identification,true);
     assert(cd_audio_command(&cd,CD_CMD_REFRESH));
     wait_state(&cd,CD_READY);
+    assert(atomic_load(&early_identifications)==2);
+    assert(atomic_load(&drive_opens)==before);
     cd_snapshot_t s=cd_audio_snapshot(&cd);
     assert(s.count==2 && s.tracks[0]==1 && s.tracks[1]==2);
     assert(port.start(port.context,RADIO_CD,0,1,0));

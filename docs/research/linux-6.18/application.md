@@ -1,5 +1,12 @@
 # Sistema e applicazione Radio4G
 
+Il 23 novembre il bundle `cd-reinsert-20261123-01` ha superato il
+collaudo del lettore CD in RAM sul boot temporaneo L01-L04. La versione
+persistente R07 usa ancora la UI `76f8c59d...`. Rispetto al manifesto
+sorgenti della sua consegna, la base della UI provata include modifiche
+anche a Browser, cellulare, gestione dell'ora e viste. Il collaudo CD
+copre il percorso descritto nella [scheda del lettore](optical.md).
+
 ### Navigazione Browser e candidato per il collaudo sulla radio
 
 **Prova offline di consenso e navigazione.** La Home LVGL accetta un URL o

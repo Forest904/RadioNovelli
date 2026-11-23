@@ -1,5 +1,235 @@
 # Lettore ottico CD/DVD
 
+## Percorso collaudato sul Pioneer DVR-K06 Q609 (23 novembre 2026)
+
+1. Dopo POR, U-Boot ha avviato temporaneamente
+   `/bundles/p4-fac40b728d90e0a2/boot` (L01-L04). Il bridge Initio
+   13fd:1140 ha esposto il Pioneer come `/dev/sr0` con DVD_EN basso.
+2. A UI ferma, il probe del bundle in `/run/cd-trial/optical-probe.sh`
+   ha riconosciuto vendor, modello e revisione da sysfs e conservato il
+   livello di DVD_EN. Il gestore di prova ha avviato `/run/cd-trial/radio4g-ui`.
+3. Aprire la pagina CD e inserire il disco. Il worker apre il Pioneer
+   con DVD_EN basso e conserva il descrittore durante l'attesa. Attendere
+   la comparsa delle tracce: in questa prova il riconoscimento audio ha
+   richiesto circa 15 s. Avviare Play sull'uscita interna.
+4. Premere Stop, poi Espelli. Attendere l'uscita fisica e reinserire lo
+   stesso disco. Dopo il nuovo TOC, selezionare una traccia e premere Play.
+   La sequenza è riuscita sul disco da 10 tracce.
+
+Il collaudo post-POR del 23 novembre usa il bundle di prova
+`firmware/ui-prototype/cd-reinsert-20261123-01/cd-update.tar.gz` in RAM.
+COM8 registra il POR, la selezione temporanea di L01-L04, il bridge a
+2,87 s e il Pioneer a 3,96 s. Il probe aggiornato ha riconosciuto Q609
+e preservato DVD_EN. L'eseguibile del PID 638 ha SHA-256
+`b42e48e646bc65abe085e6b964b750093d33a21455196a9e19430233a87fc4bb`.
+Cattura in `firmware/evidence/serial/cd-reinsert-20261123-01/`.
+Con il disco da 10 tracce la UI ha letto il TOC e avviato la traccia 1
+sull'uscita interna. Dopo CD_CLEANUP safe=1, CD_EJECT_REQUEST a 194175 ms
+e CD_EJECT ok=1, la seconda identificazione audio ha richiesto 14625 ms.
+Nuovo TOC da 10 tracce, Play traccia 6 da LBA 107105 e scrittura PCM di
+588 frame. L'utente conferma musica udibile, Avanti, Stop, espulsione e
+ritenzione al reinserimento. La presa iniziale e riferita al secondo
+tentativo. Un ciclo riuscito su questo disco; la precedente espulsione
+spontanea sul disco da 14 tracce resta da spiegare.
+
+## Prova precedente sul disco da 14 tracce
+
+Sul Pioneer DVR-K06 Q609 la candidata in RAM ha letto il TOC a 14 tracce
+e riprodotto le tracce 1 e 4 del disco già trattenuto. L'utente ha confermato
+audio e Stop. Il collaudo del ciclo Espelli → reinserisci è fallito. Il
+lettore ha espulso il CD anche dalla Home appena avviata, con DVD_EN basso
+e senza descrittori di sr0 aperti dalla UI. La causa resta aperta.
+
+Alla ripresa, confrontare sullo stesso Pioneer un inserimento riuscito e
+uno rifiutato, registrando su una base temporale comune enumerazione del
+bridge, transizioni di DVD_EN, presa fisica del disco e richieste USB/SCSI.
+La cattura storica del successo mostra già il disco riconosciuto come audio
+durante lo stato not-ready. Manca la sequenza USB durante la presa.
+Nel sorgente del probe initramfs, il DVR-K06 Q609 gia enumerato conserva
+il livello DVD_EN trovato. Questo evita che il probe alteri la condizione
+osservata prima del campionamento. Nel worker app, CD_EJECT_REQUEST riporta
+il tempo monotono immediatamente prima di CDROMEJECT. Entrambe le modifiche
+sono state esercitate nella prova in RAM del 23 novembre.
+Un confronto con Oceanus resta possibile se si reperisce una procedura
+di avvio temporaneo verificata per questa unità.
+
+## Controllo dello stesso CD sul MATSHITA collegato al PC
+
+Dopo espulsione verificata (D: vuoto), il MATSHITA UJ-85JS FWR7 su Windows
+ha caricato un CD da 14 tracce. Il TOC fisico restituito da
+IOCTL_CDROM_READ_TOC riporta traccia 1 a LBA 33, traccia 4 a 43025
+(entrambi coincidenti con il Pioneer) e lead-out a 243413.
+IOCTL_CDROM_RAW_READ ha letto otto settori CD-DA a partire da un secondo
+dopo l'inizio delle tracce 1 e 4: 18816 byte ciascuna, SHA-256
+`7b650bc61302bb4555ea4c492aec7a2ed8044228d550e18e87952a576bd67b04` e
+`48c43d58a056209091ae539185dfcbed673cdfefb580fe230a8975b3e87f006c`.
+La precedente lettura PC (10 tracce) riguardava un disco diverso.
+
+La porta USB della radio non e accessibile per una prova incrociata.
+Nel binario originale Oceanus il percorso CD chiama `CdioDevice::trayOpen()`
+a 0xe984. Il backend `tray_open_linux` chiude il descrittore se aperto,
+riapre il dispositivo con flag 0x802 e interroga `CDROM_DRIVE_STATUS`
+(ioctl 0x5326 a 0x6922c). Il nome del metodo indica qui una verifica dello
+stato. Questo ramo non dimostra che serva un comando motore prima
+dell'inserimento. La sequenza viene dal disassemblato, senza una cattura
+del firmware originale sul Pioneer.
+
+## Pioneer Q609 gia enumerato con DVD_EN basso
+
+Sul boot temporaneo L01-L04 p4-fac40b728d90e0a2, con kernel, DTB,
+initramfs e UI verificati per hash, sono ricomparse espulsioni a DVD_EN
+alto. A UI ferma e DVD_EN basso, lo stesso disco e stato preso e trattenuto.
+Il Pioneer ha dato 02/04/01, poi disc_status=audio e disc-ok. La lettura
+CD-DA ha restituito dati della traccia 1. Questo risultato descrive il
+comportamento dell'unita assemblata; la tensione di J8 resta ignota.
+
+Il candidato app `9f8e4a71f01e84059db853f612a5d02c5ca5979c08f70a3413a1f9619efa9e4a`
+riconosce vendor, modello e revisione da sysfs e, quando trova DVD_EN gia
+basso, apre il Pioneer nello stato osservato. Gli altri modelli seguono
+il percorso con DVD_EN alto. Trasferito via LAN e provato in RAM:
+CD_DRIVE_OPEN pioneer_q609=1 dvd_en=0, TOC 14, tracce 1 e 4, uscita
+interna e CD_CLEANUP safe=1. Musica udibile e Stop confermati dall'utente.
+p4/p10 RO e tainted=0. Il lettore era gia carico all'avvio della UI. Espulsione esplicita ok,
+poi reinserzione sulla pagina CD espulsa spontaneamente, identificazione
+CDS_NO_DISC dopo 4121 ms. Il livello basso da solo non garantisce la ritenzione.
+Anche sulla Home dopo il ritorno dalla pagina CD si e verificata espulsione
+con fd aperto. Riavviata la sola UI: sulla Home iniziale l'utente osserva
+ancora espulsione, DVD_EN basso, nessun fd sr0 della UI, zero CD_ACTION,
+contatore SCSI osservato 0x3ce invariato tra gli ultimi due controlli.
+La ritenzione resta intermittente anche a livello basso e con UI inattiva.
+Ulteriore inserzione isolata sulla Home con espulsione confermata:
+LOG SENSE ha elencato le pagine 00, 02, 03, 06, 07, 30. Le letture
+delle pagine 02, 03, 06 non hanno fornito parametri decodificati;
+i parametri acquisiti di 07 e 30 sono identici prima e dopo l'espulsione.
+Il confronto non identifica l'origine del rigetto. Nessun reset dei log.
+Il primo avvio di cd-audio-read per diagnostica ha emesso PCM grezzo su
+COM8; la cattura seriale contiene quindi un tratto binario.
+
+## Confronto di avvio L01-L04 e Browser sul Pioneer
+
+I due board.dtb coincidono. Dalle IKCONFIG incorporate nelle due zImage
+risultano 15 opzioni aggiuntive nella build Browser, relative a video,
+DRM, thermal e devcoredump. Le opzioni USB, SCSI e runtime PM confrontate
+coincidono. Negli initramfs estratti coincidono byte per byte /init,
+boardctl, radio4g-app e optical-probe/cleanup. Entrambi i boot riportano
+DVD_EN disabilitato in U-Boot; il bridge risponde gia a circa 2,94 s
+(L01-L04) e 3,17 s (Browser).
+
+Nel [foglio 9 dello schema](../../../hardware/10.%20Board/10.4%20rn_board.pdf)
+il ramo DVD prende 5V attraverso Q63 e RT1 verso il pin 1 di J8.
+DVD_EN comanda Q55 che pilota il gate di Q63; R626 lo riporta alla source.
+5V_USB entra nel partitore per VBUS_DET di U13; PRTPWR1 va al test point
+TP150. Il readback GPIO conferma il comando, non la tensione sul connettore.
+Le linee dati della porta 1 arrivano a J8 tramite L7.
+
+La variante applicativa riproduce i cinque secondi del probe storico tra
+readback DVD_EN alto e prima apertura di sr0, interrompibili per cancel e
+shutdown; il fd resta aperto durante i refresh. CD_POWER_ENABLE e
+CD_DRIVE_OPEN usano il tempo monotono dal boot. La prima osservazione SCSI
+del supporto e distinta dall'istante meccanico di inserzione. La precedente
+prova con oltre 65 s di abilitazione rende debole l'ipotesi di un semplice
+ritardo; qui si controlla anche l'assenza di richieste del worker durante
+l'intervallo iniziale. Candidato app f3bb099e, bundle
+`firmware/ui-prototype/cd-optical-settle-20261122/cd-app.tar.gz`.
+
+Contratto CD host e ARM/QEMU superati, due build ARM identiche. Prova LAN
+in RAM sullo stesso boot Browser: CD_POWER_ENABLE a 2144401 ms,
+CD_DRIVE_OPEN a 2149422 ms (5021 ms). Espulsione riferita; nei refresh
+si osservano CDS_NO_DISC dopo 2030, 4161 e 2042 ms, intervallati da
+02/3A/00. Non si puo attribuire ciascun transitorio a un movimento fisico
+distinto. Nessun TOC. p4/p10 RO, tainted=0. Il ritardo iniziale da solo
+non recupera l'inserzione in questa sessione.
+
+## Identificazione anticipata sullo slot Browser del 22 novembre
+
+Il 21 novembre il monitor del Pioneer riporta al campione 8 TUR
+02/04/01, drive_status=3 e disc_status=audio. Il campione successivo
+inizia 19,76 s dopo con TUR GOOD. Per verificare questa ipotesi il
+worker richiede CDROM_DISC_STATUS una sola volta per episodio continuo
+di CDS_DRIVE_NOT_READY sullo stesso fd. Registra CD_EARLY_IDENTIFY,
+ricontrolla Stop e stato del drive prima del normale percorso TOC.
+Il tipo restituito dalla richiesta anticipata non autorizza il playback.
+
+Test CD host e ARM/QEMU superati, due build ARM identiche. Bundle
+`firmware/ui-prototype/cd-early-id-20261122/cd-app.tar.gz` trasferito
+via LAN e verificato in RAM. Il gestore ha installato soltanto la UI
+nello slot Browser `p4-181e06c83f3661f0`, current
+`96f0c004c2fe64ee39e4defaab1ee094240a1f4025a29ffe1db5e7952274a182`,
+previous `43c58ca105515a69630782f9a7cdcb79fcf1ab155e305ccf06b16ef258393319`.
+Riletti entrambi i binari. p4/p10 RO, poi smontate; System halted.
+La selezione persistente R07 e invariata. Cattura COM8 nella sessione
+`cd-insertion-20261122-01`.
+
+Dopo POR confermato da U-Boot, avvio temporaneo nello slot Browser e
+SHA del processo 276 uguale a current. Primo inserimento: l'utente
+conferma espulsione. Un solo CD_EARLY_IDENTIFY, type=1 (CDS_NO_DISC),
+errno=0, elapsed_ms=4132. Poi drive_status=2, TUR 02/3A/00,
+alimentazione mantenuta, nessun Eject o TOC. DVD_EN alto, p4/p10 RO,
+tainted=0. Il ramo anticipato e stato eseguito ma non ha reso leggibile
+il disco in questa prova; ieri il tipo era audio (100).
+
+## Candidato app in RAM del 22 novembre 2026
+
+Sul candidato Browser in esecuzione, la UI precedente registrava refresh
+con comando 9, stato 2 e alimentazione mantenuta. Il worker legge prima
+lo stato del drive e poi il tipo del disco. In Linux 6.18.52
+`cdrom_count_tracks` legge il TOC per classificare il supporto:
+se nel frattempo riceve ENOMEDIUM, `CDROM_DISC_STATUS` restituisce
+`CDS_NO_DISC`. Il worker trattava questa risposta come errore terminale,
+chiudeva il descrittore e abbassava DVD_EN. Il test offline riproduce
+la transizione; la sua presenza durante una delle espulsioni riferite
+resta da verificare.
+
+Nel refresh, il candidato conserva fd e alimentazione su questa risposta,
+pubblica disco assente e lascia che il polling visibile riprovi.
+Sul distinto percorso `CDS_TRAY_OPEN` registra un TEST UNIT READY
+read-only sullo stesso fd, con timestamp monotono, stato trasporto e sense
+grezzo. Il campione segue il drive status ed e una seconda osservazione.
+L'Eject esplicito resta il comando 8. Confrontare prima inserzione e
+reinserimento sullo stesso disco, correlando osservazione fisica,
+`CD_TRAY_SAMPLE`, alimentazione, TOC, Play e Stop.
+Contratto CD host e ARM/QEMU superato. Trasferito in /run e avviato sopra
+il boot temporaneo Browser p4-181e06c83f3661f0. SHA-256 verificato
+sull'eseguibile del PID proprietario:
+`b3b7c5bed59e7b9e1c5bd9c045d763f161e41fce9100de374f9b4a418a174693`.
+Il gestore in RAM conserva verifiche di compatibilita e supervisione;
+per tornare alla UI del bundle usare `/run/cd-trial/app stop`, quindi
+`radio4g-app start` dopo cleanup confermato. Al riavvio Wi-Fi il kernel
+ha registrato un breve remount p10 RW seguito da RO. Cattura COM8:
+`firmware/evidence/serial/cd-insertion-20261122-01/`.
+
+Prima inserzione con il candidato in RAM: espulsione fisica confermata
+dall'utente. Nei campioni si vedono refresh (9), sense 02/3A/00, DVD_EN
+alto e nessun TOC o Eject. Il ramo corretto non compare nella cattura.
+Il campionamento tipico di tre secondi puo perdere un transitorio.
+Per la prova di isolamento la UI e stata arrestata con cleanup, DVD_EN
+riattivato, 5V_USB e DVD_EN letti alti. L'utente ha poi precisato che aveva inserito il CD prima del ritorno
+della UI e che anche in quel momento il disco era stato espulso. Manca
+un timestamp dell'inserzione per allinearlo al successivo DVD off/on. Il livello GPIO
+misura il comando; la tensione a J8 durante il caricamento resta da misurare.
+
+A UI avviata il GPIO DVD_EN era basso, il comando boardctl lo ha portato
+alto con 5V_USB gia alto. Il Pioneer Q609 sul bridge Initio 13fd:1140
+rispondeva su sr0, USB runtime active con control=on. Durante un'altra
+inserzione l'utente ha visto il disco entrare completamente e poi uscire.
+Un monitor in RAM ha inviato TEST UNIT READY ogni 200 ms circa sullo stesso
+fd e una INQUIRY iniziale. Il campione 111 (21980755 ms) passa da
+02/3A/00 a 02/04/01, il 128 (21984325 ms) torna a 02/3A/00.
+In quella finestra il drive tenta l'inizializzazione per circa 3,57 s;
+nessun TUR GOOD. Il primo CD_TRAY_SAMPLE della UI in questa prova arriva
+dopo, a 21984474 ms. Non risultano Eject o reset USB durante la finestra.
+Anche il secondo CD viene espulso: campioni 326 e 344, stessa transizione
+in 3,78 s. Prova isolata con il secondo CD: UI arrestata con cleanup
+confermato, monitor TUR terminato, DVD_EN e 5V_USB alti. L'utente osserva
+di nuovo l'espulsione. Il contatore SCSI di sr0 (iorequest_cnt) resta
+0x406 da uptime 22056,70 a 22074,09 s: zero richieste host nella finestra.
+USB runtime active, nessun nuovo reset/disconnect osservato e tainted=0.
+Questa espulsione avviene senza comandi SCSI dell'app o della sonda.
+Resta da distinguere un problema di alimentazione sotto carico da un limite
+interno del drive o del gruppo di caricamento. Prossima misura discriminante:
+tensione sul ramo J8 durante presa e avvio disco, oppure prova incrociata
+dello stesso lettore con alimentazione compatibile indipendente.
+
 ## Collaudo sul candidato L01-L04 del 21 novembre 2026
 
 Sul boot temporaneo `p4-fac40b728d90e0a2`, prima inserzione CD audio

@@ -22,6 +22,7 @@ typedef struct {
     cd_command_t command;
     unsigned item;
     int fd;
+    bool identified_while_not_ready; /* Owned by the CD worker. */
     int start_lba[CD_MAX_TRACKS], end_lba[CD_MAX_TRACKS];
     unsigned cursor, sector;
     unsigned order[CD_MAX_TRACKS], order_pos, order_count;
