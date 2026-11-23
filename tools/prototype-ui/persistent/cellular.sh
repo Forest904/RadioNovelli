@@ -46,7 +46,7 @@ link_ready() {
     ifconfig ppp0 | grep -q 'inet addr:' || return 1
     event observed || :
     step=dns-config
-    [ -s /etc/ppp/resolv.conf ] || return 1
+    [ -s /run/ppp/resolv.conf ] || return 1
     event observed || :
     # This observes resolver configuration, not DNS resolution or Internet.
     step=internet-unverified
@@ -72,7 +72,7 @@ probe)
     at ATE0 8 >/dev/null
     sim=$(at 'AT+CPIN?' 8) || exit 11
     case "$sim" in
-        *'+CPIN: SIM PIN'*) [ ! -e "$CELLULAR_RUN/pin-attempted" ] || exit 12; exit 10;;
+        *'+CPIN: SIM PIN'*) [ ! -e "$CELLULAR_RUN/pin-attempted" ] || exit 15; exit 10;;
         *'+CPIN: SIM PUK'*) exit 12;;
         *'+CPIN: READY'*) ;;
         *) exit 11;;
@@ -86,7 +86,7 @@ probe)
 pin)
     step=pin-once
     # Latch survives app restarts and disconnects; one attempt per Linux boot.
-    [ ! -e "$CELLULAR_RUN/pin-attempted" ] || exit 12
+    [ ! -e "$CELLULAR_RUN/pin-attempted" ] || exit 15
     IFS= read -r pin
     case "$pin" in ''|*[!0-9]*) exit 2;; esac
     [ "${#pin}" -ge 4 ] && [ "${#pin}" -le 8 ] || exit 2
@@ -127,16 +127,28 @@ connect)
     step=pdp-set
     printf 'AT+CGDCONT=3,"IP","%s"\n' "$apn" | cellular-at "$at_port" - 15 >/dev/null
     unset apn old restore
+    step=packet-attachment
+    attached=$(at 'AT+CGATT?' 8 | tr -d '\r')
+    if printf '%s\n' "$attached" | grep -qx '+CGATT: 0'; then
+        at 'AT+CGATT=1' 20 >/dev/null
+        attached=$(at 'AT+CGATT?' 8 | tr -d '\r')
+    fi
+    printf '%s\n' "$attached" | grep -qx '+CGATT: 1' || exit 1
+    event observed || :
     if [ -e /etc/resolv.conf ]; then cp /etc/resolv.conf "$CELLULAR_RUN/resolv.before";
     else : > "$CELLULAR_RUN/resolv.absent"; fi
-    rm -f /etc/ppp/resolv.conf
+    rm -f /run/ppp/resolv.conf
     step=ppp-launch
     cellular-ppp "$data_port" >/dev/null 2>> "$CELLULAR_RUN/events.log"
     step=ppp-link
     i=0
     while [ "$i" -lt 45 ]; do
-        if link_ready; then cp /etc/ppp/resolv.conf /etc/resolv.conf; exit 0; fi
+        if link_ready; then cp /run/ppp/resolv.conf /etc/resolv.conf; exit 0; fi
         ppp_owned || exit 1
+        if [ "$(awk '{print $3}' "/proc/$pid/stat")" = Z ]; then
+            step=ppp-exited
+            exit 1
+        fi
         sleep 1; i=$((i+1))
     done
     exit 1

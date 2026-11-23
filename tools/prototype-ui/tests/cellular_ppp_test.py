@@ -26,6 +26,7 @@ from pathlib import Path
 r=Path(os.environ['PPP_TEST_ROOT'])
 pid,start=(r/'pppd.owner').read_text().split()
 assert int(pid)==os.getpid()
+assert {'noremoteip','novj','noipv6','usepeerdns'} <= set(sys.argv)
 assert start==Path('/proc/self/stat').read_text().split()[21]
 print('PIN=1234',file=sys.stderr,flush=True)
 (r/'executed').write_text('ownership-before-exec')

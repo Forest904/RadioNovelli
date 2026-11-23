@@ -24,6 +24,7 @@ case "$2" in
 ATE0) echo OK;;
 AT+CPIN\?) echo "+CPIN: $SIM";;
 AT+CEREG\?) echo "+CEREG: 0,$REG";;
+AT+CGATT\?) echo "+CGATT: ${ATTACHED:-1}";;
 AT+COPS\?) echo '+COPS: 0,0,"Test Operator",7';;
 AT+CGMI) echo Telit;; AT+CGMM) echo LE910;;
 -) IFS= read -r secret; [ "${FAIL_RESTORE:-0}" != 1 ] || exit 1; echo "$secret";;
@@ -51,7 +52,9 @@ esac
         self.env['SIM']='SIM PIN'
         r=self.run_helper('pin','1234\n'.replace('\\n','\n'))
         self.assertEqual(r.returncode,0,r.stderr); self.assertNotIn('1234',r.stdout+r.stderr)
-        self.assertEqual(self.run_helper('pin','1234\n'.replace('\\n','\n')).returncode,12)
+        self.assertEqual(self.run_helper('pin','1234\n'.replace('\\n','\n')).returncode,15)
+        self.assertEqual(self.run_helper('probe').returncode,15)
+        self.env['SIM']='SIM PUK'
         self.assertEqual(self.run_helper('probe').returncode,12)
     def test_unowned_modem_refused(self):
         self.env['POWER']='on'; self.assertEqual(self.run_helper('on').returncode,20)
@@ -94,8 +97,13 @@ mkdir -p "$ROOT/proc/123"
 echo pppd > "$ROOT/proc/123/comm"
 echo '123 (pppd) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 42' > "$ROOT/proc/123/stat"
 echo '123 42' > "$ROOT/run/cellular/pppd.owner"
-echo 'nameserver 192.0.2.1' > "$ROOT/etc/ppp/resolv.conf"
+mkdir -p "$ROOT/run/ppp"
+echo 'nameserver 192.0.2.1' > "$ROOT/run/ppp/resolv.conf"
 ''')
+        self.env['ATTACHED']='0'
+        self.assertNotEqual(self.run_helper('connect').returncode,0)
+        self.assertFalse((r/'pppd.owner').exists())
+        self.env['ATTACHED']='1'
         result=self.run_helper('connect'); self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('192.0.2.1',(self.root/'etc/resolv.conf').read_text())
         self.assertEqual(self.run_helper('status').returncode,0)

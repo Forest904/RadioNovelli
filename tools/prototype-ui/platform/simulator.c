@@ -426,6 +426,17 @@ static int self_test(simulator_t *s, const char *directory)
     click(s,800,290); /* PIN form must be masked, never a Wi-Fi password form. */
     CHECK(s->view.form.root && s->view.form.model.kind==FORM_PIN);
     CHECK(lv_textarea_get_password_mode(s->view.form.field)); ui_form_close(&s->view.form);
+    cellular.phase=CELL_ONLINE;
+    radio_view_network_state(&s->view,&cellular,NULL,NULL); pump(s,30);
+    radio_view_network_state(&s->view,&cellular,NULL,NULL);
+    CHECK(!s->view.dirty);
+    s->view.page=PAGE_SETTINGS; s->view.dirty=true; pump(s,30);
+    lv_obj_t *lte_button=lv_obj_get_child(s->view.settings_list,8);
+    CHECK(lte_button && strstr(lv_label_get_text(lv_obj_get_child(lte_button,0)),"Connesso"));
+    cellular.phase=CELL_WIFI; cellular.wifi_selected=true;
+    radio_view_network_state(&s->view,&cellular,NULL,NULL); pump(s,30);
+    lte_button=lv_obj_get_child(s->view.settings_list,8);
+    CHECK(lte_button && strstr(lv_label_get_text(lv_obj_get_child(lte_button,0)),"Non connesso"));
     radio_view_network_state(&s->view,NULL,NULL,NULL); s->view.page=PAGE_HOME; s->view.dirty=true; pump(s,30);
     /* Exercise the reusable component independently of mock audio fixtures. */
     lv_obj_t *catalog_host=lv_obj_create(lv_layer_top());

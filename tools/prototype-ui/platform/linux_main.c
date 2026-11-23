@@ -1249,7 +1249,7 @@ int main(int argc, char **argv)
     shutdown_runner_t shutdown_runner={.context=&shutdown_state,.poll=linux_shutdown_poll,
                                        .clock_ms=linux_shutdown_clock};
     shutdown_state.shutdown_runner=&shutdown_runner;
-    const uint32_t budgets[SHUTDOWN_PHASE_COUNT]={60000,65000,150000,60000,30000,0};
+    const uint32_t budgets[SHUTDOWN_PHASE_COUNT]={60000,65000,CELLULAR_SHUTDOWN_BUDGET_MS,60000,30000,0};
     uint64_t shutdown_began=tick();
     shutdown_runner_begin(&shutdown_runner,shutdown_began,budgets);
     uint64_t shutdown_report_at=shutdown_began;

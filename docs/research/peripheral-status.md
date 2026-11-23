@@ -212,7 +212,7 @@ collega ogni modulo alla propria baseline e ai limiti, anche quando non qualific
 | Ora/diagnostica U25 | Salva e rilettura, Italia/UTC coerenti, NTP richiesto dall'utente, HTTPS/Web e FM | SNTP non autenticato; titolo finale non rivisto live; recupero dopo esaurimento batteria da qualificare |
 | INA226 | Letture 3,2825 V e 5,0125 V | Accuratezza da confrontare con multimetro |
 | LTC2944 | Progetto/bus/indirizzo documentati | Scaling, sense resistor e letture live; integrazione batteria rinviata esplicitamente |
-| Telit LE910-EU V2 | Servizio/UI v1 SIM/APN/PPP, esclusione Wi-Fi/LTE e cleanup implementati offline | Identita/power/SIM, rete e dati instradati su ppp0, cleanup e regressioni ancora da provare |
+| Telit LE910-EU V2 | SIM Fastweb: sei prove DNS/HTTP in 303 s, Web Radio confermata. Dopo POR con candidata completa in RAM: tre prove in 61 s, poi rilascio PPP/modem e traffico verificato su wlan0 | Pagina stabile e stato Connesso confermati sul pannello. Arresto con LTE attivo verificato in RAM (cleanup rete 8690 ms). Sessione LTE accettata. Prove future: perdita/ripresa copertura, standby, durata prolungata e consegna persistente |
 | Ethernet | MAC presente, porta/MagJack assenti | Eventuale adattatore USB non qualificato |
 
 Riferimenti: [ora e arresto](linux-6.18/application.md#display-standby-ora-e-arresto),

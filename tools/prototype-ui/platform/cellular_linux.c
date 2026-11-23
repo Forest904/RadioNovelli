@@ -21,8 +21,9 @@ static const char *message(cellular_phase_t p)
     static const char *const messages[]={"Wi-Fi selezionato; cellulare spento", "Dati mobili spenti",
         "Avvio modem; attendere", "SIM: inserire il PIN (un solo tentativo)", "SIM assente o non pronta",
         "SIM bloccata: verificare PIN/PUK fuori dalla radio", "Ricerca rete LTE", "Roaming bloccato",
-        "Modem registrato. Imposta APN e premi Connetti.", "Connessione dati in corso", "LTE: IP e DNS configurati; Internet non verificato", "Chiusura rete e modem in corso",
-        "Operazione non riuscita; modem spento", "Chiusura non confermata: controllare diagnostica"};
+        "Modem registrato. Imposta APN e premi Connetti.", "Connessione dati in corso", "Dati mobili connessi tramite LTE", "Chiusura rete e modem in corso",
+        "Operazione non riuscita; modem spento", "Chiusura non confermata: controllare diagnostica",
+        "PIN richiesto. Tentativo già usato. Arresta e riavvia la radio."};
     return (unsigned)p<sizeof(messages)/sizeof(*messages)?messages[p]:"Errore cellulare";
 }
 static void phase(cellular_linux_t *c,cellular_phase_t p)
@@ -111,7 +112,7 @@ static void *worker(void *context)
     if(c->action==CELL_SUBMIT_PIN) {
         c->pin_attempted=true;
         int rc=run("pin",c->pin,40); wipe(c->pin,sizeof(c->pin));
-        if(rc) { phase(c,CELL_SIM_BLOCKED); goto done; }
+        if(rc) { phase(c,rc==15?CELL_PIN_LIMIT:CELL_SIM_BLOCKED); goto done; }
     }
     if(c->action==CELL_CONNECT) {
         if(run("apn",c->apn,5)) { failed=true; goto cancelled; }
@@ -122,7 +123,7 @@ static void *worker(void *context)
     do {
         if(atomic_load(&c->cancel)) goto cancelled;
         rc=run("probe",NULL,35);
-        if(rc==10) { phase(c,c->pin_attempted?CELL_SIM_BLOCKED:CELL_PIN); goto done; }
+        if(rc==10 || rc==15) { phase(c,rc==15 || c->pin_attempted?CELL_PIN_LIMIT:CELL_PIN); goto done; }
         if(rc==11 || rc==12 || rc==13) {
             phase(c,rc==11?CELL_SIM_MISSING:rc==12?CELL_SIM_BLOCKED:CELL_ROAMING); goto done;
         }
@@ -137,7 +138,8 @@ static void *worker(void *context)
     }
     if(atomic_load(&c->cancel)) goto cancelled;
     phase(c,CELL_CONNECTING);
-    if(run("connect",NULL,110)) { failed=true; goto cancelled; }
+    /* Packet attachment can add two queries and a bounded 20 s attach. */
+    if(run("connect",NULL,150)) { failed=true; goto cancelled; }
     phase(c,CELL_ONLINE);
     goto done;
 cancelled:
@@ -178,7 +180,7 @@ static bool request(void *context,cellular_action_t a,const char *value)
     atomic_store(&c->progress,a==CELL_REFRESH?CELL_ONLINE:a==CELL_DISABLE||a==CELL_USE_WIFI||a==CELL_CANCEL?CELL_STOPPING:CELL_STARTING);
     int error=pthread_create(&c->thread,NULL,worker,c);
     if(error) { wipe(c->pin,sizeof(c->pin)); fprintf(stderr,"CELLULAR_WORKER errno=%d\n",error); return rejected(c,a,"worker-start"); }
-    c->running=true; c->state.busy=true; return true;
+    c->running=true; c->state.busy=a!=CELL_REFRESH; return true;
 }
 static bool wifi_request(void *context,wifi_action_t a,const wifi_network_t *n,const char *p)
 {
@@ -218,13 +220,13 @@ bool cellular_linux_poll(cellular_linux_t *c)
     }
     cellular_phase_t p=(cellular_phase_t)atomic_load(&c->progress);
     if(c->state.phase==p) return false;
-    c->state.phase=p; snprintf(c->state.message,sizeof(c->state.message),"%s",message(p)); return true;
+    c->state.busy=true; c->state.phase=p; snprintf(c->state.message,sizeof(c->state.message),"%s",message(p)); return true;
 }
 bool cellular_linux_close(cellular_linux_t *c)
 {
     atomic_store(&c->cancel,true);
     if(c->running) {
-        if(!radio_thread_reap(c->thread,5000)) return false;
+        if(!radio_thread_reap(c->thread,CELLULAR_SHUTDOWN_BUDGET_MS)) return false;
         c->running=false;
     }
     bool ok=cleanup(c); wipe(c->pin,sizeof(c->pin)); wipe(c->apn,sizeof(c->apn));

@@ -2,6 +2,7 @@
 #define RADIO_CELLULAR_LINUX_H
 #include "core/cellular.h"
 #include "platform/linux_wifi.h"
+enum { CELLULAR_SHUTDOWN_BUDGET_MS = 150000 };
 typedef struct {
     cellular_state_t state, result;
     linux_wifi_t *wifi;

@@ -1,5 +1,159 @@
 # Cellulare LTE
 
+## Chiusura della sessione LTE del 23 novembre 2026
+
+Collaudo accettato nel perimetro concordato: connessione Fastweb con SIM/PIN e APN,
+DNS e HTTP su ppp0, ascolto Web Radio confermato, indicatore nelle Impostazioni,
+pagina stabile, ritorno al Wi-Fi e arresto con LTE attivo. Standby, perdita e
+recupero della copertura e durata oltre la finestra misurata restano prove future.
+La dicitura finale "Dati mobili connessi tramite LTE" descrive il collegamento
+attivo. Verificata nel test host e nel binario ARM; ultima modifica testuale
+ancora da osservare sul display.
+
+[Bundle locale pinnato](../../../firmware/ui-prototype/lte-20261123-final/radio4g-lte-final.tar)
+con SHA-256 `e91a18b5d0861500202917bad6c6c2228e3a04b6c417ac7e25d020e4d55e3efb`.
+Archivio di consegna composto dal payload base L01-L04 e da lte-overlay.tgz.
+Per riprodurre la versione LTE servono entrambi: dopo il boot base, caricare in
+RAM la UI e i tre helper dell'overlay come nella prova di arresto. Il payload
+base da solo avvia la sua UI precedente. SHA256SUMS identifica i due archivi;
+cold-SHA256SUMS identifica i quattro componenti. Installazione persistente differita.
+
+## Verifica dell'arresto con LTE attivo
+
+Sul pannello sono confermati la stabilita della pagina Dati mobili e lo stato
+Connesso nella lista Impostazioni. Nel precedente arresto con LTE attivo,
+la fase rete ha segnalato cleanup non confermato mentre lo spegnimento fisico
+era ancora in corso. La candidata di prova usa anche per l'attesa del worker
+cellulare il budget di 150 s della fase rete. Il test host copre un refresh
+in corso e uno spegnimento simulato di 5,5 s. Sul dispositivo dopo POR, con DNS e HTTP riusciti via ppp0, il comando
+di arresto del servizio e partito durante il controllo periodico LTE. Il modem
+ha completato off in 8,61 s (usb-release=0). L'app ha confermato il cleanup
+cellulare e rete (fase rete 8690 ms, totale 9257 ms). Prima di halt erano
+assenti pppd, ppp0 e route, con modem spento, kernel tainted=0 e p4/p10
+smontate. Cattura COM8 in firmware/evidence/serial/lte-live-20261123-05/,
+prova LTE_SHUTDOWN_BEGIN, candidata RAM shutdown-lte.tgz.
+
+## Primo tentativo UI con SIM FASTWEB del 23 novembre 2026
+
+Boot temporaneo L01-L04 e helper GPIO corretto in RAM. Dal display, Attiva
+modem ha chiuso Wi-Fi prima dell'accensione. Il probe ha richiesto il PIN
+dopo 27 s. Un invio dal display e riuscito; dopo altri 27 s il probe ha
+confermato la registrazione e l'operatore FASTWEB. Connetti dati ha validato
+la sintassi APN e avviato pppd. Il servizio ha osservato il processo ma
+nessuna route predefinita su ppp0; poi ha perso il processo e ha completato
+lo spegnimento ordinario (usb-release=0, MODEM_POWERED=0, tainted=0).
+La prima cattura non distingue dial e negoziazione PPP. Prossima prova con
+esito chat e log pppd in RAM. DNS e traffico Internet ancora da verificare.
+Cattura locale: `firmware/evidence/serial/lte-live-20261123-03/`.
+
+Alla riattivazione dopo il cleanup PPP, la UI ha mostrato SIM bloccata.
+Una lettura diretta di `AT+CPIN?` ha restituito `SIM PIN`; il tentativo per
+questo avvio era gia stato usato con successo. La correzione nei sorgenti
+assegna il codice 15 al limite locale e conserva 12 per il probe SIM PUK.
+La UI corretta resta da provare sul pannello.
+
+Al secondo tentativo la registrazione e riuscita. Il log diagnostico PPP
+ha mostrato chat conclusa con codice 0, apertura di ppp0 su ttyACM3,
+130 byte trasmessi e 42 ricevuti, poi SIGHUP e modem hangup. Nessuna route
+osservata dal servizio. Lo spegnimento ordinario ha completato usb-release.
+L'utente conferma di aver inserito `apn.fastweb.it` sul display. Il valore
+non viene registrato. A differenza del percorso diagnostico RAM, il servizio
+integrato non verificava CGATT prima del dial. La candidata legge lo stato,
+richiede attach solo con CGATT=0 e ne verifica il completamento. Riconosce
+inoltre subito un pppd zombie durante la negoziazione. La causa del SIGHUP
+resta da identificare con una traccia delle fasi PPP e il nuovo gate CGATT.
+
+Terzo tentativo: attach confermato e LCP completato in entrambe le direzioni.
+In IPCP il peer ha inviato ConfReq senza indirizzo e Linux ha risposto
+ConfNak con 0.0.0.0. Il peer ha poi proposto lo stesso IPv4 per entrambi
+gli estremi e due DNS. Hangup prima del ConfAck finale. La candidata ARM
+aggiunge soltanto `noremoteip` alla chiamata pppd per accettare un peer
+senza indirizzo. Dry-run sul pppd 2.5.2 della radio riuscito. Verificare
+ConfAck alla richiesta vuota, IPCP aperto, route e traffico effettivo.
+Estratto COM8 in `firmware/evidence/serial/lte-live-20261123-04/`.
+
+Il collaudo successivo con `noremoteip` (cattura `lte-live-20261123-05`)
+conferma attach, LCP e ConfAck alla richiesta IPCP vuota. Il peer rifiuta
+VJ, offre IPv4 e DNS, poi chiude dopo la richiesta con i valori offerti.
+Nessun ConfAck finale. Il prossimo confronto aggiunge solo `novj` per
+eliminare il giro ConfRej. ELF ARM `lte-live-20261123-05/cellular-ppp-novj`
+sotto `firmware/evidence/serial/`; traffico e stabilita ancora da provare.
+
+Con `novj` il peer ha confermato la richiesta IPv4 finale; pppd ha riportato
+IPv4 locale e due DNS. Durante la stessa negoziazione IPv6CP ha richiesto
+una configurazione IPv6 al kernel privo di supporto e ha inviato TermReq
+per errore di configurazione. E seguito modem hangup senza prova di traffico.
+La variante successiva aggiunge `noipv6` al profilo PDP IPv4: dry-run sulla
+radio e sette casi del launcher superati. ELF `cellular-ppp-ipv4` nella
+stessa directory della cattura 05; effetto sul distacco da verificare.
+
+### Prova IPv4 e DNS sulla nuova postazione
+
+Con `noipv6`, la sessione ha mantenuto IPv4 e la route predefinita su ppp0.
+Il servizio attendeva il resolver in /etc/ppp; il pppd 2.5.2 della radio
+scrive invece `/run/ppp/resolv.conf`. Per osservare la connessione in corso
+e stato creato un collegamento temporaneo in RAM. Dopo la prima risoluzione
+DNS e lettura HTTP con verifica del contenuto, il servizio corretto e stato
+montato in RAM e il collegamento temporaneo rimosso. I controlli periodici
+hanno continuato a leggere il percorso nativo con lo stesso pppd.
+
+Su COM8, sei campioni fra gli uptime 300,64 e 603,46 s: sei risoluzioni
+DNS e sei letture HTTP di example.org con contenuto verificato. Unica
+route predefinita su ppp0, stesso pppd PID 2194/start 23047, RX da 2455
+a 11842 byte e TX da 1218 a 5195 byte. Al termine tainted=0 e sessione
+attiva. Build ARM canonica riuscita e tre contratti host cellulari PASS.
+Nella stessa sessione l'utente ha confermato l'ascolto della Web Radio su LTE.
+Durante l'arresto con Web Radio attiva la UI del bundle ha dichiarato cleanup
+rete incerto dopo 5,9 s; il servizio LTE ha confermato usb-release dopo 8,6 s.
+Verificati PID UI terminato, assenza di ownership, modem spento, sola lo,
+audio e GPIO sicuri. Conservato il lock residuo in RAM con altro nome,
+ripetuta la procedura di arresto, smontaggi e halt. Da riprovare con la UI
+della candidata prima della promozione.
+Prova su una SIM e una sessione in RAM. Restano il boot a freddo con
+il servizio DNS corretto fin dal lancio, la durata prolungata, la perdita
+di copertura, il rientro Wi-Fi e la consegna persistente.
+
+### Ripetizione del collaudo dopo un avvio a freddo
+
+Dopo POR, prima attivazione con UI e tre componenti LTE della candidata
+`cold-lte.tgz` in RAM (SHA-256 `fe2528c9...36c38182`). Modem spento
+all'avvio, PIN accettato, registrazione e prima connessione riuscite.
+Unica route su ppp0, DNS nativo in /run/ppp e lettura HTTP con contenuto
+verificato tre volte in 61 s, stesso PID/start PPP. Al ritorno al Wi-Fi,
+off e usb-release completati in 8,74 s, PWRMON spento, assenza di pppd,
+ppp0 e ownership. wlan0 ha ottenuto la sola route predefinita e scaricato
+la pagina di controllo con contenuto verificato. Cattura COM8 nella
+sessione 05. Le osservazioni sul pannello richiedono conferma dell'utente.
+Alla successiva accensione, dopo l'identita, il worker e passato direttamente
+alla chiusura senza probe SIM o lancio PPP. Off completato in 6,75 s,
+PWRMON spento, sola interfaccia lo, ownership rimossa e tainted=0.
+
+Sessione chiusa il 23 novembre con modem spento, p4 e p10 smontate,
+sync completato e `System halted` in `lte-live-20261123-04/readable.log`.
+Plink chiuso e COM8 rilasciata. Alla nuova postazione verificare la porta
+seriale e avviare la cattura a 115200 8N1 con stop autoboot armato prima
+di alimentare. Riprendere dal boot temporaneo `p4-fac40b728d90e0a2`.
+Sotto `firmware/` sono disponibili i tre artefatti da caricare in RAM:
+
+- `ui-prototype/l01-l04-live-current-20261121/cellular-control-fix` (GPIO).
+- `evidence/serial/lte-live-20261123-05/cellular-dns.sh.gz` (servizio con controllo CGATT e percorso DNS corretto).
+- `evidence/serial/lte-live-20261123-05/cellular-ppp-ipv4` (launcher PPP solo IPv4,
+  SHA-256 `b895de95205b8c8f3c2ea9f8f6ce997613baa63327fcd4271d32e8fd00593419`).
+
+Ripristinare la traccia PPP in RAM prima di Attiva modem. Usare la stessa SIM
+e APN `apn.fastweb.it`; verificare IPCP, route, DNS e traffico via ppp0.
+
+## Collaudo seriale senza SIM del 23 novembre 2026
+
+Con Wi-Fi attivo e senza aprire PPP, il servizio integrato e stato provato
+da COM8 con il solo helper GPIO corretto in RAM (SHA-256 `e460cf9b...0249a1d`).
+Accensione e identita Telit LE910 riuscite, USB `1bc7:0036`, sei ttyACM e
+`wwan0`. Il probe si e fermato a `step=sim result=11` con slot vuoto.
+Off ordinario riuscito fino a `usb-release`, PWRMON spento e `tainted=0`.
+Cattura locale: `firmware/evidence/serial/lte-live-20261123-03/`.
+Restano da provare il percorso UI, il bundle con fix integrato e,
+con SIM inserita a radio disalimentata, registrazione, PPP e traffico reale.
+
 ## Collaudo live L03 del 21 novembre 2026
 
 Sul boot temporaneo `p4-fac40b728d90e0a2`, il primo `radio4g-cellular on`

@@ -33,6 +33,9 @@ int main(int argc,char **argv)
             assert(!strcmp(argv[1],"pin")? !strcmp(secret,"1234\n"):!strcmp(secret,"test.apn\n"));
         }
         if(!strcmp(argv[1],"on")) { const struct timespec t={0,80000000}; nanosleep(&t,NULL); }
+        if(!strcmp(argv[1],"off") && getenv("CELL_TEST_SLOW_OFF")) {
+            const struct timespec delay={5,500000000}; nanosleep(&delay,NULL);
+        }
         const char *fail=getenv("CELL_TEST_FAIL");
         if(fail && !strcmp(fail,argv[1])) return 1;
         const char *sim=getenv("CELL_TEST_SIM");
@@ -60,6 +63,11 @@ int main(int argc,char **argv)
     assert(cellular_action_available(&c.state,CELL_CONNECT));
     assert(!wp.request(wp.context,WIFI_SCAN,NULL,NULL) && wifi_requests==1);
     action(&c,CELL_CONNECT,NULL); assert(c.state.phase==CELL_ONLINE);
+    assert(!strcmp(c.state.message,"Dati mobili connessi tramite LTE"));
+    cellular_state_t online=c.state;
+    c.next_status=0; cellular_linux_poll(&c);
+    assert(c.running && !memcmp(&online,&c.state,sizeof(online)));
+    wait_done(&c); assert(!memcmp(&online,&c.state,sizeof(online)));
     assert(!cellular_action_available(&c.state,CELL_CONNECT));
     setenv("CELL_TEST_FAIL","status",1); c.next_status=0;
     cellular_linux_poll(&c); wait_done(&c);
@@ -71,6 +79,9 @@ int main(int argc,char **argv)
     assert(c.state.phase==CELL_REGISTERED && c.pin_attempted && !c.pin[0]);
     assert(!p.request(p.context,CELL_SUBMIT_PIN,"1234"));
     action(&c,CELL_DISABLE,NULL);
+    setenv("CELL_TEST_SIM","15",1); action(&c,CELL_ENABLE,NULL);
+    assert(c.state.phase==CELL_PIN_LIMIT && !p.request(p.context,CELL_SUBMIT_PIN,"1234"));
+    unsetenv("CELL_TEST_SIM"); action(&c,CELL_DISABLE,NULL);
     /* Cancellation waits for the in-flight power operation, then cleans up. */
     assert(p.request(p.context,CELL_ENABLE,NULL));
     const struct timespec pause={0,30000000}; nanosleep(&pause,NULL);
@@ -84,6 +95,13 @@ int main(int argc,char **argv)
     assert(!c.owned);
     cellular_linux_init(&c,&w); wifi_fail=true; action(&c,CELL_ENABLE,NULL);
     assert(c.state.phase==CELL_FAULT && !c.owned); wifi_fail=false;
+    cellular_linux_init(&c,&w);
+    action(&c,CELL_ENABLE,NULL); action(&c,CELL_SET_APN,"test.apn"); action(&c,CELL_CONNECT,NULL);
+    assert(c.state.phase==CELL_ONLINE);
+    setenv("CELL_TEST_SLOW_OFF","1",1);
+    assert(p.request(p.context,CELL_REFRESH,NULL));
+    assert(cellular_linux_close(&c) && !c.running && !c.owned);
+    unsetenv("CELL_TEST_SLOW_OFF");
     FILE *f=fopen(log,"r"); assert(f); char all[4096]; size_t n=fread(all,1,sizeof(all)-1,f); all[n]=0; fclose(f);
     assert(!strstr(all,"1234") && !strstr(all,"test.apn")); unlink(log);
     puts("CELLULAR: network exclusion, SIM/PIN, APN, cancellation, link loss, roaming, cleanup faults passed");

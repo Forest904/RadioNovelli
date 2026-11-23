@@ -40,7 +40,9 @@ static void *worker(void *context)
     while(!r->closing) {
         network_command_t command={0};
         bool have=false;
-        if(r->cancel_pending) {
+        /* Keep user commands queued while the invisible link check owns the modem. */
+        bool checking=r->cellular->running && r->cellular->action==CELL_REFRESH;
+        if(r->cancel_pending && (!checking || r->cancel_action==CELL_CANCEL)) {
             command.kind=NETWORK_CELL; command.cell_action=r->cancel_action;
             app_command_t request;
             if(app_take_command(&r->coordinator,&request)) {
@@ -49,7 +51,7 @@ static void *worker(void *context)
             r->cancel_pending=false;
             memset(r->commands,0,sizeof(r->commands));
             r->head=r->count=0; have=true;
-        } else if(r->count) {
+        } else if(r->count && !checking) {
             command=r->commands[r->head];
             app_command_t request;
             if(app_take_command(&r->coordinator,&request)) {
@@ -100,7 +102,7 @@ static void *worker(void *context)
         r->dispatching=false; pthread_mutex_unlock(&r->mutex);
         publish(r,changed,have?completed_id:0,have?completed_generation:0,completed_kind,accepted);
         pthread_mutex_lock(&r->mutex);
-        if(!r->closing && !r->count && !r->cancel_pending) {
+        if(!r->closing && (checking || (!r->count && !r->cancel_pending))) {
             struct timespec deadline;
             clock_gettime(CLOCK_REALTIME,&deadline);
             deadline.tv_nsec+=5000000L;

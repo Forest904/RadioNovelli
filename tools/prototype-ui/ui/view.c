@@ -911,7 +911,11 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         }
         btn(v->settings_list,"Camera - Scatta e galleria",0,360,960,52,v->settings_focus==6,DETAIL_BASE+6);
         btn(v->settings_list,"Microfono - Registra e ascolta",0,420,960,52,v->settings_focus==7,DETAIL_BASE+7);
-        btn(v->settings_list,"Dati mobili - SIM e connessione",0,480,960,52,v->settings_focus==8,CELL_PAGE);
+        const char *lte_status=!v->cellular_available?"Non disponibile":
+            v->cellular.busy?"Operazione in corso":v->cellular.phase==CELL_ONLINE?"Connesso":"Non connesso";
+        char lte_row[80];
+        snprintf(lte_row,sizeof(lte_row),"Dati mobili  ·  %s   ›",lte_status);
+        btn(v->settings_list,lte_row,0,480,960,52,v->settings_focus==8,CELL_PAGE);
         btn(v->settings_list,"Browser - Internet e ricerca",0,540,960,52,v->settings_focus==9,DETAIL_BASE+9);
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
@@ -1332,18 +1336,19 @@ bool radio_view_camera_state(radio_view_t *v,const cam_snapshot_t *status,
 void radio_view_network_state(radio_view_t *v,const cellular_state_t *cellular,
                               const wifi_state_t *wifi,const bt_state_t *bluetooth)
 {
-    if(v->cellular_available!=(cellular!=NULL) || v->wifi_available!=(wifi!=NULL) ||
-       v->bluetooth_available!=(bluetooth!=NULL)) v->dirty=true;
+    bool lte_detail=v->page==PAGE_DETAIL && v->detail==8;
+    if(v->cellular_available!=(cellular!=NULL) || (!lte_detail &&
+       (v->wifi_available!=(wifi!=NULL) || v->bluetooth_available!=(bluetooth!=NULL)))) v->dirty=true;
     if(cellular) {
         if(!v->cellular_available || memcmp(&v->cellular,cellular,sizeof(*cellular))) v->dirty=true;
         v->cellular=*cellular;
     }
     if(wifi) {
-        if(!v->wifi_available || memcmp(&v->wifi,wifi,sizeof(*wifi))) v->dirty=true;
+        if(!lte_detail && (!v->wifi_available || memcmp(&v->wifi,wifi,sizeof(*wifi)))) v->dirty=true;
         v->wifi=*wifi;
     }
     if(bluetooth) {
-        if(!v->bluetooth_available || memcmp(&v->bluetooth,bluetooth,sizeof(*bluetooth))) v->dirty=true;
+        if(!lte_detail && (!v->bluetooth_available || memcmp(&v->bluetooth,bluetooth,sizeof(*bluetooth)))) v->dirty=true;
         v->bluetooth=*bluetooth;
     }
     v->cellular_available=cellular!=NULL;

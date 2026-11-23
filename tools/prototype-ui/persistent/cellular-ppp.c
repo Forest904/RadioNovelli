@@ -52,7 +52,8 @@ int main(int argc,char **argv)
         if(silent<0 || dup2(silent,STDOUT_FILENO)<0 || dup2(silent,STDERR_FILENO)<0) _exit(125);
         if(silent>STDERR_FILENO) close(silent);
         execl(program,"pppd",argv[1],"115200","nodetach","noauth","noipdefault",
-            "ipcp-accept-local","ipcp-accept-remote","defaultroute","usepeerdns",
+            "ipcp-accept-local","ipcp-accept-remote","noremoteip","novj","noipv6",
+            "defaultroute","usepeerdns",
             "mtu","1280","mru","1280","lcp-echo-interval","10","lcp-echo-failure","3",
             "maxfail","1","connect","/usr/bin/cellular-chat.sh",(char *)NULL);
         if(diagnostic>=0) dprintf(diagnostic,"CELLULAR_PPP_EXEC result=failed errno=%d\n",errno);
