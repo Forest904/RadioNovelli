@@ -10,7 +10,7 @@ typedef struct {
     cam_snapshot_t pending;
     cam_pixels_t pending_pixels;
     cam_request_t command;
-    bool queued, stop, changed, running;
+    bool queued, stop, changed, running, pending_gallery;
     uint32_t serial;
     uint32_t acknowledged;
     uint32_t preview_number, pending_preview_number;

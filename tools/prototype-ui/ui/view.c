@@ -1196,6 +1196,7 @@ void radio_view_refresh(radio_view_t *v)
     int32_t camera_scroll=v->camera_scroll?lv_obj_get_scroll_y(v->camera_scroll):0;
     v->settings_list=NULL;
     v->camera_scroll=NULL;
+    v->camera_preview_image=NULL;
     lv_obj_clean(v->screen);
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
@@ -1325,6 +1326,15 @@ bool radio_view_camera_state(radio_view_t *v,const cam_snapshot_t *status,
     if(!v->camera_pixels) {
         v->camera_pixels=malloc(sizeof(*v->camera_pixels));
         if(!v->camera_pixels) return false;
+    }
+    if(v->page==PAGE_CAMERA && v->camera_available && v->camera_preview_image &&
+       !v->dirty && pixels && status->state==CAM_PREVIEW && preview_number &&
+       !memcmp(status,&v->camera_status,sizeof(*status))) {
+        memcpy(v->camera_pixels->preview,pixels->preview,CAM_PREVIEW_BYTES);
+        v->camera_preview_number=preview_number;
+        lv_image_cache_drop(&v->camera_images[CAM_MAX+1]);
+        lv_obj_invalidate(v->camera_preview_image);
+        return true;
     }
     v->camera_available=true;
     v->camera_status=*status;

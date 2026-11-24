@@ -43,7 +43,17 @@ preview)
   if [ ! -e "$CAM_TEST_STATE/no-frame" ]; then
     python3 -c 'import os,struct; from pathlib import Path; p=Path(os.environ["CAM_TEST_STATE"]); (p/"preview.rgb").write_bytes(struct.pack("I",1)+bytes(153600))'
   fi
-  while [ ! -e "$CAM_TEST_STATE/preview.stop" ]; do sleep .05; done
+  while [ ! -e "$CAM_TEST_STATE/preview.stop" ]; do
+    if [ -e "$CAM_TEST_STATE/preview.shot" ]; then
+      if [ -e "$CAM_TEST_STATE/hold-shot" ]; then sleep .05; continue; fi
+      if [ -e "$CAM_TEST_STATE/missing-shot" ]; then break; fi
+      python3 -c 'import os; from pathlib import Path; p=Path(os.environ["CAM_TEST_STATE"]); b=bytes([128,16,128,235])*153600; (p/"first.uyvy").write_bytes(b); (p/"last.uyvy").write_bytes(b)'
+      echo capture_source=preview > "$CAM_TEST_STATE/controls"
+      touch "$CAM_TEST_STATE/preview.captured"
+      break
+    fi
+    sleep .05
+  done
   rm -f "$CAM_TEST_STATE/preview.rgb" "$CAM_TEST_STATE/preview.stop"
   ;;
 finish) touch "$CAM_TEST_STATE/final";;
@@ -101,6 +111,7 @@ esac
             rpc(1 if i%2==0 else 2)
             s=wait(lambda x: x.count==i+1 and x.state==3)
             assert s.safe and s.completed==i+1
+            if i==0: assert b"live frame" in s.records[0].build
         if len(sys.argv)>2:
             subprocess.run([sys.argv[2]],env=env,check=True,timeout=30)
             assert not (state/'final').exists()
@@ -158,6 +169,23 @@ esac
             if scenario!='early-stop':
                 assert (state/'final').exists()
                 rpc(7); assert rpc().state==4, 'no retry after fatal preview error'
+        finally:
+            proc.terminate(); proc.wait(timeout=8)
+    # The previous pair of RAW files can still be in RAM. A stopped worker or
+    # a missing completion marker must never publish that pair as a new photo.
+    for command in (3,4,None):
+        for name in ('bind','final','hold-shot','missing-shot','no-frame'):
+            (state/name).unlink(missing_ok=True)
+        (state/('missing-shot' if command is None else 'hold-shot')).touch()
+        proc=start()
+        try:
+            initial=rpc()
+            rpc(7)
+            assert rpc(1).state==1
+            if command is not None: rpc(command)
+            s=wait(lambda x:x.safe and x.state in (4,5))
+            assert s.count==initial.count and s.completed==initial.completed
+            if command is None: assert s.error and s.state==4
         finally:
             proc.terminate(); proc.wait(timeout=8)
     # Graph setup can take almost ten seconds live. Frame deadline starts at STREAMON.

@@ -34,7 +34,9 @@ typedef struct {
 typedef struct { uint32_t protocol, op, id, request; } cam_request_t;
 typedef struct { uint16_t full[CAM_WIDTH*CAM_HEIGHT]; uint16_t thumbs[CAM_MAX][CAM_THUMB_W*CAM_THUMB_H];
     uint16_t preview[CAM_PREVIEW_W*CAM_PREVIEW_H]; } cam_pixels_t;
+void cam_preview_convert(const uint8_t *raw,uint16_t *small);
 bool cam_convert(const uint8_t *raw,size_t bytes,uint16_t *rgb,unsigned width,unsigned height);
+void cam_raw_thumbnail(const uint8_t *raw,uint16_t *thumb);
 void cam_thumbnail(const uint16_t *rgb,uint16_t *thumb);
 bool cam_gallery_scan(const char *root,cam_snapshot_t *s);
 bool cam_gallery_load(const char *root,uint32_t id,cam_record_t *record,uint16_t *rgb);

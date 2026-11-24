@@ -46,13 +46,14 @@ static void action(lv_event_t *e)
 }
 static lv_obj_t *button(lv_obj_t *p,const char *s,int x,int y,int w,unsigned a)
 { return ui_button(p,s,x,y,w,46,false,action,a); }
-static void picture(radio_view_t *v,lv_obj_t *p,unsigned slot,const uint16_t *pixels,unsigned w,unsigned h,int x,int y,unsigned scale)
+static lv_obj_t *picture(radio_view_t *v,lv_obj_t *p,unsigned slot,const uint16_t *pixels,unsigned w,unsigned h,int x,int y,unsigned scale)
 {
     lv_image_dsc_t *d=&v->camera_images[slot];
     lv_image_cache_drop(d);
     *d=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,.w=w,.h=h,.stride=w*2},.data_size=w*h*2,.data=(const uint8_t *)pixels};
     lv_obj_t *image=lv_image_create(p); lv_image_set_src(image,d);
     lv_image_set_pivot(image,0,0); lv_image_set_scale(image,scale); lv_obj_set_pos(image,x,y);
+    return image;
 }
 void camera_view_render(radio_view_t *v,lv_obj_t *body)
 {
@@ -77,7 +78,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         button(body,"Camera",770,0,200,BACK_CAMERA);
         char info[5200]; const cam_record_t *r=index>=0?&s->records[index]:NULL;
         snprintf(info,sizeof(info),"%s\nSicurezza inattiva: %s | Stato %u | Richiesta %u / completata %u\n"
-            "VGA 640x480 UYVY -> RGB565, BT.601 limited\nPrimo frame e frame 10 conservati: assestamento da qualificare\n"
+            "VGA 640x480 UYVY -> RGB565, BT.601 limited\nPrimo frame e frame dello scatto conservati\n"
             "Barre e resa fotografica richiedono conferma visiva\n%s\nSHA256 %s\nPrimo frame %s\n%s\n%s",
             s->message,s->safe?"confermata":"da verificare",s->state,s->request,s->completed,
             r?r->time:"Nessuno scatto",r?r->hash:"-",r?r->first_hash:"-",r?r->build:"",r?r->controls:"");
@@ -104,7 +105,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
     if(show_photo || (index>=0 && s->state!=CAM_PREVIEW && !v->camera_preview_number))
         picture(v,body,CAM_MAX,v->camera_pixels->full,CAM_WIDTH,CAM_HEIGHT,0,0,192);
     else if(v->camera_preview_number && (s->state==CAM_PREVIEW || busy))
-        picture(v,body,CAM_MAX+1,v->camera_pixels->preview,CAM_PREVIEW_W,CAM_PREVIEW_H,0,0,384);
+        v->camera_preview_image=picture(v,body,CAM_MAX+1,v->camera_pixels->preview,CAM_PREVIEW_W,CAM_PREVIEW_H,0,0,384);
     else ui_text(body,"Avvio anteprima",50,120,410,&radio_font_28,UI_MUTED);
     if(now<v->camera_flash_until) {
         lv_obj_t *flash=ui_panel(body,0,0,480,360,0xffffff);

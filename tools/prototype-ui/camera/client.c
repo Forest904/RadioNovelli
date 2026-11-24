@@ -89,13 +89,19 @@ static void *worker(void *arg)
         s.selected=selected;
         if(changed) {
             pthread_mutex_lock(&c->mutex); c->pending=s; c->pending_preview_number=preview_number;
-            memcpy(&c->pending_pixels,pixels,sizeof(*pixels)); c->changed=true;
+            if(ok && r.op==CAM_PREVIEW_FRAME && s.state==CAM_PREVIEW && s.completed==previous.completed) {
+                memcpy(c->pending_pixels.preview,pixels->preview,CAM_PREVIEW_BYTES);
+            } else {
+                memcpy(&c->pending_pixels,pixels,sizeof(*pixels));
+                c->pending_gallery=true;
+            }
+            c->changed=true;
             if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME && ok)
                 c->acknowledged=r.request;
             pthread_mutex_unlock(&c->mutex);
         }
         previous=s;
-        struct timespec pause={0,150000000}; nanosleep(&pause,NULL);
+        struct timespec pause={0,s.state==CAM_PREVIEW?65000000:150000000}; nanosleep(&pause,NULL);
     }
     free(pixels); free(scratch); return NULL;
 }
@@ -123,7 +129,9 @@ bool camera_client_poll(camera_client_t *c)
     if(!c) return false;
     pthread_mutex_lock(&c->mutex); bool changed=c->changed;
     if(changed) { c->status=c->pending; c->preview_number=c->pending_preview_number;
-        memcpy(&c->pixels,&c->pending_pixels,sizeof(c->pixels)); c->changed=false; }
+        if(c->pending_gallery) memcpy(&c->pixels,&c->pending_pixels,sizeof(c->pixels));
+        else memcpy(c->pixels.preview,c->pending_pixels.preview,CAM_PREVIEW_BYTES);
+        c->pending_gallery=false; c->changed=false; }
     pthread_mutex_unlock(&c->mutex); return changed;
 }
 bool camera_client_busy(const camera_client_t *c)

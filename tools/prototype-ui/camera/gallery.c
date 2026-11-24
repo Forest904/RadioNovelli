@@ -69,11 +69,11 @@ static void digest(const void *data,size_t size,char out[65])
     if(mbedtls_sha256(data,size,hash,0)) { out[0]=0; return; }
     for(unsigned i=0;i<32;i++) snprintf(out+i*2,3,"%02x",hash[i]);
 }
-static bool record_read(const char *root,uint32_t id,cam_record_t *record)
+static bool record_read(const char *root,uint32_t id,cam_record_t *record,uint16_t *rgb)
 {
     char name[512]; unsigned char *raw=malloc(CAM_BYTES); char hash[65];
-    uint16_t *rgb=malloc(CAM_BYTES),*thumb=malloc(CAM_THUMB_BYTES);
-    if(!raw || !rgb || !thumb) { free(raw); free(rgb); free(thumb); return false; }
+    uint16_t *thumb=malloc(CAM_THUMB_BYTES);
+    if(!raw || !thumb) { free(raw); free(thumb); return false; }
     struct stat st; char directory[512]; snprintf(directory,sizeof(directory),"%s/%08u",root,id);
     bool ok=!lstat(root,&st) && S_ISDIR(st.st_mode) && !lstat(directory,&st) && S_ISDIR(st.st_mode) &&
         path(name,sizeof(name),root,id,"record") && read_bytes(name,record,sizeof(*record)) &&
@@ -82,23 +82,21 @@ static bool record_read(const char *root,uint32_t id,cam_record_t *record)
         record->controls[sizeof(record->controls)-1]==0 && record->time[63]==0 && record->build[63]==0;
     if(ok) ok=path(name,sizeof(name),root,id,"raw.uyvy") && read_bytes(name,raw,CAM_BYTES);
     if(ok) { digest(raw,CAM_BYTES,hash); ok=!strcmp(hash,record->hash); }
-    if(ok) { ok=cam_convert(raw,CAM_BYTES,rgb,CAM_WIDTH,CAM_HEIGHT); cam_thumbnail(rgb,thumb); }
+    if(ok && rgb) ok=cam_convert(raw,CAM_BYTES,rgb,CAM_WIDTH,CAM_HEIGHT);
+    if(ok) cam_raw_thumbnail(raw,thumb);
     if(ok) ok=path(name,sizeof(name),root,id,"first.uyvy") && read_bytes(name,raw,CAM_BYTES);
     if(ok) { digest(raw,CAM_BYTES,hash); ok=!strcmp(hash,record->first_hash); }
     if(ok) ok=path(name,sizeof(name),root,id,"thumb.rgb565") && read_bytes(name,raw,CAM_THUMB_BYTES);
     if(ok) ok=!memcmp(raw,thumb,CAM_THUMB_BYTES);
-    free(raw); free(rgb); free(thumb); return ok;
+    free(raw); free(thumb); return ok;
 }
 bool cam_gallery_load(const char *root,uint32_t id,cam_record_t *record,uint16_t *rgb)
 {
-    if(!record_read(root,id,record)) return false;
-    char name[512]; uint8_t *raw=malloc(CAM_BYTES);
-    bool ok=raw && path(name,sizeof(name),root,id,"raw.uyvy") && read_bytes(name,raw,CAM_BYTES) && cam_convert(raw,CAM_BYTES,rgb,CAM_WIDTH,CAM_HEIGHT);
-    free(raw); return ok;
+    return rgb && record_read(root,id,record,rgb);
 }
 static int record_order(const void *a,const void *b)
 { const cam_record_t *x=a,*y=b; return x->id>y->id?1:x->id<y->id?-1:0; }
-bool cam_gallery_scan(const char *root,cam_snapshot_t *s)
+static bool gallery_scan(const char *root,cam_snapshot_t *s,bool quota_only)
 {
     s->count=0; s->used=0; s->corrupt=0;
     DIR *dir=opendir(root); if(!dir) return errno==ENOENT;
@@ -120,12 +118,17 @@ bool cam_gallery_scan(const char *root,cam_snapshot_t *s)
                 }
             } closedir(child); }
         }
+        if(quota_only) { if(name_ok && s->count<CAM_MAX) s->count++; continue; }
         cam_record_t r={0};
-        if(!name_ok || s->count==CAM_MAX || !record_read(root,id,&r)) { s->corrupt++; continue; }
+        if(!name_ok || s->count==CAM_MAX || !record_read(root,id,&r,NULL)) { s->corrupt++; continue; }
         s->records[s->count++]=r;
     }
-    closedir(dir); qsort(s->records,s->count,sizeof(s->records[0]),record_order); return true;
+    closedir(dir);
+    if(quota_only) return true;
+    qsort(s->records,s->count,sizeof(s->records[0]),record_order); return true;
 }
+bool cam_gallery_scan(const char *root,cam_snapshot_t *s)
+{ return gallery_scan(root,s,false); }
 static bool mkdir_private(const char *name)
 {
     if(mkdir(name,0700) && errno!=EEXIST) return false;
@@ -140,24 +143,28 @@ static void remove_partial(const char *dir)
 bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool pattern,bool persistent)
 {
     cam_snapshot_t s={0};
-    if(!cam_gallery_scan(root,&s)) return false;
+    /* Below capacity even counting every candidate, hashes cannot affect quota.
+     * At capacity verify candidates to preserve the treatment of corrupt entries. */
+    if(!gallery_scan(root,&s,true) || (s.count>=CAM_MAX && !cam_gallery_scan(root,&s))) return false;
     if(s.count>=CAM_MAX || s.used>CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) {
         errno=ENOSPC; return false;
     }
-    uint8_t *raw=malloc(CAM_BYTES),*first=malloc(CAM_BYTES); uint16_t *rgb=malloc(CAM_BYTES),*thumb=malloc(CAM_THUMB_BYTES);
+    uint8_t *raw=malloc(CAM_BYTES),*first=malloc(CAM_BYTES); uint16_t *thumb=malloc(CAM_THUMB_BYTES);
     char name[600],temp[512],final[512]; bool begun=false,ok=false,published=false; cam_record_t r={0};
     const char *stage="capture-read";
     snprintf(name,sizeof(name),"%s/last.uyvy",capture);
-    if(!raw || !first || !rgb || !thumb || !read_bytes(name,raw,CAM_BYTES)) goto done;
+    if(!raw || !first || !thumb || !read_bytes(name,raw,CAM_BYTES)) goto done;
     snprintf(name,sizeof(name),"%s/first.uyvy",capture);
-    if(!read_bytes(name,first,CAM_BYTES) || !cam_convert(raw,CAM_BYTES,rgb,CAM_WIDTH,CAM_HEIGHT)) goto done;
-    cam_thumbnail(rgb,thumb);
+    if(!read_bytes(name,first,CAM_BYTES)) goto done;
+    cam_raw_thumbnail(raw,thumb);
     r.id=id; r.pattern=pattern; r.bytes=CAM_BYTES; r.width=CAM_WIDTH; r.height=CAM_HEIGHT; r.monotonic_ms=cam_now();
     digest(raw,CAM_BYTES,r.hash); digest(first,CAM_BYTES,r.first_hash);
     snprintf(r.build,sizeof(r.build),"camera-v1 BT.601 limited RGB565; frame=10 first=1");
     timestamp(r.time,r.monotonic_ms);
     snprintf(name,sizeof(name),"%s/controls",capture); FILE *f=fopen(name,"r");
     if(f) { size_t n=fread(r.controls,1,sizeof(r.controls)-1,f); r.controls[n]=0; fclose(f); }
+    if(!strncmp(r.controls,"capture_source=preview\n",23))
+        snprintf(r.build,sizeof(r.build),"camera-v1 BT.601 limited RGB565; live frame + stream first");
     if(persistent) {
         stage="media-begin";
         if(!radio_media_begin()) { errno=ENODEV; goto done; }
@@ -206,7 +213,7 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
 #endif
     if(ok) ok=sync_dir(root);
     if(ok) stage="record-verify";
-    if(ok) { cam_record_t verified; ok=record_read(root,id,&verified) && !memcmp(&verified,&r,sizeof(r)); }
+    if(ok) { cam_record_t verified; ok=record_read(root,id,&verified,NULL) && !memcmp(&verified,&r,sizeof(r)); }
 #ifdef CAMERA_TESTING
     if(ok && getenv("CAM_TEST_CRASH") && !strcmp(getenv("CAM_TEST_CRASH"),"after-rename")) _exit(77);
 #endif
@@ -217,13 +224,13 @@ done:;
     if(begun && !end_transaction()) { ok=false; failure_errno=EIO; stage="media-end"; }
     fprintf(stderr,"CAM_SAVE_RESULT mono_ms=%llu id=%u stage=%s ok=%u errno=%d\n",
         (unsigned long long)cam_now(),id,stage,ok,failure_errno);
-    free(raw); free(first); free(rgb); free(thumb);
+    free(raw); free(first); free(thumb);
     if(!ok) errno=failure_errno;
     return ok;
 }
 bool cam_gallery_delete(const char *root,uint32_t id,bool persistent)
 {
-    cam_record_t r; if(!record_read(root,id,&r)) return false;
+    cam_record_t r; if(!record_read(root,id,&r,NULL)) return false;
     if(persistent && !radio_media_begin()) return false;
     char dir[512],tomb[512]; snprintf(dir,sizeof(dir),"%s/%08u",root,id); snprintf(tomb,sizeof(tomb),"%s/.%08u.deleted",root,id);
     bool published=!rename(dir,tomb);

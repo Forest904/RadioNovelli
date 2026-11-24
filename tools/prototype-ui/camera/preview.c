@@ -25,6 +25,15 @@ static int write_all(int fd,const void *data,size_t size)
     }
     return 0;
 }
+static int save_raw(const char *name,const void *pixels)
+{
+    char path[512];
+    snprintf(path,sizeof(path),"%s/%s",cam_state_path(),name);
+    int fd=open(path,O_CREAT|O_TRUNC|O_WRONLY|O_CLOEXEC,0600);
+    if(fd<0) return -1;
+    int result=write_all(fd,pixels,CAM_BYTES);
+    return close(fd) || result;
+}
 int main(int argc,char **argv)
 {
     if(argc!=3) return 2;
@@ -35,7 +44,7 @@ int main(int argc,char **argv)
     fmt.fmt.pix.width=CAM_WIDTH; fmt.fmt.pix.height=CAM_HEIGHT;
     fmt.fmt.pix.pixelformat=V4L2_PIX_FMT_UYVY; fmt.fmt.pix.field=V4L2_FIELD_NONE;
     if(xioctl(fd,VIDIOC_S_FMT,&fmt)<0 || fmt.fmt.pix.width!=CAM_WIDTH ||
-       fmt.fmt.pix.height!=CAM_HEIGHT || fmt.fmt.pix.pixelformat!=V4L2_PIX_FMT_UYVY) goto fail;
+       fmt.fmt.pix.height!=CAM_HEIGHT || fmt.fmt.pix.bytesperline!=CAM_WIDTH*2 || fmt.fmt.pix.pixelformat!=V4L2_PIX_FMT_UYVY) goto fail;
     struct v4l2_requestbuffers req={.count=4,.type=V4L2_BUF_TYPE_VIDEO_CAPTURE,.memory=V4L2_MEMORY_MMAP};
     if(xioctl(fd,VIDIOC_REQBUFS,&req)<0 || req.count<2 || req.count>4) goto fail;
     void *buffers[4]={0}; size_t sizes[4]={0}; unsigned mapped=0;
@@ -59,10 +68,13 @@ int main(int argc,char **argv)
     fprintf(stderr,"CAM_PREVIEW_STREAM ms=%llu buffers=%u format=%ux%u bytes=%u\n",
         (unsigned long long)stream_start,req.count,fmt.fmt.pix.width,
         fmt.fmt.pix.height,fmt.fmt.pix.sizeimage);
-    uint16_t *full=malloc(CAM_BYTES);
     uint16_t *small=malloc(CAM_PREVIEW_BYTES);
-    if(!full || !small) { free(full); free(small); result=1; goto streamoff; }
-    uint64_t emitted=0;
+    uint8_t *first=malloc(CAM_BYTES);
+    if(!first || !small) { free(first); free(small); result=1; goto streamoff; }
+    char shot[512];
+    snprintf(shot,sizeof(shot),"%s/preview.shot",cam_state_path());
+    uint64_t emitted=0, requested=0;
+    unsigned recycled=0, valid=0;
     while(!stopped && access(argv[2],F_OK)!=0) {
         struct pollfd p={.fd=fd,.events=POLLIN};
         int ready=poll(&p,1,500);
@@ -81,13 +93,43 @@ int main(int argc,char **argv)
         }
         struct v4l2_buffer b={.type=type,.memory=V4L2_MEMORY_MMAP};
         if(xioctl(fd,VIDIOC_DQBUF,&b)<0) { if(errno==EAGAIN) { dq_empty++; continue; } result=1; break; }
-        if(b.index>=mapped || b.bytesused<CAM_BYTES) { result=1; break; }
+        if(b.index>=mapped || sizes[b.index]<CAM_BYTES || b.bytesused<CAM_BYTES) { result=1; break; }
         if(!seq) fprintf(stderr,"CAM_PREVIEW_BUFFER ms=%llu first_elapsed_ms=%llu index=%u bytes=%u flags=0x%x\n",
             (unsigned long long)cam_now(),(unsigned long long)(cam_now()-stream_start),
             b.index,b.bytesused,b.flags);
-        if(seq>=3 && cam_now()-emitted>=100 && cam_convert(buffers[b.index],CAM_BYTES,full,CAM_WIDTH,CAM_HEIGHT)) {
-            for(unsigned y=0;y<CAM_PREVIEW_H;y++) for(unsigned x=0;x<CAM_PREVIEW_W;x++)
-                small[y*CAM_PREVIEW_W+x]=full[(y*2)*CAM_WIDTH+x*2];
+        if(!requested) {
+            int request=open(shot,O_RDONLY|O_CLOEXEC);
+            if(request>=0) {
+                ssize_t bytes=read(request,&requested,sizeof(requested));
+                close(request);
+                if(bytes!=(ssize_t)sizeof(requested) || !requested) { result=1; break; }
+            } else if(errno!=ENOENT) { result=1; break; }
+        }
+        if(!(b.flags & V4L2_BUF_FLAG_ERROR)) {
+            if(!valid) memcpy(first,buffers[b.index],CAM_BYTES);
+            if(valid<10) valid++;
+            uint64_t stamp=(uint64_t)b.timestamp.tv_sec*1000+b.timestamp.tv_usec/1000;
+            bool known_exposure=(b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK)==V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC &&
+                (b.flags & V4L2_BUF_FLAG_TSTAMP_SRC_MASK)==V4L2_BUF_FLAG_TSTAMP_SRC_SOE && stamp && stamp<=cam_now();
+            /* EOF/unknown clocks cannot date exposure. A buffer returned to the
+             * driver after the request cannot still contain its queued old frame. */
+            if(requested && valid>=10 && (known_exposure ? stamp>requested : (recycled & (1u<<b.index))!=0)) {
+                if(save_raw("first.uyvy",first) || save_raw("last.uyvy",buffers[b.index])) result=1;
+                else {
+                    char done[512];
+                    snprintf(done,sizeof(done),"%s/preview.captured",cam_state_path());
+                    int mark=open(done,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+                    if(mark<0 || close(mark)) result=1;
+                    fprintf(stderr,"CAM_STREAM_SHOT seq=%u request_ms=%llu buffer_ms=%llu picked_ms=%llu flags=0x%x\n",
+                        b.sequence,(unsigned long long)requested,(unsigned long long)stamp,
+                        (unsigned long long)now,b.flags);
+                }
+                break;
+            }
+        }
+        if(requested) recycled|=1u<<b.index;
+        if(seq>=3 && now-emitted>=65) {
+            cam_preview_convert(buffers[b.index],small);
             char tmp[512],out[512]; snprintf(tmp,sizeof(tmp),"%s/preview.tmp",cam_state_path());
             snprintf(out,sizeof(out),"%s/preview.rgb",cam_state_path());
             int image=open(tmp,O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
@@ -101,7 +143,7 @@ int main(int argc,char **argv)
         seq++;
         if(xioctl(fd,VIDIOC_QBUF,&b)<0) { result=1; break; }
     }
-    free(full); free(small);
+    free(first); free(small);
 streamoff:
     if(xioctl(fd,VIDIOC_STREAMOFF,&type)<0) result=1;
     fprintf(stderr,"CAM_PREVIEW_EXIT ms=%llu result=%d stopped=%d seq=%u poll_timeouts=%u dq_empty=%u\n",

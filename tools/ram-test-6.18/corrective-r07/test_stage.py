@@ -49,7 +49,17 @@ class Stage(unittest.TestCase):
         bridge=(REPO/'firmware/ui-prototype/storage-maintenance/bridge-bundle-v3/app/radio4g-ui').read_bytes()
         self.mapping[sha(bridge)]=sha(b'bridge-app')
         self.write(f'persist/bundles/{BRIDGE}/app/current/radio4g-ui',b'bridge-app')
-        self.write('run/radio4g-app-root',str(self.root/f'persist/bundles/{R07}/app').encode())
+        active=R07
+        target_path=BUNDLE/'target.json'
+        target=json.loads(target_path.read_text()) if target_path.exists() else {}
+        if 'previous_slot' in target:
+            active=target['previous_slot']
+            for name,digest in target['previous_system'].items():
+                value=('fixture-'+digest).encode()
+                self.mapping[digest]=sha(value)
+                self.write(f'persist/bundles/{active}/boot/{name}',value)
+            self.write(f'persist/bundles/{active}/app/current/radio4g-ui',old)
+        self.write('run/radio4g-app-root',str(self.root/f'persist/bundles/{active}/app').encode())
         runtime=json.loads((BUNDLE/'browser/runtime-reference.json').read_text())
         self.mapping[runtime['sha256']]=sha(b'runtime')
         self.write(runtime['verified_installed_reuse'].lstrip('/'),b'runtime')

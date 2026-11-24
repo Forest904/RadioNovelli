@@ -26,6 +26,17 @@ static bool exists(const char *dir,const char *name)
 { char path[600]; snprintf(path,sizeof(path),"%s/%s",dir,name); return access(path,F_OK)==0; }
 int main(void)
 {
+    static uint8_t scene[CAM_BYTES];
+    static uint16_t full[CAM_WIDTH*CAM_HEIGHT],expected[CAM_THUMB_W*CAM_THUMB_H],actual[CAM_THUMB_W*CAM_THUMB_H];
+    uint32_t seed=17;
+    for(size_t i=0;i<sizeof(scene);i++) {
+        seed=1664525u*seed+1013904223u;
+        scene[i]=(uint8_t)(seed>>24);
+    }
+    assert(cam_convert(scene,sizeof(scene),full,CAM_WIDTH,CAM_HEIGHT));
+    cam_thumbnail(full,expected);
+    cam_raw_thumbnail(scene,actual);
+    assert(!memcmp(expected,actual,sizeof(expected)));
     char tmp[]="/tmp/gallery-test-XXXXXX"; assert(mkdtemp(tmp));
     char capture[512],root[512]; snprintf(capture,sizeof(capture),"%s/capture",tmp); snprintf(root,sizeof(root),"%s/photos",tmp);
     assert(!mkdir(capture,0700)); raw(capture,"first.uyvy",CAM_BYTES); raw(capture,"last.uyvy",CAM_BYTES-1);

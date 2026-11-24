@@ -5,6 +5,10 @@ La selezione U-Boot corrente della radio punta allo slot LTE persistente
 [Installazione e percorso di rollback](cellular.md#installazione-persistente-sulla-radio).
 
 
+Il candidato Camera `p4-c498aa7ca5960137` deriva dallo slot LTE
+`p4-bb4720d565220646` e ha superato il collaudo utente in boot temporaneo il 24 novembre 2026.
+[Misure e limite post-scatto](camera.md#collaudo-live-del-24-novembre-2026).
+
 Il 23 novembre il bundle `cd-reinsert-20261123-01` ha superato il
 collaudo del lettore CD in RAM sul boot temporaneo L01-L04. La versione
 persistente R07 usa ancora la UI `76f8c59d...`. Rispetto al manifesto

@@ -260,3 +260,91 @@ Per un errore p4 verificare identita e transazione separatamente dal frame.
 Per Runtime PM/CSI conservare log e stato del primo errore; non tentare rebind
 ripetuti, dato l'Oops storico. Il successivo gate e POR/preview/scatto/Stop
 ripetibile dopo R07, non nuovi tentativi sulla radio in questa fase.
+
+## Latenza del modulo applicativo (candidato offline)
+
+Il produttore campiona direttamente 320x240 dalla sorgente VGA UYVY.
+Produttore e client usano un intervallo minimo di 65 ms. Durante lo stream
+il client trasferisce tra i propri buffer solo i pixel di anteprima e LVGL
+invalida il widget immagine quando la pagina e lo stato sono stabili.
+Prima del salvataggio il controllo quota conta i byte anche degli elementi
+parziali; verifica gli hash preesistenti se il numero di candidati raggiunge
+il limite. La scansione completa dopo il salvataggio resta attiva.
+
+La prova discriminante e misurare sul display i frame distinti al secondo e
+separare pressione, scelta del RAW nello stream, arresto preview, commit e
+visualizzazione della foto, con galleria vuota e popolata. Il periodo software
+non misura la cadenza effettiva del display.
+
+La preparazione del grafo riusa la topologia letta nella stessa invocazione.
+Salvataggio e verifica generano la miniatura 160x120 campionando direttamente
+il raw con gli stessi pixel e coefficienti RGB565. Il caricamento della foto
+converte il buffer appena verificato. I dieci frame sono una baseline di
+acquisizione; i record archiviano il primo e il decimo. Per qualificare un
+conteggio inferiore occorre confrontare anche i frame intermedi di una scena
+fissa in condizioni di luce diverse, distinguendo una riapertura dello stream
+da uno scatto durante un'anteprima gia stabile.
+
+### Scatto scena dalla diretta
+
+Requisito: con la sessione di anteprima attiva, Scatta usa lo stesso STREAMON
+e salva un buffer VGA UYVY successivo alla richiesta. L'assestamento iniziale
+conta dieci buffer validi dall'apertura, inclusi quelli gia passati prima del
+tocco. Il primo frame valido resta in RAM per il record diagnostico. Il
+timestamp monotono di inizio esposizione, quando disponibile, deve superare
+quello della richiesta. Con timestamp EOF o ignoto viene atteso un buffer
+rimesso in coda dopo la richiesta. I buffer con flag ERROR sono esclusi.
+Test barre e scatto senza sessione attiva conservano il percorso dedicato.
+
+Il worker segnala i due RAW completi prima di uscire. Il servizio attende
+STREAMOFF, audit CSI e conferma di idle dal processo hardware prima di avviare
+la transazione. Il log CAM_STREAM_SHOT distingue timestamp del buffer, scelta
+del RAW e accettazione. CAM_CHILD identifica completamento hardware e storage.
+La prova live deve includere tocco all'ingresso, anteprima a regime, scena
+in movimento, annullamento, barre e riapertura di una foto preesistente.
+
+Il candidato per il collaudo e [il payload Camera](../../../firmware/ui-prototype/camera-stream-20261123-01/payload.tar.gz)
+da 37.146.909 byte, SHA-256
+`764ee960636289ceac0afed6c62fb75a61d3b1c1c5bdbbc397cc5774a04cacb8`.
+Slot candidato `p4-c498aa7ca5960137`, predecessore e rollback manuale
+`/bundles/p4-bb4720d565220646/boot` (LTE). Il pacchetto comprende lo script
+di staging per uno slot separato. Mantiene il riferimento al runtime Browser
+dello slot LTE e verifica sul target app corrente, boot precedente e runtime.
+Due build ARM e due archivi confrontati, simulazione dello staging con fault
+e selezione dei RAW su host e ARM/QEMU.
+
+La suite host completa del candidato ha superato 99/99 test. La UI della
+build LTE di riferimento, dopo strip, coincide con l'app installata
+(`bc03aba1d243b54d982ae616e1fff3350fc9bbf7cec7b565dd54b3389cd30d20`).
+Il confronto degli oggetti ARM applicativi comuni mostra differenze nel
+modulo Camera e nei consumatori delle strutture client e vista condivise
+(capture runner, main, viste Camera e Microfono). Il delta initramfs e
+limitato a UI, daemon, acquisitore, helper Camera e identificativo di boot.
+
+### Collaudo live del 24 novembre 2026
+
+L'utente ha accettato il modulo Camera VGA sul boot temporaneo di
+`p4-c498aa7ca5960137`: anteprima fluida sul pannello e scatto abbastanza
+rapido. Resta percepibile l'attesa prima di poter inquadrare di nuovo.
+Trasferimento via hotspot, SHA-256 verificato sulla radio, staging concluso
+con `V1_STAGED` e codice 0. Dopo POR la console ha confermato la UI dello
+slot Camera. Il percorso U-Boot salvato resta quello LTE.
+
+Quattro acquisizioni completate: tre scene dalla diretta e una con barre.
+La galleria e passata da 20 a 24 record, zero corrotti. La lettura finale
+mostrava anteprima attiva, p4 e p10 RO e kernel con `tainted=0`. Nel record
+21 entrambi i RAW misurano 614.400 byte e la miniatura 38.400 byte.
+
+| Misura sulla radio | Esito |
+|---|---|
+| Prima apertura, richiesta di anteprima al primo frame consegnato al client | 6,47 s |
+| Campionamento del file di anteprima | 38 frame distinti osservati in 3,79 s, circa 10/s lato produttore. La fluidita sul pannello e confermata dall'utente. |
+| Richiesta accettata dal servizio alla scelta del RAW, tre scatti scena in ordine | 158, 134 e 140 ms |
+| Stessa richiesta alla conferma del salvataggio, stessi scatti | 1,949, 2,003 e 2,006 s |
+| Primo scatto, richiesta accettata al primo frame della diretta successiva | 9,41 s complessivi, di cui 7,46 s dopo la conferma del salvataggio |
+
+Il ritardo post-scatto resta il prossimo intervento: verificare se la diretta
+puo continuare mentre un worker salva la copia del RAW. Per confrontare i
+risultati, ripetere la misura fino al primo frame successivo con galleria
+popolata. La sessione copre il boot di prova e la verifica dei record prima
+di un ulteriore riavvio. [Cattura COM8](../../../firmware/evidence/serial/camera-stream-live-20261124-02/readable.log).

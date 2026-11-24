@@ -46,8 +46,8 @@ static void message(cam_snapshot_t *s,uint32_t state,const char *text)
 }
 static bool preview_prepare(void)
 {
-    const char *names[]={"preview.stop","preview.rgb","preview.tmp","preview.stream"};
-    for(unsigned i=0;i<4;i++) {
+    const char *names[]={"preview.stop","preview.rgb","preview.tmp","preview.stream","preview.shot","preview.captured"};
+    for(unsigned i=0;i<sizeof(names)/sizeof(names[0]);i++) {
         char path[512]; snprintf(path,sizeof(path),"%s/%s",cam_state_path(),names[i]);
         if(unlink(path) && errno!=ENOENT) return false;
     }
@@ -57,6 +57,16 @@ static void preview_stop(void)
 {
     char path[512]; snprintf(path,sizeof(path),"%s/preview.stop",cam_state_path());
     int fd=open(path,O_WRONLY|O_CREAT|O_CLOEXEC,0600); if(fd>=0) close(fd);
+}
+static bool request_stream_shot(const char *path,uint64_t accepted_ms)
+{
+    char temp[512];
+    snprintf(temp,sizeof(temp),"%s/shot.tmp",cam_state_path());
+    int fd=open(temp,O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
+    if(fd<0) return false;
+    bool ok=write(fd,&accepted_ms,sizeof(accepted_ms))==(ssize_t)sizeof(accepted_ms);
+    if(close(fd)) ok=false;
+    return ok && !rename(temp,path);
 }
 int main(int argc,char **argv)
 {
@@ -115,6 +125,10 @@ int main(int argc,char **argv)
     }
     pid_t child=0; uint64_t started=0,preview_stop_at=0,last_preview_client=0,last_preview_frame=0,preview_stream_at=0;
     bool pattern=false,final_pending=false,failed=false,pending_capture=false;
+    char shot[512],captured[512];
+    snprintf(shot,sizeof(shot),"%s/preview.shot",cam_state_path());
+    snprintf(captured,sizeof(captured),"%s/preview.captured",cam_state_path());
+    bool stream_shot=false;
     uint32_t job=0,after_delete=CAM_OFF; uint64_t cancel_at=0;
     while(!stopping || child || final_pending) {
         if(stopping && !child && s.state!=CAM_FINISHED) final_pending=true;
@@ -151,7 +165,7 @@ int main(int argc,char **argv)
             kill(-child,SIGKILL); final_pending=true; failed=true; s.error=1;
             snprintf(s.message,sizeof(s.message),"Timeout: camera bloccata fino al POR");
         }
-        if(child && job==CAM_CAPTURE && cancel_at && cam_now()-cancel_at>1000) kill(-child,SIGKILL);
+        if(child && job==CAM_CAPTURE && cancel_at && cam_now()-cancel_at>(stream_shot?8000u:1000u)) kill(-child,SIGKILL);
         if(child && job==CAM_FINISH && cam_now()-started>10000 && s.state!=CAM_BLOCKED) {
             s.safe=0; s.error=1;
             message(&s,CAM_BLOCKED,"Cleanup oltre deadline: stato non sicuro, richiesto POR");
@@ -163,6 +177,10 @@ int main(int argc,char **argv)
                     (unsigned long long)cam_now(),job,(long)child,status,
                     (unsigned long long)(cam_now()-started),final_pending,failed);
                 child=0; bool ok=WIFEXITED(status) && WEXITSTATUS(status)==0;
+                if(stream_shot && job==CAM_CAPTURE) {
+                    if(access(captured,F_OK)) ok=false;
+                    stream_shot=false;
+                }
                 if(job==CAM_PREVIEW) {
                     preview_stop_at=0;
                     if(!ok) { failed=true; final_pending=true; s.error=1;
@@ -221,11 +239,17 @@ int main(int argc,char **argv)
                 (unsigned long long)request_started,r.op,r.id,r.request,s.state,(long)child);
         uint16_t *rgb=NULL; uint32_t frame_size=0;
         if(r.op==CAM_SCENE || r.op==CAM_PATTERN) {
-            if((!child || job==CAM_PREVIEW) && !final_pending &&
+            if((!child || job==CAM_PREVIEW) && !preview_stop_at && !final_pending &&
                (s.state==CAM_OFF || s.state==CAM_READY || s.state==CAM_PREVIEW) && s.count<CAM_MAX &&
                s.used<CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) {
                 pattern=r.op==CAM_PATTERN; s.request++; s.safe=0; s.error=0; cancel_at=0;
-                if(child && job==CAM_PREVIEW) { pending_capture=true; preview_stop(); preview_stop_at=cam_now();
+                if(child && job==CAM_PREVIEW && !pattern) {
+                    if(!request_stream_shot(shot,request_started)) { failed=true; final_pending=true; preview_stop(); preview_stop_at=cam_now(); }
+                    else {
+                        stream_shot=true; job=CAM_CAPTURE; started=cam_now();
+                        message(&s,CAM_CAPTURE,"Scatto dalla diretta");
+                    }
+                } else if(child && job==CAM_PREVIEW) { pending_capture=true; preview_stop(); preview_stop_at=cam_now();
                     message(&s,CAM_CAPTURE,"Arresto anteprima prima dello scatto"); }
                 else { message(&s,CAM_CAPTURE,"Preparazione, assestamento e scatto (10 frame)");
                     job=CAM_CAPTURE; child=hardware("capture",pattern); started=cam_now();
@@ -244,7 +268,11 @@ int main(int argc,char **argv)
             if(s.state!=CAM_FINISHED && !(s.state==CAM_BLOCKED && s.safe)) {
                 final_pending=true;
                 s.safe=0;
-                if(child && job==CAM_CAPTURE) { kill(-child,SIGTERM); cancel_at=cam_now(); failed=r.op==CAM_CANCEL; }
+                if(child && job==CAM_CAPTURE) {
+                    if(stream_shot) preview_stop();
+                    else kill(-child,SIGTERM);
+                    cancel_at=cam_now(); failed=r.op==CAM_CANCEL;
+                }
                 if(child && job==CAM_PREVIEW && !preview_stop_at) { preview_stop(); preview_stop_at=cam_now(); }
                 /* A storage transaction is never killed; finish follows return to ro. */
             }

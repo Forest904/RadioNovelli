@@ -114,6 +114,7 @@ typedef struct {
     lv_obj_t *display_slider_label;
     cam_snapshot_t camera_status;
     cam_pixels_t *camera_pixels;
+    lv_obj_t *camera_preview_image;
     uint32_t camera_preview_number;
     bool camera_available;
     unsigned camera_request;

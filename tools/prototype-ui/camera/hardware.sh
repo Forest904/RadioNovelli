@@ -28,14 +28,31 @@ idle() {
     done
     echo 'CAMERA_IDLE_UNCONFIRMED' >&2; return 1
 }
+audit_csi() {
+    # init_interface reads back before set_dest adds the 0x04000000 field.
+    dmesg | grep 'CSI_HREF_FIXED' | tail -1 | grep -q 'expected=00008a02 actual=00008a02'
+    sens_conf=$(dmesg | grep 'CSI_SENS_CONF:' | tail -1 || true)
+    if [ -n "$sens_conf" ]; then
+        printf '%s\n' "$sens_conf" | grep -Eq 'CSI_SENS_CONF:[[:space:]]+04008a02$'
+        printf 'csi_sens_conf_audit=04008a02\n' >> "$state/controls"
+    else
+        printf 'csi_sens_conf_audit=unavailable; href_readback=00008a02\n' >> "$state/controls"
+    fi
+}
 graph() {
     media=
     for m in /dev/media*; do
         [ -e "$m" ] || continue
-        if media-ctl -d "$m" -p | grep -q 'ov5640 '; then [ -z "$media" ]; media=$m; fi
+        topology=$(media-ctl -d "$m" -p) || continue
+        case "$topology" in
+            *'ov5640 '*) [ -z "$media" ] || return 1
+                media=$m
+                selected_topology=$topology
+                ;;
+        esac
     done
     [ -n "$media" ]
-    sensor=$(media-ctl -d "$media" -p | sed -n 's/.*entity [0-9][0-9]*: \(ov5640 [^(]*\) (.*/\1/p' | head -n 1)
+    sensor=$(printf '%s\n' "$selected_topology" | sed -n 's/.*entity [0-9][0-9]*: \(ov5640 [^(]*\) (.*/\1/p' | head -n 1)
     [ -n "$sensor" ]
     subdev=$(media-ctl -d "$media" -e "$sensor")
     video=$(media-ctl -d "$media" -e 'ipu1_csi0 capture')
@@ -89,6 +106,12 @@ capture|preview)
         # The daemon clears stale files before fork. Never erase a stop that
         # arrived while bind/graph setup was in progress.
         radio4g-camera-preview "$video" "$state/preview.stop"
+        if [ -e "$state/preview.captured" ]; then
+            printf 'capture_source=preview\n' > "$state/controls"
+            v4l2-ctl -d "$subdev" --list-ctrls >> "$state/controls"
+            v4l2-ctl -d "$video" --get-fmt-video >> "$state/controls"
+            audit_csi
+        fi
         rm -f "$state/preview.rgb" "$state/preview.tmp" "$state/preview.stop"
         restore; trap - EXIT
         idle
@@ -104,15 +127,7 @@ capture|preview)
     printf 'stream_end_uptime=' >> "$state/controls"
     cut -d ' ' -f 1 /proc/uptime >> "$state/controls"
     v4l2-ctl -d "$video" --get-fmt-video >> "$state/controls"
-    # init_interface reads back before set_dest adds the 0x04000000 field.
-    dmesg | grep 'CSI_HREF_FIXED' | tail -1 | grep -q 'expected=00008a02 actual=00008a02'
-    sens_conf=$(dmesg | grep 'CSI_SENS_CONF:' | tail -1 || true)
-    if [ -n "$sens_conf" ]; then
-        printf '%s\n' "$sens_conf" | grep -Eq 'CSI_SENS_CONF:[[:space:]]+04008a02$'
-        printf 'csi_sens_conf_audit=04008a02\n' >> "$state/controls"
-    else
-        printf 'csi_sens_conf_audit=unavailable; href_readback=00008a02\n' >> "$state/controls"
-    fi
+    audit_csi
     dd if="$state/frames" of="$state/first.uyvy" bs=614400 count=1 2>/dev/null
     dd if="$state/frames" of="$state/last.uyvy" bs=614400 skip=9 count=1 2>/dev/null
     rm "$state/frames"
