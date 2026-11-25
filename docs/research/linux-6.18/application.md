@@ -514,9 +514,16 @@ sono obiettivi di prodotto, non funzionalita gia qualificate.
 
 ## Matrice audio
 
-La pagina **Uscite ed Equalizzazione** configura uscita e curva. I profili
-cablati sono preparabili offline. La tabella riporta le evidenze dei singoli
-percorsi fisici. [DSP e prova RAM FM/DAB](audio.md#equalizzazione-statica-dellapp)
+La tabella conserva le evidenze precedenti a EQ2. Il 25 novembre 2026
+l'utente ha confermato il collaudo delle quattro uscite. Il bundle
+`outputs-eq2-20261125-02` ha superato R07 e i 101 test host. Il trasferimento
+LAN e l'installazione della sola app sono stati verificati con SHA-256.
+Nello slot `p4-bb4720d565220646`, il gestore ha selezionato come `current`
+l'eseguibile `4244b133cec55307ab61999fbdda1da27f5ccd326bbb3bd5152afb621960048a`
+e conservato la release `bc03aba1…` in `previous`. Il processo UI è stato
+osservato in esecuzione dalla nuova release persistente, con p10 in sola
+lettura e `tainted=0`. Il boot a freddo di EQ2 resta da osservare.
+[Instradamento EQ2](audio.md#equalizzazione-statica-dellapp)
 
 | Sorgente | Speaker interni | Speaker esterni / cuffie cablate | Bluetooth |
 | --- | --- | --- | --- |
@@ -527,7 +534,7 @@ percorsi fisici. [DSP e prova RAM FM/DAB](audio.md#equalizzazione-statica-dellap
 | microSD WAV/MP3 | WAV e un MP3 di 30 s udibili sulla nuova radio scroll7 | Non abilitate | Non abilitata |
 | Browser | Implementato offline, non ascoltato sulla nuova radio | Non abilitate | Selezione e cleanup offline; ascolto/reconnect live aperti |
 
-Web/CD danno priorita al Bluetooth connesso; perdita link senza fallback
+Prima di EQ2 Web/CD danno priorita al Bluetooth connesso; perdita link senza fallback
 automatico agli speaker. CD 44,1 kHz S16 stereo viene convertito a 48 kHz
 A2DP. Presenza del PCM BlueALSA e ascolto sono prove distinte.
 

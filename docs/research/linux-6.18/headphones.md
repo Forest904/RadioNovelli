@@ -19,3 +19,16 @@ mixer e uscita fisica. Gli artefatti endpoint sotto qualificano solo le route
 provate; non abilitare automaticamente tutte le coppie sorgente/uscita UI.
 Riprovare un canale alla volta con segnale noto e livelli documentati, poi
 T4B analogico, con cleanup inverso e `tainted=0`.
+
+## Rilevamento sulla radio da 2 GiB, 25 novembre 2026
+
+Con CID `150100384753443452137d1358903400`, regmap `2-0010` e rilevamento
+attivo, tre cicli fisici confermati dall'utente hanno prodotto tre coppie
+0x00 (inserito) / 0x40 (sfilato) al registro 0x02. Il bit JDWK era zero.
+Con il rilevamento disattivato si legge anche 0xc0. La misura aggiorna la
+conclusione per questa specifica radio. La connessione elettrica fra le reti
+dello schema resta da ricostruire. EQ2 usa tre letture coerenti a 100 ms
+e conserva il comando manuale sulle altre radio. L'app ha registrato
+inserimento e rimozione anche durante il collaudo in RAM. L'utente ha
+confermato separatamente l'ascolto e il ripristino dell'uscita.
+[Letture del sensore](../../../firmware/evidence/serial/eq-lan-20261125-01/eq2-jack-readback.txt)

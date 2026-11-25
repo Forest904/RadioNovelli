@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "services/pcm_equalizer.h"
 #include "platform/eq_settings.h"
+#include "platform/local_output.h"
+#include "platform/bt_output.h"
 #include "platform/sd_audio.h"
 #include "platform/thread_reap.h"
 #include "platform/web_pcm.h"
@@ -81,6 +83,8 @@ static void *worker(void *context)
     enum { CAPACITY=48000 };
     int16_t *buffer=calloc(CAPACITY,4); unsigned head=0,count=0,filtered=0;
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
+    output_endpoint_t endpoint=OUTPUT_INTERNAL;
+    bt_output_t bt={.fd=-1};
     bool eof=false,buffered=false; unsigned old_volume=101; bool old_mute=false;
     if(!buffer || !index.count || status.item>=index.count || !safe()) { failed=true; goto done; }
 restart:
@@ -145,29 +149,45 @@ restart:
             }
         }
         if(count>=12000 || (eof && count)) buffered=true;
-        if(buffered && !opened) { opened=true; if(!web_pcm_open(48000) || !web_pcm_route()) { failed=true; break; } }
-        if(buffered && !powered) {
+        char address[18];
+        output_endpoint_t next=output_requested(bt_output_target(address));
+        if(next!=endpoint || (bt.fd>=0 && strcmp(bt.address,address))) {
+            if(!safe() || (opened && !web_pcm_close()) ||
+               (bt.fd>=0 && !bt_output_close(&bt))) { failed=true; break; }
+            opened=powered=unmuted=false;
+            head=(head+filtered)%CAPACITY; count-=filtered; filtered=0;
+            pcm_equalizer_close(&eq);
+            old_volume=101;
+            endpoint=next;
+        }
+        if(buffered && endpoint==OUTPUT_BLUETOOTH && bt.fd<0) {
+            if(!bt_output_open(&bt,address,48000)) { failed=true; break; }
+            bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
+        }
+        if(buffered && endpoint!=OUTPUT_BLUETOOTH && !opened) { opened=true; if(!web_pcm_open(48000) || !output_relays(endpoint,pin) || !web_pcm_route(endpoint)) { failed=true; break; } }
+        if(buffered && !powered && endpoint!=OUTPUT_JACK && endpoint!=OUTPUT_BLUETOOTH) {
             if(!pin(BOARD_AMP_POWER,1) || !delay(s,2000) || !pin(BOARD_AMP_FAULT,0) || !delay(s,1000)) { failed=true; break; }
             powered=true; progress=ms();
         }
-        if(opened && powered && count && buffered) {
+        if((opened || bt.fd>=0) && count && buffered) {
             unsigned volume=atomic_load(&s->volume); bool muted=atomic_load(&s->muted);
             if(volume!=old_volume || muted!=old_mute) {
-                if(!web_pcm_volume(volume>75?75:volume,muted)) { failed=true; break; }
+                if(opened && !web_pcm_volume(volume>75?75:volume,muted)) { failed=true; break; }
                 old_volume=volume; old_mute=muted;
             }
             if(!unmuted) {
-                if(atomic_load(&s->cancel) || !sd_catalog_valid(s->catalog,generation) || !pin(BOARD_AMP_UNMUTE,1)) { failed=true; break; }
+                if(atomic_load(&s->cancel) || !sd_catalog_valid(s->catalog,generation) || (powered && !pin(BOARD_AMP_UNMUTE,1))) { failed=true; break; }
                 unmuted=true;
+                if(opened) bt_output_set_state(output_state_for(endpoint));
             }
             unsigned frames=count<1024?count:1024; if(frames>CAPACITY-head) frames=CAPACITY-head;
             if(!filtered) {
-                if(!pcm_equalizer_process(&eq,48000,eq_settings_snapshot().curve[EQ_INTERNAL],
+                if(!pcm_equalizer_process(&eq,48000,eq_settings_snapshot().curve[output_curve(endpoint)],
                                           buffer+head*2,frames)) { failed=true; break; }
                 filtered=frames;
             }
             frames=filtered;
-            int n=web_pcm_write(buffer+head*2,frames);
+            int n=bt.fd>=0?bt_output_write(&bt,buffer+head*2,frames,volume,muted):web_pcm_write(buffer+head*2,frames);
             if(n<0 || (unsigned)n>frames) { failed=true; break; }
             if(n) {
                 filtered-=(unsigned)n;
@@ -189,6 +209,8 @@ restart:
         sleep_ms(2);
     }
 done:
+    if(bt.fd>=0 && !bt_output_close(&bt)) cleanup_ok=false;
+    bt_output_set_state(AUDIO_OUTPUT_NONE);
     pcm_equalizer_close(&eq);
     if(!safe()) cleanup_ok=false;
     if(opened && !web_pcm_close()) cleanup_ok=false;

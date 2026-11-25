@@ -25,6 +25,14 @@ bool fm_sequence_start(fm_sequence_t *s)
     s->step=0; s->entered=s->waiting=s->start_failed=s->cleanup_failed=false;
     s->status=FM_SEQUENCE_STARTING; return true;
 }
+void fm_sequence_restart_route(fm_sequence_t *s)
+{
+    if(s->status!=FM_SEQUENCE_PLAYING) return;
+    for(unsigned i=0;i<sizeof(startup)/sizeof(*startup);++i) if(startup[i].operation==FM_ROUTE) {
+        s->step=i; s->entered=s->waiting=false; s->status=FM_SEQUENCE_STARTING;
+        return;
+    }
+}
 void fm_sequence_stop(fm_sequence_t *s)
 {
     if(s->status==FM_SEQUENCE_STOPPING || s->status==FM_SEQUENCE_FAULT) return;

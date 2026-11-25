@@ -21,5 +21,5 @@ typedef struct {
 } sd_play_snapshot_t;
 
 typedef enum { AUDIO_OUTPUT_NONE, AUDIO_OUTPUT_INTERNAL, AUDIO_OUTPUT_BT_WAIT,
-    AUDIO_OUTPUT_BT_ACTIVE, AUDIO_OUTPUT_BT_ERROR } audio_output_state_t;
+    AUDIO_OUTPUT_BT_ACTIVE, AUDIO_OUTPUT_BT_ERROR, AUDIO_OUTPUT_EXTERNAL, AUDIO_OUTPUT_JACK } audio_output_state_t;
 #endif

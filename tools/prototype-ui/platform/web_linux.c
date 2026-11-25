@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "services/pcm_equalizer.h"
 #include "platform/eq_settings.h"
+#include "platform/local_output.h"
 #include "platform/web_linux.h"
 #include "platform/web_pcm.h"
 #include "platform/bt_output.h"
@@ -82,6 +83,7 @@ static void *run(void *context)
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     bool connected=false,opened=false,powered=false,playing=false;
     bool bt_mode=false;
+    output_endpoint_t endpoint=OUTPUT_INTERNAL;
     bt_output_t bt={.fd=-1};
     bool failed=true;
     uint32_t last=ms(),started=last;
@@ -91,76 +93,30 @@ static void *run(void *context)
     if(!buffer || !safe_gpio() || atomic_load(&w->cancel)) goto cleanup;
     if(w->raw_fd>=0) {
         fd=w->raw_fd; w->raw_fd=-1; connected=true; rate=48000;
-        if(atomic_load(&w->output)==0) {
-            opened=true;
-            if(!web_pcm_open(rate) || !web_pcm_route() ||
-               !gpio(BOARD_AMP_POWER,1) || !delay(w,2000) ||
-               !gpio(BOARD_AMP_FAULT,0) || !delay(w,1000)) goto cleanup;
-            powered=true;
-        }
         phase(w,WEB_CONNECTED);
     } else if(!spawn_decoder(w->url,&fd,&child)) goto cleanup;
     const bool raw=connected;
-    unsigned route=eq_settings_snapshot().route;
-    if(!raw && route==2) { bt_mode=true; bt_output_set_state(AUDIO_OUTPUT_BT_WAIT); }
     uint32_t raw_clock=ms();
     uint64_t raw_credit=0; /* Frame-milliseconds; at most 100 ms of lead. */
     while(!atomic_load(&w->cancel)) {
-        unsigned selected=eq_settings_snapshot().route;
-        if(!raw && selected!=route) {
-            route=selected;
-            if(route==1 && bt_mode) {
-                if(bt.fd>=0 && !bt_output_close(&bt)) goto cleanup;
-                bt_output_lock_target(NULL);
-                bt_mode=playing=false;
-                head=count=filtered=0;
-                pcm_equalizer_close(&eq);
-                bt_output_set_state(AUDIO_OUTPUT_NONE);
-            }
-            if(route==2 && !bt_mode) {
-                if((opened || powered) && !safe_gpio()) goto cleanup;
-                if(opened && !web_pcm_close()) goto cleanup;
-                opened=powered=playing=false;
-                bt_mode=true;
-                head=count=filtered=0;
-                pcm_equalizer_close(&eq);
-                bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
-            }
-        }
-        char address[18]; bool linked=(raw || route!=1) && bt_output_target(address);
-        if(raw) {
-            bool want_bt=atomic_load(&w->output)==1;
-            if(!want_bt && bt_mode) {
-                if(bt.fd>=0 && !bt_output_close(&bt)) goto cleanup;
-                bt_output_lock_target(NULL); bt_mode=false; playing=false; head=count=filtered=0; pcm_equalizer_close(&eq);
-                bt_output_set_state(AUDIO_OUTPUT_NONE);
-            }
-            if(!want_bt) linked=false;
-            else if(!bt_mode) {
-                if((opened || powered) && !safe_gpio()) goto cleanup;
-                if(opened && !web_pcm_close()) goto cleanup;
-                opened=powered=playing=false; bt_mode=true; head=count=filtered=0; pcm_equalizer_close(&eq);
-                bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
-            }
-        }
-        if(linked && !bt_mode) {
-            /* The speaker path is closed before any Bluetooth PCM is opened. */
-            if((opened || powered) && !safe_gpio()) goto cleanup;
+        char address[18];
+        bool linked=bt_output_target(address);
+        output_endpoint_t next=output_requested(linked);
+        if(next!=endpoint || (bt.fd>=0 && strcmp(bt.address,address))) {
+            if(!safe_gpio()) goto cleanup;
             if(opened && !web_pcm_close()) goto cleanup;
-            opened=powered=playing=false; bt_mode=true;
+            if(bt.fd>=0 && !bt_output_close(&bt)) goto cleanup;
+            bt_output_lock_target(NULL);
+            opened=powered=playing=false;
             if(filtered) { head=(head+filtered)%CAPACITY; count-=filtered; filtered=0; }
             pcm_equalizer_close(&eq);
-            bt_output_lock_target(address);
-            bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
-            fprintf(stderr,"WEB_OUTPUT bluetooth pending=1\n");
+            endpoint=next;
+            bt_mode=next==OUTPUT_BLUETOOTH;
+            old_volume=101;
+            started=last=ms();
+            bt_output_set_state(bt_mode?AUDIO_OUTPUT_BT_WAIT:AUDIO_OUTPUT_NONE);
         }
-        if(bt_mode && bt.fd>=0 && (!linked || strcmp(bt.address,address))) {
-            if(!bt_output_close(&bt)) goto cleanup;
-            playing=false; phase(w,WEB_BUFFERING);
-            bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
-            fprintf(stderr,"WEB_OUTPUT bluetooth waiting_link=1\n");
-        }
-        if(bt_mode && !linked) { head=count=filtered=0; pcm_equalizer_close(&eq); }
+        if(bt_mode && !linked) { head=count=filtered=0; }
         stage="network-or-format";
         /* One bounded packet per iteration; a full PCM ring backpressures the child. */
         if(raw) {
@@ -222,27 +178,29 @@ static void *run(void *context)
                     bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
                     head=count=filtered=0; pcm_equalizer_close(&eq); pause_ms(500); continue;
                 }
+                bt_output_lock_target(address);
                 bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
             } else {
-                if(!opened) { opened=true; if(!web_pcm_open(rate) || !web_pcm_route()) goto cleanup; }
+                if(!opened) { opened=true; if(!web_pcm_open(rate) || !output_relays(endpoint,gpio) || !web_pcm_route(endpoint)) goto cleanup; }
                 stage="amp-start";
-                if(!powered) {
+                if(!powered && endpoint!=OUTPUT_JACK) {
                     if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_POWER,1) || !delay(w,2000) ||
                        !gpio(BOARD_AMP_FAULT,0) || !delay(w,1000)) goto cleanup;
                     powered=true;
                 }
                 char latest[18];
-                if((raw ? atomic_load(&w->output)==1 : route!=1) && bt_output_target(latest)) {
+                if(endpoint!=OUTPUT_JACK && bt_output_target(latest)) {
                     if(!safe_gpio() || !web_pcm_close()) goto cleanup;
-                    opened=powered=false; bt_mode=true;
+                    opened=powered=false; bt_mode=true; endpoint=OUTPUT_BLUETOOTH;
                     bt_output_lock_target(latest);
                     bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
                     continue;
                 }
+                if(output_requested(false)!=endpoint) continue;
                 if(atomic_load(&w->cancel)) goto cleanup;
                 if(!web_pcm_volume(atomic_load(&w->volume),atomic_load(&w->muted))) goto cleanup;
-                if(atomic_load(&w->cancel) || !gpio(BOARD_AMP_UNMUTE,1)) goto cleanup;
-                bt_output_set_state(AUDIO_OUTPUT_INTERNAL);
+                if(atomic_load(&w->cancel) || (endpoint!=OUTPUT_JACK && !gpio(BOARD_AMP_UNMUTE,1))) goto cleanup;
+                bt_output_set_state(output_state_for(endpoint));
             }
             playing=true;
         }
@@ -262,7 +220,7 @@ static void *run(void *context)
                 if(frames>CAPACITY-head) frames=CAPACITY-head;
                 if(atomic_load(&w->cancel)) goto cleanup;
                 if(!filtered && !raw) {
-                    eq_output_t output=bt_mode?EQ_BLUETOOTH:EQ_INTERNAL;
+                    eq_output_t output=output_curve(endpoint);
                     if(!pcm_equalizer_process(&eq,rate,eq_settings_snapshot().curve[output],
                                               buffer+head*2,frames)) goto cleanup;
                     filtered=frames;

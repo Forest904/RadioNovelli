@@ -42,8 +42,24 @@ int pcm_writei(struct pcm *p,const void *data,unsigned frames)
     ++write_count;
     return (int)frames;
 }
+bool fm_mixer_headphones(fm_mixer_t *m,bool enabled,bool analog) { (void)m;(void)enabled;(void)analog; return true; }
+bool fm_mixer_local_volume(fm_mixer_t *m,output_endpoint_t o,unsigned v,bool muted) { (void)m;(void)o;(void)v;(void)muted;return true; }
 int main(void)
 {
+    eq_preferences_t routes={.route=3};
+    eq_settings_publish(routes);
+    assert(output_requested(false)==OUTPUT_EXTERNAL);
+    assert(output_requested(true)==OUTPUT_BLUETOOTH);
+    output_sensed_jack(true);
+    assert(output_requested(true)==OUTPUT_JACK && output_requested(false)==OUTPUT_JACK);
+    output_sensed_jack(false);
+    assert(output_requested(true)==OUTPUT_BLUETOOTH && output_requested(false)==OUTPUT_EXTERNAL);
+    output_manual_jack(true);
+    assert(output_requested(true)==OUTPUT_JACK);
+    routes.route=0;
+    eq_settings_publish(routes);
+    output_manual_jack(false);
+    assert(output_requested(false)==OUTPUT_INTERNAL);
     fm_linux_t fm={0};
     tuner_pcm_t stream={0};
     tuner_pcm_bind(&stream,&fm);

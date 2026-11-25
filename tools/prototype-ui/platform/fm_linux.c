@@ -228,16 +228,33 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         case FM_UNMUTE: f->single=(fm_board_step_t){BOARD_AMP_UNMUTE,1}; break;
         default: gpio=false; break;
     }
+    if(gpio && f->endpoint==OUTPUT_JACK &&
+       (op==FM_AMP_POWER || op==FM_AMP_FAULT_RELEASE || op==FM_UNMUTE)) return FM_OP_DONE;
     if(gpio) {
         if(first) fm_board_begin(&f->board,&f->single,1);
         return traced_board_poll(f,now);
     }
     if(op==FM_ROUTE) {
+        if(f->desired_output) {
+            if(first) {
+                f->endpoint=f->desired_output(false);
+                unsigned external=f->endpoint==OUTPUT_EXTERNAL;
+                f->relays[0]=(fm_board_step_t){BOARD_SPEAKER_L,external};
+                f->relays[1]=(fm_board_step_t){BOARD_SPEAKER_R,external};
+                fm_board_begin(&f->board,f->relays,2);
+            }
+            fm_operation_result_t switched=traced_board_poll(f,now);
+            if(switched!=FM_OP_DONE) return switched;
+        }
         if(!fm_codec_initialize()) return FM_OP_FAILED;
         bool ok=f->pcm_route?f->pcm_route(f->pcm_context,&f->mixer):fm_mixer_route(&f->mixer,true);
         return ok?FM_OP_DONE:FM_OP_FAILED;
     }
-    if(op==FM_VOLUME) return fm_mixer_volume(&f->mixer,f->volume,f->muted)?FM_OP_DONE:FM_OP_FAILED;
+    if(op==FM_VOLUME) {
+        bool ok=f->output_volume?f->output_volume(&f->mixer,f->endpoint,f->volume,f->muted):
+                                 fm_mixer_volume(&f->mixer,f->volume,f->muted);
+        return ok?FM_OP_DONE:FM_OP_FAILED;
+    }
     t4b_frame_t request={0}; uint8_t type=0,message=1; size_t minimum=0,maximum=0;
     switch(op) {
         case FM_SYSTEM_RESET:
@@ -397,6 +414,7 @@ bool fm_linux_start_dab(fm_linux_t *f,unsigned index)
 }
 void fm_linux_stop(fm_linux_t *f)
 {
+    f->rerouting=false;
     if(f->trace) ((t4b_trace_t *)f->trace)->cleanup=true;
     player_trace(f,"PLAYER_STOP",f->uart.transaction.status,f->rds_pending,f->reception_stage);
     memset(&f->reception,0,sizeof(f->reception)); f->reception_stage=0;
@@ -406,6 +424,18 @@ void fm_linux_stop(fm_linux_t *f)
 }
 void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
+    if(f->sequence.status==FM_SEQUENCE_PLAYING && f->desired_output &&
+       (f->rerouting || f->endpoint!=f->desired_output(false))) {
+        if(!f->rerouting) { fm_board_begin(&f->board,safe,sizeof(safe)/sizeof(*safe)); f->rerouting=true; }
+        fm_operation_result_t state=traced_board_poll(f,now);
+        if(state==FM_OP_PENDING) return;
+        f->rerouting=false;
+        if(state==FM_OP_FAILED || !f->pcm_close(f->pcm_context,&f->mixer) ||
+           !fm_mixer_route(&f->mixer,false)) {
+            f->sequence.start_failed=true;
+            fm_linux_stop(f);
+        } else fm_sequence_restart_route(&f->sequence);
+    }
     if((f->sequence.status==FM_SEQUENCE_STARTING || f->sequence.status==FM_SEQUENCE_PLAYING) &&
        f->pcm_step && !f->pcm_step(f->pcm_context)) {
         f->sequence.start_failed=true;

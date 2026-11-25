@@ -4,6 +4,7 @@
 #include <errno.h>
 static struct pcm *sink;
 static fm_mixer_t mixer;
+static output_endpoint_t endpoint;
 static bool set(const char *name,unsigned count,int value)
 {
     if(!mixer.handle) return false;
@@ -22,13 +23,15 @@ bool web_pcm_open(unsigned rate)
     sink=pcm_open(0,0,PCM_OUT|PCM_NONBLOCK|PCM_NORESTART,&config);
     return sink && pcm_is_ready(sink);
 }
-bool web_pcm_route(void)
+bool web_pcm_route(output_endpoint_t output)
 {
+    endpoint=output;
+    if(output==OUTPUT_JACK) return fm_mixer_headphones(&mixer,true,false);
     return set("Left SPK Mixer Left DAC Switch",1,1) &&
         set("Right SPK Mixer Right DAC Switch",1,1) && set("Speaker Switch",2,1);
 }
 bool web_pcm_volume(unsigned volume,bool muted)
-{ return fm_mixer_volume(&mixer,volume,muted); }
+{ return fm_mixer_local_volume(&mixer,endpoint,volume,muted); }
 int web_pcm_write(const int16_t *data,unsigned frames)
 {
     int n=pcm_writei(sink,data,frames);
@@ -41,6 +44,8 @@ bool web_pcm_close(void)
     bool ok=true;
     if(sink) { (void)pcm_stop(sink); if(pcm_close(sink)) ok=false; sink=NULL; }
     if(mixer.handle) {
+        if(endpoint==OUTPUT_JACK && !fm_mixer_headphones(&mixer,false,false)) ok=false;
+        endpoint=OUTPUT_INTERNAL;
         if(!fm_mixer_route(&mixer,false)) ok=false;
         fm_mixer_close(&mixer);
     }

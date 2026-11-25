@@ -280,13 +280,13 @@ static void on_action(lv_event_t *event)
                 (void)app_runtime_media(v->application,v->cd.context,v->cd.command,CD_CMD_REFRESH);
             break;
         case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
-        case EQ_AUTO: case EQ_SPEAKER: case EQ_BT:
-            v->eq.route=(uint8_t)(action-EQ_AUTO);
-            v->eq_profile=action==EQ_BT || (action==EQ_AUTO && v->output_state==AUDIO_OUTPUT_BT_ACTIVE)
-                ?EQ_BLUETOOTH:EQ_INTERNAL;
+        case EQ_AUTO: case EQ_SPEAKER: case EQ_BT: case EQ_WIRED_PROFILE:
+            if(action==EQ_AUTO || action==EQ_SPEAKER) v->eq.route=action==EQ_AUTO?3:0;
+            v->manual_jack=action==EQ_WIRED_PROFILE && !v->jack_detect;
+            if(v->jack_change) v->jack_change(v->manual_jack);
+            v->eq_profile=action==EQ_WIRED_PROFILE?EQ_WIRED:action==EQ_BT?EQ_BLUETOOTH:EQ_INTERNAL;
             if(v->eq_change) v->eq_change(v->eq);
             break;
-        case EQ_WIRED_PROFILE: v->eq_profile=EQ_WIRED; break;
         case EQ_RESET:
             memset(&v->eq.curve[v->eq_profile],0,sizeof(eq_curve_t));
             if(v->eq_change) v->eq_change(v->eq);
@@ -547,15 +547,27 @@ static void eq_slider_event(lv_event_t *event)
 static void audio_settings(radio_view_t *v,lv_obj_t *body)
 {
     static const char *const names[]={"80 Hz","250 Hz","1 kHz","4 kHz","10 kHz"};
-    ui_text(body,"Uscita Web / CD",0,52,465,&radio_font_21,UI_INK);
-    btn(body,"Automatica",0,94,450,48,v->eq.route==0,EQ_AUTO);
-    btn(body,"Speaker interni",0,150,450,48,v->eq.route==1,EQ_SPEAKER);
-    btn(body,"Bluetooth",0,206,450,48,v->eq.route==2,EQ_BT);
-    btn(body,"Profilo cablato (uscita non abilitata)",0,253,450,44,v->eq_profile==EQ_WIRED,EQ_WIRED_PROFILE);
+    ui_text(body,"Uscita audio",0,52,465,&radio_font_21,UI_INK);
+    bool external=v->eq.route==3;
+    bool wired=v->sensed_jack || v->manual_jack;
+    bool tuner=v->player->status==PLAYER_PLAYING &&
+        (v->player->source==RADIO_FM || v->player->source==RADIO_DAB);
+    bool accessory=wired || (v->bt_ready && !tuner);
+    btn(body,!external && accessory?"Speaker interni   -   Al ritorno":"Speaker interni",
+        0,94,450,46,!external && !accessory,EQ_SPEAKER);
+    btn(body,external && accessory?"Speaker esterni   -   Al ritorno":"Speaker esterni",
+        0,148,450,46,external && !accessory,EQ_AUTO);
+    btn(body,v->jack_detect?(wired?"Cuffie jack   -   Inserite":"Cuffie jack   -   Scollegate"):
+        "Cuffie jack   -   Manuale",0,202,450,46,wired,EQ_WIRED_PROFILE);
+    lv_obj_t *bt=ui_button(body,v->bt_ready?"Bluetooth   -   Connesso":"Bluetooth   -   Non connesso",
+        0,256,450,46,v->bt_ready && !wired && !tuner,on_action,EQ_BT);
+    if(!v->bt_ready) lv_obj_add_state(bt,LV_STATE_DISABLED);
     const char *active=v->player->status!=PLAYER_PLAYING?"Ascolto fermo":
-        v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"In ascolto: Bluetooth":
-        v->output_state==AUDIO_OUTPUT_BT_WAIT?"Bluetooth in attesa":
-        v->output_state==AUDIO_OUTPUT_BT_ERROR?"Errore Bluetooth":"In ascolto: speaker interni";
+        v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"In uso: Bluetooth":
+        v->output_state==AUDIO_OUTPUT_BT_ERROR?"Errore Bluetooth":
+        v->output_state==AUDIO_OUTPUT_EXTERNAL?"In uso: speaker esterni":
+        v->output_state==AUDIO_OUTPUT_JACK?"In uso: cuffie jack":
+        v->output_state==AUDIO_OUTPUT_INTERNAL?"In uso: speaker interni":"";
     ui_text(body,active,0,305,465,&radio_font_18,UI_INK);
     ui_text(body,v->eq_profile==EQ_BLUETOOTH?"Equalizzazione Bluetooth":
             v->eq_profile==EQ_WIRED?"Profilo cuffie cablate":"Equalizzazione speaker",
@@ -578,9 +590,9 @@ static void audio_settings(radio_view_t *v,lv_obj_t *body)
         case RADIO_FM: case RADIO_DAB:
             status=v->tuner_pcm_active?"FM/DAB: percorso PCM di collaudo":"FM/DAB: percorso analogico diretto";
             break;
-        case RADIO_SD: status="microSD: solo speaker interni"; break;
-        case RADIO_BROWSER: status="Browser: uscita dalla pagina Browser, EQ escluso"; break;
-        case RADIO_CD: status="CD: scelta dal prossimo Play"; break;
+        case RADIO_SD: status="microSD: uscita automatica"; break;
+        case RADIO_BROWSER: status="Browser: uscita automatica, EQ escluso"; break;
+        case RADIO_CD: status="CD: scelta applicata durante Play"; break;
         default: status="Web: scelta applicata durante Play"; break;
         }
     }
@@ -1184,9 +1196,9 @@ void radio_view_refresh(radio_view_t *v)
         v->browser_audio_requested=browser_decision.audio_requested;
         browser_view_poll(&v->browser,lv_tick_get(),resources && browser_decision.audio_ready);
         if(v->browser.root) {
-            const char *output=v->browser.output?
-                (v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"Audio: BT":
-                 v->output_state==AUDIO_OUTPUT_BT_ERROR?"BT: errore":"BT: attesa"):"Audio: speaker";
+            const char *output=v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"Audio: Bluetooth":
+                v->output_state==AUDIO_OUTPUT_JACK?"Audio: jack":
+                v->output_state==AUDIO_OUTPUT_EXTERNAL?"Audio: esterni":"Audio: speaker";
             lv_obj_t *label=lv_obj_get_child(v->browser.output_button,0);
             if(strcmp(lv_label_get_text(label),output)) lv_label_set_text(label,output);
             if(v->controls->volume_visible) {

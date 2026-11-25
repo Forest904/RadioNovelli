@@ -50,7 +50,7 @@ bool board_request(board_control_t pin,unsigned value)
 }
 bool board_read(board_control_t pin,unsigned *value) { *value=levels[pin]; return true; }
 bool web_pcm_open(unsigned rate) { assert(rate==48000); assert(!levels[BOARD_AMP_POWER]); opened=true; return true; }
-bool web_pcm_route(void) { assert(opened); return true; }
+bool web_pcm_route(output_endpoint_t output) { (void)output; assert(opened); return true; }
 bool web_pcm_volume(unsigned v,bool muted) { (void)muted; assert(v<=100); return true; }
 int web_pcm_write(const int16_t *p,unsigned frames)
 {
@@ -111,7 +111,7 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-loss") && bt_writes>5 && !lost) {
             bt_output_publish(NULL); lost=true;
         }
-        if(!strcmp(mode,"bt-loss") && lost && !returned && clock_ms()-start>4000) {
+        if(!strcmp(mode,"bt-loss") && lost && !returned && writes>2) {
             bt_output_publish("F0:D3:1F:3D:29:F7"); returned=true;
         }
         bool stop=(raw_case && clock_ms()-start>6500) ||(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
@@ -137,7 +137,7 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-before")) assert(!unmutes && !writes);
         if(!strcmp(mode,"bt-ramp")) assert(!unmutes && !writes);
         if(!strcmp(mode,"bt-switch")) assert(writes>5 && !opened);
-        if(!strcmp(mode,"bt-loss")) assert(lost && returned && bt_opens>=2 && !unmutes);
+        if(!strcmp(mode,"bt-loss")) assert(lost && returned && bt_opens>=2 && unmutes && writes);
     }
     if(!cancelled) assert(w.failed);
     if(raw_case) {
@@ -145,7 +145,7 @@ int main(int argc,char **argv)
         assert(raw_bytes>192000 && raw_bytes<192000*4);
         assert(!w.failed && w.raw_fd==-1);
         close(raw_pipe[0]); close(raw_pipe[1]);
-        printf("BROWSER_PCM_TEST bytes=%llu output_switch=1 no_fallback=1 safe=1\n",(unsigned long long)raw_bytes);
+        printf("BROWSER_PCM_TEST bytes=%llu output_switch=1 safe=1\n",(unsigned long long)raw_bytes);
     }
     puts("WEB_WORKER_TEST_OK"); return 0;
 }

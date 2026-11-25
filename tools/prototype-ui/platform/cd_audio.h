@@ -1,6 +1,7 @@
 #ifndef RADIO_CD_AUDIO_H
 #define RADIO_CD_AUDIO_H
 #include "core/player.h"
+#include "core/equalizer.h"
 #include "core/media_commands.h"
 #include "core/media_snapshots.h"
 #include <pthread.h>
@@ -21,6 +22,7 @@ typedef struct {
     bool command_pending;
     cd_command_t command;
     unsigned item;
+    output_endpoint_t endpoint;
     int fd;
     bool identified_while_not_ready; /* Owned by the CD worker. */
     int start_lba[CD_MAX_TRACKS], end_lba[CD_MAX_TRACKS];

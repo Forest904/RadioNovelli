@@ -8,7 +8,11 @@
 typedef struct {
     fm_sequence_t sequence;
     fm_board_t board;
-    fm_board_step_t single;
+    fm_board_step_t single,relays[2];
+    output_endpoint_t endpoint;
+    bool rerouting;
+    output_endpoint_t (*desired_output)(int);
+    bool (*output_volume)(fm_mixer_t *,output_endpoint_t,unsigned,bool);
     fm_mixer_t mixer;
     void *pcm_context;
     bool (*pcm_route)(void *,fm_mixer_t *);

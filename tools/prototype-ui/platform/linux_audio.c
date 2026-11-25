@@ -116,7 +116,8 @@ bool linux_audio_controls(linux_audio_t *a,unsigned volume,bool muted)
     bool changed=a->fm.volume!=volume || a->fm.muted!=muted;
     a->fm.volume=volume; a->fm.muted=muted;
     if(!changed || !a->real_fm || a->fm.sequence.status!=FM_SEQUENCE_PLAYING) return true;
-    return fm_mixer_volume(&a->fm.mixer,volume,muted);
+    return a->fm.output_volume?a->fm.output_volume(&a->fm.mixer,a->fm.endpoint,volume,muted):
+        fm_mixer_volume(&a->fm.mixer,volume,muted);
 }
 void linux_audio_set_scan(linux_audio_t *a,fm_scan_t *scan)
 { a->scan=scan; }

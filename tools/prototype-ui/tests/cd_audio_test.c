@@ -53,7 +53,7 @@ static atomic_uint web_pcm_opens,web_pcm_closes,web_pcm_writes;
 bool web_pcm_open(unsigned rate)
 { assert(rate==48000 && !pins[BOARD_AMP_POWER] && !pins[BOARD_AMP_UNMUTE]);
   atomic_fetch_add(&web_pcm_opens,1); return true; }
-bool web_pcm_route(void) { return true; }
+bool web_pcm_route(output_endpoint_t output) { (void)output; return true; }
 bool web_pcm_volume(unsigned volume,bool muted)
 { (void)muted; assert(volume<=100); return true; }
 int web_pcm_write(const int16_t *samples,unsigned frames)
@@ -414,11 +414,8 @@ int main(int argc,char **argv)
     assert(atomic_load(&bt_writes)>=written_before+5 && cd.bt_mode && !pins[BOARD_AMP_POWER]);
     assert(atomic_load(&transient_failures)==1);
     bt_output_publish(NULL);
-    for(unsigned i=0;i<200 && cd.bt.fd>=0;++i) usleep(5000);
-    assert(cd.bt.fd<0 && bt_output_state()==AUDIO_OUTPUT_BT_WAIT);
-    unsigned held=cd.sector;
-    usleep(50000);
-    assert(cd.sector==held && !pins[BOARD_AMP_POWER]);
+    for(unsigned i=0;i<900 && bt_output_state()!=AUDIO_OUTPUT_INTERNAL;++i) usleep(5000);
+    assert(cd.bt.fd<0 && bt_output_state()==AUDIO_OUTPUT_INTERNAL && pins[BOARD_AMP_POWER]);
     bt_output_publish("F0:D3:1F:3D:29:F7");
     for(unsigned i=0;i<500 && atomic_load(&bt_opens)<bt_before+2;++i) usleep(5000);
     assert(atomic_load(&bt_opens)>=bt_before+2);

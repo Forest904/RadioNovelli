@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "services/pcm_equalizer.h"
 #include "platform/eq_settings.h"
+#include "platform/local_output.h"
+#include "platform/fm_mixer.h"
 #include "platform/cd_audio.h"
 #include "platform/thread_reap.h"
 #include "platform/board_port.h"
@@ -66,6 +68,8 @@ static bool cd_pcm_close(cd_audio_t *c)
     bool ok=true;
     if(c->sink) { (void)pcm_stop(c->sink); if(pcm_close(c->sink)) ok=false; c->sink=NULL; }
     if(c->mixer) {
+        fm_mixer_t mixer={c->mixer};
+        if(c->endpoint==OUTPUT_JACK && !fm_mixer_headphones(&mixer,false,false)) ok=false;
         if(!mix(c,"Speaker Volume",2,0)) ok=false;
         if(!mix(c,"Speaker Switch",2,0)) ok=false;
         if(!mix(c,"Left SPK Mixer Left DAC Switch",1,0)) ok=false;
@@ -85,6 +89,8 @@ static bool cd_pcm_open(cd_audio_t *c)
         .format=PCM_FORMAT_S16_LE,.start_threshold=4704,.stop_threshold=9408};
     c->sink=pcm_open(0,0,PCM_OUT,&cfg);
     if(!c->sink || !pcm_is_ready(c->sink)) return false;
+    fm_mixer_t mixer={c->mixer};
+    if(c->endpoint==OUTPUT_JACK) return fm_mixer_headphones(&mixer,true,false);
     return mix(c,"Left SPK Mixer Left DAC Switch",1,1) &&
         mix(c,"Right SPK Mixer Right DAC Switch",1,1) && mix(c,"Speaker Switch",2,1);
 }
@@ -253,15 +259,20 @@ static bool toc(cd_audio_t *c,bool *media_wait)
 static bool cd_volume(cd_audio_t *c)
 {
     unsigned percent=atomic_load(&c->volume);
+    if(c->endpoint!=OUTPUT_INTERNAL) {
+        fm_mixer_t mixer={c->mixer};
+        return fm_mixer_local_volume(&mixer,c->endpoint,percent,atomic_load(&c->muted));
+    }
     unsigned raw=atomic_load(&c->muted)?0:(percent*18+50)/100;
     if(raw>12) raw=12;
     return mix(c,"Speaker Volume",2,(int)raw);
 }
-static bool route(cd_audio_t *c,unsigned selection)
+static bool route(cd_audio_t *c)
 {
     if(!safe_audio()) return false;
     char address[18];
-    if(selection!=1 && bt_output_target(address)) {
+    c->endpoint=output_requested(bt_output_target(address));
+    if(c->endpoint==OUTPUT_BLUETOOTH) {
         c->bt_mode=true;
         bt_output_lock_target(address);
         bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
@@ -269,22 +280,23 @@ static bool route(cd_audio_t *c,unsigned selection)
         bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
         return true;
     }
-    if(selection==2) { c->bt_mode=true; bt_output_set_state(AUDIO_OUTPUT_BT_WAIT); return true; }
+    if(!output_relays(c->endpoint,pin)) return false;
     c->bt_mode=false;
     bt_output_lock_target(NULL);
     if(!cd_pcm_open(c) || !cd_volume(c)) return false;
+    if(c->endpoint==OUTPUT_JACK) { bt_output_set_state(AUDIO_OUTPUT_JACK); return true; }
     if(!pin(BOARD_AMP_POWER,1) || !wait_cancel(c,2000) ||
        !pin(BOARD_AMP_FAULT,0) || !wait_cancel(c,1000)) return false;
-    if(selection!=1 && bt_output_target(address)) {
+    if(output_requested(bt_output_target(address))==OUTPUT_BLUETOOTH) {
         if(!safe_audio() || !cd_pcm_close(c)) return false;
-        c->bt_mode=true; bt_output_lock_target(address);
+        c->endpoint=OUTPUT_BLUETOOTH; c->bt_mode=true; bt_output_lock_target(address);
         bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
         if(!bt_output_open(&c->bt,address,48000)) return false;
         bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
         return true;
     }
     if(!pin(BOARD_AMP_UNMUTE,1)) return false;
-    bt_output_set_state(AUDIO_OUTPUT_INTERNAL);
+    bt_output_set_state(output_state_for(c->endpoint));
     return true;
 }
 static void cleanup(cd_audio_t *c,bool opened)
@@ -326,7 +338,7 @@ static void *worker(void *arg)
     cd_audio_t *c=arg; bool opened=false;
     enum { CD_READ_BATCH=8 };
     pcm_equalizer_t *eq=NULL;
-    unsigned selection=0;
+
     _Alignas(int16_t) unsigned char read_buffer[CD_READ_BATCH*CD_FRAMESIZE_RAW];
     int16_t bt_data[640*2];
     unsigned pending=0,buffered=0,buffer_index=0;
@@ -370,7 +382,7 @@ static void *worker(void *arg)
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             } else c->pause=true;
         } else if(has && command==CD_CMD_RESUME && opened && c->pause) {
-            if(!c->bt_mode && (pcm_prepare(c->sink) || !pin(BOARD_AMP_UNMUTE,1))) {
+            if(!c->bt_mode && (pcm_prepare(c->sink) || (c->endpoint!=OUTPUT_JACK && !pin(BOARD_AMP_UNMUTE,1)))) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             } else c->pause=false;
@@ -389,7 +401,7 @@ static void *worker(void *arg)
             if(command==CD_CMD_SEEK_BACK) { unsigned lower=(unsigned)c->start_lba[c->cursor]; c->sector=c->sector<lower+750?lower:c->sector-750; }
             if(command==CD_CMD_SEEK_FORWARD) { unsigned upper=(unsigned)c->end_lba[c->cursor]-1; c->sector=c->sector+750>upper?upper:c->sector+750; }
             if(opened && !c->bt_mode && (!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink) ||
-                          pcm_prepare(c->sink) || (!c->pause && !pin(BOARD_AMP_UNMUTE,1)))) {
+                          pcm_prepare(c->sink) || (!c->pause && c->endpoint!=OUTPUT_JACK && !pin(BOARD_AMP_UNMUTE,1)))) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             }
@@ -407,8 +419,7 @@ static void *worker(void *arg)
             order_prepare(c,s.count,c->item);
             c->cursor=c->item; c->sector=c->start_lba[c->cursor];
             pcm_equalizer_close(&eq);
-            selection=eq_settings_snapshot().route;
-            if(!route(c,selection)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+            if(!route(c)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
             opened=true;
             pthread_mutex_lock(&c->lock); c->started=true; pthread_mutex_unlock(&c->lock);
             fprintf(stderr,"CD_PLAY track=%u start_lba=%u format=44100/S16_LE/stereo attenuation_db=-12 output=%s\n",
@@ -416,16 +427,17 @@ static void *worker(void *arg)
             publish(c,CD_PLAYING);
         }
         if(opened) {
-            char address[18]; bool linked=selection!=1 && bt_output_target(address);
-            if(linked && !c->bt_mode) {
-                if(!safe_audio() || !cd_pcm_close(c)) {
+            char address[18]; bool linked=bt_output_target(address);
+            if(output_requested(linked)!=c->endpoint && !c->pause) {
+                bool safe=safe_audio();
+                if(c->bt.fd>=0 && !bt_output_close(&c->bt)) safe=false;
+                if(!cd_pcm_close(c)) safe=false;
+                pending=buffered=0;
+                pcm_equalizer_close(&eq);
+                if(!safe || !route(c)) {
                     cleanup(c,true); opened=false;
                     pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
                 }
-                c->bt_mode=true; pending=0; buffered=0;
-                bt_output_lock_target(address);
-                bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
-                fprintf(stderr,"CD_OUTPUT bluetooth switched=1 sector=%u\n",c->sector);
             }
             if(c->pause) { if(c->snapshot.state!=CD_PAUSED) publish(c,CD_PAUSED); sleep_ms(20); continue; }
             if(c->bt_mode) {
@@ -509,7 +521,7 @@ static void *worker(void *arg)
                     int16_t sample=(int16_t)((uint16_t)data[i]|((uint16_t)data[i+1]<<8));
                     sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
                 }
-                if(!pcm_equalizer_process(&eq,44100,eq_settings_snapshot().curve[c->bt_mode?EQ_BLUETOOTH:EQ_INTERNAL],data,588)) {
+                if(!pcm_equalizer_process(&eq,44100,eq_settings_snapshot().curve[output_curve(c->endpoint)],data,588)) {
                     cleanup(c,true); opened=false;
                     pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
                 }

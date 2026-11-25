@@ -156,7 +156,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
 | Equalizzatore software | Cinque bande FFmpeg sui percorsi PCM; bypass e risposta verificabili offline | Su FM e DAB verificare programma riconoscibile attraverso ADC, EQ e DAC con ramo diretto spento. [Audio](linux-6.18/audio.md#equalizzazione-statica-dellapp) |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
-| Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack automatico bloccato: JACK_SENSE_OLD separato dal codec; transizione da verificare sulla nuova unita |
+| Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Tre cicli 0x00/0x40 misurati sulla nuova unità. L'utente ha confermato commutazione e ascolto con EQ2. [Cuffie](linux-6.18/headphones.md) |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
 | FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo UI e transizioni non provate restano aperti; cache distinta dalla ricezione, SNR n/d |
 | RDS | Baseline storica same-tune 87,6 MHz; R07 live: PI/PS provati su 101,9 e 87,6 MHz, PS NAK ripetuto; ultimo ELF mantiene UART `failed=0` dopo nove retry e audio/Stop corretti | Nessun nome positivo UI o cache validato; indagare risposta PS T4B su stazione corrente prima di assegnare nomi |

@@ -31,6 +31,7 @@
 #include "platform/station_cache.h"
 #include "platform/preferences_writer.h"
 #include "platform/eq_settings.h"
+#include "platform/jack_input.h"
 #include "platform/tuner_pcm.h"
 #include "platform/preferences_runner.h"
 #include "platform/capture_runner.h"
@@ -794,7 +795,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G - Uscite ed Equalizzazione (EQ1)");
+        puts("Radio4G - Uscite ed Equalizzazione (EQ2)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -954,7 +955,9 @@ int main(int argc, char **argv)
             capture_runner_microphone_refresh,microphone,microphone_cancel_intent);
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
         view.eq=preferences.eq;
-        view.eq_profile=view.eq.route==2?EQ_BLUETOOTH:EQ_INTERNAL;
+        view.eq.route=view.eq.route==3?3:0;
+        view.eq_profile=EQ_INTERNAL;
+        view.jack_change=output_manual_jack;
         view.eq_change=eq_settings_publish;
         eq_settings_publish(view.eq);
         if(persistent) {
@@ -1032,6 +1035,8 @@ int main(int argc, char **argv)
     uint64_t network_result_id=0;
     preferences_runner_t preferences_runner;
     preferences_runner_init(&preferences_runner,preferences);
+    jack_input_t jack;
+    jack_input_open(&jack,fm_real && !probing);
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
         if(atomic_load(&backlight_failed)) { stopping=1; break; }
         uint32_t loop_start=tick();
@@ -1140,7 +1145,19 @@ int main(int argc, char **argv)
             view.tuner_pcm_active=tuner_digital;
             view.dirty=true;
         }
-        unsigned output_state=(unsigned)bt_output_state();
+        int jack_state=atomic_load(&jack.state);
+        if(!probing && (view.sensed_jack!=(jack_state==1) || view.jack_detect!=(jack_state>=0))) {
+            view.jack_detect=jack_state>=0;
+            view.sensed_jack=jack_state==1;
+            if(view.jack_detect) { view.manual_jack=false; output_manual_jack(false); }
+            output_sensed_jack(view.sensed_jack);
+            view.dirty=true;
+        }
+        char bt_address[18];
+        bool ready=bt_output_target(bt_address);
+        if(!probing && ready!=view.bt_ready) { view.bt_ready=ready; view.dirty=true; }
+        unsigned output_state=(player.source==RADIO_FM || player.source==RADIO_DAB)?
+            tuner_output_state():(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(!probing && microphone) {
             capture_runner_microphone_step(&application,&view,microphone,camera,
@@ -1314,5 +1331,6 @@ int main(int argc, char **argv)
         fflush(NULL);
         _Exit(1);
     }
+    if(!jack_input_close(&jack)) _Exit(1);
     return shutdown_safe?0:1;
 }

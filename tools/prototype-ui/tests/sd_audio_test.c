@@ -50,7 +50,7 @@ bool bt_output_close(bt_output_t *b) { (void)b; assert(0); return false; }
 bool board_request(board_control_t p,unsigned v) { pins[p]=v; return true; }
 bool board_read(board_control_t p,unsigned *v) { *v=pins[p]; return true; }
 bool web_pcm_open(unsigned rate) { assert(rate==48000); atomic_fetch_add(&opens,1); return true; }
-bool web_pcm_route(void) { return true; }
+bool web_pcm_route(output_endpoint_t output) { (void)output; return true; }
 bool web_pcm_volume(unsigned volume,bool muted) { (void)muted; assert(volume<=75); return true; }
 int web_pcm_write(const int16_t *pcm,unsigned count) { (void)pcm; assert(count<=1024); atomic_fetch_add(&frames,count); usleep(1000); return (int)count; }
 bool web_pcm_reset(void) { return true; }

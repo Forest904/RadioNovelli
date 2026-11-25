@@ -88,12 +88,14 @@ La curva piatta lascia intatti i campioni. Per una curva con boost il
 pre-guadagno fisso sottrae la somma dei guadagni positivi prima dei filtri.
 Le preferenze EQ usano un record separato dal record U27 storico.
 
-Web, CD e microSD applicano la curva prima della consegna al sink. La scelta
-esplicita speaker/Bluetooth agisce durante Play per Web e dal Play successivo
-per CD. Automatica conserva la priorità Bluetooth su Web/CD. microSD usa
-gli speaker. La UI permette di preparare il profilo cablato. L'abilitazione
-del relativo endpoint resta legata alla matrice. Il Browser gestisce l'uscita
-nella sua pagina e riproduce senza EQ.
+EQ2 instrada Web, CD, microSD e Browser verso gli speaker
+memorizzati (interni o esterni), le cuffie o il Bluetooth con PCM disponibile.
+Le cuffie hanno precedenza sul Bluetooth; rimuovendo un accessorio si riprende
+sull'uscita disponibile precedente. Il Browser conserva il bypass EQ. Gli
+speaker condividono la curva EQ. FM/DAB possono commutare fra le tre uscite
+locali; il Bluetooth del T4B resta subordinato alla verifica del programma nel
+PCM. Il 25 novembre 2026 l'utente ha confermato il collaudo dei percorsi
+della nuova feature sulla radio da 2 GiB.
 
 FM e DAB iniziano sul ramo analogico storico con profilo speaker piatto.
 Una curva speaker diversa da zero prima di Play seleziona il candidato a

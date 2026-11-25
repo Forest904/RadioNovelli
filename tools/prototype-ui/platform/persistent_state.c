@@ -127,7 +127,7 @@ void radio_preferences_default(radio_preferences_t *v)
 { *v=(radio_preferences_t){.volume=33,.brightness=80,.timeout_seconds=60,.timezone=0}; }
 static bool eq_valid(const eq_preferences_t *eq)
 {
-    if(eq->route>2) return false;
+    if(eq->route>3) return false;
     for(unsigned i=0;i<EQ_OUTPUT_COUNT;++i)
         for(unsigned j=0;j<EQ_BANDS;++j)
             if(eq->curve[i].db[j]<-6 || eq->curve[i].db[j]>6) return false;

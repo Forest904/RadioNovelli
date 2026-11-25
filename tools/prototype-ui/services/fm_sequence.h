@@ -27,6 +27,7 @@ typedef struct {
 } fm_sequence_t;
 void fm_sequence_init(fm_sequence_t *sequence,fm_sequence_port_t port);
 bool fm_sequence_start(fm_sequence_t *sequence);
+void fm_sequence_restart_route(fm_sequence_t *sequence);
 void fm_sequence_stop(fm_sequence_t *sequence);
 void fm_sequence_poll(fm_sequence_t *sequence,uint32_t now);
 #endif

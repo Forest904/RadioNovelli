@@ -64,7 +64,8 @@ typedef struct {
     radio_reception_t reception_rendered;
     eq_preferences_t eq;
     eq_output_t eq_profile;
-    bool tuner_pcm_active;
+    bool tuner_pcm_active,manual_jack,bt_ready,sensed_jack,jack_detect;
+    void (*jack_change)(int);
     lv_obj_t *eq_sliders[EQ_BANDS], *eq_labels[EQ_BANDS];
     void (*eq_change)(eq_preferences_t);
     unsigned brightness, timeout_seconds;

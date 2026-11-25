@@ -22,6 +22,25 @@ void fm_mixer_close(fm_mixer_t *m)
     if(m->handle) mixer_close(m->handle);
     m->handle=0;
 }
+bool fm_mixer_headphones(fm_mixer_t *m,bool enable,bool analog)
+{
+    bool ok=set(m,"Headphone Volume",2,0);
+    if(!set(m,"Headphone Switch",2,0)) ok=false;
+    if(!set(m,"Left HP Mixer Right DAC Switch",1,enable && !analog)) ok=false;
+    if(!set(m,"Right HP Mixer Left DAC Switch",1,enable && !analog)) ok=false;
+    if(!set(m,"Left HP Mixer INB2 Switch",1,enable && analog)) ok=false;
+    if(!set(m,"Right HP Mixer INB1 Switch",1,enable && analog)) ok=false;
+    if(!set(m,"Left HP Output Mixer Switch",1,enable)) ok=false;
+    if(!set(m,"Right HP Output Mixer Switch",1,enable)) ok=false;
+    return !enable?ok:ok && set(m,"Headphone Switch",2,1);
+}
+bool fm_mixer_local_volume(fm_mixer_t *m,output_endpoint_t output,unsigned percent,bool muted)
+{
+    if(percent>100) return false;
+    unsigned limit=output==OUTPUT_EXTERNAL?12:output==OUTPUT_JACK?15:16;
+    return set(m,output==OUTPUT_JACK?"Headphone Volume":"Speaker Volume",2,
+               muted?0:(int)((percent*limit+50)/100));
+}
 bool fm_mixer_volume(fm_mixer_t *m,unsigned percent,bool muted)
 {
     if(percent>100) return false;

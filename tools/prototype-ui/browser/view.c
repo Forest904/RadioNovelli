@@ -49,10 +49,7 @@ static void action(lv_event_t *e)
     if(id==BACK && v->observed.video_active)
         app_runtime_browser_command(v->application,"{\"command\":\"video_back\"}\n");
     else if(id==BACK) { v->close_requested=true; app_runtime_browser_stop(v->application,lv_tick_get()); }
-    else if(id==OUTPUT) {
-        v->output=v->output?0:1;
-        lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e),0),v->output?"Audio: BT":"Audio: speaker");
-    }
+    else if(id==OUTPUT) return;
     else if(id==PREVIOUS) app_runtime_browser_command(v->application,"{\"command\":\"previous\"}\n");
     else if(id==RELOAD) app_runtime_browser_command(v->application,"{\"command\":\"reload\"}\n");
     else if(id==GO || id==YOUTUBE) {
@@ -166,6 +163,7 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     ui_button(v->root,"Ricarica",238,8,116,48,false,action,RELOAD);
     ui_button(v->root,"Tastiera",362,8,120,48,false,action,KEYBOARD);
     v->output_button=ui_button(v->root,"Audio: speaker",490,8,174,48,false,action,OUTPUT);
+    lv_obj_remove_flag(v->output_button,LV_OBJ_FLAG_CLICKABLE);
     v->status=ui_text(v->root,"Attendo arresto audio...",680,12,336,&radio_font_18,UI_MUTED);
     lv_obj_set_height(v->status,44); lv_label_set_long_mode(v->status,LV_LABEL_LONG_DOT);
     v->address=lv_textarea_create(v->root);
