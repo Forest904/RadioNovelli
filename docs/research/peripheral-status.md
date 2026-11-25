@@ -154,6 +154,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | MAX98089 | ALSA playback/capture 48 kHz, mixer speaker e cuffie | Solo route provate; cleanup bias microfono dopo FM/DAB aperto |
 | TPA3116D2 | Power/fault/unmute, ascolto e cleanup inverso | Potenza/distorsione strumentale |
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
+| Equalizzatore software | Cinque bande FFmpeg sui percorsi PCM; bypass e risposta verificabili offline | Su FM e DAB verificare programma riconoscibile attraverso ADC, EQ e DAC con ramo diretto spento. [Audio](linux-6.18/audio.md#equalizzazione-statica-dellapp) |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Jack automatico bloccato: JACK_SENSE_OLD separato dal codec; transizione da verificare sulla nuova unita |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |

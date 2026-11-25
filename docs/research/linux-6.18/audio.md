@@ -79,6 +79,37 @@ Sequenza e vincoli in [amplificatore](amplifier.md).
 
 ## Endpoint
 
+### Equalizzazione statica dell'app
+
+La pagina **Uscite ed Equalizzazione** conserva cinque guadagni per profilo
+(speaker, cablato, Bluetooth), da −6 a +6 dB, a 80, 250, 1000, 4000 e
+10000 Hz. FFmpeg 8.0.3 applica i filtri stereo a un'ottava nel worker.
+La curva piatta lascia intatti i campioni. Per una curva con boost il
+pre-guadagno fisso sottrae la somma dei guadagni positivi prima dei filtri.
+Le preferenze EQ usano un record separato dal record U27 storico.
+
+Web, CD e microSD applicano la curva prima della consegna al sink. La scelta
+esplicita speaker/Bluetooth agisce durante Play per Web e dal Play successivo
+per CD. Automatica conserva la priorità Bluetooth su Web/CD. microSD usa
+gli speaker. La UI permette di preparare il profilo cablato. L'abilitazione
+del relativo endpoint resta legata alla matrice. Il Browser gestisce l'uscita
+nella sua pagina e riproduce senza EQ.
+
+FM e DAB iniziano sul ramo analogico storico con profilo speaker piatto.
+Una curva speaker diversa da zero prima di Play seleziona il candidato a
+48 kHz stereo S16. Il worker acquisisce INB1/INB2 tramite gli ADC, disabilita
+le due vie dirette agli speaker con readback e riproduce dal DAC. Le modifiche
+successive al profilo sono applicate ai blocchi PCM. Stop rilascia cattura,
+playback e filtri. Il log `TUNER_PCM` registra la configurazione richiesta.
+
+**Prova RAM discriminante.** Su ciascuna sorgente, confrontare un programma
+riconoscibile prima sul ramo storico e poi sul candidato, sullo stesso
+servizio, a T4B 2 e speaker al massimo raw 16. Sul candidato alternare
+0 e −6 dB a 1 kHz, controllare entrambi i canali, assenza di doppio ascolto
+e dropout, quindi Stop e readback di ADC, DAC, bias, amplificatore e tuner.
+Per DAB serve un servizio identificato nella sessione. Un flusso non vuoto o
+il log di routing da soli non qualificano il contenuto. [Diagnostica DAB](dab.md)
+
 ### Speaker interni
 
 Dettagli in [Speaker interni ed esterni](speakers.md).

@@ -29,7 +29,7 @@ cd "$WORK/ff-build"
 PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" "$WORK/ffmpeg-8.0.3/configure" \
   --prefix="$PREFIX" "${CROSS[@]}" --cc="$CC" --disable-autodetect \
   --disable-everything --disable-programs --disable-doc --disable-debug \
-  --disable-avdevice --disable-avfilter --disable-swscale \
+  --disable-avdevice --enable-avfilter --enable-filter=abuffer,abuffersink,aformat,aresample,equalizer,volume --disable-swscale \
   --enable-network --enable-static --disable-shared \
   --enable-small --enable-mbedtls --enable-version3 --enable-pthreads \
   --enable-avformat --enable-avcodec --enable-swresample \

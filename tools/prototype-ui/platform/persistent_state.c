@@ -125,6 +125,15 @@ static bool write_record(const char *directory,const char *name,const unsigned c
 }
 void radio_preferences_default(radio_preferences_t *v)
 { *v=(radio_preferences_t){.volume=33,.brightness=80,.timeout_seconds=60,.timezone=0}; }
+static bool eq_valid(const eq_preferences_t *eq)
+{
+    if(eq->route>2) return false;
+    for(unsigned i=0;i<EQ_OUTPUT_COUNT;++i)
+        for(unsigned j=0;j<EQ_BANDS;++j)
+            if(eq->curve[i].db[j]<-6 || eq->curve[i].db[j]>6) return false;
+    return true;
+}
+_Static_assert(sizeof(eq_preferences_t)==16,"fixed width equalizer record");
 static bool preferences_valid(const radio_preferences_t *v)
 {
     return v->volume<=100 && (v->brightness==0 || (v->brightness>=80 && v->brightness<=100 && v->brightness%10==0)) &&
@@ -146,7 +155,17 @@ persist_read_status_t radio_preferences_load_status(const char *directory,radio_
         radio_preferences_t copy={0}; unsigned *fields[]={&copy.volume,&copy.brightness,&copy.timeout_seconds,
             &copy.timezone,&copy.last_fm_khz,&copy.page,&copy.radio_tab,&copy.music_tab,&copy.focus_fm};
         for(unsigned i=0;i<9;++i) *fields[i]=get32(data+i*4);
-        if(preferences_valid(&copy)) { *v=copy; return generation?PERSIST_READ_PREVIOUS:PERSIST_READ_VALID; }
+        if(preferences_valid(&copy)) {
+            eq_preferences_t eq={0};
+            persist_read_status_t eq_status=read_record(directory,"equalizer.v1",(unsigned char *)&eq,sizeof(eq));
+            if(eq_status==PERSIST_READ_VALID && eq_valid(&eq)) copy.eq=eq;
+            else if(eq_status==PERSIST_READ_CORRUPT || eq_status==PERSIST_READ_VALID) {
+                if(read_record(directory,"equalizer.v1.previous",(unsigned char *)&eq,sizeof(eq))==PERSIST_READ_VALID &&
+                   eq_valid(&eq)) copy.eq=eq;
+            }
+            *v=copy;
+            return generation?PERSIST_READ_PREVIOUS:PERSIST_READ_VALID;
+        }
         if(!generation) primary=PERSIST_READ_CORRUPT;
     }
     return primary;
@@ -158,11 +177,16 @@ bool radio_preferences_load(const char *directory,radio_preferences_t *v)
 }
 bool radio_preferences_save(const char *directory,const radio_preferences_t *v)
 {
-    if(!preferences_valid(v)) return false;
+    if(!preferences_valid(v) || !eq_valid(&v->eq)) return false;
     unsigned char data[36]; const unsigned fields[]={v->volume,v->brightness,v->timeout_seconds,
         v->timezone,v->last_fm_khz,v->page,v->radio_tab,v->music_tab,v->focus_fm};
     for(unsigned i=0;i<9;++i) put32(data+i*4,fields[i]);
-    return write_record(directory,"preferences.v1",data,sizeof(data),true);
+    eq_preferences_t old={0};
+    persist_read_status_t status=read_record(directory,"equalizer.v1",(unsigned char *)&old,sizeof(old));
+    if(status!=PERSIST_READ_MISSING && (status!=PERSIST_READ_VALID || !eq_valid(&old))) return false;
+    if(!write_record(directory,"preferences.v1",data,sizeof(data),true)) return false;
+    return !memcmp(&old,&v->eq,sizeof(old)) ||
+        write_record(directory,"equalizer.v1",(const unsigned char *)&v->eq,sizeof(v->eq),true);
 }
 static bool network_valid(const radio_wifi_network_t *v)
 {

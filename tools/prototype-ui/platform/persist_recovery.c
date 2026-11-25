@@ -24,6 +24,10 @@ static bool canonical(const char *name,persist_residue_t kind)
     case RECOVER_PREFERENCES:
         if(sscanf(name,".preferences.v1.%u.tmp%n",&pid,&end)!=1 || !pid) return false;
         snprintf(expected,sizeof(expected),".preferences.v1.%u.tmp",pid); break;
+    case RECOVER_EQUALIZER:
+        if(sscanf(name,".equalizer.v1.%u.tmp%n",&pid,&end)!=1 || !pid) return false;
+        snprintf(expected,sizeof(expected),".equalizer.v1.%u.tmp",pid); break;
+    case RECOVER_EQUALIZER_BACKUP: return !strcmp(name,".equalizer.v1.previous.tmp");
     case RECOVER_WIFI:
         if(sscanf(name,".wifi.v2.%u.tmp%n",&pid,&end)!=1 || !pid) return false;
         snprintf(expected,sizeof(expected),".wifi.v2.%u.tmp",pid); break;

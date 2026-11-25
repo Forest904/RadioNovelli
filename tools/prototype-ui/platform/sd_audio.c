@@ -1,4 +1,6 @@
 #define _GNU_SOURCE
+#include "services/pcm_equalizer.h"
+#include "platform/eq_settings.h"
 #include "platform/sd_audio.h"
 #include "platform/thread_reap.h"
 #include "platform/web_pcm.h"
@@ -67,6 +69,7 @@ static void order(unsigned *list,unsigned count,unsigned first,bool shuffle)
 }
 static void *worker(void *context)
 {
+    pcm_equalizer_t *eq=NULL;
     sd_audio_t *s=context; unsigned playlist[SD_MAX_FILES];
     sd_snapshot_t index=sd_catalog_snapshot(s->catalog); sd_play_snapshot_t status=sd_audio_snapshot(s);
     unsigned pos=status.shuffle?0:status.item,generation=0;
@@ -76,18 +79,19 @@ static void *worker(void *context)
     int file=-1,pipe_fd=-1; pid_t child=0;
     uint64_t played=0; uint32_t progress=ms();
     enum { CAPACITY=48000 };
-    int16_t *buffer=calloc(CAPACITY,4); unsigned head=0,count=0;
+    int16_t *buffer=calloc(CAPACITY,4); unsigned head=0,count=0,filtered=0;
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     bool eof=false,buffered=false; unsigned old_volume=101; bool old_mute=false;
     if(!buffer || !index.count || status.item>=index.count || !safe()) { failed=true; goto done; }
 restart:
+    pcm_equalizer_close(&eq);
     if(opened && (!pin(BOARD_AMP_UNMUTE,0) || !web_pcm_reset())) { failed=true; goto done; }
     unmuted=false;
     if(child && !reap(child)) { cleanup_ok=false; failed=true; goto done; } child=0;
     if(pipe_fd>=0) close(pipe_fd);
     pipe_fd=-1;
     if(file>=0) { close(file); sd_catalog_release(s->catalog); file=-1; }
-    head=count=0; used=0; eof=false; buffered=false; played=seek;
+    head=count=filtered=0; used=0; eof=false; buffered=false; played=seek;
     file=sd_catalog_open(s->catalog,playlist[pos],&generation);
     if(file<0 || generation!=index.generation || !decoder(file,seek,&pipe_fd,&child)) { failed=true; goto done; }
     pthread_mutex_lock(&s->lock);
@@ -157,9 +161,16 @@ restart:
                 unmuted=true;
             }
             unsigned frames=count<1024?count:1024; if(frames>CAPACITY-head) frames=CAPACITY-head;
+            if(!filtered) {
+                if(!pcm_equalizer_process(&eq,48000,eq_settings_snapshot().curve[EQ_INTERNAL],
+                                          buffer+head*2,frames)) { failed=true; break; }
+                filtered=frames;
+            }
+            frames=filtered;
             int n=web_pcm_write(buffer+head*2,frames);
             if(n<0 || (unsigned)n>frames) { failed=true; break; }
             if(n) {
+                filtered-=(unsigned)n;
                 head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; played+=(unsigned)n;
                 pthread_mutex_lock(&s->lock);
                 if(!s->snapshot.playing) { s->snapshot.playing=true; s->started=true; ++s->snapshot.revision; }
@@ -178,6 +189,7 @@ restart:
         sleep_ms(2);
     }
 done:
+    pcm_equalizer_close(&eq);
     if(!safe()) cleanup_ok=false;
     if(opened && !web_pcm_close()) cleanup_ok=false;
     if(child && !reap(child)) cleanup_ok=false;

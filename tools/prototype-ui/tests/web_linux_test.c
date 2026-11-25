@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "platform/eq_settings.h"
 #include "platform/web_linux.h"
 #include "platform/web_pcm.h"
 #include "platform/board_port.h"
@@ -75,6 +76,10 @@ int main(int argc,char **argv)
         assert(fcntl(raw_pipe[0],F_SETFL,O_NONBLOCK)==0);
         assert(fcntl(raw_pipe[1],F_SETFL,O_NONBLOCK)==0);
     }
+    eq_preferences_t settings={0};
+    settings.curve[EQ_INTERNAL].db[2]=-3;
+    settings.curve[EQ_BLUETOOTH].db[0]=2;
+    eq_settings_publish(settings);
     bool bt_case=!strncmp(mode,"bt-",3);
     fail_bt_open=!strcmp(mode,"bt-open-error");
     if(!strcmp(mode,"bt-before") || !strcmp(mode,"bt-loss") || fail_bt_open)

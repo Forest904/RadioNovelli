@@ -1,6 +1,7 @@
 #ifndef RADIO_PERSISTENT_STATE_H
 #define RADIO_PERSISTENT_STATE_H
 #include <stdbool.h>
+#include "core/equalizer.h"
 #include <stdint.h>
 #include "platform/persist_transaction.h"
 
@@ -8,6 +9,7 @@
 typedef struct {
     unsigned volume, brightness, timeout_seconds, timezone;
     unsigned last_fm_khz, page, radio_tab, music_tab, focus_fm;
+    eq_preferences_t eq;
 } radio_preferences_t;
 typedef struct {
     char ssid_hex[65];

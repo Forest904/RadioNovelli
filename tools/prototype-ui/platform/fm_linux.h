@@ -10,6 +10,10 @@ typedef struct {
     fm_board_t board;
     fm_board_step_t single;
     fm_mixer_t mixer;
+    void *pcm_context;
+    bool (*pcm_route)(void *,fm_mixer_t *);
+    bool (*pcm_step)(void *);
+    bool (*pcm_close)(void *,fm_mixer_t *);
     t4b_uart_t uart;
     unsigned frequency,volume,query;
     unsigned target;

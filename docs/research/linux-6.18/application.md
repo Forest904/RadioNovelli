@@ -514,6 +514,10 @@ sono obiettivi di prodotto, non funzionalita gia qualificate.
 
 ## Matrice audio
 
+La pagina **Uscite ed Equalizzazione** configura uscita e curva. I profili
+cablati sono preparabili offline. La tabella riporta le evidenze dei singoli
+percorsi fisici. [DSP e prova RAM FM/DAB](audio.md#equalizzazione-statica-dellapp)
+
 | Sorgente | Speaker interni | Speaker esterni / cuffie cablate | Bluetooth |
 | --- | --- | --- | --- |
 | FM | UI verificata | Endpoint esterni provati; T4B in cuffia udibile, integrazione UI non qualificata | Bloccata fino a PCM T4B riconoscibile |

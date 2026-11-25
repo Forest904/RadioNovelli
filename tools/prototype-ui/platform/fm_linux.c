@@ -212,6 +212,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
            f->sequence.status==FM_SEQUENCE_STOPPING) t4b_uart_close(&f->uart);
         if(op==FM_SAFE_AUDIO && result!=FM_OP_PENDING) {
             if(!f->mixer.handle && !fm_mixer_open(&f->mixer)) f->mixer_failed=true;
+            if(f->pcm_close && !f->pcm_close(f->pcm_context,&f->mixer)) f->mixer_failed=true;
             if(!fm_mixer_route(&f->mixer,false)) f->mixer_failed=true;
             if(f->mixer_failed) return FM_OP_FAILED;
         }
@@ -233,7 +234,8 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
     }
     if(op==FM_ROUTE) {
         if(!fm_codec_initialize()) return FM_OP_FAILED;
-        return fm_mixer_route(&f->mixer,true)?FM_OP_DONE:FM_OP_FAILED;
+        bool ok=f->pcm_route?f->pcm_route(f->pcm_context,&f->mixer):fm_mixer_route(&f->mixer,true);
+        return ok?FM_OP_DONE:FM_OP_FAILED;
     }
     if(op==FM_VOLUME) return fm_mixer_volume(&f->mixer,f->volume,f->muted)?FM_OP_DONE:FM_OP_FAILED;
     t4b_frame_t request={0}; uint8_t type=0,message=1; size_t minimum=0,maximum=0;
@@ -404,6 +406,11 @@ void fm_linux_stop(fm_linux_t *f)
 }
 void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
+    if((f->sequence.status==FM_SEQUENCE_STARTING || f->sequence.status==FM_SEQUENCE_PLAYING) &&
+       f->pcm_step && !f->pcm_step(f->pcm_context)) {
+        f->sequence.start_failed=true;
+        fm_linux_stop(f);
+    }
     fm_sequence_poll(&f->sequence,now);
     if(f->trace_status!=(unsigned)f->sequence.status || f->trace_step!=f->sequence.step) {
         player_trace(f,"PLAYER_SEQUENCE",f->sequence.status,f->sequence.step,now);
@@ -424,6 +431,8 @@ void fm_linux_poll(fm_linux_t *f,uint32_t now)
     if(f->sequence.status==FM_SEQUENCE_STOPPED || f->sequence.status==FM_SEQUENCE_ERROR ||
        f->sequence.status==FM_SEQUENCE_FAULT) {
         t4b_uart_close(&f->uart); /* Also release after a bounded cleanup timeout. */
+        if(f->pcm_close && f->mixer.handle && !f->pcm_close(f->pcm_context,&f->mixer))
+            f->sequence.status=FM_SEQUENCE_FAULT;
         fm_mixer_close(&f->mixer);
         if(f->trace) {
             ((t4b_trace_t *)f->trace)->cleanup=true;

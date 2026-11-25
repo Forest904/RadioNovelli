@@ -47,4 +47,16 @@ arm-linux-gnueabihf-gcc "${common[@]}" -DMIC_TESTING -DMIC_WRITER_TEST -I"$media
   "$source_dir/microphone/test.c" "$source_dir/microphone/service.c" \
   "$source_dir/microphone/wav.c" "$source_dir/platform/persistent_state.c" \
   "$media/lib/libmbedcrypto.a" -lm -o "$output/mic-writer-arm"
+for name in pcm-equalizer tuner-pcm; do
+  if test "$name" = pcm-equalizer; then
+    sources=("$source_dir/tests/pcm_equalizer_test.c")
+  else
+    sources=("$source_dir/tests/tuner_pcm_test.c" "$source_dir/platform/tuner_pcm.c"
+      "$source_dir/platform/eq_settings.c")
+  fi
+  arm-linux-gnueabihf-gcc "${common[@]}" -I"$media/include" \
+    -I"${RADIO_TINYALSA_ROOT:-$HOME/radionovelli-6.18/tinyalsa}/include" \
+    "${sources[@]}" "$source_dir/services/pcm_equalizer.c" \
+    -L"$media/lib" -lavfilter -lswresample -lavutil -lm -o "$output/$name-arm"
+done
 sha256sum "$output"/* > "$output/SHA256SUMS"

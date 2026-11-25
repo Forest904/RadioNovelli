@@ -27,6 +27,16 @@ bool fm_mixer_volume(fm_mixer_t *m,unsigned percent,bool muted)
     if(percent>100) return false;
     return set(m,"Speaker Volume",2,muted?0:(int)((percent*16+50)/100));
 }
+bool fm_mixer_pcm(fm_mixer_t *m,bool enable)
+{
+    bool ok=true;
+    if(!set(m,"Left ADC Mixer INB1 Switch",1,enable)) ok=false;
+    if(!set(m,"Right ADC Mixer INB2 Switch",1,enable)) ok=false;
+    if(!enable || !ok) return ok;
+    return set(m,"ADCL Volume",1,0) && set(m,"ADCR Volume",1,0) &&
+        set(m,"Left SPK Mixer Left DAC Switch",1,1) &&
+        set(m,"Right SPK Mixer Right DAC Switch",1,1) && set(m,"Speaker Switch",2,1);
+}
 bool fm_mixer_route(fm_mixer_t *m,bool enabled)
 {
     /* Do not short-circuit cleanup: attempt every safe write after failures. */

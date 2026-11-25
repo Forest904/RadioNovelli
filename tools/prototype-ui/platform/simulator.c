@@ -621,6 +621,18 @@ static int self_test(simulator_t *s, const char *directory)
         click(s,440,106+(int)i*60);
         CHECK(s->view.page==PAGE_DETAIL && s->view.detail==i);
         CHECK(labels_fit(s->view.screen));
+        if(i==2) {
+            unsigned starts_before=s->mock.starts;
+            CHECK(capture(s,directory,"uscite-equalizzazione"));
+            lv_obj_t *slider=s->view.eq_sliders[2];
+            lv_slider_set_value(slider,9,LV_ANIM_OFF);
+            lv_obj_send_event(slider,LV_EVENT_VALUE_CHANGED,NULL);
+            CHECK(s->view.eq.curve[EQ_INTERNAL].db[2]==3);
+            lv_area_t area;
+            lv_obj_get_coords(slider,&area);
+            CHECK(area.y2-area.y1>area.x2-area.x1);
+            CHECK(s->mock.starts==starts_before);
+        }
         if(i==5) {
             s->view.fm_real=true;
             for(unsigned time_available=0;time_available<2;++time_available) {

@@ -1,4 +1,6 @@
 #define _GNU_SOURCE
+#include "services/pcm_equalizer.h"
+#include "platform/eq_settings.h"
 #include "platform/cd_audio.h"
 #include "platform/thread_reap.h"
 #include "platform/board_port.h"
@@ -255,11 +257,11 @@ static bool cd_volume(cd_audio_t *c)
     if(raw>12) raw=12;
     return mix(c,"Speaker Volume",2,(int)raw);
 }
-static bool route(cd_audio_t *c)
+static bool route(cd_audio_t *c,unsigned selection)
 {
     if(!safe_audio()) return false;
     char address[18];
-    if(bt_output_target(address)) {
+    if(selection!=1 && bt_output_target(address)) {
         c->bt_mode=true;
         bt_output_lock_target(address);
         bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
@@ -267,12 +269,13 @@ static bool route(cd_audio_t *c)
         bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
         return true;
     }
+    if(selection==2) { c->bt_mode=true; bt_output_set_state(AUDIO_OUTPUT_BT_WAIT); return true; }
     c->bt_mode=false;
     bt_output_lock_target(NULL);
     if(!cd_pcm_open(c) || !cd_volume(c)) return false;
     if(!pin(BOARD_AMP_POWER,1) || !wait_cancel(c,2000) ||
        !pin(BOARD_AMP_FAULT,0) || !wait_cancel(c,1000)) return false;
-    if(bt_output_target(address)) {
+    if(selection!=1 && bt_output_target(address)) {
         if(!safe_audio() || !cd_pcm_close(c)) return false;
         c->bt_mode=true; bt_output_lock_target(address);
         bt_output_set_state(AUDIO_OUTPUT_BT_WAIT);
@@ -322,7 +325,9 @@ static void *worker(void *arg)
 {
     cd_audio_t *c=arg; bool opened=false;
     enum { CD_READ_BATCH=8 };
-    unsigned char read_buffer[CD_READ_BATCH*CD_FRAMESIZE_RAW];
+    pcm_equalizer_t *eq=NULL;
+    unsigned selection=0;
+    _Alignas(int16_t) unsigned char read_buffer[CD_READ_BATCH*CD_FRAMESIZE_RAW];
     int16_t bt_data[640*2];
     unsigned pending=0,buffered=0,buffer_index=0;
     bool batch_supported=true;
@@ -336,6 +341,7 @@ static void *worker(void *arg)
         pthread_mutex_unlock(&c->lock);
         if(has) fprintf(stderr,"CD_ACTION command=%u\n",command);
         if(stopping || atomic_load(&c->cancel)) {
+            pcm_equalizer_close(&eq);
             cleanup(c,opened); opened=false; pending=0; buffered=0;
             pthread_mutex_lock(&c->lock); c->stopping=false; c->selected=false; c->releasing=true; pthread_mutex_unlock(&c->lock);
             atomic_store(&c->cancel,false);
@@ -400,7 +406,9 @@ static void *worker(void *arg)
             if(c->item>=s.count) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
             order_prepare(c,s.count,c->item);
             c->cursor=c->item; c->sector=c->start_lba[c->cursor];
-            if(!route(c)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+            pcm_equalizer_close(&eq);
+            selection=eq_settings_snapshot().route;
+            if(!route(c,selection)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
             opened=true;
             pthread_mutex_lock(&c->lock); c->started=true; pthread_mutex_unlock(&c->lock);
             fprintf(stderr,"CD_PLAY track=%u start_lba=%u format=44100/S16_LE/stereo attenuation_db=-12 output=%s\n",
@@ -408,7 +416,7 @@ static void *worker(void *arg)
             publish(c,CD_PLAYING);
         }
         if(opened) {
-            char address[18]; bool linked=bt_output_target(address);
+            char address[18]; bool linked=selection!=1 && bt_output_target(address);
             if(linked && !c->bt_mode) {
                 if(!safe_audio() || !cd_pcm_close(c)) {
                     cleanup(c,true); opened=false;
@@ -501,6 +509,10 @@ static void *worker(void *arg)
                     int16_t sample=(int16_t)((uint16_t)data[i]|((uint16_t)data[i+1]<<8));
                     sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
                 }
+                if(!pcm_equalizer_process(&eq,44100,eq_settings_snapshot().curve[c->bt_mode?EQ_BLUETOOTH:EQ_INTERNAL],data,588)) {
+                    cleanup(c,true); opened=false;
+                    pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
+                }
                 if(c->bt_mode) {
                     /* One CD sector is 588 frames at 44.1 kHz, exactly 640
                      * frames at 48 kHz. BlueALSA may advertise 44.1 kHz to
@@ -550,6 +562,7 @@ static void *worker(void *arg)
     pthread_mutex_lock(&c->lock);
     if(!dvd_safe) c->snapshot.safe=false;
     pthread_mutex_unlock(&c->lock);
+    pcm_equalizer_close(&eq);
     return NULL;
 }
 static bool start(void *ctx,radio_source_t source,unsigned item,uint32_t request,uint32_t now)

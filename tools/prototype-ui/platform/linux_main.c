@@ -30,6 +30,8 @@
 #include "platform/persistent_state.h"
 #include "platform/station_cache.h"
 #include "platform/preferences_writer.h"
+#include "platform/eq_settings.h"
+#include "platform/tuner_pcm.h"
 #include "platform/preferences_runner.h"
 #include "platform/capture_runner.h"
 #include "platform/shutdown_runner.h"
@@ -792,7 +794,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G U12 FM RDS same-tune candidate (U27 r16 base)");
+        puts("Radio4G - Uscite ed Equalizzazione (EQ1)");
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -886,6 +888,8 @@ int main(int argc, char **argv)
     fm_catalog_runner_init(&fm_runner,scanning,&catalog);
     uint64_t dab_published_revision=0;
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
+    tuner_pcm_t tuner_pcm={0};
+    if(fm_real) tuner_pcm_bind(&tuner_pcm,&real_audio.fm);
     /* The persistent TSV carries no unit/DB fingerprint. A matching total
      * cannot prove which service owns an index. Keep it browsable, but never
      * play a possibly different service under an inherited name. RAM lab
@@ -949,6 +953,10 @@ int main(int argc, char **argv)
         app_runtime_bind_microphone(&application,&microphone_archive,
             capture_runner_microphone_refresh,microphone,microphone_cancel_intent);
         if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
+        view.eq=preferences.eq;
+        view.eq_profile=view.eq.route==2?EQ_BLUETOOTH:EQ_INTERNAL;
+        view.eq_change=eq_settings_publish;
+        eq_settings_publish(view.eq);
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
             view.timezone=preferences.timezone;
@@ -1127,6 +1135,11 @@ int main(int argc, char **argv)
         if(!probing) radio_view_network_state(&view,network_started?&observed_network.cellular:NULL,
                                                network_started?&observed_network.wifi:NULL,
                                                bluetooth_runner_state(&bluetooth_runner));
+        bool tuner_digital=tuner_pcm_active();
+        if(!probing && view.tuner_pcm_active!=tuner_digital) {
+            view.tuner_pcm_active=tuner_digital;
+            view.dirty=true;
+        }
         unsigned output_state=(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(!probing && microphone) {

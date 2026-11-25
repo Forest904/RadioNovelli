@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "platform/eq_settings.h"
 #include "platform/sd_audio.h"
 #include "platform/web_audio.h"
 #include "platform/web_pcm.h"
@@ -85,6 +86,10 @@ int main(int argc,char **argv)
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     assert(argc==3);
+    eq_preferences_t settings={0};
+    settings.curve[EQ_INTERNAL].db[2]=-3;
+    settings.curve[EQ_BLUETOOTH].db[0]=2;
+    eq_settings_publish(settings);
     unsigned fd_baseline=entries("/proc/self/fd");
     unsigned thread_baseline=entries("/proc/self/task");
     static sd_catalog_t catalog; pthread_mutex_init(&catalog.lock,NULL); atomic_init(&catalog.leases,0);

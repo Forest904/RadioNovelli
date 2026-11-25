@@ -23,11 +23,11 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        SD_ROW_BASE,
        BT_SEARCH=SD_ROW_BASE+SD_MAX_FILES, BT_ASSOCIATE, BT_LINK, BT_UNLINK,
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
-       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT };
+       DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
-static const char *const sections[] = {"Display", "Data e ora", "Audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
-static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker interni", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
+static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
+static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Uscita e cinque bande", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
 static const char *diagnostic_player_error(player_error_t error)
 {
@@ -280,6 +280,17 @@ static void on_action(lv_event_t *event)
                 (void)app_runtime_media(v->application,v->cd.context,v->cd.command,CD_CMD_REFRESH);
             break;
         case GO_SETTINGS: case GO_BACK: v->page=PAGE_SETTINGS; break;
+        case EQ_AUTO: case EQ_SPEAKER: case EQ_BT:
+            v->eq.route=(uint8_t)(action-EQ_AUTO);
+            v->eq_profile=action==EQ_BT || (action==EQ_AUTO && v->output_state==AUDIO_OUTPUT_BT_ACTIVE)
+                ?EQ_BLUETOOTH:EQ_INTERNAL;
+            if(v->eq_change) v->eq_change(v->eq);
+            break;
+        case EQ_WIRED_PROFILE: v->eq_profile=EQ_WIRED; break;
+        case EQ_RESET:
+            memset(&v->eq.curve[v->eq_profile],0,sizeof(eq_curve_t));
+            if(v->eq_change) v->eq_change(v->eq);
+            break;
         case DISPLAY_TIMEOUT_NEXT:
             v->timeout_seconds=v->timeout_seconds==30?60:v->timeout_seconds==60?120:
                 v->timeout_seconds==120?300:30;
@@ -520,6 +531,60 @@ static lv_obj_t *radio_slider(lv_obj_t *parent,int y,int maximum,int value,
     lv_obj_set_style_pad_all(slider,18,LV_PART_KNOB);
     lv_obj_add_event_cb(slider,changed,LV_EVENT_VALUE_CHANGED,view);
     return slider;
+}
+static void eq_slider_event(lv_event_t *event)
+{
+    radio_view_t *v=lv_event_get_user_data(event);
+    lv_obj_t *slider=lv_event_get_target_obj(event);
+    for(unsigned i=0;i<EQ_BANDS;++i) if(v->eq_sliders[i]==slider) {
+        int gain=lv_slider_get_value(slider)-6;
+        v->eq.curve[v->eq_profile].db[i]=(int8_t)gain;
+        lv_label_set_text_fmt(v->eq_labels[i],"%d dB",gain);
+        if(v->eq_change) v->eq_change(v->eq);
+        break;
+    }
+}
+static void audio_settings(radio_view_t *v,lv_obj_t *body)
+{
+    static const char *const names[]={"80 Hz","250 Hz","1 kHz","4 kHz","10 kHz"};
+    ui_text(body,"Uscita Web / CD",0,52,465,&radio_font_21,UI_INK);
+    btn(body,"Automatica",0,94,450,48,v->eq.route==0,EQ_AUTO);
+    btn(body,"Speaker interni",0,150,450,48,v->eq.route==1,EQ_SPEAKER);
+    btn(body,"Bluetooth",0,206,450,48,v->eq.route==2,EQ_BT);
+    btn(body,"Profilo cablato (uscita non abilitata)",0,253,450,44,v->eq_profile==EQ_WIRED,EQ_WIRED_PROFILE);
+    const char *active=v->player->status!=PLAYER_PLAYING?"Ascolto fermo":
+        v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"In ascolto: Bluetooth":
+        v->output_state==AUDIO_OUTPUT_BT_WAIT?"Bluetooth in attesa":
+        v->output_state==AUDIO_OUTPUT_BT_ERROR?"Errore Bluetooth":"In ascolto: speaker interni";
+    ui_text(body,active,0,305,465,&radio_font_18,UI_INK);
+    ui_text(body,v->eq_profile==EQ_BLUETOOTH?"Equalizzazione Bluetooth":
+            v->eq_profile==EQ_WIRED?"Profilo cuffie cablate":"Equalizzazione speaker",
+            500,52,465,&radio_font_21,UI_INK);
+    for(unsigned i=0;i<EQ_BANDS;++i) {
+        int x=505+(int)i*92;
+        ui_text(body,names[i],x,98,90,&radio_font_18,UI_INK);
+        int gain=v->eq.curve[v->eq_profile].db[i];
+        lv_obj_t *slider=radio_slider(body,145,12,gain+6,eq_slider_event,v);
+        lv_obj_set_pos(slider,x+23,144);
+        lv_obj_set_size(slider,15,130);
+        v->eq_sliders[i]=slider;
+        v->eq_labels[i]=ui_text(body,"",x,298,90,&radio_font_18,UI_INK);
+        lv_label_set_text_fmt(v->eq_labels[i],"%d dB",gain);
+    }
+    btn(body,"Azzera",505,319,190,44,false,EQ_RESET);
+    const char *status="FM/DAB: scegli la curva prima di Play";
+    if(v->player->status==PLAYER_PLAYING) {
+        switch(v->player->source) {
+        case RADIO_FM: case RADIO_DAB:
+            status=v->tuner_pcm_active?"FM/DAB: percorso PCM di collaudo":"FM/DAB: percorso analogico diretto";
+            break;
+        case RADIO_SD: status="microSD: solo speaker interni"; break;
+        case RADIO_BROWSER: status="Browser: uscita dalla pagina Browser, EQ escluso"; break;
+        case RADIO_CD: status="CD: scelta dal prossimo Play"; break;
+        default: status="Web: scelta applicata durante Play"; break;
+        }
+    }
+    ui_text(body,status,0,336,470,&radio_font_18,UI_MUTED);
 }
 static void source_page(radio_view_t *v, lv_obj_t *body)
 {
@@ -920,6 +985,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
+        if(v->detail==2) { audio_settings(v,body); return; }
         if(v->detail==0) {
             char setting[80];
             unsigned level=v->brightness? v->brightness/10-7:0;

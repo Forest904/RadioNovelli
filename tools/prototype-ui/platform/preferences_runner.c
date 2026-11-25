@@ -12,7 +12,7 @@ void preferences_runner_init(preferences_runner_t *r,radio_preferences_t initial
 radio_preferences_t preferences_runner_snapshot(const radio_view_t *view,
                                                  const controls_t *controls)
 {
-    return (radio_preferences_t){.volume=controls->volume,.brightness=view->brightness,
+    return (radio_preferences_t){.eq=view->eq,.volume=controls->volume,.brightness=view->brightness,
         .timeout_seconds=view->timeout_seconds,.timezone=view->timezone,
         .last_fm_khz=view->fm_draft,
         .page=view->page>=PAGE_CAMERA?PAGE_SETTINGS:

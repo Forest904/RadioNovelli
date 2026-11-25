@@ -6,7 +6,7 @@ int main(int argc,char **argv)
 {
     static const char *names[]={"preferences","wifi","fm-cache","dab-cache",
         "camera-temp","camera-delete","mic-wav","mic-hash","mic-report",
-        "preferences-backup","fm-cache-backup","dab-cache-backup"};
+        "preferences-backup","fm-cache-backup","dab-cache-backup","equalizer","equalizer-backup"};
     if(argc!=4 || strcmp(argv[1],"discard")) {
         fprintf(stderr,"Usage: radio4g-recover discard KIND EXACT-TEMP-NAME\n");
         return 2;

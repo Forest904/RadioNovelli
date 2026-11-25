@@ -1,0 +1,62 @@
+#include "platform/tuner_pcm.h"
+#include "platform/eq_settings.h"
+#include <tinyalsa/asoundlib.h>
+#include <assert.h>
+#include <errno.h>
+#include <string.h>
+
+struct pcm { bool open; };
+static struct pcm capture,playback;
+static bool direct,adc,read_error;
+static unsigned read_count,write_count;
+struct pcm *pcm_open(unsigned card,unsigned dev,unsigned flags,const struct pcm_config *config)
+{
+    assert(!card && !dev && config->rate==48000 && config->channels==2);
+    assert(flags & PCM_NONBLOCK);
+    struct pcm *p=(flags & PCM_IN)?&capture:&playback;
+    assert(!p->open);
+    p->open=true;
+    return p;
+}
+int pcm_is_ready(const struct pcm *p) { return p->open; }
+int pcm_close(struct pcm *p) { assert(p->open); p->open=false; return 0; }
+bool fm_mixer_route(fm_mixer_t *m,bool enable) { (void)m; direct=enable; return true; }
+bool fm_mixer_pcm(fm_mixer_t *m,bool enable) { (void)m; assert(!direct); adc=enable; return true; }
+int pcm_readi(struct pcm *p,void *data,unsigned frames)
+{
+    assert(p==&capture && p->open && adc);
+    if(read_error) { errno=EIO; return -1; }
+    memset(data,0,4*frames);
+    ((int16_t *)data)[0]=12000;
+    ++read_count;
+    return (int)frames;
+}
+int pcm_writei(struct pcm *p,const void *data,unsigned frames)
+{
+    assert(p==&playback && p->open && !direct);
+    if(!write_count) {
+        assert(((const int16_t *)data)[0]!=12000);
+        ++write_count;
+        return 12;
+    }
+    ++write_count;
+    return (int)frames;
+}
+int main(void)
+{
+    fm_linux_t fm={0};
+    tuner_pcm_t stream={0};
+    tuner_pcm_bind(&stream,&fm);
+    assert(fm.pcm_route(&stream,&fm.mixer) && direct && !capture.open);
+    eq_preferences_t settings={0};
+    settings.curve[EQ_INTERNAL].db[2]=-6;
+    eq_settings_publish(settings);
+    assert(fm.pcm_route(&stream,&fm.mixer) && !direct && adc);
+    assert(fm.pcm_step(&stream) && stream.pending==1012);
+    assert(fm.pcm_step(&stream) && !stream.pending && read_count==1);
+    read_error=true;
+    assert(!fm.pcm_step(&stream));
+    assert(fm.pcm_close(&stream,&fm.mixer));
+    assert(!capture.open && !playback.open && !adc && !stream.filter);
+    assert(fm.pcm_close(&stream,&fm.mixer));
+}

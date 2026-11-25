@@ -1,5 +1,6 @@
 #ifndef RADIO_VIEW_H
 #define RADIO_VIEW_H
+#include "core/equalizer.h"
 #include "core/player.h"
 #include "core/catalog.h"
 #include "core/controls.h"
@@ -61,6 +62,11 @@ typedef struct {
     fm_rds_t fm_rds_rendered;
     const radio_reception_t *reception;
     radio_reception_t reception_rendered;
+    eq_preferences_t eq;
+    eq_output_t eq_profile;
+    bool tuner_pcm_active;
+    lv_obj_t *eq_sliders[EQ_BANDS], *eq_labels[EQ_BANDS];
+    void (*eq_change)(eq_preferences_t);
     unsigned brightness, timeout_seconds;
     ui_save_state_t save_state;
     unsigned timezone;
