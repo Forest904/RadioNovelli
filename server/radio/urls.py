@@ -1,0 +1,16 @@
+from django.urls import path, re_path
+
+from . import views
+from .admin import site
+
+urlpatterns = [
+    path("health/sync", views.health_sync),
+    path("health/music", views.health_music),
+    path("admin/", site.urls),
+    path("api/v1/sync", views.sync),
+    re_path(r"^artifacts/(?P<digest>[0-9a-f]{64})$", views.download),
+    path("api/v1/music/recognize", views.recognize),
+    path("youtube/", views.search_page),
+    path("api/v1/youtube/search", views.youtube),
+    path("api/v1/diagnostics", views.diagnostics),
+]

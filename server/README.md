@@ -1,0 +1,101 @@
+# Servizi connessi Radio4G
+
+Pilota lato server in Python 3.12, Django e PostgreSQL. Le prove locali usano Ubuntu 24.04 e uno stato separato dal repository. Il server richiede FFmpeg con muxer Chromaprint. Il controllo degli stream usa curl.
+
+## Avvio locale
+
+```bash
+cd server
+export RADIONOVELLI_BUILD_ROOT="${RADIONOVELLI_BUILD_ROOT:-$HOME/radio4g-server-build}"
+mkdir -p "$RADIONOVELLI_BUILD_ROOT"
+python3 -m venv "$RADIONOVELLI_BUILD_ROOT/env"
+source "$RADIONOVELLI_BUILD_ROOT/env/bin/activate"
+pip install -r requirements.txt
+export RADIO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+export RADIO_LOCAL_SQLITE=1
+python manage.py migrate
+python manage.py test radio
+python manage.py createsuperuser
+python manage.py addtotp <nome-amministratore>
+python manage.py runserver
+```
+
+Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLITE e configurare PGHOST, PGDATABASE, PGUSER e PGPASSWORD con credenziali specifiche per ambiente. Per servire HTTPS configurare RADIO_HOSTS e terminazione TLS con l'host originale. Eseguire collectstatic e servire STATIC_ROOT. Per pubblicare su VPS, instradare il solo percorso music/recognize a un pool Gunicorn dedicato di quattro worker sincroni con limiti CPU/RAM del servizio. Avviare il pool principale con lo stesso radio.wsgi:application. I due pool condividono PostgreSQL e lo stato locale. Imporre 700 KiB sul percorso audio anche al proxy, disabilitare buffering su disco delle clip e logging di corpi, cookie, token e query. Il dominio, i segreti e gli ambienti di hosting richiedono configurazione dell'operatore.
+
+## Cataloghi, sync e release
+
+In /admin/ il curatore gestisce stazioni, stream e miniature. Il comando import_stations accetta un file JSON locale contenente una lista con id UUID, kind (fm/web), name, source, rights e gli eventuali campi del modello. Ogni import aggiorna le bozze per UUID e sostituisce gli stream dichiarati nella riga. Le modifiche diventano visibili solo pubblicando il catalogo completo del tipo scelto. Il caricamento prepara immagini PNG entro 192×192 e riferimenti per hash. Eseguire check_streams periodicamente sotto un utente con uscita HTTP/S limitata a destinazioni Internet pubbliche, anche per i redirect. Controlla raggiungibilità e playlist M3U/PLS delle URL inserite dal curatore. Un esito positivo indica una risposta HTTP utilizzabile dal probe. La decodifica sul target ha un gate distinto.
+
+GET /api/v1/sync?model=MODEL&app=VERSION&schema=1&cohort=42 restituisce gli snapshot compatibili, la release ammissibile e un ETag. cohort è un numero stabile casuale 0–99 generato localmente. Il contratto client prevede controllo ad avvio con rete, riconnessione e ogni sei ore, accorpamento, jitter, retry differito, verifica hash e cambio atomico di catalogo. Preferiti e ricezione restano locali. La release richiede scelta utente e verifica della firma con chiave fidata sulla radio.
+
+Il comando publish_release BUNDLE MANIFEST SIGNATURE verifica una firma Ed25519 binaria sui byte esatti del manifest, usando RADIO_RELEASE_PUBLIC_KEY (32 byte esadecimali). Il JSON firmato contiene schema=1, kind=app, model, version, notes, from_versions (lista esplicita di versioni installate compatibili) e bundle con size, sha256 e url=/artifacts/HASH. La chiave privata rimane nell'ambiente di firma. Promuovere gli stessi tre file già verificati in staging. La prima pubblicazione parte allo 0%. Il curatore abilita progressivamente le coorti nel pannello. Portare la percentuale a zero sospende l'offerta. L'artefatto manifest distribuito contiene payload e signature in base64. Gli artefatti pubblicati sono immutabili e non contengono segreti.
+
+## Identificazione musicale
+
+Ottenere i cinque file giornalieri fingerprint, meta, track_fingerprint, track_meta e track_mbid in formato JSONL.GZ e importarli da una directory locale. Il primo giorno scelto definisce il punto di partenza del pilota. Per ricostruire i riferimenti storici occorre partire dal primo incremento disponibile. Le impronte AcoustID e i metadati contribuiti provengono dal progetto AcoustID e dai suoi contributori (CC BY-SA 3.0). Il collegamento MusicBrainz–AcoustID è CC0. L'indice derivato seleziona parole Chromaprint e le associa a posizioni e ID. Conservare questa attribuzione e la licenza quando si distribuiscono i dati derivati. [Dataset e licenza](https://acoustid.org/database) · [Incrementi pubblici](https://data.acoustid.org/) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+
+```bash
+python manage.py import_acoustid /percorso/incrementi 2026-10-01
+python manage.py issue_device
+```
+
+Il comando sync_acoustid scarica e applica il giorno successivo al checkpoint. Al primo avvio richiede --first-day YYYY-MM-DD. Pianificarlo giornalmente sul server. L'importatore applica ogni giorno intero in transazione, verifica la sequenza dei giorni successivi e pubblica una copia SQLite di sola lettura tramite rename atomico. Il file music.previous.sqlite3 conserva la precedente pubblicazione. Un giorno isolato può contenere collegamenti a impronte o metadati di giorni precedenti. Il matcher del pilota usa il titolo e il credito artista contribuiti in AcoustID e aggiunge il MusicBrainz recording ID quando univoco. Con import_musicbrainz FILE si caricano le entità recording dal dump JSONL MusicBrainz estratto. Quando il recording ID identifica una di queste entità, il server usa il credito completo per la card e il primo artista per la ricerca YouTube. In assenza di quel collegamento usa il credito AcoustID disponibile. Per il catalogo integrale occorre misurare spazio, tempi di ricostruzione e selettività dell'indice.
+
+POST /api/v1/music/recognize con Authorization: Bearer TOKEN, Content-Type: audio/wav e corpo WAV PCM 16 kHz mono signed 16 bit, da 8 a 20 secondi (12 consigliati). Il token viene mostrato una volta e può essere revocato dal pannello. Il matcher cerca allineamenti a offset libero con voti sulle parole e distanza binaria. Un risultato 200 contiene title, artist, album/year/musicbrainz_id se univoci e action di tipo youtube_search. Il mancato match o un risultato ambiguo produce 204 vuoto. Errori di formato/dimensione producono 400/415/413. Saturazione o indisponibilità producono 429/503. La radio deve scartare risposte a sessioni di ascolto superate. Il server non archivia clip o impronte delle richieste. Il rilevamento editoriale di spot e conduttori è sperimentazione futura. Una canzone in uno spot può ancora produrre un match.
+
+## YouTube e diagnostica
+
+Con YOUTUBE_API_KEY sul server, POST /api/v1/youtube/search accetta un bearer e JSON con query e restituisce url del player incorporabile, 204 per zero risultati, 503 per indisponibilità. Per l'interfaccia web aprire /youtube/ con bearer sulla prima richiesta. Il server crea una sessione per il modulo con CSRF, player e Indietro. Il pulsante artista usa lo stesso risolutore. Ogni servizio dispone di 24 richieste al minuto per dispositivo. RADIO_YOUTUBE_SEARCHES_PER_UTC_DAY imposta il tetto globale di tentativi al giorno UTC (100 di default). La chiave Google va limitata all'API e al server.
+
+POST /api/v1/diagnostics accetta un oggetto JSON di soli contatori crash, error, slow_ui, update_failed e catalog_failed, ciascuno fra 1 e 100. Il server aggrega per giorno. Pianificare purge_diagnostics giornalmente per la retention di 30 giorni anche senza nuovi invii. Salvare PostgreSQL e gli incrementi sorgente con checkpoint e attribuzioni, provare il ripristino in staging e mantenere separati i segreti di firma. GitHub Actions esegue migrazioni e test su PostgreSQL.
+
+## Evidenze e prossima prova
+
+Importato in WSL il lotto del 1 ottobre 2026 con 13.494 impronte e 2.930.818 ancore, indice pubblicato di circa 185 MiB. Su 100 riferimenti dotati di metadati, cercando 76 parole contigue estratte a metà della stessa impronta, 95 titoli/artisti corretti, 5 esiti vuoti e zero identificazioni errate; p95 del solo matcher circa 76 ms in sequenza. Il dato misura il recupero dall'indice in condizioni ideali. Il test HTTP sintetico esercita anche WAV, FFmpeg, esiti ambigui e negativi.
+
+La prova HTTP estesa, i risultati per categoria e i limiti della simulazione FM sono riportati nella sezione Corpus e risultati. La qualifica hardware rimane nella roadmap.
+
+Il workflow manuale di promozione usa lo stesso artifact ID di GitHub Actions in staging e produzione. Configurare i runner dedicati con RADIO_PYTHON, RADIO_MANAGE, connessione al DB, chiave pubblica e ambiente Django. Configurare la protezione dell'ambiente radio-production per consentire la promozione dopo la verifica in staging. L'archivio firmato contiene bundle, manifest.json e manifest.sig. La promozione inserisce l'offerta al rollout iniziale zero.
+
+## Pubblicazione e staging
+
+In **Stazioni** aprire **Rivedi catalogo FM** o **Rivedi catalogo Web**. L'anteprima confronta lo snapshot preparato con l'ultimo pubblicato e segnala alias condivisi, loghi assenti e stream irraggiungibili con data del controllo. La conferma pubblica quei byte anche se una bozza viene modificata nel frattempo. Una pubblicazione concorrente richiede una nuova revisione. In **Publications** selezionare una revisione e usare **Riattiva la revisione catalogo selezionata** per pubblicare di nuovo lo stesso hash. La revisione riporta autore e data. Per il primo caricamento italiano usare `python manage.py import_stations staging/stations-it.json`. Il file riporta le fonti delle emittenti per nomi, frequenze e link. I casi di omonimia, PI e loghi nei test sono sintetici.
+
+La migrazione 0005 segnala eventuali duplicati modello/versione da risolvere prima del vincolo di unicità. In sync, una release fuori rollout lascia disponibile quella precedente compatibile. La ripubblicazione dello stesso manifesto mantiene il rollout corrente. I nuovi bundle risiedono in `$RADIONOVELLI_BUILD_ROOT/server/bundles/`. Per spostare anche un bundle storico usare gli stessi tre file firmati con publish_release. Gli artefatti storici in PostgreSQL restano leggibili nel frattempo.
+
+Per il proxy includere [la location interna Nginx](staging/bundles.nginx.conf) e impostare RADIO_ACCEL_BUNDLES=1. Allineare alias e build root, assegnare al processo web accesso in lettura alla directory e ai file 0640 tramite gruppo condiviso. Senza accelerazione Django serve i file in streaming. I log applicativi registrano nome dell'endpoint, stato e durata in millisecondi. Aggregare il percentile 95 per endpoint e intervallo. I log dei job registrano esito, durata e picco RSS del processo. Gli eventi audio_pool=saturated e youtube_budget=exhausted distinguono le rispettive cause. /health/sync verifica PostgreSQL e mostra le date delle ultime pubblicazioni disponibili, /health/music mostra giorno dell'indice e dimensione. Configurare il monitor del proxy per interrogarli separatamente.
+
+I [timer](staging/radio-job@.timer) e il relativo [servizio](staging/radio-job@.service) assumono il checkout in /srv/radio4g, il venv in /srv/radio4g/venv e le variabili in /etc/radio4g/staging.env. Dopo il primo import, installare le due unità e abilitare le istanze radio-job@sync_acoustid.timer, radio-job@check_streams.timer e radio-job@purge_diagnostics.timer. Il job degli stream richiede la restrizione di rete indicata sopra.
+
+[Backup](staging/backup.sh) e [ripristino](staging/restore.sh) usano PGDATABASE, i normali parametri di connessione PostgreSQL e RADIONOVELLI_BUILD_ROOT. Eseguire con bash e una directory di backup come argomento. Il restore richiede un DB già creato e vuoto e un nuovo percorso di stato. Verifica i checksum prima di caricare dump, bundle e indice musicale. Proteggere il backup come il DB, che contiene anche credenziali amministrative e configurazione OTP. Custodire separatamente segreti e chiave pubblica fidata. Nel venv **di collaudo** con pgserver installato, `python staging/verify_restore.py /path/app-update.tar.gz --nginx /usr/sbin/nginx` verifica pubblicazione, promozione e restore in tre ambienti temporanei. Usa una chiave di prova, verifica firme, cataloghi e riconoscimento, effettua quattro download concorrenti e sospende la release ripristinata.
+
+### Corpus e risultati del banco audio
+
+`python staging/pilot_corpus.py /percorso/nuovo` genera clip WAV autorizzate, attribuzioni, manifest e indice di riferimento dedicato. Usare questo indice solo in uno staging separato. Il pilota usa *Vibe Ace* e *Dance of the Sugar Plum Fairy* di Kevin MacLeod, *Let's Go Fishin'* di Karissa Hobbs (CC BY 3.0), *Hungarian Dance no. 5* della US Army Strings (pubblico dominio), un loop di tromba di Mihai Sorohan (CC BY 3.0) e una lettura di Garth Comira da LibriSpeech (CC BY 4.0). Gli estratti, il filtraggio, la transcodifica e il mix parlato/musica sono trasformazioni locali. [Crediti musica](https://librosa.org/data/audio/Kevin_MacLeod_-_Vibe_Ace.txt) · [Crediti parlato](https://librosa.org/data/audio/5703-47212-0000.txt)
+
+Con quattro worker e RADIO_BENCH_TOKEN impostato su un token di prova, eseguire `python staging/benchmark_music.py /percorso/manifest.json http://localhost:8000`. Ogni riga del manifest include file, rights, recording_group, split (tune/evaluation), category ed expected. Il campo facoltativo covered registra la presenza verificata di una registrazione nel repertorio e permette di misurare la copertura separatamente dagli esiti. Un positivo richiede ID MusicBrainz oppure titolo e artista. Un negativo richiede null. Per clip indipendenti etichettare fm e web separatamente dalle simulazioni. Il comando rifiuta duplicati e gruppi condivisi tra taratura e valutazione e restituisce codice 1 con gate aperto.
+
+**Qualifica HTTP in WSL.** Il banco combina tre incrementi AcoustID reali e quattro riferimenti musicali controllati (40.031 impronte totali). Le clip WAV sono decodificate a partire dall'audio. La ricerca parte da offset diversi. In un DB PostgreSQL temporaneo 48 dispositivi simulati condividono quattro worker e rispettano i normali limiti di richiesta.
+
+| Campione indipendente dalla taratura | Esito |
+|---|---|
+| 12 estratti puliti, 4 registrazioni note | 12 identificazioni corrette |
+| 1 transcodifica Web simulata | Identificata |
+| 1 estratto con filtro FM simulato | 204, brano mancato |
+| 1.005 negativi, inclusi 1.001 campioni di parlato, un brano fuori indice, silenzio, jingle e uno spot simulato | 1.005 risposte vuote |
+| Intero endpoint, quattro richieste concorrenti | p95 166 ms |
+
+I tre gate quantitativi sono superati su questo corpus. I riferimenti aggiunti verificano il matcher con identità certa. La prevalenza di parlato inglese e il singolo spot simulato limitano la generalizzazione. Per una prova indipendente del repertorio, sulla playlist ufficiale di Virgin Radio Italia consultata il 26 novembre 2026 il confronto esatto titolo/artista ha verificato 0 collegamenti a impronte su 30 crediti distinti nel solo indice dei tre giorni. Un credito non confermato può dipendere da metadati incompleti, varianti o copertura dei dump. [Playlist dell'emittente](https://www.virginradio.it/playlist/)
+
+Per ripetere la prova, usare il venv di collaudo con pgserver==0.1.4, FFmpeg, curl e il build root WSL. INDEX, ARCHIVE e le cartelle vanno forniti come percorsi assoluti. Il generatore verifica il checksum ufficiale dell'archivio OpenSLR, produce estratti di parlato consecutivi senza sovrapposizione e conserva il capitolo di provenienza. Il banco crea una copia temporanea dell'indice, aggiunge le quattro registrazioni con ID riservati al test e verifica i risultati per HTTP. I file audio rimangono nel build root. [LibriSpeech test-clean e attribuzione](https://www.openslr.org/12/)
+
+```bash
+python staging/pilot_corpus.py "$PILOT"
+python staging/speech_corpus.py "$ARCHIVE" "$SPEECH"
+python staging/verify_audio.py "$INDEX" "$PILOT" "$SPEECH"
+python staging/repertoire.py "$INDEX" "$PLAYLIST_CSV"
+```
+
+La verifica del repertorio usa un CSV con colonne artist e title. Le operazioni giornaliere si possono verificare attraverso il riepilogo percentili, saturazione e fallimenti con `journalctl --since today -o cat | python staging/summarize_operations.py`. I tre timer sono stati caricati e i servizi eseguiti con successo in uno staging WSL temporaneo. La procedura di promozione è stata provata su due DB locali distinti con lo stesso bundle, manifesto e firma. Il secondo ambiente pubblica allo 0% e verifica tramite verify_release il contenuto esposto. Il workflow GitHub comprende lo stesso controllo in entrambi gli ambienti.
+
+Su una copia dell'indice dei due giorni precedenti, il lotto AcoustID del 3 ottobre 2026 ha portato l'indice da 392.318.976 a 582.635.520 byte. Il job ha impiegato 33 s, con picco RSS di 52.228 KiB e circa 1,56 GB di file campionati nella directory di stato (esclusi gli scaricamenti in sottodirectory). Durante l'import sono state completate 75 ricerche dello stesso estratto di impronta, p95 65 ms. Sul bundle app reale da 2.436.590 byte, quattro download HTTP via Nginx locale dopo il ripristino hanno completato la verifica SHA-256 in 32 ms complessivi. Sono misure host con cache e filesystem locali.

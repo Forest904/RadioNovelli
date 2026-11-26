@@ -1,0 +1,9 @@
+[Unit]
+Description=Radio4G staging job %i
+After=network-online.target
+[Service]
+Type=oneshot
+User=radio4g
+WorkingDirectory=/srv/radio4g/server
+EnvironmentFile=/etc/radio4g/staging.env
+ExecStart=/srv/radio4g/venv/bin/python manage.py %i

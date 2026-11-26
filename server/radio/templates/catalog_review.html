@@ -1,0 +1,5 @@
+{% extends "admin/base_site.html" %}{% block content %}
+<h1>Revisione cataloghi</h1>{% for kind,changes in sections %}<h2>{{ kind }}</h2><ul>{% for line in changes %}<li>{{ line }}</li>{% empty %}<li>Nessuna differenza</li>{% endfor %}</ul>{% endfor %}
+<form method="post">{% csrf_token %}
+
+<input type="hidden" name="review_token" value="{{ token }}"><button>Pubblica questa revisione</button></form>{% endblock %}

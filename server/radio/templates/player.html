@@ -1,0 +1,14 @@
+﻿<!doctype html><html lang="it"><meta charset="utf-8"><title>Video YouTube</title>
+<style>body{margin:0;background:#000;color:white}iframe{width:100vw;height:100vh;border:0}button{position:absolute;top:0;left:0}</style>
+<iframe id="player" title="Video YouTube" src="{{ url }}&amp;enablejsapi=1" allow="autoplay; fullscreen" allowfullscreen></iframe>
+<p id="error" role="status" hidden>Il video non è più disponibile.</p>
+<button onclick="history.back()">Indietro</button>
+<script>
+function onYouTubeIframeAPIReady() {
+    new YT.Player('player', {events: {onError: function () {
+        document.getElementById('player').hidden = true;
+        document.getElementById('error').hidden = false;
+    }}});
+}
+</script>
+<script async src="https://www.youtube.com/iframe_api"></script></html>

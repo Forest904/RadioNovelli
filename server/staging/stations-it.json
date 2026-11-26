@@ -1,0 +1,38 @@
+[
+  {
+    "id": "1a631306-f8d4-42ad-aaa0-000000000001",
+    "kind": "fm",
+    "name": "Radio Onda Rossa",
+    "region": "Roma",
+    "source": "https://www.ondarossa.info/ricevi-aggiornamenti",
+    "rights": "Nome e dati fattuali per identificazione; solo collegamento diretto ove indicato dalla fonte. Nessun logo distribuito.",
+    "frequencies_khz": [
+      87900
+    ]
+  },
+  {
+    "id": "1a631306-f8d4-42ad-aaa0-000000000002",
+    "kind": "web",
+    "name": "Radio Onda Rossa",
+    "region": "Roma",
+    "source": "https://www.ondarossa.info/ricevi-aggiornamenti",
+    "rights": "Nome e dati fattuali per identificazione; solo collegamento diretto ove indicato dalla fonte. Nessun logo distribuito.",
+    "streams": [
+      {
+        "url": "https://s.streampunk.cc/ondarossa.ogg",
+        "codec": "ogg"
+      }
+    ]
+  },
+  {
+    "id": "1a631306-f8d4-42ad-aaa0-000000000003",
+    "kind": "fm",
+    "name": "Radio Popolare",
+    "region": "Milano",
+    "source": "https://www.radiopopolare.it/iniziative/festival-indie-music-nellauditorium-di-radio-pop",
+    "rights": "Nome e dati fattuali per identificazione; solo collegamento diretto ove indicato dalla fonte. Nessun logo distribuito.",
+    "frequencies_khz": [
+      107600
+    ]
+  }
+]

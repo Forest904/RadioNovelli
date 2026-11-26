@@ -1,0 +1,32 @@
+﻿name: Radio4G server
+on:
+  push:
+    paths: ['server/**', '.github/workflows/server.yml']
+  pull_request:
+    paths: ['server/**', '.github/workflows/server.yml']
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: radio
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      RADIO_SECRET_KEY: ci-only
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: test
+      RADIONOVELLI_BUILD_ROOT: /tmp/radio4g
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r server/requirements.txt
+      - run: python server/manage.py makemigrations --check
+      - run: cd server && python manage.py test

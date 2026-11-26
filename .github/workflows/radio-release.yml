@@ -1,0 +1,47 @@
+name: Promote signed app release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build run containing the signed radio-app artifact
+        required: true
+      artifact_id:
+        description: Immutable artifact ID (bundle, manifest.json, manifest.sig)
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  stage:
+    environment: radio-staging
+    runs-on: [self-hosted, radio-staging]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.artifact_id }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/radio-stage-${{ github.run_id }}
+      - name: Verify bundle and publish in staging
+        working-directory: ${{ runner.temp }}/radio-stage-${{ github.run_id }}
+        run: |
+          "$RADIO_PYTHON" "$RADIO_MANAGE" publish_release bundle manifest.json manifest.sig
+          "$RADIO_PYTHON" "$RADIO_MANAGE" verify_release manifest.json manifest.sig
+  promote:
+    needs: stage
+    environment: radio-production
+    runs-on: [self-hosted, radio-production]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.artifact_id }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/radio-prod-${{ github.run_id }}
+      - name: Verify identical signed bundle and publish at zero rollout
+        working-directory: ${{ runner.temp }}/radio-prod-${{ github.run_id }}
+        run: |
+          "$RADIO_PYTHON" "$RADIO_MANAGE" publish_release bundle manifest.json manifest.sig
+          "$RADIO_PYTHON" "$RADIO_MANAGE" verify_release manifest.json manifest.sig

@@ -1,0 +1,4 @@
+﻿<!doctype html><html lang="it"><meta charset="utf-8"><title>Cerca su YouTube</title>
+<body><form method="post" action="/api/v1/youtube/search">{% csrf_token %}
+<label>Cerca su YouTube <input name="query" maxlength="180" required autofocus></label>
+<button>Cerca</button></form><p role="status">{{ error }}</p></body></html>
