@@ -1,5 +1,59 @@
 # Stato delle periferiche
 
+## Client connesso: verifica live del 29 novembre 2026
+
+Il Browser della radio ha aperto la pagina leggera dello staging, cercato
+`thriller` e avviato il primo risultato nel player ufficiale. L'utente ha
+confermato audio, video, ritorno alla ricerca con Indietro e qualità 480p.
+Il percorso funzionale YouTube è accettato per questo collaudo; frequenti
+pause di buffering impediscono di qualificare la fluidità. La sessione
+richiedeva una mappatura DNS in RAM e una riassociazione Wi-Fi quando la
+radio, pur associata, non raggiungeva neppure il router. Il correttivo
+`connected-7` ha superato R07 ed è installato in persistenza con hash
+verificato. `previous` conserva `connected-6`, p10 è RO e `tainted=0`.
+La miniatura di Radio Onda Rossa è visibile live nella Web Radio. Il suo
+stream pubblicato ha dato «URL non raggiungibile»; ascolto e continuità
+durante sync sono in prova con uno stream LAN separato. Lo stesso MP3,
+inizialmente consegnato a circa 6,6 KiB/s e scaduto senza frame, è stato
+ascoltato con un server LAN rapido; l'utente riferisce pause circa ogni
+cinque secondi. Staging Web ampliato a 14 voci: il sync del nuovo snapshot
+è avvenuto al primo avvio del candidato. L'utente ha confermato il catalogo
+sul pannello e audio pulito da Radio Rock 106.6. Le altre voci aggiunte e
+la continuità durante un sync con stream attivo restano da provare.
+Il controllo esteso dell'utente ha poi trovato irraggiungibili la maggior
+parte degli URL del catalogo da 14; Virgin Classic Rock ha audio con pause
+ricorrenti. Lo staging ha pubblicato una nuova selezione Web da dieci
+stazioni, tutte con HTTP 200 e campione audio MP3/AAC decodificato su PC.
+Il nuovo sync sulla radio è riuscito: catalogo attivo da 6.195 byte con i
+dieci nomi curati, copia precedente da 8.419 byte conservata e sorgente
+tecnica assente. Conteggio sul pannello e riproduzione delle nove voci non
+già confermate restano aperti.
+Nel giro completo l'utente ha confermato cinque stream con audio pulito e
+cinque con buffering. Lo staging ha pubblicato un successore da otto voci:
+le cinque stabili più Radio Company, Radio Easy Rock e Otto FM (AAC 64 kb/s,
+HTTP 200 e decodifica PC). La radio ha sincronizzato otto nomi e otto
+miniature; la copia precedente è conservata, p10 è RO. Conteggio e ascolto
+dei tre sostituti sul pannello restano da confermare.
+Radio Company e Radio Easy Rock hanno poi dato audio pulito e tutte le
+otto miniature sono state confermate. Otto FM ha buffering; la revisione
+Web 12 lo sostituisce con Radio Easy Network (AAC 64 kb/s verificato su PC).
+Il sync live ha attivato otto voci e otto loghi, con copia precedente
+conservata, p10 RO e `tainted=0`. L'utente ha confermato il logo di Easy
+Network e audio pulito senza buffering nel minuto osservato. La revisione
+12 è congelata sullo staging; le otto voci hanno un riscontro positivo sul
+target, con durata della prova limitata e diritti dei marchi da verificare
+prima della distribuzione in produzione.
+[Identità e rollback](linux-6.18/application.md#client-connesso-stato-live-del-29-novembre-2026).
+
+Client connesso, 26 novembre. Il comando PS FM corretto ha superato
+host/ARM/QEMU. Il banco ARM/QEMU verso Django in loopback ha verificato
+sync 200/304, artefatti con hash, alias FM condiviso e disambiguazione,
+envelope Ed25519, riconoscimento WAV 200/204 e diagnostica 204/401.
+Queste prove usano un client di protocollo e clip di riferimento. Restano
+aperte ricezione PS, visualizzazione sul pannello, prelievo PCM durante
+l'ascolto per sorgente, riproduzione YouTube e staging raggiungibile dalla
+radio. [FM e RDS](linux-6.18/fm.md)
+
 Il [pilota dei servizi connessi](../../server/README.md) risulta verificato lato host. Acquisizione dell'audio riprodotto per sorgente, ascolto continuo e ritorno dal player YouTube richiedono qualifica sul target.
 
 Pioneer Q609, 23 novembre: boot temporaneo L01-L04 dopo POR, probe e app
@@ -223,3 +277,13 @@ Riferimenti: [ora e arresto](linux-6.18/application.md#display-standby-ora-e-arr
 Il prossimo lavoro e nella [roadmap](prototype-roadmap.md); U26/U28a non e
 piu una milestone futura. Nessun nuovo risultato hardware e attribuito
 alla sola riorganizzazione documentale.
+## Client connesso del 26 novembre 2026
+
+Il candidato `connected-1` ha superato R07 con 101 test host, due ELF ARM
+identici e QEMU. Il banco ARM/Django su HTTPS con CA di staging ha
+verificato cataloghi, miniature, ETag/304, firma e riconoscimento 200/204.
+La sessione Chromium host ha verificato cookie, CSRF e ritorno alla query
+con player simulato. Restano da misurare su radio nome PS e miniatura
+alla stessa sintonia, continuità audio durante sync, cattura CD/microSD/Web,
+player ufficiale e raggiungibilità HTTPS dalla LAN. Per FM/DAB manca la
+prova di PCM riprodotto acquisibile. [Identità e rollback](linux-6.18/application.md)

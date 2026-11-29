@@ -80,6 +80,35 @@ class PersistenceTest(unittest.TestCase):
         self.assertFalse((self.root / 'mounts').exists())
         self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
 
+    def test_retry_interrupted_copy_and_activation_in_lte_slot(self):
+        slot = self.root / 'persist/bundles/p4-bb4720d565220646/app'
+        slot.parent.mkdir(parents=True)
+        self.app.rename(slot)
+        (self.root / 'run/radio4g-app-root').write_text(str(slot) + '\n')
+        stage = slot / 'releases' / f'.{self.sha}.staging'
+        stage.mkdir()
+        (stage / 'radio4g-ui').write_bytes(b'truncated')
+        (slot / 'previous.new').symlink_to('releases/old')
+        (slot / 'current.new').symlink_to('releases/old')
+        result = self.run_service('update', self.new, self.sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(stage.exists())
+        self.assertEqual((slot / 'current/radio4g-ui').read_bytes(), self.new.read_bytes())
+        result = self.run_service('rollback')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((slot / 'current/radio4g-ui').read_bytes(), b'old executable')
+
+    def test_copy_failure_preserves_current_and_retries(self):
+        copy = self.root / 'bin/cp'
+        copy.write_text('#!/bin/sh\nprintf partial > "$2"\nexit 1\n')
+        copy.chmod(0o755)
+        self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
+        self.assertFalse((self.app / 'releases' / self.sha).exists())
+        self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+        self.assertIn('remount,ro', (self.root / 'mounts').read_text())
+        copy.unlink()
+        self.assertEqual(self.run_service('update', self.new, self.sha).returncode, 0)
+
     def identity_helpers(self):
         (self.root / 'device-identity').write_text('radio4g-device-v1 current current-p4\n')
         for name in ('radio4g-camera-service', 'radio4g-camera', 'radio4g-microphone'):

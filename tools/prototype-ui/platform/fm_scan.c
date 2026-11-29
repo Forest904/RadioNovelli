@@ -98,7 +98,6 @@ static void observe_name(fm_scan_t *s,t4b_uart_t *u,unsigned khz,unsigned index)
 {
     /* Best effort: a missing or changing RDS PS leaves the frequency visible.
      * Every value is bracketed by the same tune and PI before publication. */
-    const uint8_t program[]={1,0,0,0,0,0};
     uint8_t first[96];
     size_t length=0;
     unsigned before=0,after=0,pi_before=0,pi_after=0;
@@ -106,10 +105,10 @@ static void observe_name(fm_scan_t *s,t4b_uart_t *u,unsigned khz,unsigned index)
     before=value(u);
     if(!query(s,u,0x68,2,2)) return;
     pi_before=value(u);
-    if(!command(s,u,1,0x2d,program,sizeof(program),1,0x2d,2,sizeof(first))) return;
+    if(!command(s,u,1,0x2d,fm_program_name_request,sizeof(fm_program_name_request),1,0x2d,2,sizeof(first))) return;
     length=u->transaction.reply.length;
     memcpy(first,u->transaction.reply.payload,length);
-    if(!command(s,u,1,0x2d,program,sizeof(program),1,0x2d,2,sizeof(first)) ||
+    if(!command(s,u,1,0x2d,fm_program_name_request,sizeof(fm_program_name_request),1,0x2d,2,sizeof(first)) ||
        u->transaction.reply.length!=length ||
        memcmp(first,u->transaction.reply.payload,length)) return;
     if(!query(s,u,0x68,2,2)) return;

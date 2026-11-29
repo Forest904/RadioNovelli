@@ -3,6 +3,7 @@
 #include "platform/eq_settings.h"
 #include "platform/local_output.h"
 #include "platform/web_linux.h"
+#include "services/music_clip.h"
 #include "platform/web_pcm.h"
 #include "platform/bt_output.h"
 #include "platform/board_port.h"
@@ -235,6 +236,7 @@ static void *run(void *context)
                 }
                 if(n<0 || (unsigned)n>frames) goto cleanup;
                 if(n) {
+                    if(!raw) music_clip_feed(RADIO_WEB,buffer+head*2,(unsigned)n,rate);
                     if(!raw) filtered-=(unsigned)n;
                     head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; total+=(unsigned)n;
                     phase(w,WEB_LISTENING);

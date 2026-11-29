@@ -13,7 +13,7 @@ if(NOT CA_HASH STREQUAL "a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90
 endif()
 execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/embed-web-ca.py"
   "${RADIO_DEPS_DIR}/cacert.pem" "${CMAKE_CURRENT_BINARY_DIR}/web_ca.c" COMMAND_ERROR_IS_FATAL ANY)
-add_library(radio_web_decode services/web_ffmpeg.c services/sd_decode.c services/pcm_equalizer.c platform/eq_settings.c "${CMAKE_CURRENT_BINARY_DIR}/web_ca.c")
+add_library(radio_web_decode services/web_ffmpeg.c services/sd_decode.c services/pcm_equalizer.c services/music_clip.c platform/eq_settings.c "${CMAKE_CURRENT_BINARY_DIR}/web_ca.c")
 target_include_directories(radio_web_decode PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(radio_web_decode SYSTEM PRIVATE "${RADIO_MEDIA_ROOT}/include")
 set(MEDIA_LIBS)

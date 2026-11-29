@@ -54,8 +54,12 @@ static void action(lv_event_t *e)
     else if(id==RELOAD) app_runtime_browser_command(v->application,"{\"command\":\"reload\"}\n");
     else if(id==GO || id==YOUTUBE) {
         v->address_editing=false;
-        if(id==YOUTUBE) lv_textarea_set_text(v->address,"https://www.youtube.com/");
-        submit_address(v,lv_textarea_get_text(v->address)); keyboard(v,false);
+        if(id==YOUTUBE && v->connected_search) submit_address(v,"https://radio4g.invalid/youtube/");
+        else {
+            if(id==YOUTUBE) lv_textarea_set_text(v->address,"https://www.youtube.com/");
+            submit_address(v,lv_textarea_get_text(v->address));
+        }
+        keyboard(v,false);
     } else if(id==KEYBOARD) {
         v->address_editing=false;
         v->keyboard_page=true;
@@ -182,7 +186,10 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_RELEASED,v);
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESS_LOST,v);
     v->startup_youtube=ui_button(v->root,"Apri YouTube",48,208,236,64,false,action,YOUTUBE);
-    v->pending_address[0]='\0';
+    if(v->connected_search)
+        snprintf(v->pending_address,sizeof(v->pending_address),"%s",
+                 "https://radio4g.invalid/youtube/");
+    else v->pending_address[0]='\0';
     v->keyboard=lv_keyboard_create(v->root);
     lv_obj_set_align(v->keyboard,LV_ALIGN_TOP_LEFT);
     lv_obj_set_pos(v->keyboard,0,336); lv_obj_set_size(v->keyboard,1024,264);

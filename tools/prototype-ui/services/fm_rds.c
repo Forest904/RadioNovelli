@@ -1,5 +1,7 @@
 #include "services/fm_rds.h"
 #include <string.h>
+/* Keystone GetProgramName(FM): current programme sentinel and name mode. */
+const uint8_t fm_program_name_request[5]={0xff,0xff,0xff,0xff,1};
 bool t4b_text_decode(char *out,size_t capacity,const uint8_t *data,size_t size)
 {
     size_t used=0;

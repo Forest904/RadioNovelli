@@ -1,14 +1,29 @@
 ﻿<!doctype html><html lang="it"><meta charset="utf-8"><title>Video YouTube</title>
-<style>body{margin:0;background:#000;color:white}iframe{width:100vw;height:100vh;border:0}button{position:absolute;top:0;left:0}</style>
+<style>body{margin:0;background:#000;color:white;font:20px sans-serif;display:flex;justify-content:center}iframe{width:min(854px,100vw);height:min(480px,100vh);border:0}button{position:absolute;top:0;left:0;z-index:2}#status{position:absolute;left:18px;bottom:18px;z-index:2;background:#111;padding:10px;max-width:90vw}</style>
 <iframe id="player" title="Video YouTube" src="{{ url }}&amp;enablejsapi=1" allow="autoplay; fullscreen" allowfullscreen></iframe>
-<p id="error" role="status" hidden>Il video non è più disponibile.</p>
+<p id="status" role="status">Caricamento video…</p>
 <button onclick="history.back()">Indietro</button>
 <script>
+const status = document.getElementById('status');
+const stalled = setTimeout(() => { status.textContent = 'Caricamento YouTube lento. Puoi attendere o tornare alla ricerca.'; }, 45000);
 function onYouTubeIframeAPIReady() {
-    new YT.Player('player', {events: {onError: function () {
-        document.getElementById('player').hidden = true;
-        document.getElementById('error').hidden = false;
-    }}});
+    new YT.Player('player', {events: {
+        onReady: function () {
+            clearTimeout(stalled);
+            status.textContent = 'Se il video non parte, tocca Play nel player.';
+        },
+        onStateChange: function (event) {
+            if (event.data === YT.PlayerState.PLAYING) {
+                clearTimeout(stalled);
+                status.hidden = true;
+            }
+        },
+        onError: function (event) {
+            clearTimeout(stalled);
+            status.hidden = false;
+            status.textContent = 'Video non disponibile su YouTube (errore ' + Number(event.data) + ').';
+        }
+    }});
 }
 </script>
 <script async src="https://www.youtube.com/iframe_api"></script></html>

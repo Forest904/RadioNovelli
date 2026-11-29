@@ -16,6 +16,7 @@ typedef struct {
     bool scrollbar_dragging, scrollbar_gesture;
     bool close_requested, keyboard_page, address_editing, owns_image_cache, frame_ack_pending;
     bool start_requested, audio_wait_failed;
+    bool connected_search;
     uint64_t expected_generation;
 } browser_view_t;
 void browser_view_init(browser_view_t *view,app_runtime_t *application);

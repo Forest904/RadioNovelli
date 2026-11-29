@@ -27,6 +27,7 @@
 #include "platform/time_status.h"
 #include "platform/time_runner.h"
 #include "platform/network_runner.h"
+#include "platform/connected_runner.h"
 #include "platform/persistent_state.h"
 #include "platform/station_cache.h"
 #include "platform/preferences_writer.h"
@@ -57,6 +58,14 @@
 static volatile sig_atomic_t stopping;
 static atomic_bool backlight_failed;
 static void stop_signal(int sig) { (void)sig; stopping=1; }
+static const uint8_t *station_thumbnail(void *catalog,const char *id,const fm_rds_t *rds,
+                                      size_t *bytes,unsigned *w,unsigned *h)
+{
+    const connected_thumbnail_t *art=id?connected_catalog_web_image(catalog,id):
+        connected_catalog_fm(catalog,rds->name,rds->pi,rds->frequency,NULL);
+    if(!art) return NULL;
+    *bytes=art->bytes; *w=art->width; *h=art->height; return art->png;
+}
 typedef struct {
     radio_view_t *view;
     linux_touch_t *touch;
@@ -358,6 +367,8 @@ typedef struct {
     sd_gate_t *sd_gate;
     cd_audio_t *cd_audio;
     network_runner_t *network_runner;
+    connected_runner_t *connected;
+    connected_catalog_t *connected_catalog;
     network_gate_t *network_gate;
     cellular_linux_t *cellular;
     preferences_runner_t *preferences_runner;
@@ -452,6 +463,7 @@ static bool linux_shutdown_phase(void *context,shutdown_phase_t phase)
     bool display_safe=linux_display_close(&display);
     lv_deinit();
     web_catalog_close(&web);
+    connected_catalog_free(s->connected_catalog);
     printf("UI_CLEANUP reports=%u presses=%u releases=%u resyncs=%u input_error=%u framebuffer=%s audio=%s\n",
            shutdown_touch.reports,shutdown_touch.presses,shutdown_touch.releases,shutdown_touch.resyncs,shutdown_touch.failed,
            display_safe?"restore_attempted":"uncertain",fm_real?"fm-real":"mock");
@@ -523,7 +535,8 @@ static bool linux_shutdown_phase(void *context,shutdown_phase_t phase)
 static bool linux_shutdown_network_work(void *context)
 {
     linux_shutdown_state_t *s=context;
-    s->network_safe=!s->network_started || network_runner_close(s->network_runner);
+    bool connected_safe=connected_runner_close(s->connected);
+    s->network_safe=(!s->network_started || network_runner_close(s->network_runner)) && connected_safe;
     /* The runner may still dispatch through cellular after a failed reap. */
     s->cellular_safe=s->network_safe && cellular_linux_close(s->cellular);
     return s->network_safe && s->cellular_safe;
@@ -728,6 +741,9 @@ static uint64_t linux_shutdown_clock(void *context)
 
 int main(int argc, char **argv)
 {
+    extern int connected_browser_launch(void);
+    if(argc==2 && !strcmp(argv[1],"--connected-browser")) return connected_browser_launch();
+    if(argc==3 && !strcmp(argv[1],"--install-release")) return connected_install_staged(argv[2]);
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
     if(argc==3 && !strcmp(argv[1],"--station-cache-info") &&
        (!strcmp(argv[2],"fm") || !strcmp(argv[2],"dab"))) {
@@ -795,7 +811,7 @@ int main(int argc, char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
     if(argc==2 && strcmp(argv[1],"--version")==0) {
-        puts("Radio4G - Uscite ed Equalizzazione (EQ2)");
+        puts(RADIO_CONNECTED_VERSION);
         return 0;
     }
     bool probing=argc==5 && strcmp(argv[4],"--touch-probe")==0;
@@ -1011,6 +1027,14 @@ int main(int argc, char **argv)
         linux_touch_close(&touch); linux_display_close(&display); lv_deinit(); return 1;
     }
     app_runner_t brightness_runner;
+    connected_runner_t connected={0};
+    connected_catalog_t *connected_catalog=NULL;
+    uint32_t last_failed_request=0;
+    uint32_t music_request_id=player.request;
+    ui_page_t music_page=view.page;
+    radio_source_t music_source=player.source;
+    if(persistent && !probing) (void)connected_runner_start(&connected);
+    if(connected.started) { view.connected_context=&connected; view.update_request=connected_update_request; }
     bool brightness_started=app_runner_start(&brightness_runner,brightness_dispatch,&display_policy);
     if(brightness_started) display_policy.brightness_runner=&brightness_runner;
     else { atomic_store(&backlight_failed,true); stopping=1; }
@@ -1041,6 +1065,11 @@ int main(int argc, char **argv)
         if(atomic_load(&backlight_failed)) { stopping=1; break; }
         uint32_t loop_start=tick();
         network_snapshot_t observed_network=network_runner_snapshot(&network_runner);
+        if(music_request_id!=player.request || music_page!=view.page || music_source!=player.source) {
+            connected_music_cancel(&connected);
+            view.music_result[0]=view.music_query[0]=0;
+            music_request_id=player.request; music_page=view.page; music_source=player.source;
+        }
         if(!probing && tick()-time_refresh_at>=1000) {
             time_refresh_at=tick();
             int network_state=time_network_state();
@@ -1049,6 +1078,52 @@ int main(int argc, char **argv)
                 (observed_network.cellular.wifi_selected?
                  (observed_network.wifi.connected && !observed_network.wifi.busy):
                  observed_network.cellular.phase==CELL_ONLINE);
+            connected_runner_network(&connected,uplink);
+            char result[512]="",query[256]="";
+            bool available=connected_music_snapshot(&connected,result,query);
+            view.browser.connected_search=available;
+            view.artist_search=available?connected_youtube_request:NULL;
+            char player_url[128];
+            if(connected_youtube_take(&connected,player_url)) {
+                strcpy(view.artist_url,player_url);
+                view.artist_origin=view.page; strcpy(view.artist_card,view.music_result);
+                app_runtime_stop(view.application,tick()); view.page=PAGE_BROWSER; view.dirty=true;
+            }
+            if(available!=!!view.music_request || strcmp(view.music_result,result) || strcmp(view.music_query,query)) {
+                view.music_request=available?connected_music_request:NULL;
+                strcpy(view.music_result,result); strcpy(view.music_query,query); view.dirty=true;
+            }
+            char offered[80]="",notice[96]=""; bool staged=false;
+            connected_update_snapshot(&connected,offered,notice,&staged);
+            if(strcmp(view.available_version,offered) || strcmp(view.update_notice,notice) || view.update_staged!=staged) {
+                strcpy(view.available_version,offered); strcpy(view.update_notice,notice);
+                view.update_staged=staged; view.dirty=true;
+            }
+            if(player.status==PLAYER_ERROR && player.request!=last_failed_request) {
+                last_failed_request=player.request;
+                connected_runner_error(&connected);
+            }
+            if(!player.owned && !player.queued && player.status==PLAYER_STOPPED) {
+                connected_catalog_t *next=connected_runner_take(&connected);
+                if(next) {
+                    web_catalog_t *incoming=connected_catalog_web(next);
+                    if(web.has_selection && web.selected<web.count) {
+                        const char *selected_id=web.stations[web.selected].id;
+                        for(unsigned i=0;i<incoming->count;++i)
+                            if(!strcmp(selected_id,incoming->stations[i].id)) {
+                                incoming->has_selection=true; incoming->selected=i; break;
+                            }
+                    }
+                    web_catalog_close(&web);
+                    web=*incoming; *incoming=(web_catalog_t){0};
+                    lv_image_cache_drop(&view.station_image);
+                    connected_catalog_free(connected_catalog);
+                    connected_catalog=next;
+                    view.station_art=station_thumbnail; view.art_context=next;
+                    view.web_page[0]=view.web_page[1]=0;
+                    view.web_scroll[0]=view.web_scroll[1]=0; view.dirty=true;
+                }
+            }
             if(time_auto_due(&auto_time,(uint64_t)monotonic.tv_sec*1000+monotonic.tv_nsec/1000000,uplink,network_state)) {
                 bool started=time_started && time_runner_submit(&time_runner,APP_TIME_NETWORK,0)==APP_ACCEPTED;
                 printf("UI_TIME_AUTO started=%u uplink=%s\n",started,observed_network.cellular.wifi_selected?"wifi":"lte");
@@ -1271,6 +1346,7 @@ int main(int argc, char **argv)
         .audio_executor=&audio_executor,.sd_audio=&sd_audio,.sd_catalog=&sd_catalog,
         .sd_gate=&sd_gate,.cd_audio=&cd_audio,.network_runner=&network_runner,
         .network_gate=&network_gate,.cellular=&cellular,
+        .connected=&connected,.connected_catalog=connected_catalog,
         .preferences_runner=&preferences_runner,.web=&web,
         .microphone=microphone,.camera=camera,.probing=probing,.fm_real=fm_real,
         .persistent=persistent,.brightness_started=brightness_started,

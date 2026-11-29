@@ -1,0 +1,162 @@
+[
+    {
+        "id":  "24c13b56-d669-4127-98b3-b0b1c22b4676",
+        "kind":  "web",
+        "name":  "Radio Rock 106.6",
+        "region":  "",
+        "website":  "https://radiorock.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://rrock.fluidstream.eu/radiorock.aac",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "c827c5a6-4105-437f-a4a3-d5a2bb5be5b8",
+        "kind":  "web",
+        "name":  "Virgin Radio Classic Rock",
+        "region":  "",
+        "website":  "https://www.virginradio.it/web-radio/virgin-radio-classic-rock/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://icy.unitedradio.it/VirginRockClassics.mp3",
+                            "codec":  "mp3",
+                            "bitrate":  128
+                        }
+                    ]
+    },
+    {
+        "id":  "2a921377-d27d-4fc8-acd0-f7dee943c7f8",
+        "kind":  "web",
+        "name":  "RADIO SUBASIO",
+        "region":  "",
+        "website":  "https://www.radiosubasio.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://icy.unitedradio.it/Subasio.mp3",
+                            "codec":  "mp3",
+                            "bitrate":  128
+                        }
+                    ]
+    },
+    {
+        "id":  "04d75e0c-3406-41a9-ab12-199269a6e4c0",
+        "kind":  "web",
+        "name":  "Radio Popolare Milano",
+        "region":  "",
+        "website":  "https://www.radiopopolare.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://livex.radiopopolare.it/radiopop2",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "74cb9de6-d8c8-4295-a73c-aa6d3ced4ec8",
+        "kind":  "web",
+        "name":  "Radio Radicale",
+        "region":  "",
+        "website":  "https://www.radioradicale.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://live.radioradicale.it/live.mp3",
+                            "codec":  "mp3",
+                            "bitrate":  0
+                        }
+                    ]
+    },
+    {
+        "id":  "6c1388c5-bb0f-41fa-bf07-af836268e8d8",
+        "kind":  "web",
+        "name":  "Radio Monte Carlo FM",
+        "region":  "",
+        "website":  "https://www.radiomontecarlo.net/radio-onair/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://icy.unitedradio.it/RMC.aac",
+                            "codec":  "aac",
+                            "bitrate":  95
+                        }
+                    ]
+    },
+    {
+        "id":  "e8eff2b7-6c93-4647-9567-986d647094ba",
+        "kind":  "web",
+        "name":  "Radio 80",
+        "region":  "",
+        "website":  "https://www.radio80.it/ascolta/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://sphera.fluidstream.eu/radio80.aac?FLID=1\u0026aw_0_req.gdpr=true",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "ae4a6839-328e-4719-ae25-0fd0b547a20c",
+        "kind":  "web",
+        "name":  "Radio 2000",
+        "region":  "Trentino-Alto Adige/SÃ¼dtirol",
+        "website":  "https://www.radio2000.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://stream.radio2000.it/",
+                            "codec":  "mp3",
+                            "bitrate":  128
+                        }
+                    ]
+    },
+    {
+        "id":  "cfccfb63-9002-4171-a521-4fb5bc673df1",
+        "kind":  "web",
+        "name":  "Radio Piterpan (HQ)",
+        "region":  "",
+        "website":  "https://www.piterpan.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://ice02.fluidstream.net/piterpan.mp3?FLID=1\u0026type=.mp3",
+                            "codec":  "mp3",
+                            "bitrate":  128
+                        }
+                    ]
+    },
+    {
+        "id":  "1bc7b156-abcc-454d-b0cd-102f9c8df9d0",
+        "kind":  "web",
+        "name":  "Radio Number One",
+        "region":  "",
+        "website":  "https://radionumberone.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://rn1.fluidstream.eu/rn1.mp3",
+                            "codec":  "mp3",
+                            "bitrate":  256
+                        }
+                    ]
+    }
+]

@@ -1,0 +1,130 @@
+[
+    {
+        "id":  "24c13b56-d669-4127-98b3-b0b1c22b4676",
+        "kind":  "web",
+        "name":  "Radio Rock 106.6",
+        "region":  "",
+        "website":  "https://radiorock.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://rrock.fluidstream.eu/radiorock.aac",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "04d75e0c-3406-41a9-ab12-199269a6e4c0",
+        "kind":  "web",
+        "name":  "Radio Popolare Milano",
+        "region":  "",
+        "website":  "https://www.radiopopolare.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://livex.radiopopolare.it/radiopop2",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "6c1388c5-bb0f-41fa-bf07-af836268e8d8",
+        "kind":  "web",
+        "name":  "Radio Monte Carlo FM",
+        "region":  "",
+        "website":  "https://www.radiomontecarlo.net/radio-onair/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://icy.unitedradio.it/RMC.aac",
+                            "codec":  "aac",
+                            "bitrate":  95
+                        }
+                    ]
+    },
+    {
+        "id":  "e8eff2b7-6c93-4647-9567-986d647094ba",
+        "kind":  "web",
+        "name":  "Radio 80",
+        "region":  "",
+        "website":  "https://www.radio80.it/ascolta/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://sphera.fluidstream.eu/radio80.aac?FLID=1\u0026aw_0_req.gdpr=true",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "cfccfb63-9002-4171-a521-4fb5bc673df1",
+        "kind":  "web",
+        "name":  "Radio Piterpan (HQ)",
+        "region":  "",
+        "website":  "https://www.piterpan.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://ice02.fluidstream.net/piterpan.mp3?FLID=1\u0026type=.mp3",
+                            "codec":  "mp3",
+                            "bitrate":  128
+                        }
+                    ]
+    },
+    {
+        "id":  "dc23adb6-dcf0-4744-bfa6-5a30cba6fa2b",
+        "kind":  "web",
+        "name":  "Radio Company",
+        "region":  "Veneto",
+        "website":  "https://www.radiocompany.com/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://sphera.fluidstream.eu/company.aac",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "eb3657fa-7156-453d-843c-ba26768cca6e",
+        "kind":  "web",
+        "name":  "Radio Easy Rock",
+        "region":  "Veneto",
+        "website":  "https://www.radioeasyrock.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://sphera.fluidstream.eu/easyrock.aac",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    },
+    {
+        "id":  "8bf4ce60-702d-4325-9abf-a69f8a703dd3",
+        "kind":  "web",
+        "name":  "Radio Easy Network",
+        "region":  "",
+        "website":  "https://www.easynetwork.fm/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e stream da Radio Browser; logo dal sito ufficiale. Marchio dell\u0027emittente, diritti riservati; uso staging per identificazione.",
+        "streams":  [
+                        {
+                            "url":  "https://sphera.fluidstream.eu/easy.aac",
+                            "codec":  "aac",
+                            "bitrate":  64
+                        }
+                    ]
+    }
+]

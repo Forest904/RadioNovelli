@@ -4,6 +4,161 @@ La selezione U-Boot corrente della radio punta allo slot LTE persistente
 `p4-bb4720d565220646`. Avvio automatico e checksum verificati dopo reset.
 [Installazione e percorso di rollback](cellular.md#installazione-persistente-sulla-radio).
 
+### Client connesso: stato live del 29 novembre 2026
+
+Sulla radio verificata via COM8, `/run/radio4g-app-root` indica
+`/persist/bundles/p4-bb4720d565220646/app`. Il link `current` punta a
+`releases/544709bd030637db4ba5902b72b1b9659636ae7b2a590892b69b87b846f09dfe`
+(`connected-6`, SHA-256 dell'ELF `544709bd030637db4ba5902b72b1b9659636ae7b2a590892b69b87b846f09dfe`);
+`previous` punta a `releases/c1828f059d1d58f0cc4704acb4ebe8faea7722b5117ca3056d1904f1fc10195e`
+(`connected-5`). p10 era montata in sola lettura e `tainted=0`. Questi
+controlli, e non il nome dell'archivio, definiscono la baseline per il prossimo
+aggiornamento app-only.
+
+La ricerca `thriller` nella pagina leggera dello staging ha aperto il primo
+risultato nel player ufficiale. Dopo il tocco Play, l'utente ha confermato
+video e audio, Indietro verso la ricerca e riproduzione a 480p. Persistono
+frequenti pause di buffering; il percorso YouTube è accettato per il collaudo
+funzionale, senza qualifica di fluidità. Il server invia
+`Referrer-Policy: strict-origin-when-cross-origin` per il player e presenta
+una viewport massima di 854×480. La prova usa ancora la mappatura dell'host
+di staging e il permesso DNS applicati in RAM; dopo un periodo di assenza di
+traffico, il Wi-Fi risultava associato ma senza risposta nemmeno dal router.
+Una riassociazione ha ripristinato router e HTTPS verso il PC. Occorre
+distinguere questa perdita di connettività dal buffering del player in una
+prova più lunga.
+
+Il successore `connected-7` include la pubblicazione leggibile di
+`/etc/resolv.conf` per il Browser e la risoluzione esplicita dell'host
+`sslip.io` di staging nelle chiamate HTTPS del client. Il gate offline R07
+in WSL Ubuntu 24.04 è PASS: 101 test host, due ELF ARM identici, QEMU e R06.
+Il bundle app-only è
+`firmware/ui-prototype/connected-7-dns-20261129-02/app-update.tar.gz`,
+SHA-256 `1d60fe7e36579b3caaec61b280fc710ed1ac6681a83bc2ecd81cd7b28313fa96`;
+ELF SHA-256 `99d082e8712142f16364a004575d58e654a7b1ec7c29d940c7643ce00a61a3f8`.
+È stato confezionato per la baseline `connected-6`. Il 29 novembre l'utente
+ha autorizzato l'installazione persistente sullo stesso slot. Il primo
+tentativo è terminato prima della scrittura perché l'ELF in RAM aveva modo
+`0600` e il preflight di compatibilità non poteva eseguirlo. Dopo `chmod 755`
+e controllo degli hash, il gestore RAM ha concluso l'update con codice 0:
+`current` punta a
+`releases/99d082e8712142f16364a004575d58e654a7b1ec7c29d940c7643ce00a61a3f8`
+e `previous` a
+`releases/544709bd030637db4ba5902b72b1b9659636ae7b2a590892b69b87b846f09dfe`.
+L'ELF installato ha l'hash atteso, p10 è tornata RO e `tainted=0`. Il
+riavvio della sola app ha restituito codice 0 e `UI_READY`; il rollback
+manuale ora seleziona `connected-6`. La prova di rollback con dati prodotti
+da `connected-7` resta aperta.
+L'ELF
+`connected-7` e il gestore RAM sono stati trasferiti via LAN in `/tmp`:
+SHA-256 dell'ELF sulla radio `99d082e8712142f16364a004575d58e654a7b1ec7c29d940c7643ce00a61a3f8`,
+identico all'host; gestore RAM `c91536185f4b1fb2ce28cabf5254a511a8dd6a8df5783cc8ab5f54775cf18af3`,
+identico all'host. Durante il trasferimento p10 è rimasta RO e `current`
+era ancora `connected-6`.
+
+Nel catalogo Web ricevuto dallo staging, l'utente ha selezionato Radio Onda
+Rossa e confermato la miniatura con T bianca su fondo colorato. Il Play ha
+restituito «URL non raggiungibile» per lo stream pubblicato
+`https://s.streampunk.cc/ondarossa.ogg`; la visualizzazione della miniatura
+è verificata live, mentre ascolto e continuità sync sono da provare con uno
+stream raggiungibile. Lo staging include «Test riconoscimento» sulla LAN per
+separare la verifica del trasporto dalla disponibilità dello stream esterno.
+Il suo primo server di prova consegnava l'MP3 a circa 6,6 KiB/s e il decoder
+scadeva senza frame. Con lo stesso file servito immediatamente dall'host,
+l'utente ha confermato l'audio; restano piccole pause circa ogni cinque
+secondi. La prova distingue il decoder funzionante dalla qualità del
+trasporto. Il catalogo Web di staging è stato poi ampliato a 14 voci
+(pubblicazione 8, 6.376 byte, SHA-256
+`a8a6e6765b34c4a287a28458d516ebae846fef98a5fc4f533d7dddec8b1e919d`).
+Le dodici voci aggiunte provengono dallo snapshot locale Radio Browser del
+26 settembre e non sono ancora qualificate per raggiungibilità/decodifica
+sulla radio. Dopo il primo avvio di `connected-7`, il file
+`catalog-staging.v1` sulla radio è passato da 3.072 a 8.419 byte e contiene
+Radio Rock 106.6 e Virgin Radio Classic Rock; `catalog-staging.v1.previous`
+conserva la copia da 3.072 byte. L'utente ha confermato il nuovo catalogo
+sul pannello e audio pulito da Radio Rock 106.6. Questo qualifica la ricezione
+del catalogo e l'ascolto di quella voce sul target; non estende l'esito alle
+altre undici voci aggiunte. Un sync durante ascolto attivo resta da
+osservare separatamente.
+
+Nel controllo esteso successivo l'utente ha trovato «URL non raggiungibile»
+per Radio 24, Rai Radio 1/2, Radio Deejay, Radio Onda Rossa, RTL 102.5,
+GEDI/Capital, RDS e RDS 100%, Dimensione Suono Roma e Soft. Virgin Radio
+Classic Rock si ascolta con buffering di circa due secondi ogni sei o sette.
+Radio Rock 106.6 resta la voce con audio pulito confermata. Lo staging ha
+quindi sostituito la pubblicazione Web con una selezione completa di dieci
+stazioni senza «Test riconoscimento», descritta in
+`server/staging/stations-web-curated-20261129.json`. I dieci URL HTTPS
+hanno restituito HTTP 200 e campioni MP3/AAC decodificabili dal PC WSL;
+pubblicazione 9, 4.364 byte, SHA-256
+`1694d296f0380791b452640642097b25136e8dc7186190ddba9d417db0705976`.
+Questa è una qualifica PC dei singoli endpoint, non ancora delle dieci
+riproduzioni sulla radio. Dopo Stop e cleanup confermato, il gestore RAM ha
+riavviato la sola app con codice 0. Il sync live ha sostituito
+`catalog-staging.v1` (6.195 byte) e conservato la copia precedente da 8.419
+byte. Nella copia attiva sono presenti i dieci nomi e assente «Test
+riconoscimento»; p10 è RO e `tainted=0`. Conteggio e ascolto sul pannello
+restano in prova con l'utente.
+
+L'utente ha poi ascoltato tutte le dieci voci. Audio pulito: Radio Rock
+106.6, Radio Popolare Milano, Radio Monte Carlo FM, Radio Piterpan HQ e
+Radio 80. Buffering intermittente: Radio Number One, Subasio, Radio
+Radicale, Radio 2000 e Virgin Classic Rock. Il player alterna effettivamente
+fasi di buffering e ascolto nei log; `signal_poll` ha mostrato RSSI
+istantaneo -57 dBm e media -82 dBm, insufficienti da soli ad attribuire
+la causa a Wi-Fi o stream. Su richiesta dell'utente, la pubblicazione Web
+11 usa le cinque voci stabili e tre sostituti AAC da 64 kb/s verificati
+HTTP 200 e decodificati sul PC: Radio Company, Radio Easy Rock, Otto FM.
+Otto loghi dai siti ufficiali sono stati ridotti a PNG entro 192×192;
+manifesti di selezione e fonti in `server/staging/`. Snapshot Web SHA-256
+`70dbb4fdf8e843839cfee40dbe8fd63027bd431ab7a2529e662383c8d8cde5a6`,
+5.286 byte; gli otto artefatti hanno superato controllo HTTP di dimensione
+e hash. Dopo Stop e riavvio controllato della sola app, la radio ha salvato
+la nuova copia attiva da 101.976 byte con gli otto nomi, conservando la
+copia precedente da 6.195 byte. p10 è RO, `tainted=0` e `current` resta
+`connected-7`. Il riscontro successivo ha confermato otto miniature e audio
+pulito per Company ed Easy Rock; Otto FM ha mostrato buffering. I marchi
+restano dei rispettivi titolari:
+lo staging non prova il diritto di redistribuzione in produzione.
+Nel collaudo successivo, Radio Company e Radio Easy Rock hanno audio pulito
+e tutte le otto miniature sono state confermate dall'utente; Otto FM ha
+buffering ed è stato sostituito da Radio Easy Network, AAC 64 kb/s con
+HTTP 200 e decodifica PC. La pubblicazione Web 12 conserva otto voci e
+otto loghi, snapshot SHA-256
+`b412c52d33a25f5f197ed6ff54985461c12b312be541ba82b694d5434052062e`,
+5.302 byte. Gli otto artefatti e l'ETag hanno superato verifica HTTP.
+Dopo Stop e riavvio della sola app, il catalogo attivo sulla radio misura
+107.005 byte, include Easy Network ed esclude Otto FM; la copia da
+101.976 byte è conservata. p10 è RO e `tainted=0`. L'utente ha confermato
+il logo di Easy Network e audio pulito senza buffering nel minuto di prova.
+La pubblicazione Web 12 è congelata sullo staging: otto stazioni e otto
+loghi, hash attivo verificato nel database del server, copia precedente
+disponibile. Le otto voci hanno ora un esito di ascolto positivo sul target;
+la durata limitata delle prove non qualifica affidabilità continua o diritti
+di redistribuzione dei marchi in produzione.
+
+Per il primo aggiornamento app-only del 26 novembre, la baseline era l'ELF EQ2 del
+25 novembre, SHA-256 `4244b133cec55307ab61999fbdda1da27f5ccd326bbb3bd5152afb621960048a`.
+Al termine dell'installazione EQ2 il link `previous` puntava a
+`releases/bc03aba1d243b54d982ae616e1fff3350fc9bbf7cec7b565dd54b3389cd30d20`.
+Prima di quell'update occorreva rileggere entrambi i link nella root indicata da
+`/run/radio4g-app-root`. Dopo l'attivazione di quel successore, il rollback
+app-only deve selezionare EQ2 sullo stesso slot. Verificare anche la lettura
+dei preferiti, preset e profili EQ prodotti dal successore.
+
+Il candidato app-only `connected-1` per questa baseline ha superato R07
+host/ARM/QEMU il 26 novembre. La consegna locale è
+`firmware/ui-prototype/connected-client-20261126-02-delivery/app-update.tar.gz`,
+SHA-256 `8ed67fd5a5b6007383bbeeb1a0602ca689ba1966c2961cd29886158b56508ccc`.
+I due build indipendenti dell'ELF danno
+`a48cec134ef3a8762776275e8b8b9ed01afe8742d16eccbc5ae808f99f01b89e`.
+Nella fixture del launcher il ritorno a EQ2 ha conservato frequenza FM,
+volume e curve EQ. Il rollback della successiva release di staging
+`connected-2` ha ripristinato `connected-1`. Il launcher conserva un
+solo link previous. Il report R07 e il verbale di rollback accompagnano
+l'archivio. Questo è il contesto storico di `connected-1`; la baseline
+attuale è riportata nella sezione live sopra.
+
 
 Il candidato Camera `p4-c498aa7ca5960137` deriva dallo slot LTE
 `p4-bb4720d565220646` e ha superato il collaudo utente in boot temporaneo il 24 novembre 2026.

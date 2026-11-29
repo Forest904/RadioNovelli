@@ -4,6 +4,7 @@
 #include "platform/local_output.h"
 #include "platform/fm_mixer.h"
 #include "platform/cd_audio.h"
+#include "services/music_clip.h"
 #include "platform/thread_reap.h"
 #include "platform/board_port.h"
 #include <tinyalsa/asoundlib.h>
@@ -556,6 +557,8 @@ static void *worker(void *arg)
                 sleep_ms(500); continue;
             }
             if(n<0 || (unsigned)n>pending) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+            if(n) music_clip_feed(RADIO_CD,c->bt_mode?bt_data+(640-pending)*2:
+                (const int16_t *)(data+(588-pending)*4),(unsigned)n,c->bt_mode?48000:44100);
             pending-=(unsigned)n;
             if(!pending) {
                 ++c->sector; ++buffer_index; --buffered;

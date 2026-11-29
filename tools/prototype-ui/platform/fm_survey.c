@@ -76,9 +76,8 @@ static bool sample_rds(unsigned frequency)
     if(!query(0x68,2,2)) return false;
     uint16_t pi=(uint16_t)value();
     if(!pi || pi==0xffff) return false;
-    const uint8_t name_request[]={1,0,0,0,0,0};
     uint8_t name[96],text[384]; size_t name_size,text_size;
-    if(!command(1,0x2d,name_request,sizeof(name_request),1,0x2d,2,sizeof(name))) return false;
+    if(!command(1,0x2d,fm_program_name_request,sizeof(fm_program_name_request),1,0x2d,2,sizeof(name))) return false;
     name_size=uart.transaction.reply.length; memcpy(name,uart.transaction.reply.payload,name_size);
     if(!query(0x2e,2,sizeof(text))) return false;
     text_size=uart.transaction.reply.length; memcpy(text,uart.transaction.reply.payload,text_size);

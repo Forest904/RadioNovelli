@@ -25,6 +25,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
        DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
+enum { RELEASE_DOWNLOAD=EQ_WIRED_PROFILE+1, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Uscita e cinque bande", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
@@ -35,6 +36,19 @@ static const char *diagnostic_player_error(player_error_t error)
         "rilascio fallito","Web irraggiungibile","errore TLS","ora Web incerta",
         "formato Web","rete Web interrotta"};
     return (unsigned)error<sizeof(names)/sizeof(*names)?names[error]:"errore sconosciuto";
+}
+static void station_image(radio_view_t *v,lv_obj_t *parent,const char *id,const fm_rds_t *rds,
+                          int x,int y,unsigned side)
+{
+    if(!v->station_art) return;
+    size_t bytes=0; unsigned w=0,h=0;
+    const uint8_t *png=v->station_art(v->art_context,id,rds,&bytes,&w,&h);
+    if(!png || !w || !h) return;
+    v->station_image=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RAW_ALPHA,
+        .w=w,.h=h},.data_size=(uint32_t)bytes,.data=png};
+    lv_obj_t *img=lv_image_create(parent); lv_image_set_src(img,&v->station_image);
+    lv_image_set_pivot(img,0,0); lv_image_set_scale(img,256*side/(w>h?w:h)); lv_obj_set_pos(img,x,y);
+    lv_obj_remove_flag(img,LV_OBJ_FLAG_CLICKABLE);
 }
 static app_snapshot_t browser_operation(void *context,uint32_t now_ms)
 {
@@ -358,6 +372,17 @@ static void on_action(lv_event_t *event)
             ui_form_open(&v->form,FORM_PASSWORD,"Password Wi-Fi - prova",password_result,v);
             break;
         case STOP: app_runtime_stop(v->application,lv_tick_get()); break;
+        case RECOGNIZE_MUSIC:
+            if(v->music_request && v->player->status==PLAYER_PLAYING)
+                (void)v->music_request(v->connected_context,v->player->source);
+            break;
+        case ARTIST_SEARCH:
+            if(v->artist_search) (void)v->artist_search(v->connected_context);
+            break;
+        case RELEASE_DOWNLOAD: case RELEASE_INSTALL:
+            if(v->update_request) (void)v->update_request(v->connected_context,
+                action==RELEASE_DOWNLOAD?1:2,v->available_version);
+            break;
         case FM_DOWN:
             if(v->fm_draft>FM_MIN_KHZ) v->fm_draft-=FM_STEP_KHZ;
             break;
@@ -645,7 +670,8 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             ui_text(body,position,224,324,164,&radio_font_18,UI_MUTED);
         }
         const web_station_t *selected=c->has_selection?&c->stations[c->selected]:NULL;
-        ui_text(body,selected?"Emittente selezionata":"Tocca per selezionare",596,94,368,&radio_font_18,UI_MUTED);
+        if(selected) station_image(v,body,selected->id,NULL,897,86,56);
+        ui_text(body,selected?"Emittente selezionata":"Tocca per selezionare",596,94,296,&radio_font_18,UI_MUTED);
         lv_obj_t *name=ui_text(body,selected?selected->name:"Esplora il catalogo",596,124,368,&radio_font_28,UI_INK);
         lv_obj_set_height(name,68); lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
         ui_text(body,selected?(selected->directory_ok?"Directory: controllo positivo":"Directory: controllo non positivo"):
@@ -798,6 +824,10 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         }
         carousel_create(&v->carousel,body,&v->catalog->sources[source],v->focus[source],
                         playing,rds_name,quality,unknown,carousel_action,v);
+        if(rds_name) {
+            lv_obj_t *card=lv_obj_get_child(v->carousel.track,playing);
+            if(card) station_image(v,card,NULL,v->fm_rds,235,65,60);
+        }
         if(source==RADIO_FM) {
             app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
             v->fm_slider_label=ui_text(body,"",8,278,960,&radio_font_21,UI_INK);
@@ -1049,6 +1079,12 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             snprintf(line,sizeof(line),"Bluetooth: %s",bt_connection_status(v->bluetooth_available?&v->bluetooth:NULL));
             ui_text(body,line,0,164,976,&radio_font_18,UI_INK);
             btn(body,"Rileggi stati",0,220,300,52,false,TIME_REFRESH);
+            if(v->available_version[0]) {
+                char label[160];
+                snprintf(label,sizeof(label),"%s %s",v->update_staged?"Installa":"Scarica",v->available_version);
+                btn(body,label,0,335,460,48,false,v->update_staged?RELEASE_INSTALL:RELEASE_DOWNLOAD);
+                ui_text(body,v->update_notice,482,344,485,&radio_font_18,UI_MUTED);
+            }
             if(v->fm_real) {
                 app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
                 btn(body,scan.running?"Interrompi scansione FM":"Aggiorna stazioni FM",
@@ -1186,8 +1222,10 @@ void radio_view_refresh(radio_view_t *v)
     }
     if(v->page==PAGE_BROWSER || v->browser.root || v->browser.observed.active) {
         if(v->controls->power!=CONTROL_AWAKE) browser_view_stop(&v->browser,lv_tick_get());
-        if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested)
+        if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested) {
             browser_view_open(&v->browser,v->screen);
+            if(v->artist_url[0]) strcpy(v->browser.pending_address,v->artist_url);
+        }
         bool resources=v->browser_resources_safe;
         app_browser_decision_t browser_decision=app_runtime_browser_audio_step(v->application,
             v->browser_audio_enabled,resources,v->browser.close_requested,
@@ -1215,7 +1253,8 @@ void radio_view_refresh(radio_view_t *v)
            browser_view_cleanup(&v->browser)) {
             v->browser_audio_requested=false;
             app_runtime_browser_audio_reset(v->application);
-            v->page=PAGE_SETTINGS; v->dirty=true;
+            v->page=v->artist_url[0]?v->artist_origin:PAGE_SETTINGS;
+            v->artist_url[0]=0; v->dirty=true;
         } else return;
     }
     if(v->sd_catalog && lv_tick_get()-v->sd_render_at>=250) {
@@ -1276,6 +1315,7 @@ void radio_view_refresh(radio_view_t *v)
     v->camera_scroll=NULL;
     v->camera_preview_image=NULL;
     lv_obj_clean(v->screen);
+    lv_image_cache_drop(&v->station_image);
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
     const char *title=v->page==PAGE_HOME?"Radio4G":v->page==PAGE_RADIO?"Radio":
@@ -1304,8 +1344,12 @@ void radio_view_refresh(radio_view_t *v)
         ui_text(mini,v->microphone_status.state==MIC_PLAYING?"Registrazione in ascolto":"Registrazione microfono",24,22,370,&radio_font_21,UI_INK);
         ui_text(mini,"Stop dalla pagina Microfono. Uscire ferma l'operazione.",410,25,590,&radio_font_18,UI_MUTED);
     } else if(p->status==PLAYER_STOPPED) {
-        ui_text(mini,"Nessuna riproduzione",24,22,330,&radio_font_21,UI_INK);
-        ui_text(mini,"Seleziona una stazione o un brano",370,25,610,&radio_font_18,UI_MUTED);
+        if(v->artist_card[0] && v->page==v->artist_origin)
+            ui_text(mini,v->artist_card,24,22,960,&radio_font_21,UI_INK);
+        else {
+            ui_text(mini,"Nessuna riproduzione",24,22,330,&radio_font_21,UI_INK);
+            ui_text(mini,"Seleziona una stazione o un brano",370,25,610,&radio_font_18,UI_MUTED);
+        }
     } else {
         char now[180];
         char frequency[40];
@@ -1370,7 +1414,11 @@ void radio_view_refresh(radio_view_t *v)
         if(p->source==RADIO_FM && p->status==PLAYER_STARTING) status="Sintonia / ricerca...";
         snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),name,
             status);
-        btn(mini,now,24,10,864,48,false,GO_PLAYING);
+        bool can_recognize=v->music_request && p->status==PLAYER_PLAYING &&
+            (p->source==RADIO_WEB || p->source==RADIO_SD || p->source==RADIO_CD);
+        btn(mini,v->music_result[0]?v->music_result:now,24,10,can_recognize?592:864,48,false,GO_PLAYING);
+        if(can_recognize) btn(mini,v->music_query[0]?"Cerca su YouTube":"Riconosci canzone",
+            632,10,262,48,false,v->music_query[0]?ARTIST_SEARCH:RECOGNIZE_MUSIC);
         btn(mini,"■",920,10,80,48,false,STOP);
     }
     lv_obj_t *nav=ui_panel(v->screen,0,532,1024,68,UI_PAPER);

@@ -58,7 +58,10 @@ static void rds_poll(fm_linux_t *f,uint32_t now)
     uint8_t message=messages[stage];
     if(!f->rds_pending) {
         t4b_frame_t request={.type=1,.message=message};
-        if(message==0x2d) { request.length=6; request.payload[0]=1; }
+        if(message==0x2d) {
+            request.length=sizeof(fm_program_name_request);
+            memcpy(request.payload,fm_program_name_request,request.length);
+        }
         size_t min=message==0x12?4:message==0x68?2:2;
         size_t max=message==0x12?4:message==0x68?2:message==0x2d?sizeof(f->rds_name):sizeof(f->rds_text);
         if(!t4b_uart_begin(&f->uart,&request,1,message,min,max,now,3000)) {
@@ -97,7 +100,7 @@ static void rds_poll(fm_linux_t *f,uint32_t now)
         if(fm_rds_observe(&f->rds,f->frequency,f->rds_before,value,f->rds_pi,f->rds_pi_after,f->rds_name,f->rds_name_size,f->rds_text,f->rds_text_size) && f->rds.name[0]) {
             if(++f->rds_samples==0) ++f->rds_samples;
             f->rds.sample_generation=f->rds_samples;
-            fprintf(stderr,"FM_RDS_VALID khz=%u pi=%04x sample=%u name=%s text=%s\n",f->frequency,f->rds.pi,f->rds_samples,f->rds.name,f->rds.text);
+            fprintf(stderr,"FM_RDS_VALID sample=%u\n",f->rds_samples);
         }
         else { memset(&f->rds,0,sizeof(f->rds)); fprintf(stderr,"FM_RDS_INVALID khz=%u stage=decode\n",f->frequency); }
     }

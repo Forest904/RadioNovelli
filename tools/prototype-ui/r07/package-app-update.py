@@ -12,6 +12,9 @@ import tarfile
 from verify import source_files
 
 ROOT = Path(__file__).resolve().parents[3]
+R07_BOOT = "p4-3f959fb2970a4564"
+LTE_BOOT = "p4-bb4720d565220646"
+EQ2_ELF = "4244b133cec55307ab61999fbdda1da27f5ccd326bbb3bd5152afb621960048a"
 
 
 def sha(path):
@@ -22,9 +25,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("gate", type=Path)
     parser.add_argument("--expected-installed-sha256", required=True)
+    parser.add_argument("--expected-boot", choices=(R07_BOOT, LTE_BOOT), default=R07_BOOT)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{64}", args.expected_installed_sha256):
         parser.error("expected installed SHA-256 must have 64 lowercase hex digits")
+    if args.expected_installed_sha256 == EQ2_ELF and args.expected_boot != LTE_BOOT:
+        parser.error("the installed EQ2 baseline requires --expected-boot " + LTE_BOOT)
     base = Path(os.environ["RADIONOVELLI_BUILD_ROOT"]).resolve()
     gate = args.gate.resolve()
     if base not in gate.parents or ROOT in gate.parents:
@@ -70,7 +76,7 @@ def main():
         "app_sha256": sha(binary), "app_bytes": binary.stat().st_size,
         "ram_manager_sha256": sha(manager), "manager_installation": "RAM only; no initramfs replacement",
         "expected_installed_sha256": args.expected_installed_sha256,
-        "expected_boot": "p4-3f959fb2970a4564",
+        "expected_boot": args.expected_boot,
         "device_identity": json.loads((gate / "arm-a/device-identity.json").read_text()),
         "system_update": False, "live_verified": False,
         "preserve": ["hardware", "kernel", "initramfs", "DTB", "bootloader",
@@ -92,7 +98,8 @@ def main():
         "After authorization, use the verified RAM manager for stop/update/start.\n"
         "A failed exit returns early but retains its lock and refuses update.\n"
         "The installed manager remains unchanged and can still wait six minutes on failure.\n"
-        "Preserve previous and scroll7; the gate's full triage8 payload is NOT an R07 updater.\n"
+        f"Verify boot {args.expected_boot} and installed ELF {args.expected_installed_sha256}.\n"
+        "Record current and previous before activation. Preserve the previous release for manual rollback.\n"
         "Linux app transfer may use 460800 baud; kernel/initramfs/DTB use 115200.\n"
         "No POR, ClearDB, saveenv, partition changes or implicit eMMC writes.\n"
     )

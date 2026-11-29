@@ -1,5 +1,17 @@
 # FM e RDS
 
+## Lettura del nome FM nel client connesso
+
+Il ramo FM di `GetProgramName` nella DLL Keystone fornita richiede
+`ff ff ff ff 01` per il comando `0x2d`. Il demo richiama il selettore
+nome 1. Ascolto, scansione e sonda ora usano gli stessi cinque byte.
+La fixture controlla la richiesta e simula PS stabile, instabile e NAK.
+Il gate offline R07 `connected-rds-20261126-01` è passato con 101/101
+test host. Per distinguere il difetto di richiesta dalla disponibilità
+del segnale, sul target occorre osservare PI e due letture PS coerenti a
+frequenza confermata. In seguito confrontare la card con una miniatura
+pubblicata in staging, anche in presenza di un alias condiviso.
+
 ## Prototype 1 R07 live, 29 ottobre 2026
 
 App `d7e47784...`: cache iniziale generazione 2/64, scansione completa con

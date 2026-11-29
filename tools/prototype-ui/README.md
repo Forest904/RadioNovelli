@@ -1,5 +1,36 @@
 # Applicazione Radio4G
 
+## Servizi connessi
+
+Il worker legge `/persist/radio4g-data/connected.json`, file regolare
+del proprietario del processo, permessi 0600. Predisporre in provisioning
+`environment` (`staging` o `production`), `origin` HTTPS senza percorso,
+`token` revocabile, `release_key` Ed25519 (32 byte, esadecimale minuscolo),
+`cohort` casuale 0–99 persistente e `diagnostics` booleano. Per staging
+è disponibile `ca_file` assoluto. Conservare il file fuori da Git.
+Il profilo di test consente HTTP solo sull'indirizzo di loopback.
+Aggiornare il cache delle dipendenze offline con `prepare-web-deps.py`
+prima di compilare su un host nuovo.
+
+Il candidato iniziale usa l'archivio app-only del packager. Per provare
+il passaggio successivo pubblicare in staging **l'ELF ARM** con versione
+successiva, `model=Radio4G` e `from_versions=["connected-1"]`; firmare
+i byte del manifesto fuori dalla radio. In Impostazioni → Diagnostica
+prima scaricare e poi scegliere Installa. Il manager installato riceve
+in RAM l'ELF e il suo hash. La prova di ripristino usa `radio4g-app
+rollback` seguito da `radio4g-app start` con controllo finale dell'ELF
+in esecuzione, link current/previous, mount RO, audio e dati.
+
+Per il collaudo dopo autorizzazione, verificare slot LTE e hash EQ2,
+recupero e spazio; avviare offline, riprodurre una stazione e ripristinare
+la rete Wi-Fi. Confrontare la continuità dello stream e il catalogo dopo
+Stop. Pubblicare un logo e due alias omonimi con PI distinti. Verificare
+separatamente nome tuner, match e miniatura. Per CD, microSD e Web provare
+un riferimento conosciuto e uno assente, poi interrompere la cattura con
+Stop o cambio pagina. Dal Browser provare modulo, query, player ufficiale,
+tocco, Indietro, Stop e successivo ascolto FM. Conservare nel verbale
+solo esiti, tempi, hash tecnici e stato del cleanup.
+
 Preparazione offline L01-L04: [orchestratore e contratti](../ram-test-6.18/system-contract/README.md).
 Include backlight con readback, fault RTC, telemetria esplicita, policy
 batteria disabilitata senza calibrazione, helper LTE e manifesti separati.
@@ -215,6 +246,11 @@ python3 tools/prototype-ui/r07/package-app-update.py \
   "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-NUOVA-DIRECTORY" \
   --expected-installed-sha256 HASH_CORRENTE_VERIFICATO
 ```
+
+Per EQ2 installata sul boot LTE specificare
+`--expected-boot p4-bb4720d565220646` insieme a
+`--expected-installed-sha256 4244b133cec55307ab61999fbdda1da27f5ccd326bbb3bd5152afb621960048a`.
+La combinazione EQ2 con il boot storico R07 viene rifiutata.
 
 Il packager controlla report, sorgenti app e doppio ARM; produce
 `app-update.tar.gz` con ELF UI, gestore `radio4g-app` da usare in RAM,

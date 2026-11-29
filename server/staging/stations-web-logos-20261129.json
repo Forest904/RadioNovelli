@@ -1,0 +1,72 @@
+[
+    {
+        "id":  "24c13b56-d669-4127-98b3-b0b1c22b4676",
+        "url":  "https://radiorock.it/wp-content/uploads/2017/01/diretta-copia-370x370.jpg",
+        "source":  "https://radiorock.it/",
+        "png_sha256":  "f08bb85331b67e676efa32d2b261b452b36231bec0ab59195ad8a41a2077f1bb",
+        "png_bytes":  18615
+    },
+    {
+        "id":  "c827c5a6-4105-437f-a4a3-d5a2bb5be5b8",
+        "url":  "https://img-api.cloud.mediaset.net/api/images/rd/v1/ita/aHR0cHM6Ly93d3cudmlyZ2lucmFkaW8uaXQvd3AtY29udGVudC91cGxvYWRzLzIwMjUvMTEvV2VicmFkaW8tVmlyZ2luLTIwMjAtQ2xhc3NpY1JvY2stMTU4ODA2Mjg4NDQwNHBuZy12aXJnaW5fcmFkaW9fY2xhc3NpY19yb2NrLnBuZw/-/0/0?r=36ee12a896d44f5b06621d7b44323ae1",
+        "source":  "https://www.virginradio.it/web-radio/virgin-radio-classic-rock/",
+        "png_sha256":  "e61cd4bdfcdf69045e333b72f750293c05bb178fd8346deb08ac6598f8254676",
+        "png_bytes":  58443
+    },
+    {
+        "id":  "2a921377-d27d-4fc8-acd0-f7dee943c7f8",
+        "url":  "https://www.radiosubasio.it/wp-content/themes/radiosubasiov2/assets/images/logo-radio-subasio.png",
+        "source":  "https://www.radiosubasio.it/",
+        "png_sha256":  "e4241252d05d30fb6dc93c2be48a348e78f1af3805fbf6cd55c8e53ccfd4975f",
+        "png_bytes":  38496
+    },
+    {
+        "id":  "04d75e0c-3406-41a9-ab12-199269a6e4c0",
+        "url":  "https://www.radiopopolare.it/wp-content/uploads/2021/08/cropped-icon-logo@2x-1-1.png",
+        "source":  "https://www.radiopopolare.it/",
+        "png_sha256":  "24b0f3bffcedd3c642e39b797e799d9aa83fbbec050ac7308f3bcc738b7a1bc1",
+        "png_bytes":  8525
+    },
+    {
+        "id":  "74cb9de6-d8c8-4295-a73c-aa6d3ced4ec8",
+        "url":  "https://www.radioradicale.it/sites/all/themes/radioradicale_2014/images/logo2015_152.png",
+        "source":  "https://www.radioradicale.it/",
+        "png_sha256":  "a85dec073bc7cda81054f60253fd83b3c3c8a7926f79b07273e0e740453c3836",
+        "png_bytes":  2530
+    },
+    {
+        "id":  "6c1388c5-bb0f-41fa-bf07-af836268e8d8",
+        "url":  "https://www.radiomontecarlo.net/wp-content/themes/rmc-radio-theme/public/images/logo_colored.9852f4.png",
+        "source":  "https://www.radiomontecarlo.net/",
+        "png_sha256":  "d1f664709663620416f5aa931d8e6210b079eeee891ad1e6b45cd264c442258d",
+        "png_bytes":  3029
+    },
+    {
+        "id":  "e8eff2b7-6c93-4647-9567-986d647094ba",
+        "url":  "https://www.radio80.it/wp-content/uploads/2025/06/logo-radio-80.png",
+        "source":  "https://www.radio80.it/",
+        "png_sha256":  "1af6df6ec501bb10ac44e39cab1bcbea74ad57b42985df2e043bd0308841bbd1",
+        "png_bytes":  21984
+    },
+    {
+        "id":  "ae4a6839-328e-4719-ae25-0fd0b547a20c",
+        "url":  "https://www.radio2000.it/wp-content/uploads/2017/11/cropped-radio2000_logo-2-270x270.png",
+        "source":  "https://www.radio2000.it/",
+        "png_sha256":  "661b4375b7a3bd1140abaa4d590e427fa414bcaaf790cef2ddd948d887a80050",
+        "png_bytes":  56792
+    },
+    {
+        "id":  "cfccfb63-9002-4171-a521-4fb5bc673df1",
+        "url":  "https://www.piterpan.it/wp-content/uploads/2025/10/radio-piterpan-logo.png",
+        "source":  "https://www.piterpan.it/",
+        "png_sha256":  "2ab29e6651cfb686761f43cef882abf1ed8a8ccf58bb2e714bd6ca2aef848682",
+        "png_bytes":  6031
+    },
+    {
+        "id":  "1bc7b156-abcc-454d-b0cd-102f9c8df9d0",
+        "url":  "https://radionumberone.it/wp-content/uploads/2021/03/cropped-2021_RN1-Logo-270x270.png",
+        "source":  "https://radionumberone.it/",
+        "png_sha256":  "f47020cfc702eb8196f9e8a4111ba224380ca14d84c454b5ea1b6de78a540641",
+        "png_bytes":  27765
+    }
+]

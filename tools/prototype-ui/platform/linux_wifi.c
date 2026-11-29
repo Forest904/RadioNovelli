@@ -196,6 +196,17 @@ static bool save_resolver(linux_wifi_t *w)
     }
     w->resolver_saved=true; return true;
 }
+static bool publish_resolver(void)
+{
+    /* DHCP writes a root-owned RAM file. The Browser runs as uid 490 and
+     * needs to read the DNS servers after the launcher binds this file. */
+    int fd=open("/etc/resolv.conf",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    struct stat st;
+    bool ok=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) &&
+        st.st_size>0 && st.st_size<=1024 && !fchmod(fd,0644);
+    if(fd>=0) close(fd);
+    return ok;
+}
 static bool address(const char *status,char *out,size_t size)
 {
     const char *p=strstr(status,"\nip_address=");
@@ -335,6 +346,14 @@ static void *worker(void *context)
                 }
                 if(!have_ip) { printf("WIFI_STAGE failed=dhcp\n"); error="Rete associata, ma nessun indirizzo IP ricevuto."; }
                 else {
+                    bool readable=false;
+                    for(unsigned i=0;i<20 && !atomic_load(&w->cancel);++i) {
+                        if(publish_resolver()) { readable=true; break; }
+                        if(!delay(w,100)) break;
+                    }
+                    if(!readable) error="Configurazione DNS non leggibile dal Browser.";
+                }
+                if(!error) {
                     w->result.connected=true;
                     snprintf(w->result.connected_ssid,sizeof(w->result.connected_ssid),"%s",w->network.ssid);
                     int dns=RUN(w,5000,true,"nslookup","example.com");

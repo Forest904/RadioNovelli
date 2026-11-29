@@ -244,7 +244,11 @@ def youtube_result(request):
         return HttpResponse(status=503)
     if browser:
         if url:
-            return render(request, "player.html", {"url": url})
+            response = render(request, "player.html", {"url": url})
+            # YouTube embeds require the embedding site's HTTPS origin. Send
+            # only the origin across sites; never disclose a query or session.
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            return response
         return render(request, "search.html", {"error": "Nessun video disponibile."})
     return JsonResponse({"url": url}) if url else HttpResponse(status=204)
 

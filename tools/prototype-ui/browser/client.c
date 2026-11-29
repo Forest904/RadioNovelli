@@ -67,6 +67,10 @@ bool browser_client_start(browser_client_t *c)
     if(diagnostics) program="/usr/bin/radio4g-browser-launch-diag";
 #endif
     char *argv[]={(char *)program,NULL};
+#ifndef RADIO_BROWSER_TESTING
+    program="/proc/self/exe";
+    char *connected_argv[]={"radio4g-ui","--connected-browser",NULL};
+#endif
 #else
     const char *program="/usr/bin/python3";
     const char *executable=getenv("RADIO_BROWSER_EXECUTABLE");
@@ -76,7 +80,12 @@ bool browser_client_start(browser_client_t *c)
     char *argv[]={(char *)program,RADIO_BROWSER_SCRIPT_PATH,"--executable",(char *)executable,
                   "--runtime",(char *)runtime,NULL};
 #endif
+#if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
+    (void)argv;
+    int error=posix_spawn(&c->pid,program,&actions,&attr,connected_argv,environ);
+#else
     int error=posix_spawn(&c->pid,program,&actions,&attr,argv,environ);
+#endif
     posix_spawnattr_destroy(&attr); posix_spawn_file_actions_destroy(&actions);
     close(input[1]); close(output[1]);
     if(error) {

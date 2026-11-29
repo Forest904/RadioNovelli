@@ -6,6 +6,7 @@
 #include "platform/sd_audio.h"
 #include "platform/thread_reap.h"
 #include "platform/web_pcm.h"
+#include "services/music_clip.h"
 #include "platform/board_port.h"
 #include "services/sd_decode.h"
 #include <errno.h>
@@ -190,6 +191,7 @@ restart:
             int n=bt.fd>=0?bt_output_write(&bt,buffer+head*2,frames,volume,muted):web_pcm_write(buffer+head*2,frames);
             if(n<0 || (unsigned)n>frames) { failed=true; break; }
             if(n) {
+                music_clip_feed(RADIO_SD,buffer+head*2,(unsigned)n,48000);
                 filtered-=(unsigned)n;
                 head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; played+=(unsigned)n;
                 pthread_mutex_lock(&s->lock);

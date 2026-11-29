@@ -1,0 +1,194 @@
+[
+    {
+        "id":  "24c13b56-d669-4127-98b3-b0b1c22b4676",
+        "kind":  "web",
+        "name":  "Radio Rock 106.6",
+        "region":  "",
+        "website":  "https://radiorock.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  64,
+                            "url":  "https://rrock.fluidstream.eu/radiorock.aac",
+                            "codec":  "aac+"
+                        }
+                    ]
+    },
+    {
+        "id":  "d5e27912-6201-4684-813d-6dd1f90fc127",
+        "kind":  "web",
+        "name":  "Dimensione Suono Roma",
+        "region":  "",
+        "website":  "https://www.dimensionesuonoroma.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  65,
+                            "url":  "https://stream.dimensionesuonoroma.radio/audio/dsr.stream_aac64/playlist.m3u8",
+                            "codec":  "aac"
+                        }
+                    ]
+    },
+    {
+        "id":  "f03eb972-1ff7-4b98-9095-f7fcb135a7be",
+        "kind":  "web",
+        "name":  "Dimensione Suono Soft",
+        "region":  "",
+        "website":  "https://www.dimensionesuonosoft.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  67,
+                            "url":  "https://stream.dimensionesuonosoft.radio/audio/dssc.stream_aac64/playlist.m3u8",
+                            "codec":  "aac"
+                        }
+                    ]
+    },
+    {
+        "id":  "05651513-e7a1-4ddc-a50d-4cfc6e06d311",
+        "kind":  "web",
+        "name":  "Radio Deejay",
+        "region":  "",
+        "website":  "https://www.deejay.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  0,
+                            "url":  "https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiodeejay/radiodeejay/play1.m3u8",
+                            "codec":  "unknown"
+                        }
+                    ]
+    },
+    {
+        "id":  "babc9612-cab4-4bfd-a455-14a612f7c8d6",
+        "kind":  "web",
+        "name":  "RDS",
+        "region":  "",
+        "website":  "https://www.rds.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  0,
+                            "url":  "https://stream.rds.radio/audio/rds.stream_aac/chunklist.m3u8",
+                            "codec":  "unknown"
+                        }
+                    ]
+    },
+    {
+        "id":  "cf383460-c764-477e-a17b-33d1bff7a9aa",
+        "kind":  "web",
+        "name":  "RDS 100% Grandi Successi",
+        "region":  "",
+        "website":  "https://www.rds.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  0,
+                            "url":  "https://stream.rds.radio/audio/rds.stream_aac64/chunklist.m3u8",
+                            "codec":  "unknown"
+                        }
+                    ]
+    },
+    {
+        "id":  "02814188-9141-4978-a307-daf19dbb799b",
+        "kind":  "web",
+        "name":  "Radio 24, Il Sole 24 Ore, AAC 48k",
+        "region":  "",
+        "website":  "https://www.radio24.ilsole24ore.com/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  48,
+                            "url":  "http://shoutcast.radio24.it:8000/",
+                            "codec":  "aac+"
+                        }
+                    ]
+    },
+    {
+        "id":  "6b0c9901-ae10-4f5e-a5cf-b40319512633",
+        "kind":  "web",
+        "name":  "Rai Radio 2",
+        "region":  "",
+        "website":  "https://www.raiplaysound.it/radio2",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  256,
+                            "url":  "https://icecdn-19d24861e90342cc8decb03c24c8a419.msvdn.net/icecastRelay/S35942484/yp5F67151K92/icecast",
+                            "codec":  "mp3"
+                        }
+                    ]
+    },
+    {
+        "id":  "04416a89-0149-4bbe-a38a-599314470063",
+        "kind":  "web",
+        "name":  "Rai Radio 1",
+        "region":  "",
+        "website":  "https://www.rai.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  256,
+                            "url":  "http://icestreaming.rai.it/1.mp3",
+                            "codec":  "mp3"
+                        }
+                    ]
+    },
+    {
+        "id":  "c827c5a6-4105-437f-a4a3-d5a2bb5be5b8",
+        "kind":  "web",
+        "name":  "Virgin Radio Classic Rock",
+        "region":  "",
+        "website":  "https://www.virginradio.it/web-radio/virgin-radio-classic-rock/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  128,
+                            "url":  "https://icy.unitedradio.it/VirginRockClassics.mp3",
+                            "codec":  "mp3"
+                        }
+                    ]
+    },
+    {
+        "id":  "905c5b6f-627b-464e-90e6-809d5b5d6fda",
+        "kind":  "web",
+        "name":  "GEDI - Radio Capital",
+        "region":  "",
+        "website":  "https://www.capital.it/on-air/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  0,
+                            "url":  "https://streamcdnr8-4c4b867c89244861ac216426883d1ad0.msvdn.net/radiocapital/radiocapital/play1.m3u8",
+                            "codec":  "unknown"
+                        }
+                    ]
+    },
+    {
+        "id":  "675bd925-8b13-43fe-a1b9-43bb0f90fbbd",
+        "kind":  "web",
+        "name":  "RTL 102.5",
+        "region":  "Bologna",
+        "website":  "https://www.rtl.it/",
+        "source":  "https://www.radio-browser.info/",
+        "rights":  "Nome e collegamento alla diretta da Radio Browser; nessun logo redistribuito.",
+        "streams":  [
+                        {
+                            "bitrate":  192,
+                            "url":  "https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S97044836/tbbP8T1ZRPBL/playlist_audio.m3u8",
+                            "codec":  "aac"
+                        }
+                    ]
+    }
+]

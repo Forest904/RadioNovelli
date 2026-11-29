@@ -79,6 +79,7 @@ int __wrap_posix_spawnp(pid_t *pid,const char *file,const posix_spawn_file_actio
         daemon_pid[1]=*pid; daemon_killed[1]=false;
         char path[256]; snprintf(path,sizeof(path),"%s/resolv.conf",root);
         FILE *f=fopen(path,"w"); assert(f); fputs("nameserver 192.0.2.1\n",f); fclose(f);
+        assert(chmod(path,0600)==0);
     } else if(!strcmp(file,"wpa_cli")) {
         const char *cmd=argv[3];
         if(!strcmp(cmd,"ping")) reply="PONG\n";
@@ -136,6 +137,8 @@ int main(void)
         assert(p.request(&w,WIFI_CONNECT,&network,"s3cret-value")); finish(&w);
         if(scenario==0 || scenario==3) {
             assert(w.state.connected && !strcmp(w.state.address,"192.0.2.123"));
+            char path[256]; snprintf(path,sizeof(path),"%s/resolv.conf",root);
+            struct stat st; assert(stat(path,&st)==0 && (st.st_mode&0777)==0644);
             assert(strstr(w.state.message,scenario==0?"IP e DNS verificati":"DNS non verificato"));
             assert(!p.request(&w,WIFI_CONNECT,&network,"s3cret-value"));
         } else assert(!w.state.connected);

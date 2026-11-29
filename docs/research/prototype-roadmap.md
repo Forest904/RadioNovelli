@@ -1,5 +1,40 @@
 # Roadmap del prodotto Radio4G
 
+## Servizi connessi: collaudo live del 29 novembre 2026
+
+Ricerca YouTube tramite la pagina leggera dello staging, primo risultato nel
+player ufficiale, audio/video e Indietro verso la ricerca verificati sulla
+radio. L'utente accetta il percorso funzionale a 480p; restano frequenti
+pause di buffering, quindi la fluidità non è qualificata. Il correttivo
+DNS app-only `connected-7` ha superato R07 host/ARM/QEMU/R06 offline ed è
+stato installato sulla baseline `connected-6` con preflight concorde;
+`current` è `connected-7`, `previous` conserva `connected-6` e p10 è RO.
+Il primo avvio ha ricevuto il catalogo Web ampliato a 14 stazioni; l'utente
+ha confermato la lista sul pannello e audio pulito da Radio Rock 106.6.
+Le altre nuove voci restano da qualificare. Durante il test iniziale
+il Wi-Fi risultava associato senza traffico verso il router; la
+riassociazione lo ha ripristinato.
+Il controllo esteso delle 14 voci ha mostrato molti URL irraggiungibili.
+Lo staging espone ora una selezione completa di dieci emittenti, tutte
+raggiungibili e decodificabili dal PC. Il sync sulla radio è riuscito e la
+copia precedente è conservata; il conteggio sul pannello e la verifica
+individuale degli stream sul target sono il prossimo gate live.
+Il giro completo ha poi confermato cinque stream puliti e cinque con
+buffering. Lo staging e la radio hanno ricevuto la revisione Web da otto
+voci con loghi ufficiali, mantenendo la copia precedente; i tre sostituti
+AAC richiedono ancora ascolto sul target. La produzione dei marchi richiede
+verifica dei diritti di redistribuzione.
+La revisione Web 12 sostituisce Otto FM, che ha mostrato buffering, con
+Radio Easy Network. Il sync live è riuscito con copia precedente conservata;
+l'utente ha confermato logo e audio pulito di Easy Network, oltre alle altre
+sette voci. La selezione da otto è congelata sullo staging per questo
+collaudo. Restano fuori dalla qualifica la continuità di lungo periodo e i
+diritti di redistribuzione dei loghi in produzione.
+Proseguono catalogo e miniature Web/FM, sync durante l'ascolto, riconoscimento
+per sorgente, diagnostica e aggiornamenti firmati. La prova discriminante
+per YouTube è una sessione più lunga con rete stabile e misure dei buffering.
+[Dettagli, hash e recupero](linux-6.18/application.md#client-connesso-stato-live-del-29-novembre-2026).
+
 ## Stato live del 21 novembre 2026
 
 Boot salvato R07 invariato; app-only di osservabilita `76f8c59d...`

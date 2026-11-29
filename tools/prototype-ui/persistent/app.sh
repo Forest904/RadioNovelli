@@ -166,18 +166,19 @@ update)
         verify "$root/releases/$hash"
         echo "$hash  $root/releases/$hash/radio4g-ui" | sha256sum -c -
     else
-        mkdir -p "$root/releases/$hash"
-        cp "$file" "$root/releases/$hash/radio4g-ui.new"
-        echo "$hash  $root/releases/$hash/radio4g-ui.new" | sha256sum -c -
-        chmod 755 "$root/releases/$hash/radio4g-ui.new"
-        mv "$root/releases/$hash/radio4g-ui.new" "$root/releases/$hash/radio4g-ui"
-        echo "$hash  radio4g-ui" > "$root/releases/$hash/SHA256SUMS"
+        stage="$root/releases/.$hash.staging"
+        mkdir -p "$stage"
+        cp "$file" "$stage/radio4g-ui"
+        echo "$hash  radio4g-ui" > "$stage/SHA256SUMS"
+        verify "$stage"
+        chmod 755 "$stage/radio4g-ui"
+        mv -T "$stage" "$root/releases/$hash"
     fi
     verify "$root/releases/$hash"
-    ln -s "$old" "$root/previous.new"
+    ln -sfn "$old" "$root/previous.new"
     mv -Tf "$root/previous.new" "$root/previous"
     sync
-    ln -s "releases/$hash" "$root/current.new"
+    ln -sfn "releases/$hash" "$root/current.new"
     mv -Tf "$root/current.new" "$root/current"
     ;;
 rollback)
@@ -190,7 +191,7 @@ rollback)
     fi
     mount -o remount,rw /persist
     trap finish_readonly EXIT
-    ln -s "$(readlink "$root/previous")" "$root/current.new"
+    ln -sfn "$(readlink "$root/previous")" "$root/current.new"
     mv -Tf "$root/current.new" "$root/current"
     ;;
 shutdown)

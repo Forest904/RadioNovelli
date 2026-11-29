@@ -100,6 +100,10 @@ bool t4b_uart_begin(t4b_uart_t *u,const t4b_frame_t *request,uint8_t type,
         CHECK(!request->length && minimum==4 && maximum==4);
         if(database_nak) u->transaction.status=T4B_NAK;
     }
+    if(request->type==1 && request->message==0x2d && !identity_fixture) {
+        const uint8_t expected[]={0xff,0xff,0xff,0xff,1};
+        CHECK(request->length==sizeof(expected) && !memcmp(request->payload,expected,sizeof(expected)));
+    }
     if(request->type==1 && request->message==0x2d && rds_nak)
         u->transaction.status=T4B_NAK;
     if(request->type==1 && request->message==0x49) {

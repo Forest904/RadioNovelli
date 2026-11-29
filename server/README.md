@@ -26,6 +26,48 @@ Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLIT
 
 In /admin/ il curatore gestisce stazioni, stream e miniature. Il comando import_stations accetta un file JSON locale contenente una lista con id UUID, kind (fm/web), name, source, rights e gli eventuali campi del modello. Ogni import aggiorna le bozze per UUID e sostituisce gli stream dichiarati nella riga. Le modifiche diventano visibili solo pubblicando il catalogo completo del tipo scelto. Il caricamento prepara immagini PNG entro 192×192 e riferimenti per hash. Eseguire check_streams periodicamente sotto un utente con uscita HTTP/S limitata a destinazioni Internet pubbliche, anche per i redirect. Controlla raggiungibilità e playlist M3U/PLS delle URL inserite dal curatore. Un esito positivo indica una risposta HTTP utilizzabile dal probe. La decodifica sul target ha un gate distinto.
 
+La selezione Web curata per lo staging del 29 novembre è in
+`staging/stations-web-curated-20261129.json`: dieci stazioni distinte,
+senza la sorgente tecnica «Test riconoscimento». Ogni URL HTTPS ha dato
+HTTP 200 e un campione MP3/AAC decodificabile con FFprobe dal PC WSL.
+La pubblicazione Web 9 usa uno snapshot completo da 4.364 byte, SHA-256
+`1694d296f0380791b452640642097b25136e8dc7186190ddba9d417db0705976`;
+la pubblicazione 8 rimane disponibile per recupero. Il probe PC non
+qualifica la continuità sul target: verificare separatamente le dieci
+emittenti sulla radio. Le URL sono soggette a cambiamenti e richiedono
+nuove misure prima di una pubblicazione successiva.
+Per il collaudo delle miniature, `staging/stations-web-logos-20261129.json`
+registra l'URL ufficiale di ciascun marchio e l'hash/size del PNG ridotto.
+I byte delle immagini restano nello stato separato dello staging, fuori Git.
+La pubblicazione Web 10 associa dieci PNG (massimo 192×192) alle stesse dieci
+stazioni; snapshot SHA-256
+`b3546c15ae81f7c08313e718afc07783ba1ebfb907c7671e6576c0947822ada8`.
+Il download HTTP degli artefatti ha verificato dimensione e SHA-256 per
+ciascun logo. Sono marchi dei rispettivi titolari, usati qui solo per
+l'identificazione nello staging; una distribuzione di produzione richiede
+la verifica dei diritti d'uso.
+La revisione Web 11 sostituisce cinque stream con buffering segnalato sul
+target e pubblica otto stazioni: le cinque confermate stabili dall'utente
+e Radio Company, Radio Easy Rock e Otto FM, queste ultime verificate sul PC
+con HTTP 200 e campione AAC decodificato. La selezione e le fonti degli otto
+loghi sono in `staging/stations-web-curated-8-20261129.json` e
+`staging/stations-web-logos-8-20261129.json`. Lo snapshot misura 5.286 byte,
+SHA-256 `70dbb4fdf8e843839cfee40dbe8fd63027bd431ab7a2529e662383c8d8cde5a6`;
+gli otto artefatti PNG hanno superato il controllo HTTP di size e SHA-256.
+La revisione 10 è conservata per ripristino. I tre sostituti richiedono
+ancora ascolto sul target prima della qualifica live.
+Nel collaudo radio Company ed Easy Rock hanno audio pulito e miniature
+visibili; Otto FM presenta buffering ed è stata sostituita da Radio Easy
+Network. La revisione Web 12 conserva otto stazioni e otto loghi, con
+selezione `staging/stations-web-curated-8b-20261129.json` e fonti
+`staging/stations-web-logos-8b-20261129.json`. Snapshot 5.302 byte,
+SHA-256 `b412c52d33a25f5f197ed6ff54985461c12b312be541ba82b694d5434052062e`;
+offerta, ETag e otto artefatti verificati via HTTP. Easy Network ha superato
+HTTP 200 e decodifica AAC sul PC; l'utente ha poi confermato logo e audio
+pulito senza buffering in una prova di un minuto sulla radio. La revisione
+12 è congelata come catalogo Web attivo dello staging, con otto record e
+otto loghi verificati nel database; la revisione 11 resta ripristinabile.
+
 GET /api/v1/sync?model=MODEL&app=VERSION&schema=1&cohort=42 restituisce gli snapshot compatibili, la release ammissibile e un ETag. cohort è un numero stabile casuale 0–99 generato localmente. Il contratto client prevede controllo ad avvio con rete, riconnessione e ogni sei ore, accorpamento, jitter, retry differito, verifica hash e cambio atomico di catalogo. Preferiti e ricezione restano locali. La release richiede scelta utente e verifica della firma con chiave fidata sulla radio.
 
 Il comando publish_release BUNDLE MANIFEST SIGNATURE verifica una firma Ed25519 binaria sui byte esatti del manifest, usando RADIO_RELEASE_PUBLIC_KEY (32 byte esadecimali). Il JSON firmato contiene schema=1, kind=app, model, version, notes, from_versions (lista esplicita di versioni installate compatibili) e bundle con size, sha256 e url=/artifacts/HASH. La chiave privata rimane nell'ambiente di firma. Promuovere gli stessi tre file già verificati in staging. La prima pubblicazione parte allo 0%. Il curatore abilita progressivamente le coorti nel pannello. Portare la percentuale a zero sospende l'offerta. L'artefatto manifest distribuito contiene payload e signature in base64. Gli artefatti pubblicati sono immutabili e non contengono segreti.

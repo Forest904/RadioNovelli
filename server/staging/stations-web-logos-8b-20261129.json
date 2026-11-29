@@ -1,0 +1,58 @@
+[
+    {
+        "id":  "24c13b56-d669-4127-98b3-b0b1c22b4676",
+        "url":  "https://radiorock.it/wp-content/uploads/2017/01/diretta-copia-370x370.jpg",
+        "source":  "https://radiorock.it/",
+        "png_sha256":  "f08bb85331b67e676efa32d2b261b452b36231bec0ab59195ad8a41a2077f1bb",
+        "png_bytes":  18615
+    },
+    {
+        "id":  "04d75e0c-3406-41a9-ab12-199269a6e4c0",
+        "url":  "https://www.radiopopolare.it/wp-content/uploads/2021/08/cropped-icon-logo@2x-1-1.png",
+        "source":  "https://www.radiopopolare.it/",
+        "png_sha256":  "24b0f3bffcedd3c642e39b797e799d9aa83fbbec050ac7308f3bcc738b7a1bc1",
+        "png_bytes":  8525
+    },
+    {
+        "id":  "6c1388c5-bb0f-41fa-bf07-af836268e8d8",
+        "url":  "https://www.radiomontecarlo.net/wp-content/themes/rmc-radio-theme/public/images/logo_colored.9852f4.png",
+        "source":  "https://www.radiomontecarlo.net/",
+        "png_sha256":  "d1f664709663620416f5aa931d8e6210b079eeee891ad1e6b45cd264c442258d",
+        "png_bytes":  3029
+    },
+    {
+        "id":  "e8eff2b7-6c93-4647-9567-986d647094ba",
+        "url":  "https://www.radio80.it/wp-content/uploads/2025/06/logo-radio-80.png",
+        "source":  "https://www.radio80.it/",
+        "png_sha256":  "1af6df6ec501bb10ac44e39cab1bcbea74ad57b42985df2e043bd0308841bbd1",
+        "png_bytes":  21984
+    },
+    {
+        "id":  "cfccfb63-9002-4171-a521-4fb5bc673df1",
+        "url":  "https://www.piterpan.it/wp-content/uploads/2025/10/radio-piterpan-logo.png",
+        "source":  "https://www.piterpan.it/",
+        "png_sha256":  "2ab29e6651cfb686761f43cef882abf1ed8a8ccf58bb2e714bd6ca2aef848682",
+        "png_bytes":  6031
+    },
+    {
+        "id":  "dc23adb6-dcf0-4744-bfa6-5a30cba6fa2b",
+        "url":  "https://www.radiocompany.com/wp-content/uploads/2025/07/radio-company-icona-300x300.png",
+        "source":  "https://www.radiocompany.com/",
+        "png_sha256":  "13067bef1c360922d577bffde06ad23e154443a0babb94a7e87990bd5f33ed67",
+        "png_bytes":  9595
+    },
+    {
+        "id":  "eb3657fa-7156-453d-843c-ba26768cca6e",
+        "url":  "https://www.radioeasyrock.it/wp-content/uploads/2025/07/radio-easy-rock-icona-300x300.png",
+        "source":  "https://www.radioeasyrock.it/",
+        "png_sha256":  "934a06a68a2b3bdd6a7ffd2287f945a05e11bb4a21a97a629a8a765b03d0a4d4",
+        "png_bytes":  20098
+    },
+    {
+        "id":  "8bf4ce60-702d-4325-9abf-a69f8a703dd3",
+        "url":  "https://www.easynetwork.fm/wp-content/uploads/2025/07/cropped-radio-easy-network-icona-192x192.png",
+        "source":  "https://www.easynetwork.fm/",
+        "png_sha256":  "ae4ec512f559aea777f7221cc0d0b4c6c978a7df23b8348f76cb572fe44995d7",
+        "png_bytes":  11451
+    }
+]

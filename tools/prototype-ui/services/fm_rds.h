@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+extern const uint8_t fm_program_name_request[5];
 typedef struct {
     unsigned frequency;
     uint16_t pi;

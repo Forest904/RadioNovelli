@@ -158,6 +158,19 @@ class Staging(TestCase):
             )
         self.assertEqual(response.status_code, 503)
 
+    @patch("radio.views.resolve", return_value="https://www.youtube.com/embed/abcdefghijk?autoplay=1")
+    def test_browser_player_sends_only_origin_to_youtube(self, resolve):
+        Device.objects.create(digest=hashlib.sha256(b"dev").hexdigest())
+        response = self.client.post(
+            "/api/v1/youtube/search",
+            "query=demo",
+            content_type="application/x-www-form-urlencoded",
+            HTTP_AUTHORIZATION="Bearer dev",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "<iframe")
+        self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
+
     def test_stale_preview_cannot_overwrite_a_concurrent_revision(self):
         a = Station.objects.create(kind="fm", name="R1")
         original = prepare("fm")

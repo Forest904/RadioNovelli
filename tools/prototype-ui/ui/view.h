@@ -96,6 +96,18 @@ typedef struct {
     bool bluetooth_forget_confirm;
     lv_obj_t *bluetooth_list;
     web_catalog_t *web;
+    void *art_context;
+    const uint8_t *(*station_art)(void *,const char *,const fm_rds_t *,size_t *,unsigned *,unsigned *);
+    lv_image_dsc_t station_image;
+    void *connected_context;
+    bool (*update_request)(void *,unsigned,const char *);
+    char available_version[80],update_notice[96];
+    bool update_staged;
+    bool (*music_request)(void *,radio_source_t);
+    char music_result[512],music_query[256];
+    bool (*artist_search)(void *);
+    char artist_url[128],artist_card[512];
+    ui_page_t artist_origin;
     cd_view_port_t cd;
     cd_snapshot_t cd_status;
     lv_obj_t *cd_list;
