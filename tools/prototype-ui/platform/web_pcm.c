@@ -2,6 +2,7 @@
 #include "platform/fm_mixer.h"
 #include <tinyalsa/asoundlib.h>
 #include <errno.h>
+#include <stdio.h>
 static struct pcm *sink;
 static fm_mixer_t mixer;
 static output_endpoint_t endpoint;
@@ -36,6 +37,12 @@ int web_pcm_write(const int16_t *data,unsigned frames)
 {
     int n=pcm_writei(sink,data,frames);
     if(n<0 && errno==EAGAIN) return 0;
+    if(n<0 && errno==EPIPE) {
+        fprintf(stderr,"WEB_PCM_UNDERRUN_RECOVER frames=%u\n",frames);
+        return pcm_prepare(sink)==0?0:-1;
+    }
+    if(n<0) fprintf(stderr,"WEB_PCM_WRITE_FAIL rc=%d errno=%d detail=%s frames=%u\n",
+                     n,errno,pcm_get_error(sink),frames);
     return n;
 }
 bool web_pcm_reset(void) { return sink && pcm_stop(sink)==0; }

@@ -1,5 +1,28 @@
 # Bluetooth
 
+## FM verso Beats Fit Pro, nuova radio, 30 novembre 2026
+
+Controllo sulla stessa build `connected-7`: `03-MP3-VBR-30s.mp3` dalla
+microSD e udibile nelle Beats Fit Pro con jack scollegato; gli speaker
+tacciono. Volume, mute, EQ e Stop funzionano secondo l'osservazione sul
+dispositivo. La via A2DP della microSD funziona; resta da ricollaudare
+specificamente il tuner FM sulla build app-only successiva.
+
+Sulla build app-only `8a2e84b7...` il percorso FM 98,7 MHz verso Beats Fit
+Pro e riuscito: audio udibile nelle cuffie, speaker silenziosi, mute e Stop
+riusciti secondo l'utente. Il log registra `BT_AUDIO_OPEN`, route
+`INB-ADC-BT` e `BT_AUDIO_CLOSE safe=1`. Questa e la ricollauda live della
+correzione tuner PCM; il percorso DAB verso Bluetooth resta aperto.
+
+Su `connected-7` le Beats Fit Pro sono associate e connesse; BlueALSA espone
+`/org/bluealsa/hci0/dev_F0_D3_1F_3D_29_F7/a2dpsrc/sink`. Con jack cablato
+scollegato, selezionare Bluetooth prima o durante FM 98,7 MHz lascia l'audio
+agli speaker. Stop interrompe l'ascolto e il tuner si rilascia. Nel sorgente
+installato il tuner consulta `desired_output(false)` e `tuner_pcm` ha solo
+playback ALSA locale: manca il trasporto PCM verso A2DP. Il successivo
+ricollaudo live sulla build `8a2e84b7...` e riportato sopra. Cattura COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+
 ## Live 4 novembre: reconnect pendente
 
 Sul candidato `p4-6588a40f203526c6`, helper `radio4g-ui --bt-run` e

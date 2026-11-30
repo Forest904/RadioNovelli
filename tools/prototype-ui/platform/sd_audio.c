@@ -133,7 +133,9 @@ static void *worker(void *context)
     int file=-1,pipe_fd=-1,control=-1; pid_t child=0;
     uint64_t played=0; uint32_t progress=ms(),last_disc_check=ms();
     /* Limit queued video audio to 48 ms before the hardware PCM FIFO. */
-    const unsigned capacity=video?2304:48000;
+    /* Audio from removable media can pause briefly while the filesystem reads.
+     * Keep a second of decoded PCM ahead of the sink. Video stays low latency. */
+    const unsigned capacity=video?2304:96000;
     int16_t *buffer=calloc(capacity,4); unsigned head=0,count=0,filtered=0;
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     output_endpoint_t endpoint=OUTPUT_INTERNAL;
@@ -267,7 +269,10 @@ restart:
             if(used>=sizeof(p)) { memcpy(&p,wire,sizeof(p)); if(p.magic!=WEB_PACKET_MAGIC || p.frames>1152) { failed=true; break; } target+=p.frames*4; }
             ssize_t n=read(pipe_fd,wire+used,target-used);
             if(n>0) used+=(size_t)n;
-            else if(!n || (errno!=EAGAIN && errno!=EINTR)) { failed=true; break; }
+            else if(!n || (errno!=EAGAIN && errno!=EINTR)) {
+                fprintf(stderr,"SD_PIPE_FAIL bytes=%zd errno=%d used=%zu eof=%u\n",n,errno,used,eof);
+                failed=true; break;
+            }
             if(used>=sizeof(p)) {
                 memcpy(&p,wire,sizeof(p));
                 if(p.magic!=WEB_PACKET_MAGIC || p.frames>1152) { failed=true; break; }
@@ -277,10 +282,13 @@ restart:
                 else if(p.kind==WEB_PACKET_PCM && p.rate==48000 && p.frames && used==sizeof(p)+p.frames*4) {
                     for(unsigned i=0;i<p.frames;++i) memcpy(buffer+2*((head+count+i)%capacity),wire+sizeof(p)+i*4,4);
                     count+=p.frames; used=0; progress=ms();
-                } else if(p.kind!=WEB_PACKET_PCM) { failed=true; break; }
+                } else if(p.kind!=WEB_PACKET_PCM) {
+                    fprintf(stderr,"SD_PACKET_FAIL kind=%u rate=%u frames=%u used=%zu\n",p.kind,p.rate,p.frames,used);
+                    failed=true; break;
+                }
             }
         }
-        if(count>=(video?1152u:12000u) || (eof && count)) buffered=true;
+        if(count>=(video?1152u:48000u) || (eof && count)) buffered=true;
         char address[18];
         output_endpoint_t next=output_requested(bt_output_target(address));
         if(next!=endpoint || (bt.fd>=0 && strcmp(bt.address,address))) {
@@ -324,7 +332,11 @@ restart:
             }
             frames=filtered;
             int n=bt.fd>=0?bt_output_write(&bt,buffer+head*2,frames,volume,muted):web_pcm_write(buffer+head*2,frames);
-            if(n<0 || (unsigned)n>frames) { failed=true; break; }
+            if(n<0 || (unsigned)n>frames) {
+                fprintf(stderr,"SD_OUTPUT_FAIL rc=%d frames=%u endpoint=%u buffered=%u count=%u\n",
+                        n,frames,endpoint,buffered,count);
+                failed=true; break;
+            }
             if(n) {
                 music_clip_feed(dvd?RADIO_CD:RADIO_SD,buffer+head*2,(unsigned)n,48000);
                 filtered-=(unsigned)n;
@@ -342,7 +354,11 @@ restart:
             if(pos+1<track_count) { ++pos; goto restart; }
             finished=true; break;
         }
-        if((!video || !video_ready) && ms()-progress>(dvd?45000u:15000u)) { failed=true; break; }
+        if((!video || !video_ready) && ms()-progress>(dvd?45000u:15000u)) {
+            fprintf(stderr,"SD_PROGRESS_TIMEOUT video=%u ready=%u elapsed_ms=%u count=%u eof=%u\n",
+                    video,video_ready,ms()-progress,count,eof);
+            failed=true; break;
+        }
         sleep_ms(2);
     }
 done:

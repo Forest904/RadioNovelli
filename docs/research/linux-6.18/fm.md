@@ -1,5 +1,18 @@
 # FM e RDS
 
+## Collaudo sulla nuova radio, 30 novembre 2026
+
+Con antenna estesa, 98,7 MHz a Roma e stata riconosciuta dall'utente come
+Virgin Radio, con audio buono. Nei primi ascolti il pannello mostrava solo
+la frequenza e il log ripeteva `FM_RDS_UNAVAILABLE`. In un ascolto piu lungo
+sono arrivati campioni `FM_RDS_VALID` successivi; `FM_CATALOG_NAME khz=98700
+pi=5241 generation=4` ha aggiornato la card a `VIRGIN`. Il catalogo
+persistente e passato da SHA-256 `30e73ca7...` a `58759f45...` e contiene
+`VIRGIN`. Il nome va ancora riletto dopo un nuovo avvio dell'app. Selezionare
+97,9 MHz dalla lista ha dato `FM_STEP_FAILED phase=startup step=2`; il
+successivo ascolto di 98,7 MHz e riuscito, con Stop sicuro. Cattura COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+
 ## Diagnosi offline del catalogo FM, 30 novembre 2026
 
 Nella baseline RAM a 87,6 MHz sono documentati PI `0x5201` e PS `R1`

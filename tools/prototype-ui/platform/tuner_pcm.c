@@ -1,6 +1,7 @@
 #include "platform/tuner_pcm.h"
 #include "platform/eq_settings.h"
 #include "platform/local_output.h"
+#include "platform/bt_output.h"
 #include <tinyalsa/asoundlib.h>
 #include <errno.h>
 #include <stdio.h>
@@ -10,6 +11,17 @@
 
 static atomic_bool active;
 static atomic_uint applied_output;
+static output_endpoint_t desired_output(int unused)
+{
+    char address[18];
+    (void)unused;
+    return output_requested(bt_output_target(address));
+}
+static bool output_volume(fm_mixer_t *m,output_endpoint_t endpoint,unsigned volume,bool muted)
+{
+    if(endpoint==OUTPUT_BLUETOOTH) return fm_mixer_route(m,false);
+    return fm_mixer_local_volume(m,endpoint,volume,muted);
+}
 unsigned tuner_output_state(void) { return atomic_load(&applied_output); }
 bool tuner_pcm_active(void) { return atomic_load(&active); }
 
@@ -25,6 +37,7 @@ static bool release(void *context,fm_mixer_t *mixer)
     tuner_pcm_t *stream=context;
     atomic_store(&applied_output,AUDIO_OUTPUT_NONE);
     bool ok=true;
+    if(stream->bt.fd>=0 && !bt_output_close(&stream->bt)) ok=false;
     if(stream->jack && !fm_mixer_headphones(mixer,false,false)) ok=false;
     stream->jack=false;
     if(!stream->configured) return ok;
@@ -33,7 +46,7 @@ static bool release(void *context,fm_mixer_t *mixer)
     if(stream->capture && pcm_close(stream->capture)) ok=false;
     pcm_equalizer_close(&stream->filter);
     atomic_store(&active,false);
-    *stream=(tuner_pcm_t){.owner=stream->owner};
+    *stream=(tuner_pcm_t){.owner=stream->owner,.bt={.fd=-1}};
     return ok;
 }
 
@@ -42,20 +55,26 @@ static bool route(void *context,fm_mixer_t *mixer)
     tuner_pcm_t *stream=context;
     const eq_curve_t flat={0};
     stream->jack=stream->owner->endpoint==OUTPUT_JACK;
-    eq_curve_t curve=eq_settings_snapshot().curve[stream->jack?EQ_WIRED:EQ_INTERNAL];
-    if(!memcmp(&curve,&flat,sizeof(curve))) return stream->jack?fm_mixer_headphones(mixer,true,true):fm_mixer_route(mixer,true);
+    stream->bluetooth=stream->owner->endpoint==OUTPUT_BLUETOOTH;
+    eq_curve_t curve=eq_settings_snapshot().curve[stream->bluetooth?EQ_BLUETOOTH:stream->jack?EQ_WIRED:EQ_INTERNAL];
+    if(!stream->bluetooth && !memcmp(&curve,&flat,sizeof(curve))) return stream->jack?fm_mixer_headphones(mixer,true,true):fm_mixer_route(mixer,true);
     struct pcm_config config={.channels=2,.rate=48000,.period_size=1024,.period_count=4,
         .format=PCM_FORMAT_S16_LE,.start_threshold=1024,.stop_threshold=4096,.avail_min=1024};
     stream->configured=true;
     stream->capture=pcm_open(0,0,PCM_IN|PCM_NONBLOCK|PCM_NORESTART,&config);
-    stream->playback=pcm_open(0,0,PCM_OUT|PCM_NONBLOCK|PCM_NORESTART,&config);
+    if(!stream->bluetooth) stream->playback=pcm_open(0,0,PCM_OUT|PCM_NONBLOCK|PCM_NORESTART,&config);
     if(!stream->capture || !pcm_is_ready(stream->capture) ||
-       !stream->playback || !pcm_is_ready(stream->playback)) return false;
+       (!stream->bluetooth && (!stream->playback || !pcm_is_ready(stream->playback)))) return false;
+    if(stream->bluetooth) {
+        char address[18];
+        stream->bt.fd=-1;
+        if(!bt_output_target(address) || !bt_output_open(&stream->bt,address,48000)) return false;
+    }
     /* hw_params may change bias. Read back both direct switches off before DAC on. */
     if(!fm_mixer_route(mixer,false) || !fm_mixer_pcm(mixer,true)) return false;
     if(stream->jack && (!fm_mixer_route(mixer,false) || !fm_mixer_headphones(mixer,true,false))) return false;
     stream->last_write_ms=milliseconds();
-    fprintf(stderr,"TUNER_PCM route=INB-ADC-DAC rate=48000 direct=off\n");
+    fprintf(stderr,"TUNER_PCM route=%s rate=48000 direct=off\n",stream->bluetooth?"INB-ADC-BT":"INB-ADC-DAC");
     return true;
 }
 
@@ -76,7 +95,10 @@ static bool step(void *context)
         stream->offset=0;
         stream->pending=(unsigned)frames;
     }
-    int frames=pcm_writei(stream->playback,stream->samples+2*stream->offset,stream->pending);
+    int frames=stream->bluetooth?
+        bt_output_write(&stream->bt,stream->samples+2*stream->offset,stream->pending,
+                        stream->owner->volume,stream->owner->muted):
+        pcm_writei(stream->playback,stream->samples+2*stream->offset,stream->pending);
     if(frames<0) return errno==EAGAIN || errno==EINTR;
     if((unsigned)frames>stream->pending) return false;
     if(frames) { stream->last_write_ms=milliseconds(); atomic_store(&active,true); }
@@ -88,8 +110,9 @@ static bool step(void *context)
 void tuner_pcm_bind(tuner_pcm_t *stream,fm_linux_t *fm)
 {
     stream->owner=fm;
-    fm->desired_output=output_requested;
-    fm->output_volume=fm_mixer_local_volume;
+    stream->bt.fd=-1;
+    fm->desired_output=desired_output;
+    fm->output_volume=output_volume;
     fm->pcm_context=stream;
     fm->pcm_route=route;
     fm->pcm_step=step;

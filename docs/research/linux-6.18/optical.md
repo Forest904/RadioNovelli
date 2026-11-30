@@ -1,5 +1,9 @@
 # Lettore ottico CD/DVD
 
+## Tentativo sulla nuova radio, 30 novembre 2026
+
+Con connected-7, un CD audio inserito dalla pagina CD/DVD e stato espulso e la UI ha mostrato Errore lettura CD. Il log registra CD_OPEN phase=device ok=0 errno=2 dopo la abilitazione del drive; /dev/sr0 non era presente, pur essendo apparso il bridge Initio al boot. Nessun TOC o CD-TEXT. Inventario sysfs successivo: bridge 13fd:151f ancora presente su USB 2-1.1, ma nessun device SCSI ottico; solo il reader microSD compare in /sys/class/scsi_device. Prossimo discriminante: probe/alimentazione del Pioneer sullo stesso avvio, correlando /dev/sr0, DVD_EN, inserimento fisico e richieste SCSI. Cattura firmware/evidence/serial/media-audio-20261130-raw.log.
+
 ## Riproduzione locale, candidato offline
 
 Con CD/DVD aperta, una transizione da vano vuoto a CD audio avvia la prima

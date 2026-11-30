@@ -1,5 +1,30 @@
 # Audio: MAX98089 e percorso condiviso
 
+## Ricollaudo PCM, 1 dicembre 2026
+
+L'app `8cbedb59...` usa un buffer microSD audio di 2 s con avvio dopo 1 s
+e tenta `pcm_prepare` sugli `EPIPE`. R07 PASS offline. Sulla radio il CBR
+44,1 kHz arriva alla fine ma resta intermittente, con ripetuti
+`WEB_PCM_UNDERRUN_RECOVER`; il VBR 48 kHz e Stop funzionano. La causa del
+primo underrun va misurata sul sink ALSA prima di dichiarare la correzione.
+La build precedente `8a2e84b7...` ha superato FM 98,7 MHz verso Beats Fit
+Pro, mute e Stop, con `INB-ADC-BT` e `BT_AUDIO_CLOSE safe=1`.
+
+## Transizioni sulla nuova radio, 30 novembre 2026
+
+Con FM 98,7 MHz udibile, speaker verso cuffie cablate, mute/ripristino e
+Stop sono riusciti secondo l'osservazione dell'utente; il log registra
+reinizializzazione codec e Stop. FM verso Beats Fit Pro con jack scollegato
+non trasferisce l'audio: rimane sugli speaker nonostante BlueZ e BlueALSA
+connessi. La prova sulla build successiva `8a2e84b7...` e riportata sopra.
+Per microSD il WAV 48 kHz e MP3 48 kHz funzionano, mentre due MP3 44,1 kHz
+terminano con errore file; il decoder isolato produce tutti i frame del
+controllo CBR. Prossimo discriminante: log mirato del write PCM e riprova
+CBR/VBR dopo update app. Cattura COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+Sul WAV microSD, cambio EQ percepito lievemente senza interruzione,
+mute completo, ripristino e Stop riusciti secondo l'utente.
+
 ## Stato corrente e lavoro di prodotto
 
 FM/speaker e WAV hanno percorsi live qualificati; sulla nuova radio scroll7 il WAV

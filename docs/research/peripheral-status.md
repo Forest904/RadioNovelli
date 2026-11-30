@@ -1,5 +1,39 @@
 # Stato delle periferiche
 
+## Aggiornamento media/audio del 1 dicembre 2026
+
+App-only `8cbedb59...` installata sulla stessa unita con gate R07 PASS,
+`previous` `8a2e84b7...`, p4/p10 RO e `tainted=0`. Il CBR 44,1 kHz ora
+arriva alla fine ma con pause e ripetuti `EPIPE` recuperati: ancora aperto.
+VBR 48 kHz e Stop riusciti, cleanup sicuro.
+La build precedente `8a2e84b7...` ha qualificato FM 98,7 MHz verso Beats
+Fit Pro con audio udibile, mute e Stop; microSD ha indicizzato 63 file,
+inclusi video. I video non si aprono: il runtime montato non contiene
+`/opt/player`. Il CBR 44,1 kHz ha pause su Bluetooth ed `EPIPE` su speaker;
+il decoder isolato produce tutti i frame. Evidenza COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+
+## Collaudo media/audio sulla nuova radio, 30 novembre 2026
+
+Update app-only successivo: `current` `8a2e84b7...`, `previous`
+`99d082e8...`, ELF installato verificato, p4/p10 RO, `tainted=0` e
+`UI_READY`. Gate R07 finale PASS; ricollaudi media/audio ancora in corso.
+
+Baseline live: slot LTE `p4-bb4720d565220646`, app current
+`99d082e8...`, previous `544709bd...`, p4/p10 RO, `tainted=0`.
+Runtime montato SHA-256 `7687a1f2...`, diverso dal candidato DVD CSS
+`dfa64c76...`; nessun cambio slot eseguito. Evidenza COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+
+| Percorso | Esito sulla stessa unità | Lacuna/prossimo discriminante |
+| --- | --- | --- |
+| microSD | 54 audio indicizzati, WAV e MP3 48 kHz udibili; file corrotto con cleanup sicuro; rimozione durante Play e reinserzione con WAV di nuovo udibile | Video assenti dalla UI attiva; due MP3 44,1 kHz falliscono. Diagnosticare write PCM e collaudare app/runtime video |
+| CD | Disco espulso, `CD_OPEN errno=2`, `/dev/sr0` assente | Probe/alimentazione del Pioneer prima di TOC, CD-TEXT e autoplay |
+| DVD-Video | Nessuna prova fisica in questa sessione | Verificare drive; poi sintetico in chiaro e CSS sul runtime abbinato |
+| FM/RDS | Virgin 98,7 MHz udibile; PS `VIRGIN` acquisito e scritto nel catalogo | Rilettura del nome dopo nuovo avvio; causa errore startup 97,9 MHz |
+| Audio | FM speaker→jack, mute e Stop riusciti; WAV microSD con EQ, mute/ripristino e Stop riusciti; MP3 48 kHz microSD→Beats con volume, mute, EQ e Stop riusciti | FM→Beats Fit Pro fallisce sulla vecchia app; correzione PCM A2DP installata da ricollaudare |
+| DAB | Nessuna nuova scansione; DB conservato | Misura che distingua ricezione RF, ricerca, enumerazione e audio |
+
 ## Volume di uscita - candidato app offline
 
 Muto e 0% comandano il silenzio stereo. Speaker interni, esterni, jack e

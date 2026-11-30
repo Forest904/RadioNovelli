@@ -1,5 +1,50 @@
 # microSD
 
+## Nuova app, 1 dicembre 2026
+
+Con ELF `8a2e84b7...` la scansione exFAT RO ha contato 63 elementi:
+l'utente vede ora i video, ma l'apertura fallisce. Il runtime montato
+SHA-256 `7687a1f2...` non contiene `/opt/player` ne `mpv` sotto
+`/opt/radio4g-browser`; serve un pacchetto sistema abbinato per il video.
+Il candidato CSS storico ha runtime SHA-256 `dfa64c76...`, ma app non
+allineata all'ELF corrente; nessun cambio slot e stato eseguito.
+
+Il CBR 44,1 kHz verso Bluetooth non termina piu con errore, ma presenta
+pause periodiche di circa un secondo, confermate da `underrun` BlueALSA.
+Verso speaker `pcm_writei` ha restituito `EPIPE` e il pannello ha mostrato
+"Errore file / microSD"; `SD_AUDIO_CLEANUP safe=1`. Il decoder isolato
+sulla radio produce tutti i 1.440.000 frame in 2,03 s. La correzione offline
+accumula un secondo di PCM prima dell'uscita e recupera `EPIPE`; gate R07
+PASS e nuova app `8cbedb59...` installata. Nel ricollaudo il CBR raggiunge
+`SD_DECODE_END ok=1 frames=1440000` e non mostra piu l'errore file, ma
+presenta pause udibili e numerosi `WEB_PCM_UNDERRUN_RECOVER`: difetto
+ancora aperto. VBR 48 kHz e Stop riusciti, `SD_AUDIO_CLEANUP safe=1 failed=0`.
+Prossima prova: tracciare tempi e stato del sink ALSA attorno al primo
+`EPIPE`, confrontando la cadenza dei pacchetti decodificati con il consumo
+PCM; correggere la causa prima di un altro update.
+
+## Collaudo sulla nuova radio, 30 novembre 2026
+
+Baseline `connected-7` (`99d082e8...`), scheda exFAT 64 GB RO. La scansione
+mostra 54 file audio; i video presenti nella scheda non compaiono nella UI
+di questa build. `01-WAV-30s.wav` e udibile. Il file corrotto termina con
+`SD_DECODE_END ok=0 frames=0` e cleanup sicuro. `02-MP3-CBR-30s.mp3`, SHA
+`bdfe5a62e2838d2f1e2e070d41f6f58f0c0f30bec9a71b972ddb3c3dd2c9fdb1`
+concorde con il manifesto sulla scheda, e un secondo MP3 VBR 44,1 kHz
+terminano dopo pochi secondi con «Errore file / microSD». Il decoder
+isolato dell'app produce invece 1.440.000 frame e `ok=1` dal CBR: occorre
+discriminare l'errore nel percorso PCM/sessione. Il VBR 48 kHz si riproduce
+e Stop funziona. Cattura COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log` e log UI
+`/run/radio4g-ui.log` sulla radio. Il candidato con indice misto e video
+resta solo offline; richiede app/runtime compatibili prima del collaudo.
+Rimozione durante il WAV: audio interrotto, `SD_INDEX state=3` e
+`SD_AUDIO_CLEANUP safe=1`; reinserimento con mount exFAT RO, nuova scansione
+di 54 file e stesso WAV di nuovo udibile secondo l'utente.
+`03-MP3-VBR-30s.mp3` nelle Beats Fit Pro: audio Bluetooth udibile, speaker
+silenziosi, volume, mute, EQ e Stop riusciti secondo l'utente. Questa prova
+e un controllo dell'uscita A2DP sulla build `connected-7`.
+
 ## Video locale, candidato offline
 
 La scansione conserva percorso e tipo di ogni file. WAV e MP3 condividono la

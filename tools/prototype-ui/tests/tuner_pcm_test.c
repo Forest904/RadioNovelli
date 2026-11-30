@@ -9,6 +9,27 @@ struct pcm { bool open; };
 static struct pcm capture,playback;
 static bool direct,adc,read_error;
 static unsigned read_count,write_count;
+static bool linked;
+static unsigned bt_writes,bt_closes;
+bool bt_output_target(char address[18])
+{
+    if(linked) memcpy(address,"F0:D3:1F:3D:29:F7",18);
+    else address[0]=0;
+    return linked;
+}
+bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
+{
+    assert(linked && rate==48000 && !strcmp(address,"F0:D3:1F:3D:29:F7"));
+    b->fd=7; b->pid=42;
+    return true;
+}
+int bt_output_write(bt_output_t *b,const int16_t *data,unsigned frames,unsigned volume,bool muted)
+{
+    assert(b->fd==7 && data && frames<=1152 && volume<=100 && !muted);
+    ++bt_writes;
+    return (int)frames;
+}
+bool bt_output_close(bt_output_t *b) { assert(b->fd==7); b->fd=-1; ++bt_closes; return true; }
 struct pcm *pcm_open(unsigned card,unsigned dev,unsigned flags,const struct pcm_config *config)
 {
     assert(!card && !dev && config->rate==48000 && config->channels==2);
@@ -75,4 +96,15 @@ int main(void)
     assert(fm.pcm_close(&stream,&fm.mixer));
     assert(!capture.open && !playback.open && !adc && !stream.filter);
     assert(fm.pcm_close(&stream,&fm.mixer));
+    linked=true;
+    read_error=false;
+    assert(fm.desired_output(false)==OUTPUT_BLUETOOTH);
+    fm.endpoint=OUTPUT_BLUETOOTH;
+    fm.volume=60;
+    assert(fm.pcm_route(&stream,&fm.mixer) && capture.open && !playback.open && adc && !direct);
+    assert(fm.output_volume(&fm.mixer,OUTPUT_BLUETOOTH,60,false) && !direct);
+    assert(fm.pcm_step(&stream) && bt_writes==1);
+    assert(fm.pcm_close(&stream,&fm.mixer) && bt_closes==1 && !capture.open && !adc);
+    linked=false;
+    assert(fm.desired_output(false)==OUTPUT_INTERNAL);
 }

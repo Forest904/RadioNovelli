@@ -1,5 +1,60 @@
 # Sistema e applicazione Radio4G
 
+## Aggiornamento app-only del 1 dicembre 2026
+
+Sulla stessa unita il gate
+`firmware/ui-prototype/r07-media-audio-underrun-20261201/report.json` e
+`PASS` senza failure: 101/101 test host, due build ARM concordi, QEMU e R06.
+Pacchetto app SHA-256 `796443974e284be54908fc56f50f30e41f8141c80f4d899e64ad0cb6ed9e5f4a`.
+Preflight live: CID `150100384753443452137d1358903400`, boot
+`p4-bb4720d565220646`, UUID p4 `436b6660-170a-4ad0-b345-cf950b83b59f`,
+ELF precedente `8a2e84b7...`, p10 con 232339 KiB liberi, p4/p10 RO e
+`tainted=0`. Trasferimento LAN e hash verificati. Il manager RAM ha installato
+ELF `8cbedb59492d0f4ee39e68ad2d7a3b953bc3b4c2d61b2bd3143b706c470aed5b`:
+`current` e questo ELF, `previous` e `8a2e84b7...`; dopo la transazione
+p4/p10 sono RO, `tainted=0` e l'app e stata avviata. Ricollaudo live:
+CBR 44,1 kHz arriva alla fine ma con pause udibili e molti
+`WEB_PCM_UNDERRUN_RECOVER`; VBR 48 kHz e Stop riusciti. La correzione e
+parziale e il difetto resta aperto. Runtime e boot non modificati. Evidenza COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+
+## Baseline media/audio live del 30 novembre 2026
+
+Aggiornamento app-only sulla stessa unità: gate R07 finale `PASS`, 101/101
+host, due ELF ARM identici, QEMU e R06; archivio SHA-256
+`35b7e2588b858cb41b7e3a1fc5c499b80b72b941301d876034b06daec031caec`.
+ELF SHA-256 `8a2e84b788da5b1ec8a12cced5cea299b9ab9733b58e978442e06ab77a8bae8c`
+e gestore RAM `c91536185f4b1fb2ce28cabf5254a511a8dd6a8df5783cc8ab5f54775cf18af3`
+trasferiti via LAN e verificati sulla radio. Identità e API Browser/Camera
+concordi prima dell'update. Il gestore RAM ha concluso con codice 0:
+`current` seleziona `8a2e84b7...`, `previous` conserva `99d082e8...`
+(`connected-7`); hash installato corretto, p4/p10 RO e `tainted=0`.
+Riavvio della sola app riuscito con `UI_READY`. Ricollaudi MP3 44,1 kHz e
+FM→Bluetooth ancora aperti. Il runtime CSS e lo slot di sistema non sono
+stati modificati. Cattura COM8:
+`firmware/evidence/serial/media-audio-20261130-raw.log`.
+
+Il pacchetto di sistema CSS documentato contiene ELF `7ff07d...`, diverso
+dal nuovo current `8a2e84...`: prima di proporre il boot del candidato serve
+ribasare app, manifesto e initramfs e ripetere i controlli offline. p10
+disponeva di 235,6 MiB, meno del solo runtime CSS da 278,9 MB; nessuna
+pulizia di release o staging e stata eseguita.
+
+Su COM8, POR della nuova radio con CID eMMC
+`150100384753443452137d1358903400`. `/run/radio4g-app-root` punta a
+`/persist/bundles/p4-bb4720d565220646/app`; `current` e
+`99d082e8712142f16364a004575d58e654a7b1ec7c29d940c7643ce00a61a3f8`
+(`connected-7`), `previous` e `544709bd...` (`connected-6`). p4/p10 e
+runtime squashfs sono RO, `tainted=0`. Il runtime montato e
+`7687a1f2906e2cd5d638703323d70b24db733d302b8ebb6a5a511d5bbf5d9f56`,
+diverso dal CSS del candidato `p4-40dc53dec70b3bd2`
+(`dfa64c76c92e55cbf0aee1927eec7234d9740578ec307bea73da9b9f0b3129a0`).
+Kernel e DTB del predecessore coincidono con il manifesto candidato, mentre
+initramfs differisce. p10 aveva 235,6 MiB liberi, meno dei 278,9 MB del
+solo nuovo runtime: staging di sistema e recupero richiedono un piano
+esplicito prima di un cambio slot. Nessun aggiornamento o cambio boot in
+questa sessione. Cattura `firmware/evidence/serial/media-audio-20261130-raw.log`.
+
 La selezione U-Boot corrente della radio punta allo slot LTE persistente
 `p4-bb4720d565220646`. Avvio automatico e checksum verificati dopo reset.
 [Installazione e percorso di rollback](cellular.md#installazione-persistente-sulla-radio).

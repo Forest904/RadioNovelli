@@ -233,7 +233,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         case FM_UNMUTE: f->single=(fm_board_step_t){BOARD_AMP_UNMUTE,1}; break;
         default: gpio=false; break;
     }
-    if(gpio && f->endpoint==OUTPUT_JACK &&
+    if(gpio && (f->endpoint==OUTPUT_JACK || f->endpoint==OUTPUT_BLUETOOTH) &&
        (op==FM_AMP_POWER || op==FM_AMP_FAULT_RELEASE || op==FM_UNMUTE)) return FM_OP_DONE;
     if(gpio) {
         if(first) fm_board_begin(&f->board,&f->single,1);
