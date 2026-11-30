@@ -15,6 +15,12 @@ artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
 - push destro: `KEY_MUTE` 113 attivo basso, press/release;
 - nessun duplicato o evento a riposo osservato.
 
+Nel candidato app, a display oscurato dal timeout e radio sveglia, il
+primo clic destro riaccende il display e inserisce il muto. Se il muto
+era attivo lo conserva. Un clic successivo a display acceso commuta il
+muto normalmente. Prova offline del comportamento in
+`application-runtime-contract`. [Uscite e livelli](audio.md#manopola-muto-e-livello-relativo-delle-uscite).
+
 ### Integrazione input U06
 
 Il 1 ottobre 2026, nello stesso boot RAM U05, verificati i due encoder,

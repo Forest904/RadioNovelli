@@ -14,7 +14,7 @@
 #include <unistd.h>
 #include <errno.h>
 static unsigned levels[BOARD_CONTROL_COUNT]={0,1,0,0,0,0,0,1};
-static bool opened,fail_write,fail_cleanup;
+static bool opened,fail_write,fail_cleanup,expect_silence,volume_confirmed;
 static unsigned writes,unmutes;
 static atomic_bool bt_link;
 static unsigned bt_writes,bt_opens,bt_closes;
@@ -37,21 +37,21 @@ bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
 int bt_output_write(bt_output_t *b,const int16_t *p,unsigned frames,unsigned volume,bool muted)
 {
     (void)p; assert(b->fd==99 && volume<=100 && !levels[BOARD_AMP_POWER]);
-    (void)muted; ++bt_writes; const struct timespec t={0,20000000}; nanosleep(&t,NULL); return (int)frames;
+    assert(!expect_silence || muted || !volume); ++bt_writes; const struct timespec t={0,20000000}; nanosleep(&t,NULL); return (int)frames;
 }
 bool bt_output_close(bt_output_t *b) { if(b->fd>=0) ++bt_closes; b->fd=-1; b->pid=0; return true; }
 static uint32_t clock_ms(void)
 { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint32_t)((uint64_t)t.tv_sec*1000+t.tv_nsec/1000000); }
 bool board_request(board_control_t pin,unsigned value)
 {
-    if(pin==BOARD_AMP_UNMUTE && value) { assert(opened && levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_FAULT]); ++unmutes; }
+    if(pin==BOARD_AMP_UNMUTE && value) { assert(volume_confirmed && opened && levels[BOARD_AMP_POWER] && !levels[BOARD_AMP_FAULT]); ++unmutes; }
     if(fail_cleanup && writes && pin==BOARD_AMP_POWER && !value) return false;
     levels[pin]=value; return true;
 }
 bool board_read(board_control_t pin,unsigned *value) { *value=levels[pin]; return true; }
-bool web_pcm_open(unsigned rate) { assert(rate==48000); assert(!levels[BOARD_AMP_POWER]); opened=true; return true; }
+bool web_pcm_open(unsigned rate) { assert(rate==48000); assert(!levels[BOARD_AMP_POWER]); opened=true; volume_confirmed=false; return true; }
 bool web_pcm_route(output_endpoint_t output) { (void)output; assert(opened); return true; }
-bool web_pcm_volume(unsigned v,bool muted) { (void)muted; assert(v<=100); return true; }
+bool web_pcm_volume(unsigned v,bool muted) { assert(v<=100 && (!expect_silence || muted || !v)); volume_confirmed=true; return true; }
 int web_pcm_write(const int16_t *p,unsigned frames)
 {
     (void)p; assert(opened); assert(levels[BOARD_AMP_UNMUTE]);
@@ -86,6 +86,7 @@ int main(int argc,char **argv)
         bt_output_publish("F0:D3:1F:3D:29:F7");
     fail_write=!strcmp(mode,"pcm-error"); fail_cleanup=!strcmp(mode,"cleanup-error");
     web_linux_t w; web_linux_init(&w);
+    if(raw_case) { expect_silence=true; atomic_store(&w.muted,true); }
     assert(raw_case?web_linux_start_pcm(&w,raw_pipe[0]):web_linux_start(&w,argv[1]));
     uint32_t start=clock_ms(),cancel_at=0;
     bool cancelled=false,heard=false,buffered=false;

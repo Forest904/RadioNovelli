@@ -19,6 +19,8 @@ static unsigned pins[BOARD_CONTROL_COUNT]={0,1,0,0,0,0,0,1,0};
 static unsigned read_frames,calls,expected_source,expected_boost,expected_filter;
 static bool prepared,closed,io_error,fail_cleanup,route_available=true;
 static atomic_bool *cancel_target;
+static atomic_uint *play_volume;
+static unsigned play_blocks;
 struct mixer *mixer_open(unsigned card) { assert(card==0); return &mixer; }
 void mixer_close(struct mixer *m) { assert(m==&mixer); }
 struct mixer_ctl *mixer_get_ctl_by_name(struct mixer *m,const char *name)
@@ -40,7 +42,7 @@ int mixer_ctl_set_value(struct mixer_ctl *c,unsigned id,int value)
 static int value(const char *name) { return mixer_get_ctl_by_name(&mixer,name)->values[0]; }
 struct pcm *pcm_open(unsigned card,unsigned device,unsigned flags,const struct pcm_config *config)
 {
-    assert(card==0 && device==0 && (flags&PCM_IN) && (flags&PCM_NONBLOCK) && (flags&PCM_NORESTART));
+    assert(card==0 && device==0 && ((flags&PCM_IN)!=0)==(play_volume==NULL) && (flags&PCM_NONBLOCK) && (flags&PCM_NORESTART));
     assert(config->rate==48000 && config->channels==2 && config->format==PCM_FORMAT_S16_LE);
     prepared=closed=false; return &pcm;
 }
@@ -49,7 +51,20 @@ const char *pcm_get_error(const struct pcm *p) { (void)p; return "synthetic I/O"
 int pcm_prepare(struct pcm *p) { assert(p==&pcm); prepared=true; return 0; }
 int pcm_stop(struct pcm *p) { assert(p==&pcm); return 0; }
 int pcm_close(struct pcm *p) { assert(p==&pcm); closed=true; return 0; }
-int pcm_writei(struct pcm *p,const void *data,unsigned frames) { (void)p; (void)data; (void)frames; assert(!"unexpected playback"); return -1; }
+int pcm_writei(struct pcm *p,const void *data,unsigned frames) {
+    assert(p==&pcm && play_volume && data && frames==1024);
+    const int raw[]={0,13,0};
+    const int gate[]={0,1,0};
+    assert(play_blocks<3 && pins[BOARD_AMP_UNMUTE]);
+    for(unsigned i=0;i<2;++i) {
+        assert(mixer_get_ctl_by_name(&mixer,"Speaker Volume")->values[i]==raw[play_blocks]);
+        assert(mixer_get_ctl_by_name(&mixer,"Speaker Switch")->values[i]==gate[play_blocks]);
+        assert(!mixer_get_ctl_by_name(&mixer,"Headphone Switch")->values[i]);
+    }
+    atomic_store(play_volume,play_blocks==0?50:0);
+    ++play_blocks;
+    return (int)frames;
+}
 int pcm_readi(struct pcm *p,void *data,unsigned frames)
 {
     assert(p==&pcm && prepared);
@@ -93,7 +108,7 @@ FILE *__wrap_fopen(const char *path,const char *mode)
 }
 const char *mic_source_name(unsigned s) { (void)s; return "synthetic"; }
 static void progress(void *context,unsigned elapsed,const mic_level_t *levels)
-{ (void)context; assert(elapsed<=10 && levels[0].peak==111 && levels[1].peak==222); }
+{ (void)context; assert(elapsed<=10); if(!play_volume) assert(levels[0].peak==111 && levels[1].peak==222); }
 int main(void)
 {
     int16_t *data=calloc(MIC_RATE*MIC_SECONDS,4); assert(data);
@@ -115,5 +130,8 @@ int main(void)
     assert(mic_hardware(false,1,0,0,data,MIC_RATE*MIC_SECONDS,&cancel,&volume,progress,NULL,&safe) && safe);
     cancel_target=NULL; atomic_store(&cancel,false); calls=0; fail_cleanup=true;
     assert(!mic_hardware(false,1,0,0,data,MIC_RATE*MIC_SECONDS,&cancel,&volume,progress,NULL,&safe) && !safe);
+    fail_cleanup=false; atomic_store(&volume,0); play_volume=&volume;
+    assert(mic_hardware(true,1,0,0,data,3072,&cancel,&volume,progress,NULL,&safe));
+    assert(safe && play_blocks==3 && !value("Speaker Switch") && !value("Headphone Switch"));
     free(data); puts("PASS synthetic hardware boundary: J18 route guard, four source routes, gain/filter, preroll, partial reads, EAGAIN, EIO, cancel, cleanup failure"); return 0;
 }

@@ -86,7 +86,7 @@ static void *worker(void *context)
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     output_endpoint_t endpoint=OUTPUT_INTERNAL;
     bt_output_t bt={.fd=-1};
-    bool eof=false,buffered=false; unsigned old_volume=101; bool old_mute=false;
+    bool eof=false,buffered=false; unsigned old_volume=101; bool old_mute=false,volume_retry=false;
     if(!buffer || !index.count || status.item>=index.count || !safe()) { failed=true; goto done; }
 restart:
     pcm_equalizer_close(&eq);
@@ -158,7 +158,7 @@ restart:
             opened=powered=unmuted=false;
             head=(head+filtered)%CAPACITY; count-=filtered; filtered=0;
             pcm_equalizer_close(&eq);
-            old_volume=101;
+            old_volume=101; volume_retry=false;
             endpoint=next;
         }
         if(buffered && endpoint==OUTPUT_BLUETOOTH && bt.fd<0) {
@@ -172,8 +172,12 @@ restart:
         }
         if((opened || bt.fd>=0) && count && buffered) {
             unsigned volume=atomic_load(&s->volume); bool muted=atomic_load(&s->muted);
-            if(volume!=old_volume || muted!=old_mute) {
-                if(opened && !web_pcm_volume(volume>75?75:volume,muted)) { failed=true; break; }
+            if(volume_retry || volume!=old_volume || muted!=old_mute) {
+                if(opened && !web_pcm_volume(volume,muted)) {
+                    if(!volume_retry) { volume_retry=true; continue; }
+                    failed=true; break;
+                }
+                volume_retry=false;
                 old_volume=volume; old_mute=muted;
             }
             if(!unmuted) {

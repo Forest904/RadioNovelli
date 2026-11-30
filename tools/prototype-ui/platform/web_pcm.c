@@ -28,7 +28,7 @@ bool web_pcm_route(output_endpoint_t output)
     endpoint=output;
     if(output==OUTPUT_JACK) return fm_mixer_headphones(&mixer,true,false);
     return set("Left SPK Mixer Left DAC Switch",1,1) &&
-        set("Right SPK Mixer Right DAC Switch",1,1) && set("Speaker Switch",2,1);
+        set("Right SPK Mixer Right DAC Switch",1,1);
 }
 bool web_pcm_volume(unsigned volume,bool muted)
 { return fm_mixer_local_volume(&mixer,endpoint,volume,muted); }

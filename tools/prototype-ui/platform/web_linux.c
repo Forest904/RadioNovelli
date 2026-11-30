@@ -88,7 +88,7 @@ static void *run(void *context)
     bt_output_t bt={.fd=-1};
     bool failed=true;
     uint32_t last=ms(),started=last;
-    unsigned old_volume=101; bool old_mute=false;
+    unsigned old_volume=101; bool old_mute=false,volume_retry=false;
     uint64_t total=0;
     const char *stage="preflight";
     if(!buffer || !safe_gpio() || atomic_load(&w->cancel)) goto cleanup;
@@ -113,7 +113,7 @@ static void *run(void *context)
             pcm_equalizer_close(&eq);
             endpoint=next;
             bt_mode=next==OUTPUT_BLUETOOTH;
-            old_volume=101;
+            old_volume=101; volume_retry=false;
             started=last=ms();
             bt_output_set_state(bt_mode?AUDIO_OUTPUT_BT_WAIT:AUDIO_OUTPUT_NONE);
         }
@@ -208,10 +208,14 @@ static void *run(void *context)
         if(playing) {
             stage="pcm-playback";
             unsigned volume=atomic_load(&w->volume); bool muted=atomic_load(&w->muted);
-            if(volume!=old_volume || muted!=old_mute) {
-                if(!bt_mode && !web_pcm_volume(volume,muted)) goto cleanup;
+            if(volume_retry || volume!=old_volume || muted!=old_mute) {
+                if(!bt_mode && !web_pcm_volume(volume,muted)) {
+                    if(!volume_retry) { volume_retry=true; continue; }
+                    goto cleanup;
+                }
+                volume_retry=false;
                 old_volume=volume; old_mute=muted;
-                fprintf(stderr,"WEB_VOLUME percent=%u muted=%u raw=%u\n",volume,muted,muted?0:(volume*16+50)/100);
+                fprintf(stderr,"WEB_VOLUME percent=%u muted=%u\n",volume,muted);
             }
             if(!count) {
                 if(!bt_mode && (!gpio(BOARD_AMP_UNMUTE,0) || !web_pcm_reset())) goto cleanup;

@@ -392,6 +392,13 @@ bool app_runtime_wake_if_ready(app_runtime_t *runtime,bool requested,bool scan_r
     return true;
 }
 
+void app_runtime_display_wake_control(app_runtime_t *runtime,input_action_t action,uint32_t now)
+{
+    if(runtime && action==INPUT_MUTE && runtime->controls->power==CONTROL_AWAKE &&
+       !runtime->controls->muted)
+        app_runtime_control(runtime,INPUT_MUTE,0,now);
+}
+
 bool app_runtime_display_should_dim(const app_runtime_t *runtime,bool already_dimmed,
                                     bool camera_pending,bool camera_busy,bool microphone_busy,
                                     unsigned timeout_seconds,uint32_t now_ms,

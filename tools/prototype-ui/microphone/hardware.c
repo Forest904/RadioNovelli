@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "microphone/microphone.h"
 #include "platform/board_port.h"
+#include "platform/fm_mixer.h"
 #include <tinyalsa/asoundlib.h>
 #include <errno.h>
 #include <glob.h>
@@ -115,10 +116,15 @@ bool mic_hardware(bool playback,unsigned source,unsigned boost,unsigned filter,
     if(!pcm || !pcm_is_ready(pcm)) goto done;
     stage="route";
     if(!set(m,"MIC Bias Switch",0)) goto done;
+    fm_mixer_t output={m};
+    unsigned old_volume=101;
     if(playback) {
         if(!set(m,"Left SPK Mixer Left DAC Switch",1) || !set(m,"Right SPK Mixer Right DAC Switch",1) ||
            !gpio(BOARD_AMP_POWER,1) || !delay(2000,cancel) ||
-           !gpio(BOARD_AMP_FAULT,0) || !delay(1000,cancel) || !gpio(BOARD_AMP_UNMUTE,1)) goto done;
+           !gpio(BOARD_AMP_FAULT,0) || !delay(1000,cancel)) goto done;
+        old_volume=atomic_load(volume);
+        if(!fm_mixer_volume(&output,old_volume,false) || atomic_load(cancel) ||
+           !gpio(BOARD_AMP_UNMUTE,1)) goto done;
     } else {
         /* EXTMIC=1 retasks the MIC1 preamp to INA1/INA2 (J18).
          * In dual mode ADC left=J18, ADC right=J19; no summing. */
@@ -142,14 +148,14 @@ bool mic_hardware(bool playback,unsigned source,unsigned boost,unsigned filter,
     if(playback) fprintf(stderr,"MIC_PLAY dc_removed=%.4f,%.4f digital_gain=1\n",centered[0].dc,centered[1].dc);
     fprintf(stderr,"MIC_BEGIN playback=%u source=%s boost_raw=%u pga_raw=20 filter=%u frames=%u preroll_frames=%u\n",
         playback,mic_source_name(source),boost,filter,frames,playback?0:MIC_RATE);
-    unsigned done_frames=0,discard=playback?0:MIC_RATE,last_progress=0,old_volume=101;
+    unsigned done_frames=0,discard=playback?0:MIC_RATE,last_progress=0;
     uint64_t start=ms(),last=start; int16_t buffer[2048]; stage="transfer";
     while(done_frames<frames && !atomic_load(cancel)) {
         unsigned n=discard?discard:frames-done_frames; if(n>1024) n=1024;
         if(playback) {
             unsigned vol=atomic_load(volume); if(vol>100) vol=100;
             if(vol!=old_volume) {
-                if(!set(m,"Speaker Volume",(int)((vol*16+50)/100)) || !set(m,"Speaker Switch",vol!=0)) goto done;
+                if(!fm_mixer_volume(&output,vol,false)) goto done;
                 old_volume=vol;
             }
             for(unsigned i=0;i<n*2;i++) {

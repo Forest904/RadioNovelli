@@ -1,5 +1,10 @@
 # Microfono
 
+Nel candidato app, il riascolto di una registrazione usa il controllo
+comune degli speaker interni. Il test host verifica il passaggio
+0%-50%-0% durante il playback su entrambi i canali, con il jack chiuso.
+[Scala e verifica hardware aperta](audio.md#manopola-muto-e-livello-relativo-delle-uscite).
+
 ## Regressione L01-L04, 21 novembre 2026
 
 Dopo FM udibile e Stop sul boot temporaneo `p4-fac40b728d90e0a2`,

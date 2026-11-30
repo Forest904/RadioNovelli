@@ -1,5 +1,7 @@
 #include "platform/fm_mixer.h"
 #include <tinyalsa/mixer.h>
+#include <math.h>
+#include "core/output_volume.h"
 static bool set(fm_mixer_t *m,const char *name,unsigned count,int value)
 {
     if(!m->handle) return false;
@@ -32,19 +34,46 @@ bool fm_mixer_headphones(fm_mixer_t *m,bool enable,bool analog)
     if(!set(m,"Right HP Mixer INB1 Switch",1,enable && analog)) ok=false;
     if(!set(m,"Left HP Output Mixer Switch",1,enable)) ok=false;
     if(!set(m,"Right HP Output Mixer Switch",1,enable)) ok=false;
-    return !enable?ok:ok && set(m,"Headphone Switch",2,1);
+    return ok;
+}
+/* MAX98089 speaker TLV in dB for the qualified raw range. The HP TLV
+ * has a constant -5 dB offset in this range, which cancels in ratios. */
+static int codec_db(unsigned raw)
+{
+    if(raw<=6) return -62+4*(int)raw;
+    if(raw<=14) return -35+3*((int)raw-7);
+    return -12+2*((int)raw-15);
+}
+static unsigned nearest_gain(unsigned limit,unsigned percent)
+{
+    double target=codec_db(limit)+20.0*log10(percent/100.0);
+    unsigned raw=0;
+    while(raw<limit && 2*target>codec_db(raw)+codec_db(raw+1)) ++raw;
+    return raw;
 }
 bool fm_mixer_local_volume(fm_mixer_t *m,output_endpoint_t output,unsigned percent,bool muted)
 {
-    if(percent>100) return false;
-    unsigned limit=output==OUTPUT_EXTERNAL?12:output==OUTPUT_JACK?15:16;
-    return set(m,output==OUTPUT_JACK?"Headphone Volume":"Speaker Volume",2,
-               muted?0:(int)((percent*limit+50)/100));
+    if(percent>100 || (output!=OUTPUT_INTERNAL && output!=OUTPUT_EXTERNAL && output!=OUTPUT_JACK))
+        return false;
+    bool jack=output==OUTPUT_JACK;
+    const char *gate=jack?"Headphone Switch":"Speaker Switch";
+    const char *gain=jack?"Headphone Volume":"Speaker Volume";
+    unsigned limit=jack?15:output==OUTPUT_EXTERNAL?12:16;
+    const char *inactive=jack?"Speaker Switch":"Headphone Switch";
+    bool isolated=set(m,inactive,2,0);
+    if(output_silent(percent,muted)) {
+        bool closed=set(m,gate,2,0);
+        if(set(m,gain,2,0) && closed && isolated) return true;
+    } else if(isolated && set(m,gain,2,(int)nearest_gain(limit,percent)) && set(m,gate,2,1)) {
+        return true;
+    }
+    (void)set(m,gate,2,0);
+    if(!isolated) (void)set(m,inactive,2,0);
+    return false;
 }
 bool fm_mixer_volume(fm_mixer_t *m,unsigned percent,bool muted)
 {
-    if(percent>100) return false;
-    return set(m,"Speaker Volume",2,muted?0:(int)((percent*16+50)/100));
+    return fm_mixer_local_volume(m,OUTPUT_INTERNAL,percent,muted);
 }
 bool fm_mixer_pcm(fm_mixer_t *m,bool enable)
 {
@@ -54,13 +83,14 @@ bool fm_mixer_pcm(fm_mixer_t *m,bool enable)
     if(!enable || !ok) return ok;
     return set(m,"ADCL Volume",1,0) && set(m,"ADCR Volume",1,0) &&
         set(m,"Left SPK Mixer Left DAC Switch",1,1) &&
-        set(m,"Right SPK Mixer Right DAC Switch",1,1) && set(m,"Speaker Switch",2,1);
+        set(m,"Right SPK Mixer Right DAC Switch",1,1);
 }
 bool fm_mixer_route(fm_mixer_t *m,bool enabled)
 {
     /* Do not short-circuit cleanup: attempt every safe write after failures. */
-    bool ok=set(m,"Speaker Volume",2,0);
-    if(!set(m,"Speaker Switch",2,0)) ok=false;
+    bool ok=set(m,"Speaker Switch",2,0);
+    if(!set(m,"Headphone Switch",2,0)) ok=false;
+    if(!set(m,"Speaker Volume",2,0)) ok=false;
     if(!set(m,"Left SPK Mixer Left DAC Switch",1,0)) ok=false;
     if(!set(m,"Right SPK Mixer Right DAC Switch",1,0)) ok=false;
     if(!set(m,"Left SPK Mixer INB1 Switch",1,0)) ok=false;
@@ -70,5 +100,5 @@ bool fm_mixer_route(fm_mixer_t *m,bool enabled)
     if(!enabled || !ok) return ok;
     if(!set(m,"Left SPK Mixer INB1 Switch",1,1)) return false;
     if(!set(m,"Right SPK Mixer INB2 Switch",1,1)) return false;
-    return set(m,"Speaker Switch",2,1);
+    return true;
 }

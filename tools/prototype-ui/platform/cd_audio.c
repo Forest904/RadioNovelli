@@ -82,7 +82,7 @@ static bool cd_pcm_close(cd_audio_t *c)
 static bool cd_pcm_open(cd_audio_t *c)
 {
     c->mixer=mixer_open(0); if(!c->mixer) return false;
-    if(!mix(c,"Speaker Volume",2,0) || !mix(c,"Speaker Switch",2,0) ||
+    if(!mix(c,"Speaker Switch",2,0) || !mix(c,"Headphone Switch",2,0) || !mix(c,"Speaker Volume",2,0) ||
        !mix(c,"Left SPK Mixer INB1 Switch",1,0) || !mix(c,"Right SPK Mixer INB2 Switch",1,0)) return false;
     /* CD-DA reads arrive through a USB bridge. Hold enough PCM for short
      * command-latency spikes before starting playback. */
@@ -93,7 +93,7 @@ static bool cd_pcm_open(cd_audio_t *c)
     fm_mixer_t mixer={c->mixer};
     if(c->endpoint==OUTPUT_JACK) return fm_mixer_headphones(&mixer,true,false);
     return mix(c,"Left SPK Mixer Left DAC Switch",1,1) &&
-        mix(c,"Right SPK Mixer Right DAC Switch",1,1) && mix(c,"Speaker Switch",2,1);
+        mix(c,"Right SPK Mixer Right DAC Switch",1,1);
 }
 static int lba(const struct cdrom_tocentry *entry)
 { const struct cdrom_msf0 *m=&entry->cdte_addr.msf; return ((int)m->minute*60+m->second)*75+m->frame-150; }
@@ -257,16 +257,16 @@ static bool toc(cd_audio_t *c,bool *media_wait)
     fprintf(stderr,"CD_TOC first=%u last=%u count=%u\n",next.first,next.last,next.count);
     return true;
 }
-static bool cd_volume(cd_audio_t *c)
+static bool cd_volume(cd_audio_t *c,unsigned percent,bool muted)
 {
-    unsigned percent=atomic_load(&c->volume);
-    if(c->endpoint!=OUTPUT_INTERNAL) {
-        fm_mixer_t mixer={c->mixer};
-        return fm_mixer_local_volume(&mixer,c->endpoint,percent,atomic_load(&c->muted));
-    }
-    unsigned raw=atomic_load(&c->muted)?0:(percent*18+50)/100;
-    if(raw>12) raw=12;
-    return mix(c,"Speaker Volume",2,(int)raw);
+    fm_mixer_t mixer={c->mixer};
+    return fm_mixer_local_volume(&mixer,c->endpoint,percent,muted);
+}
+static bool cd_enable_output(cd_audio_t *c)
+{
+    if(atomic_load(&c->cancel) || !cd_volume(c,atomic_load(&c->volume),atomic_load(&c->muted)))
+        return false;
+    return c->endpoint==OUTPUT_JACK || (!atomic_load(&c->cancel) && pin(BOARD_AMP_UNMUTE,1));
 }
 static bool route(cd_audio_t *c)
 {
@@ -284,8 +284,11 @@ static bool route(cd_audio_t *c)
     if(!output_relays(c->endpoint,pin)) return false;
     c->bt_mode=false;
     bt_output_lock_target(NULL);
-    if(!cd_pcm_open(c) || !cd_volume(c)) return false;
-    if(c->endpoint==OUTPUT_JACK) { bt_output_set_state(AUDIO_OUTPUT_JACK); return true; }
+    if(!cd_pcm_open(c)) return false;
+    if(c->endpoint==OUTPUT_JACK) {
+        if(!cd_enable_output(c)) return false;
+        bt_output_set_state(AUDIO_OUTPUT_JACK); return true;
+    }
     if(!pin(BOARD_AMP_POWER,1) || !wait_cancel(c,2000) ||
        !pin(BOARD_AMP_FAULT,0) || !wait_cancel(c,1000)) return false;
     if(output_requested(bt_output_target(address))==OUTPUT_BLUETOOTH) {
@@ -296,7 +299,7 @@ static bool route(cd_audio_t *c)
         bt_output_set_state(AUDIO_OUTPUT_BT_ACTIVE);
         return true;
     }
-    if(!pin(BOARD_AMP_UNMUTE,1)) return false;
+    if(!cd_enable_output(c)) return false;
     bt_output_set_state(output_state_for(c->endpoint));
     return true;
 }
@@ -344,7 +347,7 @@ static void *worker(void *arg)
     int16_t bt_data[640*2];
     unsigned pending=0,buffered=0,buffer_index=0;
     bool batch_supported=true;
-    unsigned old_volume=101; bool old_mute=false;
+    unsigned old_volume=101; bool old_mute=false,volume_retry=false;
     c->fd=-1;
     while(!atomic_load(&c->done)) {
         cd_command_t command=CD_CMD_REFRESH; bool has=false;
@@ -383,7 +386,8 @@ static void *worker(void *arg)
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             } else c->pause=true;
         } else if(has && command==CD_CMD_RESUME && opened && c->pause) {
-            if(!c->bt_mode && (pcm_prepare(c->sink) || (c->endpoint!=OUTPUT_JACK && !pin(BOARD_AMP_UNMUTE,1)))) {
+            old_volume=101;
+            if(!c->bt_mode && (pcm_prepare(c->sink) || !cd_enable_output(c))) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             } else c->pause=false;
@@ -401,8 +405,9 @@ static void *worker(void *arg)
             if(command==CD_CMD_NEXT && c->order_pos+1<c->order_count) { ++c->order_pos; c->cursor=c->order[c->order_pos]; c->sector=c->start_lba[c->cursor]; }
             if(command==CD_CMD_SEEK_BACK) { unsigned lower=(unsigned)c->start_lba[c->cursor]; c->sector=c->sector<lower+750?lower:c->sector-750; }
             if(command==CD_CMD_SEEK_FORWARD) { unsigned upper=(unsigned)c->end_lba[c->cursor]-1; c->sector=c->sector+750>upper?upper:c->sector+750; }
+            old_volume=101;
             if(opened && !c->bt_mode && (!pin(BOARD_AMP_UNMUTE,0) || pcm_stop(c->sink) ||
-                          pcm_prepare(c->sink) || (!c->pause && c->endpoint!=OUTPUT_JACK && !pin(BOARD_AMP_UNMUTE,1)))) {
+                          pcm_prepare(c->sink) || (!c->pause && !cd_enable_output(c)))) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             }
@@ -420,6 +425,7 @@ static void *worker(void *arg)
             order_prepare(c,s.count,c->item);
             c->cursor=c->item; c->sector=c->start_lba[c->cursor];
             pcm_equalizer_close(&eq);
+            old_volume=101; volume_retry=false;
             if(!route(c)) { cleanup(c,true); pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
             opened=true;
             pthread_mutex_lock(&c->lock); c->started=true; pthread_mutex_unlock(&c->lock);
@@ -435,6 +441,7 @@ static void *worker(void *arg)
                 if(!cd_pcm_close(c)) safe=false;
                 pending=buffered=0;
                 pcm_equalizer_close(&eq);
+                old_volume=101; volume_retry=false;
                 if(!safe || !route(c)) {
                     cleanup(c,true); opened=false;
                     pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
@@ -462,8 +469,13 @@ static void *worker(void *arg)
             cd_snapshot_t s=cd_audio_snapshot(c);
             if(s.state==CD_PAUSED) publish(c,CD_PLAYING);
             unsigned volume=atomic_load(&c->volume); bool muted=atomic_load(&c->muted);
-            if(volume!=old_volume || muted!=old_mute) {
-                if(!c->bt_mode && !cd_volume(c)) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
+            if(volume_retry || volume!=old_volume || muted!=old_mute) {
+                if(!c->bt_mode && !cd_volume(c,volume,muted)) {
+                    if(!volume_retry) { volume_retry=true; continue; }
+                    cleanup(c,true); opened=false;
+                    pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
+                }
+                volume_retry=false;
                 old_volume=volume; old_mute=muted;
             }
             if(c->sector>=(unsigned)c->end_lba[c->cursor]) {

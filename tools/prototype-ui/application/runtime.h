@@ -129,6 +129,7 @@ bool app_runtime_battery(app_runtime_t *,battery_guard_t *,const battery_policy_
                          const energy_sample_t *,uint64_t now_ms);
 void app_runtime_wake(app_runtime_t *runtime);
 bool app_runtime_wake_if_ready(app_runtime_t *runtime,bool requested,bool scan_running);
+void app_runtime_display_wake_control(app_runtime_t *runtime,input_action_t action,uint32_t now);
 bool app_runtime_display_should_dim(const app_runtime_t *runtime,bool already_dimmed,
                                     bool camera_pending,bool camera_busy,bool microphone_busy,
                                     unsigned timeout_seconds,uint32_t now_ms,

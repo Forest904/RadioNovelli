@@ -1,5 +1,12 @@
 # Stato delle periferiche
 
+## Volume di uscita - candidato app offline
+
+Muto e 0% comandano il silenzio stereo. Speaker interni, esterni, jack e
+PCM Bluetooth usano una scala di attenuazione riferita al proprio massimo.
+Il residuo udibile segnalato sulla radio e i rapporti di livello fisici
+richiedono la misura sul dispositivo. [Curva e prova discriminante](linux-6.18/audio.md#manopola-muto-e-livello-relativo-delle-uscite).
+
 ## Client connesso: verifica live del 29 novembre 2026
 
 Riconoscimento, banco PC verso staging: clip di riferimento HTTP 200

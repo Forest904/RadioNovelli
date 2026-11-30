@@ -46,17 +46,25 @@ int main(int argc,char **argv)
         assert(bt_output_write(&b,samples,4,knob_controls.volume,knob_controls.muted)==4);
         input_key(&input,INPUT_MUTE_KEY,true,2); input_key(&input,INPUT_MUTE_KEY,false,3);
         assert(bt_output_write(&b,samples,4,knob_controls.volume,knob_controls.muted)==4);
+        input_rotate(&input,INPUT_RIGHT,-25,4);
+        assert(knob_controls.muted && !knob_controls.volume);
+        input_key(&input,INPUT_MUTE_KEY,true,5); input_key(&input,INPUT_MUTE_KEY,false,6);
+        assert(!knob_controls.muted && !knob_controls.volume);
+        assert(bt_output_write(&b,samples,4,0,false)==4);
+        input_rotate(&input,INPUT_RIGHT,75,7);
+        assert(knob_controls.volume==75);
+        assert(bt_output_write(&b,samples,4,75,false)==4);
+        assert(bt_output_write(&b,samples,4,100,false)==4);
         delay();
         assert(bt_output_close(&b));
     }
     fd=open(path,O_RDONLY); assert(fd>=0);
-    int16_t result[48]; assert(read(fd,result,sizeof(result))==(ssize_t)sizeof(result));
-    assert(result[0]==16383 && result[1]==-16384 && result[2]==5000 && result[3]==-5000);
-    assert(result[8]==8191 && result[9]==-8192);
-    for(unsigned i=16;i<24;++i) assert(result[i]==0);
-    assert(result[24]==16383 && result[25]==-16384);
-    assert(result[32]==8191 && result[33]==-8192);
-    for(unsigned i=40;i<48;++i) assert(result[i]==0);
+    int16_t result[96]; assert(read(fd,result,sizeof(result))==(ssize_t)sizeof(result));
+    const int percent[]={50,25,0,0,75,100};
+    for(unsigned rate=0;rate<2;++rate)
+        for(unsigned block=0;block<6;++block)
+            for(unsigned i=0;i<8;++i)
+                assert(result[rate*48+block*8+i]==samples[i]*percent[block]/100);
     close(fd); unlink(path);
     puts("BT_OUTPUT_TEST_OK rates=44100,48000 attenuation=50 device=explicit");
     return 0;

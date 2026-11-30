@@ -24,6 +24,7 @@ typedef struct {
     int search_direction;
     uint32_t query_since;
     bool query_wait;
+    bool volume_ready,volume_applied;
     bool muted,mixer_failed,dab_mode;
     unsigned dab_index;
     bool dab_identity_required;

@@ -7,6 +7,7 @@
 #include <string.h>
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"FM integration failure %d\n",__LINE__); exit(1); } } while(0)
 static unsigned levels[BOARD_CONTROL_COUNT]={0,1,0,0,0,0,0,1};
+static bool fail_volume_once,last_mute;
 static unsigned unmute_count,tuner_power_count,stop_count,tune_count,max_raw;
 static bool fail_gpio;
 static bool fail_codec;
@@ -46,6 +47,8 @@ bool fm_mixer_route(fm_mixer_t *m,bool enabled) { CHECK(m->handle); (void)enable
 bool fm_mixer_volume(fm_mixer_t *m,unsigned percent,bool muted)
 {
     CHECK(m->handle && percent<=100);
+    if(fail_volume_once) { fail_volume_once=false; return false; }
+    last_mute=muted;
     unsigned raw=muted?0:(percent*16+50)/100;
     if(raw>max_raw) max_raw=raw;
     return true;
@@ -177,7 +180,9 @@ int main(void)
         player_poll(&player,now);
     CHECK(player.status==PLAYER_PLAYING && tune_count==1 && unmute_count==1 && max_raw==16 && codec_count==1);
     CHECK(levels[BOARD_AMP_UNMUTE]==1 && levels[BOARD_TUNER_POWER]==1);
-    CHECK(linux_audio_controls(&adapter,35,true));
+    fail_volume_once=true;
+    CHECK(!linux_audio_controls(&adapter,35,true) && !last_mute);
+    CHECK(linux_audio_controls(&adapter,35,true) && last_mute);
     CHECK(player_request(&player,RADIO_WEB,0,40001));
     CHECK(player.status==PLAYER_STOPPING);
     for(uint32_t now=40001;now<45000 && player.status!=PLAYER_PLAYING;++now)

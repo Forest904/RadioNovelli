@@ -79,6 +79,52 @@ Sequenza e vincoli in [amplificatore](amplifier.md).
 
 ## Endpoint
 
+### Manopola, muto e livello relativo delle uscite
+
+Nel candidato app, il clic conserva la percentuale e commuta il muto. La
+rotazione durante il muto prepara il livello di ripresa. A zero, togliere
+il muto lascia l'uscita silenziosa. Entrambi gli stati chiudono lo switch
+stereo MAX98089 della via locale o inviano campioni nulli al PCM Bluetooth.
+Il worker configura la route locale con switch chiuso, poi imposta il
+guadagno prima di aprire i due canali e verifica entrambi i readback.
+
+Il mixer chiude e rilegge anche lo switch dell'altra via locale (jack o
+speaker). I due gruppi di speaker usano lo stesso gate stereo a monte dei
+rele di selezione. Il riascolto microfonico usa la curva degli speaker
+interni. FM/DAB offrono le tre vie locali. Web, CD, microSD e Browser
+offrono anche il PCM Bluetooth. Dopo il clic, i nuovi campioni Bluetooth
+sono nulli; la coda nel trasporto e nel ricevitore determina la latenza
+prima del silenzio fisico.
+
+Con EQ piatta, il riferimento software è il massimo della singola uscita.
+La curva obiettivo vale `20 log10(percentuale / 100)` dB. Il controllo
+Bluetooth scala i campioni S16 prima del trasporto. Il codec seleziona il
+passo più vicino dalle TLV del driver Linux 6.18.52. La tabella riporta
+i guadagni nominali relativi, in dB, prima del ricevitore o trasduttore.
+
+| Uscita | 25% | 50% | 75% | 100% |
+| --- | ---: | ---: | ---: | ---: |
+| Speaker interni (max raw 16) | -13 | -7 | -2 | 0 |
+| Speaker esterni (max raw 12) | -12 | -6 | -3 | 0 |
+| Jack (max raw 15) | -11 | -5 | -2 | 0 |
+| PCM Bluetooth | -12,04 | -6,02 | -2,50 | 0 |
+
+Il minimo raw disponibile corrisponde rispettivamente a -52, -42 e -50 dB
+sotto il massimo locale. Tutti coprono il target dell'1% (-40 dB), con
+arrotondamento ai passi disponibili. Il CD e la microSD ora seguono la
+stessa scala delle altre sorgenti. Il limite T4B resta 2.
+
+**Verifica offline.** Suite host 101/101, build ARM e avvio in QEMU
+Cortex-A9 riusciti. Il test mixer con registri simulati passa anche in
+QEMU per l'intera scala, il muto stereo e il guasto sul secondo canale.
+Il test Bluetooth confronta i campioni S16 a 44,1 e 48 kHz.
+
+**Verifica fisica aperta.** Per ciascuna uscita riprodurre lo stesso segnale
+stabile a EQ piatta, mantenere fissi carico e guadagno del ricevitore e
+misurare il rapporto RMS fra 50% e 100%. Confrontare clic e 0% con il
+rumore di fondo, su entrambi i canali, anche dopo un cambio uscita.
+Verificare l'assenza di brevi aperture udibili durante Play e commutazione.
+
 ### Equalizzazione statica dell'app
 
 La pagina **Uscite ed Equalizzazione** conserva cinque guadagni per profilo

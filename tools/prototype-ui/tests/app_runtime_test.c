@@ -503,6 +503,15 @@ int main(void)
     player_bind_resources(&player,&resources);
     controls_init(&controls);
     app_runtime_init(&app,&player,&controls,&resources);
+    unsigned saved_volume=controls.volume;
+    app_runtime_display_wake_control(&app,INPUT_VOLUME,10);
+    assert(!controls.muted && controls.volume==saved_volume);
+    app_runtime_display_wake_control(&app,INPUT_MUTE,20);
+    assert(controls.muted && controls.volume==saved_volume);
+    app_runtime_display_wake_control(&app,INPUT_MUTE,30);
+    assert(controls.muted && !player.owned);
+    app_runtime_control(&app,INPUT_MUTE,0,40);
+    assert(!controls.muted && controls.volume==saved_volume);
     assert(!app_runtime_display_should_dim(&app,false,false,false,false,60,59999,0));
     assert(app_runtime_display_should_dim(&app,false,false,false,false,60,60000,0));
     assert(!app_runtime_display_should_dim(&app,false,true,false,false,60,60000,0));

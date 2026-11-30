@@ -172,7 +172,10 @@ static void control_action(void *context, input_action_t action, int value, uint
     if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) return;
     if(d->dimmed && action!=INPUT_POWER_SHORT && action!=INPUT_POWER_LONG) {
         d->dimmed=false; (void)backlight_request(d,v->brightness);
-        printf("UI_DISPLAY_WAKE control=consumed audio=unchanged\n");
+        /* The first mute click may silence ongoing playback during display
+         * wake. Waking an already muted radio must never restore sound. */
+        app_runtime_display_wake_control(v->application,action,now);
+        printf("UI_DISPLAY_WAKE control=%u muted=%u\n",action,v->controls->muted);
         return;
     }
     radio_view_input(v,action,value,now);

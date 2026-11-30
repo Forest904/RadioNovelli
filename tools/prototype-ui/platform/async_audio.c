@@ -19,6 +19,7 @@ static void *worker(void *context)
 {
     async_audio_t *a=context;
     pthread_mutex_lock(&a->mutex);
+    bool retry_controls=false;
     while(!a->closing) {
         async_audio_command_t command={0};
         bool have=false;
@@ -33,7 +34,9 @@ static void *worker(void *context)
             --a->command_count; have=true;
         }
         uint32_t now=a->clock_ms;
-        bool controls=a->controls_pending;
+        bool controls=a->controls_pending || retry_controls;
+        bool retry=retry_controls && !a->controls_pending;
+        retry_controls=false;
         unsigned volume=a->volume;
         bool muted=a->muted;
         a->controls_pending=false;
@@ -55,7 +58,8 @@ static void *worker(void *context)
         if(controls && a->set_controls &&
            !a->set_controls(a->controls_context,volume,muted)) {
             pthread_mutex_lock(&a->mutex);
-            a->controls_failed=true;
+            if(retry) a->controls_failed=true;
+            else retry_controls=true;
             pthread_mutex_unlock(&a->mutex);
         }
         audio_result_t result;
@@ -180,6 +184,7 @@ bool async_audio_controls_failed(async_audio_t *a)
 {
     pthread_mutex_lock(&a->mutex);
     bool failed=a->controls_failed;
+    a->controls_failed=false;
     pthread_mutex_unlock(&a->mutex); return failed;
 }
 bool async_audio_close(async_audio_t *a)

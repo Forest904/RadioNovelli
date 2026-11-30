@@ -23,7 +23,7 @@ struct mixer_ctl { const char *name; unsigned count; int value[2]; };
 static struct pcm fake_pcm;
 static struct mixer fake_mixer;
 static struct mixer_ctl controls[]={
-    {"Speaker Volume",2,{0,0}}, {"Speaker Switch",2,{0,0}},
+    {"Speaker Volume",2,{0,0}}, {"Speaker Switch",2,{0,0}}, {"Headphone Switch",2,{0,0}},
     {"Left SPK Mixer INB1 Switch",1,{0,0}}, {"Right SPK Mixer INB2 Switch",1,{0,0}},
     {"Left SPK Mixer Left DAC Switch",1,{0,0}}, {"Right SPK Mixer Right DAC Switch",1,{0,0}}
 };

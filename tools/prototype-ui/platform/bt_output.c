@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/bt_output.h"
+#include "core/output_volume.h"
 #include "platform/child_reap.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -100,7 +101,8 @@ int bt_output_write(bt_output_t *b,const int16_t *data,unsigned frames,unsigned 
     if(!frames) return 0;
     if(volume>100) volume=100;
     int16_t scaled[1152*2];
-    for(unsigned i=0;i<frames*2;++i) scaled[i]=muted?0:(int16_t)((int32_t)data[i]*(int32_t)volume/100);
+    bool silent=output_silent(volume,muted);
+    for(unsigned i=0;i<frames*2;++i) scaled[i]=silent?0:(int16_t)((int32_t)data[i]*(int32_t)volume/100);
     ssize_t wrote=write(b->fd,scaled,frames*4);
     if(wrote<0 && (errno==EAGAIN || errno==EINTR)) return 0;
     if(wrote<0 || wrote%4) return -1;

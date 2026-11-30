@@ -207,6 +207,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
             if(op==FM_SAFE_AUDIO) {
                 fm_board_begin(&f->board,safe,sizeof(safe)/sizeof(*safe));
                 f->mixer_failed=false;
+                f->volume_ready=false;
             } else {
                 fm_board_begin(&f->board,tuner_off,sizeof(tuner_off)/sizeof(*tuner_off));
             }
@@ -239,6 +240,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
         return traced_board_poll(f,now);
     }
     if(op==FM_ROUTE) {
+        f->volume_ready=false;
         if(f->desired_output) {
             if(first) {
                 f->endpoint=f->desired_output(false);
@@ -257,6 +259,7 @@ static fm_operation_result_t operation(void *context,fm_operation_t op,bool firs
     if(op==FM_VOLUME) {
         bool ok=f->output_volume?f->output_volume(&f->mixer,f->endpoint,f->volume,f->muted):
                                  fm_mixer_volume(&f->mixer,f->volume,f->muted);
+        f->volume_ready=f->volume_applied=ok;
         return ok?FM_OP_DONE:FM_OP_FAILED;
     }
     t4b_frame_t request={0}; uint8_t type=0,message=1; size_t minimum=0,maximum=0;
@@ -424,12 +427,14 @@ void fm_linux_stop(fm_linux_t *f)
     memset(&f->reception,0,sizeof(f->reception)); f->reception_stage=0;
     memset(&f->rds,0,sizeof(f->rds));
     f->rds_stage=10; f->rds_pending=false;
+    f->volume_ready=false;
     fm_sequence_stop(&f->sequence);
 }
 void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
     if(f->sequence.status==FM_SEQUENCE_PLAYING && f->desired_output &&
        (f->rerouting || f->endpoint!=f->desired_output(false))) {
+        f->volume_ready=false;
         if(!f->rerouting) { fm_board_begin(&f->board,safe,sizeof(safe)/sizeof(*safe)); f->rerouting=true; }
         fm_operation_result_t state=traced_board_poll(f,now);
         if(state==FM_OP_PENDING) return;

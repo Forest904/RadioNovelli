@@ -5,7 +5,7 @@
 #include <string.h>
 #include <time.h>
 
-typedef struct { atomic_bool entered, unblock; atomic_uint stops, controls, volume; } held_t;
+typedef struct { audio_port_t port; atomic_bool entered, unblock; atomic_uint stops, controls, volume; } held_t;
 static bool held_start(void *context,radio_source_t source,unsigned item,uint32_t id,uint32_t now)
 {
     (void)source; (void)item; (void)id; (void)now;
@@ -24,7 +24,12 @@ static bool held_controls(void *context,unsigned volume,bool muted)
 {
     held_t *held=context; (void)muted;
     atomic_store(&held->volume,volume);
-    atomic_fetch_add(&held->controls,1);
+    unsigned attempt=atomic_fetch_add(&held->controls,1);
+    if(!attempt) {
+        assert(!held->port.stop(held->port.context,3)); /* Stop arrives before retry. */
+        return false;
+    }
+    assert(atomic_load(&held->stops)==2);
     return true;
 }
 int main(void)
@@ -34,6 +39,7 @@ int main(void)
     assert(async_audio_start(&audio,(audio_port_t){.context=&held,.start=held_start,
         .stop=held_stop,.poll=held_poll}));
     audio_port_t port=async_audio_port(&audio);
+    held.port=port;
     async_audio_bind_controls(&audio,held_controls,&held);
     assert(port.start(port.context,RADIO_FM,87500,1,10));
     for(unsigned n=0;n<1000 && !atomic_load(&held.entered);++n) {
@@ -59,11 +65,11 @@ int main(void)
         if(!released) { struct timespec pause={0,1000000}; nanosleep(&pause,NULL); }
     }
     assert(released && result.request==2 && result.event==AUDIO_RELEASED);
-    assert(atomic_load(&held.stops)==1);
-    for(unsigned n=0;n<1000 && !atomic_load(&held.controls);++n) {
+    for(unsigned n=0;n<1000 && atomic_load(&held.controls)<2;++n) {
         struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
     }
-    assert(atomic_load(&held.controls)==1 && atomic_load(&held.volume)==30);
+    assert(port.poll(port.context,20,&result) && result.request==3 && result.event==AUDIO_RELEASED);
+    assert(atomic_load(&held.controls)==2 && atomic_load(&held.volume)==30);
     async_audio_tuner_snapshot(&audio,&snapshot,&received);
     assert(snapshot.valid && snapshot.pi==tuner.pi && snapshot.sample_generation==2 &&
            !strcmp(snapshot.name,"Radio Uno") && snapshot.frequency==received.identity);
