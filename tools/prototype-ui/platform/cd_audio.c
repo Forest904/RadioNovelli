@@ -12,6 +12,10 @@
 #include <fcntl.h>
 #include <linux/cdrom.h>
 #include <limits.h>
+#include <spawn.h>
+#include <signal.h>
+#include <sys/wait.h>
+extern char **environ;
 #include <scsi/sg.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +31,7 @@ static void publish(cd_audio_t *c,cd_state_t state)
 {
     pthread_mutex_lock(&c->lock);
     c->snapshot.state=state;
+    if(state==CD_READING || state==CD_ABSENT || state==CD_EJECTING) c->snapshot.disc_generation=atomic_fetch_add(&c->disc_generation,1)+1;
     if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR || state==CD_WAITING) { c->snapshot.count=0; c->snapshot.track=0;
         c->snapshot.elapsed=0; c->snapshot.duration=0; }
     c->snapshot.repeat=c->repeat; c->snapshot.shuffle=c->shuffle;
@@ -167,7 +172,92 @@ static void log_tray_status(int fd)
     fprintf(stderr,"CD_TRAY_SAMPLE ms=%u rc=%d errno=%d scsi=%u host=%u driver=%u sense=%s\n",
         ticks(),rc,rc<0?errno:0,io.status,io.host_status,io.driver_status,raw);
 }
-static bool toc(cd_audio_t *c,bool *media_wait)
+/* MMC READ TOC format 5. Block zero is the primary language.
+ * Bound the optional transfer and ignore unsupported double-byte packs. */
+static void read_track_titles(int fd,cd_snapshot_t *disc)
+{
+    unsigned char data[4+256*18]={0};
+    struct cdrom_generic_command packet={0};
+    packet.cmd[0]=GPCMD_READ_TOC_PMA_ATIP;
+    packet.cmd[2]=5;
+    packet.cmd[7]=sizeof(data)>>8;
+    packet.cmd[8]=sizeof(data)&255;
+    packet.buffer=data; packet.buflen=sizeof(data);
+    packet.data_direction=CGC_DATA_READ; packet.quiet=1; packet.timeout=1000;
+    if(ioctl(fd,CDROM_SEND_PACKET,&packet)<0) return;
+    size_t end=2u+((unsigned)data[0]<<8)+data[1];
+    if(end>sizeof(data)) end=sizeof(data);
+    for(size_t pos=4;pos+18<=end;pos+=18) {
+        const unsigned char *pack=data+pos;
+        if(pack[0]!=0x80 || (pack[3]&0xf0)) continue;
+        unsigned track=pack[1];
+        for(unsigned i=4;i<16;++i) {
+            unsigned ch=pack[i];
+            if(!ch) { ++track; continue; }
+            if(track<disc->first || track>disc->last || ch<32) {
+                if(ch==9 && track>disc->first && track<=disc->last && !disc->titles[track-disc->first][0])
+                    memcpy(disc->titles[track-disc->first],disc->titles[track-disc->first-1],sizeof(disc->titles[0]));
+                continue;
+            }
+            char *title=disc->titles[track-disc->first];
+            size_t len=strlen(title);
+            if(len+(ch<128?1u:2u)>=sizeof(disc->titles[0])) continue;
+            if(ch>=128) { title[len++]=(char)(0xc0|(ch>>6)); ch=0x80|(ch&63); }
+            title[len++]=(char)ch; title[len]=0;
+        }
+    }
+}
+static void *metadata_worker(void *context)
+{
+    cd_audio_t *c=context;
+    cd_snapshot_t info={.first=c->metadata_first,.last=c->metadata_last};
+    read_track_titles(c->metadata_fd,&info);
+    close(c->metadata_fd);
+    pthread_mutex_lock(&c->lock);
+    if(atomic_load(&c->disc_generation)==c->metadata_generation && !atomic_load(&c->done)) {
+        memcpy(c->snapshot.titles,info.titles,sizeof(info.titles)); ++c->snapshot.revision;
+    }
+    pthread_mutex_unlock(&c->lock);
+    return NULL;
+}
+static void request_metadata(cd_audio_t *c,const cd_snapshot_t *disc)
+{
+    if(c->metadata_running) pthread_join(c->metadata_thread,NULL);
+    c->metadata_running=false;
+    c->metadata_fd=fcntl(c->fd,F_DUPFD_CLOEXEC,3);
+    if(c->metadata_fd<0) return;
+    c->metadata_generation=atomic_load(&c->disc_generation);
+    c->metadata_first=disc->first; c->metadata_last=disc->last;
+    c->metadata_running=pthread_create(&c->metadata_thread,NULL,metadata_worker,c)==0;
+    if(!c->metadata_running) close(c->metadata_fd);
+}
+static unsigned dvd_main_title(cd_audio_t *c,unsigned generation)
+{
+    posix_spawn_file_actions_t actions;
+    if(posix_spawn_file_actions_init(&actions)) return 0;
+    char *args[]={"radio4g-ui","--local-video","198","0","-1",NULL};
+    pid_t child;
+    bool ok=!posix_spawn_file_actions_adddup2(&actions,c->fd,198) &&
+        !posix_spawn(&child,"/proc/self/exe",&actions,NULL,args,environ);
+    posix_spawn_file_actions_destroy(&actions);
+    if(!ok) return 0;
+    uint32_t began=ticks();
+    while(!atomic_load(&c->cancel) && !atomic_load(&c->done) && atomic_load(&c->probe_generation)==generation && ticks()-began<45000) {
+        int status; pid_t rc=waitpid(child,&status,WNOHANG);
+        if(rc==child) {
+            if(!WIFEXITED(status)) return 0;
+            unsigned code=(unsigned)WEXITSTATUS(status);
+            if(code==200) return code; /* Runtime dependency unavailable. */
+            return code>100 && code<=199?code-100:0;
+        }
+        if(rc<0 && errno!=EINTR) return 0;
+        sleep_ms(10);
+    }
+    kill(child,SIGKILL);
+    while(waitpid(child,NULL,0)<0 && errno==EINTR) {}
+    return 0;
+}
+static bool toc(cd_audio_t *c,bool *media_wait,unsigned generation)
 {
     if(media_wait) *media_wait=false;
     publish(c,CD_READING);
@@ -215,7 +305,28 @@ static bool toc(cd_audio_t *c,bool *media_wait)
         publish(c,CD_ABSENT);
         return false;
     }
+    if(disc==CDS_DATA_1 || disc==CDS_DATA_2 || disc==CDS_XA_2_1 || disc==CDS_XA_2_2) {
+        publish(c,CD_DVD_OPENING);
+        unsigned title=dvd_main_title(c,generation);
+        if(atomic_load(&c->probe_generation)!=generation) {
+            publish(c,CD_DVD_CANCELLED); return false;
+        }
+        int presence=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+        if(presence==CDS_TRAY_OPEN || presence==CDS_NO_DISC) {
+            if(media_wait) *media_wait=true;
+            publish(c,CD_ABSENT); return false;
+        }
+        if(title==200) { publish(c,CD_DVD_RUNTIME_ERROR); return false; }
+        if(title) {
+            pthread_mutex_lock(&c->lock);
+            c->snapshot.dvd_title=title; c->snapshot.state=CD_DVD_READY;
+            ++c->snapshot.revision;
+            pthread_mutex_unlock(&c->lock);
+            return true;
+        }
+    }
     if(disc!=CDS_AUDIO) {
+        if(disc>=0 && media_wait) *media_wait=true;
         fprintf(stderr,"CD_TOC_FAILED phase=disc_status status=%d errno=%d\n",disc,disc<0?errno:0);
         publish(c,CD_ERROR); return false;
     }
@@ -254,6 +365,7 @@ static bool toc(cd_audio_t *c,bool *media_wait)
     pthread_mutex_lock(&c->lock);
     next.revision=c->snapshot.revision+1; c->snapshot=next;
     pthread_mutex_unlock(&c->lock);
+    request_metadata(c,&next);
     fprintf(stderr,"CD_TOC first=%u last=%u count=%u\n",next.first,next.last,next.count);
     return true;
 }
@@ -353,6 +465,7 @@ static void *worker(void *arg)
         cd_command_t command=CD_CMD_REFRESH; bool has=false;
         pthread_mutex_lock(&c->lock);
         if(c->command_pending) { command=c->command; c->command_pending=false; has=true; }
+        unsigned generation=c->refresh_generation;
         bool active=c->active, stopping=c->stopping;
         pthread_mutex_unlock(&c->lock);
         if(has) fprintf(stderr,"CD_ACTION command=%u\n",command);
@@ -363,9 +476,12 @@ static void *worker(void *arg)
             atomic_store(&c->cancel,false);
             continue;
         }
-        if(has && command==CD_CMD_REFRESH) {
+        if(has && command==CD_CMD_CHECK_DISC) {
+            int status=c->fd<0?CDS_NO_INFO:ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+            if(status==CDS_NO_DISC || status==CDS_TRAY_OPEN) publish(c,CD_ABSENT);
+        } else if(has && command==CD_CMD_REFRESH) {
             bool media_wait=false;
-            if(!toc(c,&media_wait) && !media_wait) {
+            if(!toc(c,&media_wait,generation) && !media_wait) {
                 if(c->fd>=0) { close(c->fd); c->fd=-1; }
                 (void)pin(BOARD_DVD_POWER,0);
             }
@@ -419,7 +535,7 @@ static void *worker(void *arg)
         }
         if(active && !opened) {
             cd_snapshot_t s=cd_audio_snapshot(c);
-            if(s.state!=CD_READY && !toc(c,NULL)) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
+            if(s.state!=CD_READY && !toc(c,NULL,atomic_load(&c->probe_generation))) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
             s=cd_audio_snapshot(c);
             if(c->item>=s.count) { pthread_mutex_lock(&c->lock); c->failed=true; c->active=false; pthread_mutex_unlock(&c->lock); continue; }
             order_prepare(c,s.count,c->item);
@@ -583,6 +699,7 @@ static void *worker(void *arg)
             } else sleep_ms(2);
         } else sleep_ms(20);
     }
+    if(c->metadata_running) pthread_join(c->metadata_thread,NULL);
     if(opened) cleanup(c,true);
     if(c->fd>=0) close(c->fd);
     bool dvd_safe=pin(BOARD_DVD_POWER,0);
@@ -658,10 +775,11 @@ audio_port_t cd_audio_port(cd_audio_t *c,audio_port_t upstream,fm_scan_t *scan)
     c->bt.fd=-1;
     pthread_mutex_init(&c->lock,NULL); atomic_init(&c->cancel,false); atomic_init(&c->done,false);
     atomic_init(&c->volume,33); atomic_init(&c->muted,false);
+    atomic_init(&c->disc_generation,0); atomic_init(&c->probe_generation,0);
     c->snapshot.state=CD_IDLE; c->snapshot.safe=true;
     if(pthread_create(&c->thread,NULL,worker,c)==0) c->running=true;
     audio_port_t port=upstream; port.context=c; port.start=start; port.stop=stop; port.poll=poll;
-    port.fm_frequency=frequency; port.cd_start_timeout_ms=30000; port.cd_release_timeout_ms=12000;
+    port.fm_frequency=frequency; port.cd_start_timeout_ms=50000; port.cd_release_timeout_ms=12000;
     return port;
 }
 bool cd_audio_command(cd_audio_t *c,cd_command_t command)
@@ -671,6 +789,8 @@ bool cd_audio_command(cd_audio_t *c,cd_command_t command)
         (!c->command_pending || command==CD_CMD_EJECT) &&
         (command!=CD_CMD_EJECT || !c->active || c->stopping) &&
         (command!=CD_CMD_REFRESH || !c->active);
+    if(ok && command==CD_CMD_EJECT) atomic_fetch_add(&c->probe_generation,1);
+    if(ok && command==CD_CMD_REFRESH) c->refresh_generation=atomic_load(&c->probe_generation);
     if(ok) { c->command=command; c->command_pending=true; }
     pthread_mutex_unlock(&c->lock); return ok;
 }

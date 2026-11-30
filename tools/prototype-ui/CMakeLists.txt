@@ -193,9 +193,15 @@ if(RADIO_UI_LINUX)
   target_link_libraries(radio4g-wifi-certificates PRIVATE "${RADIO_WIFI_PREFIX}/lib/libcrypto.a" pthread dl)
   target_link_options(radio4g-wifi-certificates PRIVATE -static)
   target_compile_options(radio4g-wifi-certificates PRIVATE -Wall -Wextra -Werror)
-  add_executable(${RADIO_APP} platform/linux_main.c platform/jack_input.c platform/backlight.c platform/fm_catalog_runner.c platform/preferences_runner.c platform/capture_runner.c platform/shutdown_runner.c platform/shutdown_worker.c platform/bluetooth_runner.c platform/time_runner.c platform/network_runner.c platform/cellular_linux.c platform/dab_catalog.c platform/linux_display.c platform/linux_touch.c platform/linux_controls.c platform/linux_wifi.c platform/wifi_profiles.c platform/bounded_command.c platform/child_reap.c)
+  add_custom_command(OUTPUT local_video_assets.h
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-local-video.py
+            ${CMAKE_CURRENT_BINARY_DIR}/local_video_assets.h
+    DEPENDS cmake/embed-local-video.py browser/video_player.py platform/video_controls.lua platform/dvd_title.py
+    VERBATIM)
+  add_executable(${RADIO_APP} local_video_assets.h platform/linux_main.c platform/local_video.c platform/jack_input.c platform/backlight.c platform/fm_catalog_runner.c platform/preferences_runner.c platform/capture_runner.c platform/shutdown_runner.c platform/shutdown_worker.c platform/bluetooth_runner.c platform/time_runner.c platform/network_runner.c platform/cellular_linux.c platform/dab_catalog.c platform/linux_display.c platform/linux_touch.c platform/linux_controls.c platform/linux_wifi.c platform/wifi_profiles.c platform/bounded_command.c platform/child_reap.c)
   target_link_options(${RADIO_APP} PRIVATE -static)
   target_link_libraries(${RADIO_APP} PRIVATE radio_fm_linux radio_time_linux)
+  target_include_directories(${RADIO_APP} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_sources(${RADIO_APP} PRIVATE browser/audio.c platform/web_audio.c platform/web_linux.c platform/web_pcm.c platform/tuner_pcm.c platform/cd_audio.c platform/sd_audio.c platform/bt_output.c platform/station_cache.c platform/preferences_writer.c)
   target_include_directories(${RADIO_APP} PRIVATE "${RADIO_MEDIA_ROOT}/include")
   target_include_directories(${RADIO_APP} PRIVATE "${RADIO_TINYALSA_ROOT}/include")

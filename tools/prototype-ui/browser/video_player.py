@@ -9,6 +9,14 @@ import sys
 from urllib.parse import parse_qs, urlsplit
 
 
+# Shared with the app's local player at build time.
+VIDEO_OUTPUT_ARGS = (
+    '--fullscreen', '--vo=drm', '--drm-device=/dev/dri/card0',
+    '--sws-allow-zimg=no', '--sws-scaler=fast-bilinear', '--drm-format=yuyv',
+    '--audio-device=alsa/radio', '--alsa-buffer-time=10000',
+)
+
+
 def watch_url(address):
     """Only pass a canonical HTTPS watch URL to mpv's YouTube resolver."""
     if not isinstance(address, str) or len(address) > 2048:
@@ -48,10 +56,8 @@ class VideoPlayer:
         if not url or self.process is not None:
             raise ValueError('Invalid player request')
         self.process = subprocess.Popen([
-            '/usr/bin/mpv', '--no-config', '--fullscreen', '--vo=drm', '--drm-device=/dev/dri/card0',
+            '/usr/bin/mpv', '--no-config', *VIDEO_OUTPUT_ARGS,
             '--vd=h264,h264_v4l2m2m,vp9,av1', '--no-terminal',
-            '--sws-allow-zimg=no', '--sws-scaler=fast-bilinear', '--drm-format=yuyv',
-            '--audio-device=alsa/radio', '--alsa-buffer-time=10000',
             '--ytdl-format=bestvideo[vcodec^=avc1][height<=240]+bestaudio/'
             'best[vcodec^=avc1][height<=240]/best[height<=240]',
             '--', url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

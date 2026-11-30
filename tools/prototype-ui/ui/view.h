@@ -110,6 +110,7 @@ typedef struct {
     ui_page_t artist_origin;
     cd_view_port_t cd;
     cd_snapshot_t cd_status;
+    bool cd_watch_active, cd_insertion_armed;
     lv_obj_t *cd_list;
     int32_t cd_scroll;
     sd_catalog_t *sd_catalog;
@@ -120,6 +121,8 @@ typedef struct {
     unsigned sd_play_path_item,sd_play_path_generation;
     lv_obj_t *sd_list;
     int32_t sd_scroll;
+    bool sd_page_pending, video_controls, sd_selection_valid;
+    unsigned sd_selection;
     uint32_t sd_render_at;
     bool web_real;
     unsigned output_state;

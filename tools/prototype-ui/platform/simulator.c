@@ -970,6 +970,7 @@ static int cd_test(simulator_t *s,const char *directory)
     unsigned web_index=s->web.selected;
     cd_fixture_t fixture={.snapshot={.state=CD_READY,.first=1,.last=10,.count=10,.safe=true,.revision=1}};
     for(unsigned i=0;i<10;++i) { fixture.snapshot.tracks[i]=i+1; fixture.snapshot.durations[i]=155+i*10; }
+    strcpy(fixture.snapshot.titles[0],"Prima luce");
     s->view.cd=(cd_view_port_t){&fixture,cd_fixture_command,cd_fixture_snapshot,NULL};
     s->view.dirty=true; pump(s,100);
     if(s->mock.starts || !labels_fit(s->view.screen)) return 2;
@@ -1006,7 +1007,17 @@ static int cd_test(simulator_t *s,const char *directory)
     click(s,882,235); if(fixture.last!=CD_CMD_EJECT || fixture.snapshot.state!=CD_ABSENT) return 2;
     pump(s,200); if(!labels_fit(s->view.screen) || !capture(s,directory,"u16-cd-absent")) return 2;
     if(s->web.has_selection!=web_selected || s->web.selected!=web_index) return 2;
-    puts("CD_UI_TEST_PASS: TOC, selection, pause/resume, track, seek, repeat, shuffle, eject, no autoplay");
+    unsigned starts=s->mock.starts;
+    fixture.snapshot.state=CD_READY; fixture.snapshot.count=2; ++fixture.snapshot.revision;
+    pump(s,400);
+    if(s->mock.starts!=starts+1 || s->player.source!=RADIO_CD || s->player.item!=0) { fprintf(stderr,"CD insertion starts=%u baseline=%u item=%u\n",s->mock.starts,starts,s->player.item); return 2; }
+    app_runtime_stop(s->view.application,lv_tick_get()); pump(s,300);
+    ++fixture.snapshot.revision; pump(s,200);
+    if(s->mock.starts!=starts+1) return 2;
+    fixture.snapshot.state=CD_ABSENT; fixture.snapshot.count=0; ++fixture.snapshot.revision; pump(s,100);
+    fixture.snapshot.state=CD_DVD_READY; fixture.snapshot.dvd_title=3; ++fixture.snapshot.revision; pump(s,400);
+    if(s->mock.starts!=starts+2 || s->player.item!=cd_dvd_request(0,3)) { fprintf(stderr,"DVD insertion starts=%u baseline=%u item=%u\n",s->mock.starts,starts,s->player.item); return 2; }
+    puts("CD_UI_TEST_PASS browsing, CD-TEXT, transport, autoplay once per CD/DVD insertion");
     return 0;
 }
 typedef struct { sd_play_snapshot_t snapshot; cd_command_t last; unsigned commands; } sd_fixture_t;
@@ -1026,6 +1037,8 @@ static int sd_test(simulator_t *s,const char *directory)
     pthread_mutex_init(&catalog.lock,NULL);
     catalog.snapshot=(sd_snapshot_t){.state=SD_READY,.count=SD_MAX_FILES,.revision=1};
     for(unsigned i=0;i<SD_MAX_FILES;++i) snprintf(catalog.items[i].path,SD_PATH_SIZE,"Cartella %04u/uguale.wav",i);
+    strcpy(catalog.items[1500].path,"Cinema/Un titolo molto lungo con accenti e parole ripetute fino al margine della riga - caffè.mp4");
+    catalog.items[1500].kind=SD_VIDEO_FILE;
     fixture.snapshot=(sd_play_snapshot_t){.safe=true,.revision=1,.duration=30};
     s->view.sd_catalog=&catalog; s->view.sd=(sd_view_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot,
         sd_fixture_scan,sd_fixture_cancel,NULL};
@@ -1039,6 +1052,13 @@ static int sd_test(simulator_t *s,const char *directory)
     if(!s->view.sd_list || lv_obj_get_child_count(s->view.sd_list)!=8) return 2;
     lv_obj_scroll_to_y(s->view.sd_list,64*1500,LV_ANIM_OFF); pump(s,100);
     if((unsigned)(uintptr_t)lv_obj_get_user_data(lv_obj_get_child(s->view.sd_list,1))<1499) return 2;
+    pthread_mutex_lock(&catalog.lock);
+    lv_obj_scroll_to_y(s->view.sd_list,64*1501,LV_ANIM_OFF);
+    pthread_mutex_unlock(&catalog.lock);
+    pump(s,100);
+    if(s->view.sd_page_pending || lv_obj_has_flag(lv_obj_get_child(s->view.sd_list,1),LV_OBJ_FLAG_HIDDEN)) return 2;
+    lv_obj_scroll_to_y(s->view.sd_list,64*1500,LV_ANIM_OFF);
+    if(!capture(s,directory,"sd-long-video-row")) return 2;
     lv_obj_scroll_to_y(s->view.sd_list,0,LV_ANIM_OFF); pump(s,100);
     if(!capture(s,directory,"u18-sd-list")) return 2;
     click(s,90,200); pump(s,500);
@@ -1055,6 +1075,12 @@ static int sd_test(simulator_t *s,const char *directory)
     if(!capture(s,directory,"u19-sd-controls")) return 2;
     s->view.music_tab=RADIO_CD; s->view.dirty=true; pump(s,200);
     if(s->player.source!=RADIO_SD || s->player.status!=PLAYER_PLAYING) return 2;
+    s->view.music_tab=RADIO_SD; fixture.snapshot.video=true; fixture.snapshot.playing=true; ++fixture.snapshot.revision;
+    s->view.dirty=true; pump(s,400);
+    click(s,500,300); pump(s,100); if(fixture.last!=CD_CMD_VIDEO_SHOW) return 2;
+    click(s,512,438); pump(s,100); if(fixture.last!=CD_CMD_VIDEO_PERCENT_FIRST+50) return 2;
+    click(s,130,540); pump(s,100); if(fixture.last!=CD_CMD_SEEK_BACK) return 2;
+    click(s,900,540); pump(s,400); if(s->player.owned) return 2;
     puts("SD_UI_PASS full Web/CD/FM configuration, 2048 virtual rows, browse preserves audio, dispatch, controls");
     return 0;
 }

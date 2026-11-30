@@ -15,7 +15,12 @@ typedef struct {
     audio_port_t upstream;
     fm_scan_t *scan;
     bool deferred;
-    pthread_t thread;
+    pthread_t thread,metadata_thread;
+    bool metadata_running;
+    int metadata_fd;
+    atomic_uint disc_generation, probe_generation;
+    unsigned refresh_generation;
+    unsigned metadata_generation,metadata_first,metadata_last;
     pthread_mutex_t lock;
     atomic_bool cancel, done;
     bool running, selected, stopping, releasing, started, ended, failed;

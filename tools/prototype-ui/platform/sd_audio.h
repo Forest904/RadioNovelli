@@ -15,6 +15,9 @@ typedef struct {
     atomic_bool muted;
     bool running, selected, stopping, deferred, reported, started;
     bool command_pending;
+    unsigned dvd;
+    unsigned generation;
+    const atomic_uint *disc_generation;
     cd_command_t command;
     uint32_t request;
     sd_play_snapshot_t snapshot;

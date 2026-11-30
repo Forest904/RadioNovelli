@@ -143,10 +143,19 @@ bool sd_catalog_walk(sd_catalog_t *s,int directory,const char *prefix,unsigned d
             if(!ok) break;
         } else if(S_ISREG(st.st_mode)) {
             const char *ext=strrchr(e->d_name,'.');
-            if(!ext || (strcasecmp(ext,".wav") && strcasecmp(ext,".mp3"))) continue;
+            if(!ext) continue;
+            sd_media_kind_t kind=SD_AUDIO_FILE;
+            if(strcasecmp(ext,".wav") && strcasecmp(ext,".mp3")) {
+                static const char *const video[]={".mp4",".m4v",".mkv",".avi",".mov",".webm",".mpg",".mpeg",".vob"};
+                size_t i=0;
+                while(i<sizeof(video)/sizeof(*video) && strcasecmp(ext,video[i])) ++i;
+                if(i==sizeof(video)/sizeof(*video)) continue;
+                kind=SD_VIDEO_FILE;
+            }
             pthread_mutex_lock(&s->lock);
             if(s->snapshot.count==SD_MAX_FILES) { s->snapshot.truncated=true; pthread_mutex_unlock(&s->lock); break; }
-            strcpy(s->items[s->snapshot.count++].path,path); ++s->snapshot.revision;
+            sd_item_t *item=&s->items[s->snapshot.count++];
+            item->kind=kind; strcpy(item->path,path); ++s->snapshot.revision;
             pthread_mutex_unlock(&s->lock);
         }
     }

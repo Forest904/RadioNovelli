@@ -810,6 +810,11 @@ int main(int argc, char **argv)
         }
         return bounded_command((unsigned)seconds,&argv[3]);
     }
+    if(argc==5 && !strcmp(argv[1],"--local-video")) {
+        extern int local_video_exec(int,const char *,int);
+        int result=local_video_exec(atoi(argv[2]),argv[3],atoi(argv[4]));
+        return atoi(argv[4])==-1 && result!=200?0:result;
+    }
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--web-trust-time")) return web_trust_time(argv[2]);
@@ -925,6 +930,7 @@ int main(int argc, char **argv)
             return 1;
         }
         port=sd_audio_port(&sd_audio,port,&sd_catalog,NULL);
+        sd_audio.disc_generation=&cd_audio.disc_generation;
     }
     browser_audio_t browser_audio;
     if(fm_real) port=browser_audio_port(&browser_audio,port);
@@ -1058,6 +1064,7 @@ int main(int argc, char **argv)
     fm_catalog_runner_start(&fm_runner,&application);
     uint32_t start=tick(),metrics_at=start,loop_max=0;
     uint32_t cd_refresh_at=0;
+    bool cd_page_visible=false; uint64_t cd_stop_generation=0;
     uint32_t time_refresh_at=0;
     int last_network_state=0;
     bool time_finish_requested=false;
@@ -1186,16 +1193,28 @@ int main(int argc, char **argv)
             (void)backlight_request(&display_policy,view.brightness);
             printf("UI_WAKE home=1 autoplay=0 player=%u owned=%u\n",player.status,player.owned);
         }
-        if(!probing && app_runtime_display_should_dim(&application,display_policy.dimmed,
+        if(!probing && !view.sd_play.video && app_runtime_display_should_dim(&application,display_policy.dimmed,
            view.camera_request!=0,camera_client_busy(camera),microphone_view_blocks(&view),
            view.timeout_seconds,tick(),display_policy.last_activity)) {
             display_policy.dimmed=true; (void)backlight_request(&display_policy,0);
             printf("UI_DISPLAY_TIMEOUT player=%u owned=%u audio=unchanged\n",player.status,player.owned);
         }
+        bool cd_visible=controls.power==CONTROL_AWAKE && view.page==PAGE_MUSIC && view.music_tab==RADIO_CD;
+        if(fm_real && ((cd_page_visible && !cd_visible) || cd_stop_generation!=application.stop_generation)) {
+            atomic_fetch_add(&cd_audio.probe_generation,1);
+            view.cd_insertion_armed=false;
+            if(view.sd_play.video && cd_page_visible && !cd_visible && player.source==RADIO_CD)
+                app_runtime_stop(&application,tick());
+        }
+        cd_page_visible=cd_visible; cd_stop_generation=application.stop_generation;
         if(fm_real && !probing && app_cd_refresh_due(
-           view.page==PAGE_MUSIC && view.music_tab==RADIO_CD,
-           view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING,tick(),cd_refresh_at)) {
-            if(app_runtime_media(&application,&cd_audio,cd_view_command,CD_CMD_REFRESH))
+           cd_visible,
+           view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING ||
+           view.cd_status.state==CD_DVD_READY || view.cd_status.state==CD_READY ||
+           view.cd_status.state==CD_ERROR,tick(),cd_refresh_at)) {
+            cd_command_t command=view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING?
+                CD_CMD_REFRESH:CD_CMD_CHECK_DISC;
+            if(app_runtime_media(&application,&cd_audio,cd_view_command,command))
                 cd_refresh_at=tick();
         }
         network_gate_poll(&network_gate);

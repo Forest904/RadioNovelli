@@ -17,6 +17,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <limits.h>
+#include <linux/cdrom.h>
+#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 extern char **environ;
@@ -46,21 +50,51 @@ static bool reap(pid_t child)
     do { int status; pid_t p=waitpid(child,&status,WNOHANG); if(p==child) return true; if(p<0 && errno!=EINTR) return false; sleep_ms(5); } while(ms()-began<1500);
     return false;
 }
-static bool decoder(int file,uint64_t offset_frames,int *pipe_fd,pid_t *child)
+static bool decoder(int file,bool video,unsigned dvd,uint64_t offset_frames,int *pipe_fd,int *control,pid_t *child)
 {
     int pipes[2]; if(pipe2(pipes,O_CLOEXEC)) return false;
+    if(video && fcntl(pipes[0],F_SETPIPE_SZ,4096)<0) { close(pipes[0]); close(pipes[1]); return false; }
     posix_spawn_file_actions_t actions;
     if(posix_spawn_file_actions_init(&actions)) { close(pipes[0]); close(pipes[1]); return false; }
+    int ipc[2]={-1,-1};
+    if(video && socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,ipc)) {
+        posix_spawn_file_actions_destroy(&actions); close(pipes[0]); close(pipes[1]); return false;
+    }
     char offset[32]; snprintf(offset,sizeof(offset),"%llu",(unsigned long long)offset_frames);
-    char *args[]={"radio4g-ui","--sd-decode","198",offset,NULL};
-    bool ok=!posix_spawn_file_actions_adddup2(&actions,file,198) &&
+    char title[12]; snprintf(title,sizeof(title),"%u",dvd);
+    char *args[]={"radio4g-ui",video?"--local-video":"--sd-decode","198",offset,video?title:NULL,NULL};
+    bool ok=(!video || !posix_spawn_file_actions_adddup2(&actions,ipc[1],197)) &&
+        !posix_spawn_file_actions_adddup2(&actions,file,198) &&
         !posix_spawn_file_actions_adddup2(&actions,pipes[1],1) &&
         !posix_spawn(child,"/proc/self/exe",&actions,NULL,args,environ);
     posix_spawn_file_actions_destroy(&actions); close(pipes[1]);
+    if(video) close(ipc[1]);
+    *control=ipc[0];
     if(!ok) { close(pipes[0]); return false; }
     *pipe_fd=pipes[0];
     if(fcntl(*pipe_fd,F_SETFL,O_NONBLOCK)) { close(*pipe_fd); (void)reap(*child); *child=0; return false; }
     return true;
+}
+static bool close_video(pid_t child,int control,int pcm)
+{
+    static const char quit[]="{\"command\":[\"quit\"]}\n";
+    (void)send(control,quit,sizeof(quit)-1,MSG_NOSIGNAL|MSG_DONTWAIT);
+    uint32_t began=ms();
+    while(ms()-began<750) {
+        int status;
+        pid_t result=waitpid(child,&status,WNOHANG);
+        if(result==child) return true;
+        if(result<0 && errno!=EINTR) return false;
+        /* Unblock a pending audio write while mpv restores the display. */
+        char discard[4096];
+        ssize_t discarded=read(pcm,discard,sizeof(discard));
+        if(discarded<0 && errno!=EAGAIN && errno!=EINTR) break;
+        sleep_ms(5);
+    }
+    if(kill(child,SIGKILL)<0 && errno!=ESRCH) return false;
+    pid_t result;
+    do { result=waitpid(child,NULL,0); } while(result<0 && errno==EINTR);
+    return result==child;
 }
 static void order(unsigned *list,unsigned count,unsigned first,bool shuffle)
 {
@@ -75,39 +109,115 @@ static void *worker(void *context)
     pcm_equalizer_t *eq=NULL;
     sd_audio_t *s=context; unsigned playlist[SD_MAX_FILES];
     sd_snapshot_t index=sd_catalog_snapshot(s->catalog); sd_play_snapshot_t status=sd_audio_snapshot(s);
-    unsigned pos=status.shuffle?0:status.item,generation=0;
+    unsigned pos=0,generation=0,track_count=0,sequence[SD_MAX_FILES];
+    unsigned dvd=s->dvd; bool video=dvd!=0;
+    if(dvd) { sequence[0]=0; track_count=1; }
+    else {
+        pthread_mutex_lock(&s->catalog->lock);
+        if(s->catalog->snapshot.generation==s->generation && status.item<index.count) {
+            video=s->catalog->items[status.item].kind==SD_VIDEO_FILE;
+            for(unsigned i=0;i<index.count;++i) {
+                if(video?i!=status.item:s->catalog->items[i].kind!=SD_AUDIO_FILE) continue;
+                if(i==status.item) pos=track_count;
+                sequence[track_count++]=i;
+            }
+        }
+        pthread_mutex_unlock(&s->catalog->lock);
+    }
+    bool video_ready=false;
+    char event_line[1024]; size_t event_length=0;
     uint64_t seek=0;
-    order(playlist,index.count,status.item,status.shuffle);
+    if(track_count) order(playlist,track_count,pos,status.shuffle);
+    if(status.shuffle) pos=0;
     bool failed=false,cleanup_ok=true,opened=false,powered=false,paused=false,finished=false,unmuted=false;
-    int file=-1,pipe_fd=-1; pid_t child=0;
-    uint64_t played=0; uint32_t progress=ms();
-    enum { CAPACITY=48000 };
-    int16_t *buffer=calloc(CAPACITY,4); unsigned head=0,count=0,filtered=0;
+    int file=-1,pipe_fd=-1,control=-1; pid_t child=0;
+    uint64_t played=0; uint32_t progress=ms(),last_disc_check=ms();
+    /* Limit queued video audio to 48 ms before the hardware PCM FIFO. */
+    const unsigned capacity=video?2304:48000;
+    int16_t *buffer=calloc(capacity,4); unsigned head=0,count=0,filtered=0;
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     output_endpoint_t endpoint=OUTPUT_INTERNAL;
     bt_output_t bt={.fd=-1};
     bool eof=false,buffered=false; unsigned old_volume=101; bool old_mute=false,volume_retry=false;
-    if(!buffer || !index.count || status.item>=index.count || !safe()) { failed=true; goto done; }
+    if(!buffer || !track_count || !safe()) { failed=true; goto done; }
 restart:
     pcm_equalizer_close(&eq);
     if(opened && (!pin(BOARD_AMP_UNMUTE,0) || !web_pcm_reset())) { failed=true; goto done; }
     unmuted=false;
     if(child && !reap(child)) { cleanup_ok=false; failed=true; goto done; } child=0;
+    if(control>=0) { close(control); control=-1; }
     if(pipe_fd>=0) close(pipe_fd);
     pipe_fd=-1;
-    if(file>=0) { close(file); sd_catalog_release(s->catalog); file=-1; }
+    if(file>=0) { close(file); if(!dvd) sd_catalog_release(s->catalog); file=-1; }
     head=count=filtered=0; used=0; eof=false; buffered=false; played=seek;
-    file=sd_catalog_open(s->catalog,playlist[pos],&generation);
-    if(file<0 || generation!=index.generation || !decoder(file,seek,&pipe_fd,&child)) { failed=true; goto done; }
+    if(dvd && (atomic_load(s->disc_generation)&0xffffffu)!=s->generation) { failed=true; goto done; }
+    file=dvd?open("/dev/sr0",O_RDONLY|O_CLOEXEC|O_NONBLOCK):sd_catalog_open(s->catalog,sequence[playlist[pos]],&generation);
+    if(file<0 || (!dvd && generation!=s->generation) || !decoder(file,video,dvd,seek,&pipe_fd,&control,&child)) { failed=true; goto done; }
     pthread_mutex_lock(&s->lock);
-    s->snapshot.item=playlist[pos]; s->snapshot.elapsed=(unsigned)(seek/48000); s->snapshot.duration=0; ++s->snapshot.revision;
+    s->snapshot.item=sequence[playlist[pos]]; s->snapshot.video=video; s->snapshot.elapsed=(unsigned)(seek/48000); s->snapshot.duration=0; ++s->snapshot.revision;
     pthread_mutex_unlock(&s->lock);
     progress=ms(); fprintf(stderr,"SD_PLAY item=%u seek_frames=%llu\n",playlist[pos],(unsigned long long)seek);
     while(!atomic_load(&s->cancel)) {
-        if(!sd_catalog_valid(s->catalog,generation)) { failed=true; break; }
+        if(dvd && ms()-last_disc_check>=1000) {
+            last_disc_check=ms();
+            if((atomic_load(s->disc_generation)&0xffffffu)!=s->generation || ioctl(file,CDROM_DRIVE_STATUS,CDSL_CURRENT)!=CDS_DISC_OK) { failed=true; break; }
+        }
+        if(!dvd && !sd_catalog_valid(s->catalog,generation)) { failed=true; break; }
         pthread_mutex_lock(&s->lock);
         bool has=s->command_pending; cd_command_t command=s->command; s->command_pending=false;
         pthread_mutex_unlock(&s->lock);
+        if(video) {
+            char events[4096];
+            ssize_t bytes=recv(control,events,sizeof(events)-1,MSG_DONTWAIT);
+            for(ssize_t i=0;i<bytes;++i) {
+                if(events[i]!='\n') {
+                    if(event_length<sizeof(event_line)-1) event_line[event_length++]=events[i];
+                    continue;
+                }
+                event_line[event_length]=0; event_length=0;
+                if(!video_ready && strstr(event_line,"\"file-loaded\"")) {
+                    video_ready=true;
+                    pthread_mutex_lock(&s->lock);
+                    s->snapshot.playing=true; s->started=true; ++s->snapshot.revision;
+                    pthread_mutex_unlock(&s->lock);
+                }
+            }
+            if(has) {
+                char position[80];
+                bool absolute=command>=CD_CMD_VIDEO_PERCENT_FIRST && command<=CD_CMD_VIDEO_PERCENT_LAST;
+                const char *cmd=NULL;
+                switch(command) {
+                case CD_CMD_VIDEO_SHOW: cmd="[\"script-message\",\"controls\",\"on\"]"; break;
+                case CD_CMD_VIDEO_HIDE: cmd="[\"script-message\",\"controls\",\"off\"]"; break;
+                case CD_CMD_PAUSE: cmd="[\"set_property\",\"pause\",true]"; break;
+                case CD_CMD_RESUME: cmd="[\"set_property\",\"pause\",false]"; break;
+                case CD_CMD_SEEK_FORWARD: cmd="[\"seek\",10]"; break;
+                case CD_CMD_SEEK_BACK: cmd="[\"seek\",-10]"; break;
+                default:
+                    if(absolute) {
+                        snprintf(position,sizeof(position),"[\"script-message\",\"seek-percent\",\"%u\"]",
+                                 (unsigned)(command-CD_CMD_VIDEO_PERCENT_FIRST));
+                        cmd=position;
+                    }
+                    break;
+                }
+                if(cmd) {
+                    char line[128]; int len=snprintf(line,sizeof(line),"{\"command\":%s}\n",cmd);
+                    if(send(control,line,(size_t)len,MSG_NOSIGNAL|MSG_DONTWAIT)!=len) { failed=true; break; }
+                    if(absolute || command==CD_CMD_PAUSE || command==CD_CMD_SEEK_BACK || command==CD_CMD_SEEK_FORWARD) {
+                        head=count=filtered=0; buffered=false;
+                        if(opened && (!pin(BOARD_AMP_UNMUTE,0) || !web_pcm_reset())) { failed=true; break; }
+                        unmuted=false;
+                    }
+                    if(command==CD_CMD_PAUSE || command==CD_CMD_RESUME) {
+                        paused=command==CD_CMD_PAUSE;
+                        pthread_mutex_lock(&s->lock); s->snapshot.paused=command==CD_CMD_PAUSE;
+                        ++s->snapshot.revision; pthread_mutex_unlock(&s->lock);
+                    }
+                }
+                has=false;
+            }
+        }
         if(has) {
             fprintf(stderr,"SD_ACTION command=%u\n",command);
             if(command==CD_CMD_PAUSE || command==CD_CMD_RESUME) {
@@ -119,19 +229,40 @@ restart:
             } else if(command==CD_CMD_REPEAT || command==CD_CMD_SHUFFLE) {
                 pthread_mutex_lock(&s->lock);
                 if(command==CD_CMD_REPEAT) s->snapshot.repeat=!s->snapshot.repeat;
-                else { s->snapshot.shuffle=!s->snapshot.shuffle; order(playlist,index.count,playlist[pos],s->snapshot.shuffle); pos=s->snapshot.shuffle?0:s->snapshot.item; }
+                else { s->snapshot.shuffle=!s->snapshot.shuffle; unsigned selected_pos=playlist[pos]; order(playlist,track_count,selected_pos,s->snapshot.shuffle); pos=s->snapshot.shuffle?0:selected_pos; }
                 ++s->snapshot.revision; pthread_mutex_unlock(&s->lock);
             } else if(command==CD_CMD_PREVIOUS || command==CD_CMD_NEXT || command==CD_CMD_SEEK_BACK || command==CD_CMD_SEEK_FORWARD) {
                 seek=0;
                 if(command==CD_CMD_PREVIOUS && pos) --pos;
-                if(command==CD_CMD_NEXT && pos+1<index.count) ++pos;
+                if(command==CD_CMD_NEXT && pos+1<track_count) ++pos;
                 if(command==CD_CMD_SEEK_BACK) seek=played>480000?played-480000:0;
                 if(command==CD_CMD_SEEK_FORWARD) { status=sd_audio_snapshot(s); seek=played+480000; if(status.duration && seek>=(uint64_t)status.duration*48000) seek=(uint64_t)status.duration*48000; }
                 goto restart;
             }
         }
-        if(paused) { progress=ms(); sleep_ms(10); continue; }
-        if(!eof && count<=CAPACITY-1152) {
+        if(paused && !video) { progress=ms(); sleep_ms(10); continue; }
+        if(video && !eof && count<=capacity-1152) {
+            ssize_t n=read(pipe_fd,wire+used,1152*4-used);
+            if(n>0) {
+                used+=(size_t)n;
+                unsigned frames=(unsigned)(used/4);
+                /* Keep draining the pipe during pause so mpv can finish a pending
+                 * write, process IPC, and report an exit without waiting for Resume. */
+                if(!paused) {
+                    for(unsigned i=0;i<frames;++i) memcpy(buffer+2*((head+count+i)%capacity),wire+i*4,4);
+                    count+=frames;
+                }
+                used%=4; memmove(wire,wire+frames*4,used); progress=ms();
+            } else if(n==0) {
+                int code=0;
+                pid_t ended=waitpid(child,&code,WNOHANG);
+                if(ended==child) {
+                    child=0;
+                    if(used || !WIFEXITED(code) || WEXITSTATUS(code)!=0) { failed=true; break; }
+                    eof=true;
+                } else if(ended<0 && errno!=EINTR) { failed=true; break; }
+            } else if(errno!=EAGAIN && errno!=EINTR) { failed=true; break; }
+        } else if(!video && !eof && count<=capacity-1152) {
             size_t target=sizeof(web_packet_t); web_packet_t p;
             if(used>=sizeof(p)) { memcpy(&p,wire,sizeof(p)); if(p.magic!=WEB_PACKET_MAGIC || p.frames>1152) { failed=true; break; } target+=p.frames*4; }
             ssize_t n=read(pipe_fd,wire+used,target-used);
@@ -144,19 +275,19 @@ restart:
                     pthread_mutex_lock(&s->lock); s->snapshot.duration=p.rate; ++s->snapshot.revision; pthread_mutex_unlock(&s->lock); used=0;
                 } else if(p.kind==SD_PACKET_END && !p.frames) { eof=true; used=0; }
                 else if(p.kind==WEB_PACKET_PCM && p.rate==48000 && p.frames && used==sizeof(p)+p.frames*4) {
-                    for(unsigned i=0;i<p.frames;++i) memcpy(buffer+2*((head+count+i)%CAPACITY),wire+sizeof(p)+i*4,4);
+                    for(unsigned i=0;i<p.frames;++i) memcpy(buffer+2*((head+count+i)%capacity),wire+sizeof(p)+i*4,4);
                     count+=p.frames; used=0; progress=ms();
                 } else if(p.kind!=WEB_PACKET_PCM) { failed=true; break; }
             }
         }
-        if(count>=12000 || (eof && count)) buffered=true;
+        if(count>=(video?1152u:12000u) || (eof && count)) buffered=true;
         char address[18];
         output_endpoint_t next=output_requested(bt_output_target(address));
         if(next!=endpoint || (bt.fd>=0 && strcmp(bt.address,address))) {
             if(!safe() || (opened && !web_pcm_close()) ||
                (bt.fd>=0 && !bt_output_close(&bt))) { failed=true; break; }
             opened=powered=unmuted=false;
-            head=(head+filtered)%CAPACITY; count-=filtered; filtered=0;
+            head=(head+filtered)%capacity; count-=filtered; filtered=0;
             pcm_equalizer_close(&eq);
             old_volume=101; volume_retry=false;
             endpoint=next;
@@ -181,11 +312,11 @@ restart:
                 old_volume=volume; old_mute=muted;
             }
             if(!unmuted) {
-                if(atomic_load(&s->cancel) || !sd_catalog_valid(s->catalog,generation) || (powered && !pin(BOARD_AMP_UNMUTE,1))) { failed=true; break; }
+                if(atomic_load(&s->cancel) || (!dvd && !sd_catalog_valid(s->catalog,generation)) || (powered && !pin(BOARD_AMP_UNMUTE,1))) { failed=true; break; }
                 unmuted=true;
                 if(opened) bt_output_set_state(output_state_for(endpoint));
             }
-            unsigned frames=count<1024?count:1024; if(frames>CAPACITY-head) frames=CAPACITY-head;
+            unsigned frames=count<1024?count:1024; if(frames>capacity-head) frames=capacity-head;
             if(!filtered) {
                 if(!pcm_equalizer_process(&eq,48000,eq_settings_snapshot().curve[output_curve(endpoint)],
                                           buffer+head*2,frames)) { failed=true; break; }
@@ -195,9 +326,9 @@ restart:
             int n=bt.fd>=0?bt_output_write(&bt,buffer+head*2,frames,volume,muted):web_pcm_write(buffer+head*2,frames);
             if(n<0 || (unsigned)n>frames) { failed=true; break; }
             if(n) {
-                music_clip_feed(RADIO_SD,buffer+head*2,(unsigned)n,48000);
+                music_clip_feed(dvd?RADIO_CD:RADIO_SD,buffer+head*2,(unsigned)n,48000);
                 filtered-=(unsigned)n;
-                head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; played+=(unsigned)n;
+                head=(head+(unsigned)n)%capacity; count-=(unsigned)n; played+=(unsigned)n;
                 pthread_mutex_lock(&s->lock);
                 if(!s->snapshot.playing) { s->snapshot.playing=true; s->started=true; ++s->snapshot.revision; }
                 if(s->snapshot.elapsed!=played/48000) { s->snapshot.elapsed=(unsigned)(played/48000); ++s->snapshot.revision; }
@@ -207,11 +338,11 @@ restart:
         if(eof && !count) {
             if(!delay(s,100)) break; /* drain <=4096 frames */
             status=sd_audio_snapshot(s); seek=0;
-            if(status.repeat) { fprintf(stderr,"SD_REPEAT item=%u\n",playlist[pos]); goto restart; }
-            if(pos+1<index.count) { ++pos; goto restart; }
+            if(!video && status.repeat) { fprintf(stderr,"SD_REPEAT item=%u\n",playlist[pos]); goto restart; }
+            if(pos+1<track_count) { ++pos; goto restart; }
             finished=true; break;
         }
-        if(ms()-progress>15000) { failed=true; break; }
+        if((!video || !video_ready) && ms()-progress>(dvd?45000u:15000u)) { failed=true; break; }
         sleep_ms(2);
     }
 done:
@@ -220,12 +351,13 @@ done:
     pcm_equalizer_close(&eq);
     if(!safe()) cleanup_ok=false;
     if(opened && !web_pcm_close()) cleanup_ok=false;
-    if(child && !reap(child)) cleanup_ok=false;
+    if(child && !(video?close_video(child,control,pipe_fd):reap(child))) cleanup_ok=false;
+    if(control>=0) { close(control); control=-1; }
     if(pipe_fd>=0) close(pipe_fd);
-    if(file>=0) { close(file); sd_catalog_release(s->catalog); }
+    if(file>=0) { close(file); if(!dvd) sd_catalog_release(s->catalog); }
     free(buffer);
     pthread_mutex_lock(&s->lock); s->snapshot.safe=cleanup_ok;
-    s->snapshot.failed=failed && !atomic_load(&s->cancel); s->snapshot.playing=false; s->snapshot.paused=false; ++s->snapshot.revision;
+    s->snapshot.video=false; s->snapshot.failed=failed && !atomic_load(&s->cancel); s->snapshot.playing=false; s->snapshot.paused=false; ++s->snapshot.revision;
     pthread_mutex_unlock(&s->lock);
     fprintf(stderr,"SD_AUDIO_CLEANUP safe=%u failed=%u end=%u\n",cleanup_ok,failed,finished);
     atomic_store(&s->done,true); return NULL;
@@ -238,12 +370,15 @@ static bool launch(sd_audio_t *s)
 static bool start(void *ctx,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
 {
     sd_audio_t *s=ctx;
-    if(source!=RADIO_SD) return s->upstream.start(s->upstream.context,source,item,request,now);
+    unsigned dvd=source==RADIO_CD && cd_is_dvd(item)?(item&127u):0;
+    unsigned disc_id=(item>>7)&0xffffffu;
+    if(source!=RADIO_SD && !dvd) return s->upstream.start(s->upstream.context,source,item,request,now);
     sd_snapshot_t index=sd_catalog_snapshot(s->catalog);
-    if((item>>11)!=(index.generation&0x1fffffu)) return false;
-    item&=SD_MAX_FILES-1;
-    if(s->selected || !s->snapshot.safe || item>=index.count || (index.state!=SD_READY && index.state!=SD_CANCELLED)) return false;
-    s->selected=true; s->stopping=s->reported=false; s->request=request;
+    if(!dvd && (item>>11)!=(index.generation&0x1fffffu)) return false;
+    if(dvd && (!s->disc_generation || (atomic_load(s->disc_generation)&0xffffffu)!=disc_id)) return false;
+    item=dvd?0:item&(SD_MAX_FILES-1);
+    if(s->selected || !s->snapshot.safe || (!dvd && (item>=index.count || (index.state!=SD_READY && index.state!=SD_CANCELLED)))) return false;
+    s->generation=dvd?disc_id:index.generation; s->dvd=dvd; s->selected=true; s->stopping=s->reported=false; s->request=request;
     pthread_mutex_lock(&s->lock); s->started=false; s->command_pending=false;
     s->snapshot.item=item; s->snapshot.elapsed=s->snapshot.duration=0; s->snapshot.failed=false; ++s->snapshot.revision; pthread_mutex_unlock(&s->lock);
     if(s->scan && s->scan->running) { fm_scan_cancel(s->scan); s->deferred=true; return true; }
@@ -289,7 +424,7 @@ audio_port_t sd_audio_port(sd_audio_t *s,audio_port_t upstream,sd_catalog_t *cat
 bool sd_audio_command(sd_audio_t *s,cd_command_t command)
 {
     pthread_mutex_lock(&s->lock);
-    bool ok=!s->command_pending && command>=CD_CMD_PAUSE && command<=CD_CMD_SHUFFLE && s->selected && !s->stopping;
+    bool ok=!s->command_pending && command>=CD_CMD_PAUSE && (command<=CD_CMD_SHUFFLE || command==CD_CMD_VIDEO_SHOW || command==CD_CMD_VIDEO_HIDE || (s->snapshot.video && command>=CD_CMD_VIDEO_PERCENT_FIRST && command<=CD_CMD_VIDEO_PERCENT_LAST)) && s->selected && !s->stopping;
     if(ok) { s->command=command; s->command_pending=true; }
     pthread_mutex_unlock(&s->lock); return ok;
 }

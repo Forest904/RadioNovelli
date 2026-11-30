@@ -4,18 +4,25 @@
 #include <stdint.h>
 
 enum { CD_MAX_TRACKS=99 };
+/* Carry the observed disc identity through queued player transitions. */
+static inline unsigned cd_dvd_request(unsigned generation,unsigned title)
+{ return 0x80000000u | ((generation&0xffffffu)<<7) | (title&127u); }
+static inline bool cd_is_dvd(unsigned item)
+{ return (item&0x80000000u)!=0 && (item&127u)>0 && (item&127u)<=99; }
 typedef enum { CD_IDLE, CD_READING, CD_ABSENT, CD_READY, CD_PLAYING,
-    CD_PAUSED, CD_EJECTING, CD_ERROR, CD_WAITING } cd_state_t;
+    CD_PAUSED, CD_EJECTING, CD_ERROR, CD_WAITING, CD_DVD_READY, CD_DVD_OPENING, CD_DVD_RUNTIME_ERROR, CD_DVD_CANCELLED } cd_state_t;
 typedef struct {
     cd_state_t state;
+    unsigned dvd_title, disc_generation;
     unsigned first, last, count, track, elapsed, duration;
     unsigned tracks[CD_MAX_TRACKS];
     unsigned durations[CD_MAX_TRACKS];
+    char titles[CD_MAX_TRACKS][96];
     bool repeat, shuffle, safe;
     uint32_t revision;
 } cd_snapshot_t;
 typedef struct {
-    bool playing, paused, repeat, shuffle, failed, safe;
+    bool video, playing, paused, repeat, shuffle, failed, safe;
     unsigned item, elapsed, duration;
     uint32_t revision;
 } sd_play_snapshot_t;

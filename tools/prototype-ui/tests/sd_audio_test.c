@@ -85,6 +85,21 @@ int main(int argc,char **argv)
 {
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
+    if(argc==5 && !strcmp(argv[1],"--local-video")) {
+        if(fcntl(atoi(argv[2]),F_GETFD)<0) return 2;
+        static const char prefix[]="{\"event\":\"file-";
+        if(write(197,prefix,sizeof(prefix)-1)!=(ssize_t)sizeof(prefix)-1) return 2;
+        usleep(12000);
+        static const char tail[]="loaded\"}\n";
+        if(write(197,tail,sizeof(tail)-1)!=(ssize_t)sizeof(tail)-1) return 2;
+        char command[256];
+        ssize_t bytes;
+        while((bytes=read(197,command,sizeof(command)))>0) {
+            if(memmem(command,(size_t)bytes,"seek-percent",12)) return 2;
+            if(memmem(command,(size_t)bytes,"quit",4)) break;
+        }
+        return 0;
+    }
     assert(argc==3);
     eq_preferences_t settings={0};
     settings.curve[EQ_INTERNAL].db[2]=-3;
@@ -248,6 +263,24 @@ int main(int argc,char **argv)
     strcpy(catalog.items[0].path,"05-errori/corrotto.wav");
     assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick())); wait_status(&player,PLAYER_ERROR,3000);
     assert(!player.owned && sd_audio_close(&sd));
+    catalog.items[0].kind=SD_VIDEO_FILE;
+    assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
+    wait_status(&player,PLAYER_PLAYING,3000);
+    assert(sd_audio_snapshot(&sd).video && atomic_load(&catalog.leases)==1);
+    assert(sd_audio_command(&sd,CD_CMD_PAUSE)); pump(&player,40); assert(sd_audio_snapshot(&sd).paused);
+    player_stop(&player,tick()); wait_status(&player,PLAYER_STOPPED,3000);
+    assert(!sd_audio_snapshot(&sd).video && !atomic_load(&catalog.leases));
+    assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
+    wait_status(&player,PLAYER_PLAYING,3000);
+    assert(sd_audio_command(&sd,CD_CMD_PAUSE)); pump(&player,40);
+    assert(sd_audio_command(&sd,(cd_command_t)(CD_CMD_VIDEO_PERCENT_FIRST+50)));
+    wait_status(&player,PLAYER_ERROR,3000);
+    assert(!player.owned && !atomic_load(&catalog.leases));
+    assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
+    wait_status(&player,PLAYER_PLAYING,3000);
+    pthread_mutex_lock(&catalog.lock); ++catalog.snapshot.generation; pthread_mutex_unlock(&catalog.lock);
+    wait_status(&player,PLAYER_ERROR,3000);
+    assert(!player.owned && !atomic_load(&catalog.leases));
     /* A selection queued before removal cannot play the replacement card. */
     unsigned stale=sd_item_request(catalog.snapshot.generation-1,1);
     assert(!player_request(&player,RADIO_SD,stale,tick()));

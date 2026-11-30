@@ -4,6 +4,22 @@ La selezione U-Boot corrente della radio punta allo slot LTE persistente
 `p4-bb4720d565220646`. Avvio automatico e checksum verificati dopo reset.
 [Installazione e percorso di rollback](cellular.md#installazione-persistente-sulla-radio).
 
+### Player locale microSD e DVD-Video
+
+Il candidato usa lo stesso profilo DRM/YUYV e ALSA del player Browser. La
+riproduzione locale apre il descrittore microSD o il titolo DVD nel runtime
+ARM isolato. Il demuxer FFmpeg dvdvideo riceve il numero fisico del titolo
+scelto con libdvdnav. Con un DVD sintetico a due titoli, mpv in QEMU ha
+decodificato il secondo film MPEG-2/AC3 e la durata PCM attesa. Il percorso
+generico dvd:// del runtime aveva incluso anche il titolo breve.
+
+Il runtime richiesto ha SHA-256
+`fdfc5576e3907255afba5b527909f56af0a7e49aae1445cea001f24849ea92fa`.
+Il nome dello slot LTE e la precedente prova del player online non confermano
+la presenza di questo componente sul sistema attivo. Prima del collaudo
+confrontare il runtime montato con quello del candidato.
+[MicroSD](microsd.md) e [lettore ottico](optical.md).
+
 ### Client connesso: stato live del 29 novembre 2026
 
 Sulla radio verificata via COM8, `/run/radio4g-app-root` indica
@@ -1625,3 +1641,5 @@ Packager: `package-ram.py`, `package-persistent.py`, `package-u27.py`,
 `package-bluetooth.py`; usare `--help` e manifesti del bundle pertinente.
 Build/test PC e ARM-QEMU non chiudono gate live. Recupero, baseline e
 copertura di ogni release restano distinti dal numero di test superati.
+
+Candidato offline DVD CSS `p4-40dc53dec70b3bd2`, predecessore `p4-bb4720d565220646`. Pacchetto di sviluppo `firmware/ui-prototype/radio4g-dvd-css-20261130.zip`, SHA-256 `0c054d35d3123c51bbe212498b0839c7f7194fe5a8be22b94cf86d99fdb419b4`. Il manifesto abbina boot, applicazione e runtime. R07 e controlli ARM/QEMU completati sul PC. Il collaudo hardware resta aperto.

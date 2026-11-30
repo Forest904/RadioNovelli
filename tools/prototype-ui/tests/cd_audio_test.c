@@ -152,11 +152,13 @@ int __wrap_open(const char *path,int flags,...)
     if(pioneer_fixture) assert(!dvd_enabled_at && !pins[BOARD_DVD_POWER]);
     else assert(pins[BOARD_DVD_POWER] && now_ms()-dvd_enabled_at>=5000);
     atomic_fetch_add(&drive_opens,1);
+    int pipefd[2]; assert(pipe(pipefd)==0);
+    assert(dup2(pipefd[0],42)==42); close(pipefd[0]); close(pipefd[1]);
     return 42;
 }
 int __wrap_ioctl(int fd,unsigned long request,...)
 {
-    assert(fd==42);
+    assert(fd==42 || request==CDROM_SEND_PACKET);
     va_list args; va_start(args,request);
     if(request==CDROM_DRIVE_STATUS) { va_end(args); if(atomic_load(&tray_open)) return CDS_TRAY_OPEN; if(atomic_load(&drive_not_ready)) return CDS_DRIVE_NOT_READY; return disc_present?CDS_DISC_OK:CDS_NO_DISC; }
     if(request==CDROM_DISC_STATUS) {
@@ -177,6 +179,13 @@ int __wrap_ioctl(int fd,unsigned long request,...)
         atomic_fetch_add(&tur_samples,1);
         errno=ENOTTY;
         return -1;
+    }
+    if(request==CDROM_SEND_PACKET) {
+        struct cdrom_generic_command *packet=arg;
+        assert(packet->cmd[2]==5 && packet->buflen>=22);
+        unsigned char title[22]={0,20,0,0,0x80,1,0,0,'S','o','l','e'};
+        memcpy(packet->buffer,title,sizeof(title));
+        return 0;
     }
     if(request==CDROMREADTOCHDR) {
         struct cdrom_tochdr *h=arg; h->cdth_trk0=1; h->cdth_trk1=2; return 0;
@@ -334,6 +343,8 @@ int main(int argc,char **argv)
     assert(atomic_load(&drive_opens)==before);
     cd_snapshot_t s=cd_audio_snapshot(&cd);
     assert(s.count==2 && s.tracks[0]==1 && s.tracks[1]==2);
+    for(unsigned i=0;i<100 && !s.titles[0][0];++i) { usleep(1000); s=cd_audio_snapshot(&cd); }
+    assert(!strcmp(s.titles[0],"Sole") && !s.titles[1][0]);
     assert(port.start(port.context,RADIO_CD,0,1,0));
     bool started=false,ended=false;
     for(unsigned i=0;i<1500 && !ended;++i) {

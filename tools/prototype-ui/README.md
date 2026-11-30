@@ -1,5 +1,23 @@
 # Applicazione Radio4G
 
+## Player locale microSD e DVD-Video
+
+Il player usa il runtime ARM opt/player del componente youtube-video-runtime-fluid-01.
+Il sistema deve aver montato il relativo squashfs verificato in /opt/radio4g-browser.
+La sessione locale usa mpv in un namespace di rete isolato. Il worker
+dell'app conserva il controllo delle uscite PCM. Il tocco mostra pausa/ripresa,
+seek di dieci secondi, posizione, Stop e Indietro. Toccando la barra si salta
+al punto desiderato del film, anche in pausa.
+
+Per verificare i decoder dal repository in WSL eseguire
+
+    python3 tools/prototype-ui/tests/local_video_runtime.py "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/youtube-video-runtime-fluid-01/root/opt/player"
+
+Il test genera clip sintetiche e usa il vero mpv ARM tramite QEMU, con SDL
+fullscreen software per i controlli. Con --author-root seguito dalla directory
+contenente usr/bin/dvdauthor e usr/bin/genisoimage crea anche un DVD-Video
+PAL a due titoli e verifica la durata del film riprodotto. La fluidità sul pannello e la lettura dal Pioneer richiedono la radio.
+
 ## Servizi connessi
 
 Il worker legge `/persist/radio4g-data/connected.json`, file regolare
@@ -733,3 +751,5 @@ i gate applicativo e sistema, 89/89 host, otto contratti QEMU, R06 e doppia
 produzione riproducibile. [Report e hash](../../docs/research/linux-6.18/application.md#successore-bluetooth-writer-e-dab-consegna-offline-del-4-novembre-2026),
 [piano live separato](../ram-test-6.18/corrective-r07/pending-live.txt).
 Nessun accesso hardware; i gate R07 live restano aperti.
+
+Per il candidato DVD CSS di sviluppo, eseguire in WSL `bash browser/build-dvd-css-runtime.sh INPUTS BASELINE OUTPUT` dalla directory dell'app. INPUTS contiene libdvdcss-1.6.0.tar.xz, la firma .asc e release-key.gpg. Servono Meson, Ninja, il cross-compiler arm-linux-gnueabihf e squashfs-tools. Dopo R07 e package-app-update.py, il packager system-contract/package-local-video.py accetta `GATE RUNTIME AUTHOR_ROOT OUTPUT.zip --css` e verifica il caricamento ARM della libreria nei due percorsi DVD.

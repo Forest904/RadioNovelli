@@ -25,7 +25,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
        DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
-enum { RELEASE_DOWNLOAD=EQ_WIRED_PROFILE+1, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH };
+enum { RELEASE_DOWNLOAD=EQ_WIRED_PROFILE+1, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Uscita e cinque bande", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
@@ -57,11 +57,13 @@ static app_snapshot_t browser_operation(void *context,uint32_t now_ms)
 }
 static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
 {
-    return app_runtime_play(v->application,source,item,now,(app_play_guard_t){
+    bool accepted=app_runtime_play(v->application,source,item,now,(app_play_guard_t){
         .dab_legacy_unverified=v->dab_legacy_unverified,
         .dab_revision=v->dab_revision,
         .web_network_busy=v->cellular_available &&
             (v->cellular.busy || app_runtime_cellular_pending(v->application))});
+    if(accepted && source==RADIO_SD) { v->sd_selection=item; v->sd_selection_valid=true; }
+    return accepted;
 }
 static radio_source_t explored(const radio_view_t *v)
 {
@@ -77,7 +79,9 @@ static const char *item_name(const radio_view_t *v, radio_source_t source, unsig
         }
         return "microSD";
     }
+    if(source==RADIO_CD && cd_is_dvd(index)) return "DVD-Video";
     if(source==RADIO_CD && v->cd.command && index<v->cd_status.count) {
+        if(v->cd_status.titles[index][0]) return v->cd_status.titles[index];
         static char cd_name[32];
         snprintf(cd_name,sizeof(cd_name),"Traccia %u",v->cd_status.tracks[index]);
         return cd_name;
@@ -371,7 +375,13 @@ static void on_action(lv_event_t *event)
         case EDIT_PASSWORD:
             ui_form_open(&v->form,FORM_PASSWORD,"Password Wi-Fi - prova",password_result,v);
             break;
-        case STOP: app_runtime_stop(v->application,lv_tick_get()); break;
+        case DVD_RETRY:
+            (void)app_runtime_media(v->application,v->cd.context,v->cd.command,CD_CMD_REFRESH);
+            break;
+        case DVD_PLAY:
+            if(v->cd_status.state==CD_DVD_READY) view_play(v,RADIO_CD,cd_dvd_request(v->cd_status.disc_generation,v->cd_status.dvd_title),lv_tick_get());
+            break;
+        case STOP: v->cd_insertion_armed=false; app_runtime_stop(v->application,lv_tick_get()); break;
         case RECOGNIZE_MUSIC:
             if(v->music_request && v->player->status==PLAYER_PLAYING)
                 (void)v->music_request(v->connected_context,v->player->source);
@@ -435,12 +445,34 @@ static lv_obj_t *cd_button(lv_obj_t *parent,const char *text,int x,int y,int w,i
     lv_obj_add_event_cb(button,on_action,LV_EVENT_PRESSED,(void *)action);
     return button;
 }
+static void video_touch(lv_event_t *event)
+{
+    radio_view_t *v=lv_event_get_user_data(event);
+    lv_point_t point;
+    lv_indev_get_point(lv_event_get_indev(event),&point);
+    cd_command_t command;
+    if(v->video_controls && point.x<200 && point.y<88) { app_runtime_stop(v->application,lv_tick_get()); return; }
+    if(v->video_controls && point.y>=414 && point.y<=458 && point.x>=64 && point.x<=960) {
+        unsigned percent=(unsigned)(point.x-64)*100/896;
+        command=(cd_command_t)(CD_CMD_VIDEO_PERCENT_FIRST+percent);
+    } else if(!v->video_controls || point.y<502) {
+        command=v->video_controls?CD_CMD_VIDEO_HIDE:CD_CMD_VIDEO_SHOW;
+    } else if(point.x<256) command=CD_CMD_SEEK_BACK;
+    else if(point.x<512) command=v->sd_play.paused?CD_CMD_RESUME:CD_CMD_PAUSE;
+    else if(point.x<768) command=CD_CMD_SEEK_FORWARD;
+    else { app_runtime_stop(v->application,lv_tick_get()); return; }
+    if(app_runtime_media(v->application,v->sd.context,v->sd.command,command)) {
+        if(command==CD_CMD_VIDEO_SHOW) v->video_controls=true;
+        if(command==CD_CMD_VIDEO_HIDE) v->video_controls=false;
+    }
+}
 static void sd_row(lv_event_t *event)
 {
     lv_obj_t *target=lv_event_get_target_obj(event);
     radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(target));
-    unsigned item=(unsigned)(uintptr_t)lv_obj_get_user_data(target);
-    if(item<v->sd_status.count && (v->sd_status.state==SD_READY || v->sd_status.state==SD_CANCELLED))
+    unsigned request=(unsigned)(uintptr_t)lv_obj_get_user_data(target);
+    unsigned item=request&(SD_MAX_FILES-1);
+    if((request>>11)==(v->sd_status.generation&0x1fffffu) && item<v->sd_status.count && (v->sd_status.state==SD_READY || v->sd_status.state==SD_CANCELLED))
         view_play(v,RADIO_SD,sd_item_request(v->sd_status.generation,item),lv_tick_get());
     v->dirty=true;
 }
@@ -450,14 +482,20 @@ static void sd_fill(radio_view_t *v)
     int32_t y=lv_obj_get_scroll_y(v->sd_list); unsigned first=y>0?(unsigned)y/64:0;
     sd_snapshot_t catalog;
     sd_item_t page[7];
-    if(!sd_catalog_page_try(v->sd_catalog,first,&catalog,page,7)) return;
+    if(!sd_catalog_page_try(v->sd_catalog,first,&catalog,page,7)) {
+        v->sd_page_pending=true;
+        for(unsigned i=0;i<7;++i)
+            lv_obj_add_flag(lv_obj_get_child(v->sd_list,(int32_t)i+1),LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    v->sd_page_pending=false;
     v->sd_status=catalog;
     for(unsigned i=0;i<7;++i) {
         lv_obj_t *row=lv_obj_get_child(v->sd_list,(int32_t)i+1);
         unsigned item=first+i; const char *path=page[i].path;
         if(!path[0]) { lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN); lv_obj_set_pos(row,0,(int32_t)item*64);
-        lv_obj_set_user_data(row,(void *)(uintptr_t)item);
+        lv_obj_set_user_data(row,(void *)(uintptr_t)sd_item_request(catalog.generation,item));
         bool playing=v->player->source==RADIO_SD && v->player->owned && v->sd_play.item==item;
         if(playing) {
             memcpy(v->sd_play_path,page[i].path,sizeof(v->sd_play_path));
@@ -465,6 +503,9 @@ static void sd_fill(radio_view_t *v)
             v->sd_play_path_item=item;
             v->sd_play_path_generation=catalog.generation;
         }
+        bool selected=v->sd_selection_valid && v->sd_selection==sd_item_request(catalog.generation,item);
+        lv_obj_set_style_border_width(row,selected?2:0,0);
+        lv_obj_set_style_border_color(row,lv_color_hex(UI_LINE),0);
         lv_obj_set_style_bg_color(row,lv_color_hex(playing?UI_ACCENT:UI_SURFACE),0);
         const char *name=strrchr(path,'/'); name=name?name+1:path;
         lv_label_set_text(lv_obj_get_child(row,0),name); lv_label_set_text(lv_obj_get_child(row,1),path);
@@ -485,7 +526,7 @@ static void home(lv_obj_t *body,radio_view_t *v)
         btn(card,col?"♫  Musica":"◉  Radio",20,18,436,56,false,col?GO_MUSIC:GO_RADIO);
         ui_text(card,col?"CD e microSD":"FM, DAB e Web",24,92,400,&radio_font_21,UI_MUTED);
         if(col) {
-            btn(card,"CD",20,152,206,48,false,TAB_BASE+RADIO_CD);
+            btn(card,"CD/DVD",20,152,206,48,false,TAB_BASE+RADIO_CD);
             btn(card,"microSD",240,152,216,48,false,TAB_BASE+RADIO_SD);
         } else {
             btn(card,"FM",20,152,132,48,false,TAB_BASE+RADIO_FM);
@@ -629,7 +670,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     radio_source_t source=explored(v);
     unsigned begin=radio?RADIO_FM:RADIO_CD,end=radio?RADIO_WEB:RADIO_SD;
     for(unsigned i=begin;i<=end;++i)
-        btn(body,radio_source_name((radio_source_t)i),
+        btn(body,i==RADIO_CD?"CD/DVD":radio_source_name((radio_source_t)i),
             (int)(i-begin)*152,0,140,48,source==(radio_source_t)i,TAB_BASE+i);
     player_t *p=v->player;
     if(source==RADIO_WEB && v->web) {
@@ -687,7 +728,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     }
     if(source==RADIO_SD && v->sd_catalog) {
         sd_snapshot_t *s=&v->sd_status; sd_play_snapshot_t *play=&v->sd_play;
-        const char *state=s->state==SD_IDLE?"Apri microSD":s->state==SD_SCANNING?"Ricerca brani...":
+        const char *state=s->state==SD_IDLE?"Apri microSD":s->state==SD_SCANNING?"Ricerca file...":
             s->state==SD_ABSENT?"microSD assente":s->state==SD_ERROR?"Errore di lettura":
             s->state==SD_CANCELLED?"Scansione annullata":"microSD pronta";
         char summary[128]; snprintf(summary,sizeof(summary),"%s · %u file%s",state,s->count,s->truncated?" (limite 2048)":"");
@@ -702,11 +743,12 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             lv_obj_remove_flag(row,LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(row,LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_style_pad_all(row,4,0); lv_obj_set_style_border_width(row,0,0);
             lv_obj_t *title=ui_text(row,"",4,0,492,&radio_font_21,UI_INK);
-            lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
+            lv_obj_set_height(title,26); lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
             lv_obj_t *path=ui_text(row,"",4,27,492,&radio_font_18,UI_MUTED);
-            lv_label_set_long_mode(path,LV_LABEL_LONG_DOT);
+            lv_obj_set_height(path,23); lv_label_set_long_mode(path,LV_LABEL_LONG_DOT);
             lv_obj_add_event_cb(row,sd_row,LV_EVENT_CLICKED,NULL);
         }
+        lv_obj_update_layout(v->sd_list);
         lv_obj_scroll_to_y(v->sd_list,v->sd_scroll,LV_ANIM_OFF);
         sd_fill(v); lv_obj_add_event_cb(v->sd_list,sd_scroll_event,LV_EVENT_SCROLL,v);
         ui_text(body,play->failed?"Errore file / supporto":"Speaker interni",580,56,380,&radio_font_18,play->failed?UI_INK:UI_MUTED);
@@ -729,12 +771,27 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     }
     if(source==RADIO_CD && v->cd.command) {
         cd_snapshot_t *s=&v->cd_status;
+        if(s->state==CD_DVD_OPENING || s->state==CD_DVD_CANCELLED || s->state==CD_DVD_RUNTIME_ERROR) {
+            bool opening=s->state==CD_DVD_OPENING;
+            ui_text(body,opening?"Apertura DVD...":s->state==CD_DVD_RUNTIME_ERROR?
+                    "Runtime DVD incompleto":"Apertura DVD annullata",0,56,540,&radio_font_21,UI_INK);
+            btn(body,opening?"Stop":"Rileggi disco",0,130,224,52,false,opening?STOP:DVD_RETRY);
+            btn(body,"Espelli",248,130,160,52,false,CD_EJECT);
+            return;
+        }
+        if(s->state==CD_DVD_READY) {
+            bool opening=p->source==RADIO_CD && p->status==PLAYER_STARTING;
+            ui_text(body,opening?"Apertura DVD...":v->sd_play.failed?"Errore riproduzione DVD":"DVD-Video",0,56,540,&radio_font_21,UI_INK);
+            btn(body,opening?"Stop":"Riproduci film",0,130,224,52,false,opening?STOP:DVD_PLAY);
+            btn(body,"Espelli",248,130,160,52,false,CD_EJECT);
+            return;
+        }
         const char *state=s->state==CD_IDLE?"Apri CD per leggere il disco":
             s->state==CD_READING?"Lettura disco in corso...":
-            s->state==CD_ABSENT?"Nessun disco audio":
+            s->state==CD_ABSENT?"Nessun disco":
             s->state==CD_WAITING?"Lettore non pronto: attesa disco...":
             s->state==CD_EJECTING?"Espulsione in corso...":
-            s->state==CD_ERROR?"Errore lettura CD":"Disco audio pronto";
+            s->state==CD_ERROR?"Disco illeggibile o non supportato":"Disco audio pronto";
         ui_text(body,state,0,56,560,&radio_font_21,UI_INK);
         if(s->count) {
             v->cd_list=ui_panel(body,0,94,540,266,UI_PAPER);
@@ -742,16 +799,19 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             lv_obj_set_scroll_dir(v->cd_list,LV_DIR_VER);
             lv_obj_set_scrollbar_mode(v->cd_list,LV_SCROLLBAR_MODE_AUTO);
             for(unsigned i=0;i<s->count;++i) {
-                char label[72]; snprintf(label,sizeof(label),"Traccia %02u    %u:%02u",
-                    s->tracks[i],s->durations[i]/60,s->durations[i]%60);
-                btn(v->cd_list,label,0,(int)i*54,516,50,
+                char label[150]; snprintf(label,sizeof(label),"%s%02u  %s  %u:%02u",
+                    s->titles[i][0]?"":"Traccia ",
+                    s->tracks[i],s->titles[i],s->durations[i]/60,s->durations[i]%60);
+                lv_obj_t *row=ui_button(v->cd_list,label,0,(int)i*54,516,50,
                     p->source==RADIO_CD && s->track==s->tracks[i] && p->status==PLAYER_PLAYING,
-                    CD_ROW_BASE+i);
+                    on_action,CD_ROW_BASE+i);
+                lv_obj_t *title=lv_obj_get_child(row,0);
+                lv_obj_set_height(title,28); lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
             }
             lv_obj_scroll_to_y(v->cd_list,v->cd_scroll,LV_ANIM_OFF);
         }
         bool playing=p->source==RADIO_CD && (p->status==PLAYER_PLAYING || p->status==PLAYER_STARTING);
-        if(!s->count) ui_text(body,"Inserisci un CD audio: la lista si aggiorna da sola.",0,170,540,&radio_font_18,UI_MUTED);
+        if(!s->count) ui_text(body,"Inserisci un CD audio o un DVD-Video.",0,170,540,&radio_font_18,UI_MUTED);
         ui_text(body,"Speaker interni",580,56,380,&radio_font_18,UI_MUTED);
         char position[96]; snprintf(position,sizeof(position),"Traccia %02u  %u:%02u / %u:%02u",
             s->track,s->elapsed/60,s->elapsed%60,s->duration/60,s->duration%60);
@@ -1266,11 +1326,22 @@ void radio_view_refresh(radio_view_t *v)
         if(next.revision!=v->sd_status.revision || play.revision!=v->sd_play.revision) { v->sd_status=next; v->sd_play=play; v->dirty=true; }
         v->sd_render_at=lv_tick_get();
     }
+    if(v->sd_page_pending && v->sd_list) sd_fill(v);
     if(v->cd.snapshot || v->cd.snapshot_try) {
         cd_snapshot_t next=v->cd_status;
         if(v->cd.snapshot_try) (void)v->cd.snapshot_try(v->cd.context,&next);
         else next=v->cd.snapshot(v->cd.context);
-        if(next.revision!=v->cd_status.revision) { v->cd_status=next; v->dirty=true; }
+        bool watching=v->controls->power==CONTROL_AWAKE && v->page==PAGE_MUSIC && v->music_tab==RADIO_CD;
+        if(!watching || !v->cd_watch_active) v->cd_insertion_armed=false;
+        if(next.revision!=v->cd_status.revision) {
+            v->cd_status=next; v->dirty=true;
+            if(watching && next.state==CD_ABSENT) v->cd_insertion_armed=true;
+            if(watching && ((next.state==CD_READY && next.count) || next.state==CD_DVD_READY) && v->cd_insertion_armed) {
+                v->cd_insertion_armed=false;
+                view_play(v,RADIO_CD,next.state==CD_DVD_READY?cd_dvd_request(next.disc_generation,next.dvd_title):0,lv_tick_get());
+            }
+        }
+        v->cd_watch_active=watching;
     }
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
@@ -1358,6 +1429,10 @@ void radio_view_refresh(radio_view_t *v)
         if(v->cd.command && p->source==RADIO_CD && v->cd_status.track) {
             snprintf(cd_track_name,sizeof(cd_track_name),"Traccia %u",v->cd_status.track);
             name=cd_track_name;
+            for(unsigned i=0;i<v->cd_status.count;++i)
+                if(v->cd_status.tracks[i]==v->cd_status.track && v->cd_status.titles[i][0]) {
+                    name=v->cd_status.titles[i]; break;
+                }
         }
         if(p->source==RADIO_FM) {
             unsigned khz=p->fm_frequency; int direction=0;
@@ -1435,6 +1510,13 @@ void radio_view_refresh(radio_view_t *v)
     for(unsigned i=0;i<4;++i)
         btn(nav,names[i],16+(int)i*252,8,240,52,v->page==(ui_page_t)i||(i==3&&v->page==PAGE_DETAIL),GO_HOME+i);
     overlays(v);
+    if(v->sd_play.video && v->sd_play.playing && p->owned && v->controls->power==CONTROL_AWAKE) {
+        lv_obj_t *surface=lv_obj_create(v->screen);
+        lv_obj_remove_style_all(surface); lv_obj_set_size(surface,1024,600);
+        lv_obj_remove_flag(surface,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(surface,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(surface,video_touch,LV_EVENT_CLICKED,v);
+    } else v->video_controls=false;
     v->dirty=false;
     v->rendered_revision=p->revision;
     v->rendered_controls=v->controls->revision;

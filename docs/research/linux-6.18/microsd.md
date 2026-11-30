@@ -1,5 +1,20 @@
 # microSD
 
+## Video locale, candidato offline
+
+La scansione conserva percorso e tipo di ogni file. WAV e MP3 condividono la
+playlist audio. Selezionando MP4, M4V, MKV, AVI, MOV, WebM, MPG, MPEG o VOB si
+apre una sessione video singola. La verifica del codec avviene all'apertura.
+Il descrittore in sola lettura e la generazione del catalogo legano la sessione
+alla scheda selezionata. Un tocco mostra i controlli e la posizione del film.
+Stop e Indietro restituiscono la lista alla posizione precedente. Il simulatore
+verifica anche lo scroll con il catalogo occupato.
+
+Per il collaudo sul pannello usare una clip H.264/AAC e scorrere una cartella
+con nomi lunghi e accentati. Verificare sincronismo, rimozione a film in pausa,
+ritorno alla lista e successivo ascolto FM. Le due righe segnalate dall'utente
+richiedono il confronto con i nomi originali.
+
 ## Prototype 1 R07 live, 29 ottobre 2026
 
 microSD exFAT 64 GB montata RO con block RO, indice di 54 file. Utente conferma

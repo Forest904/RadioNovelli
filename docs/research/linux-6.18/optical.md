@@ -1,5 +1,20 @@
 # Lettore ottico CD/DVD
 
+## Riproduzione locale, candidato offline
+
+Con CD/DVD aperta, una transizione da vano vuoto a CD audio avvia la prima
+traccia. Un disco presente all'ingresso nella pagina resta selezionabile
+manualmente. La TOC popola subito la lista. Un worker legge poi il blocco
+CD-TEXT principale e abbina i titoli ai numeri fisici delle tracce. I titoli
+assenti o con codifica multibyte non supportata mantengono il numero. Il
+controllo di generazione scarta risposte successive all'espulsione.
+
+Su un disco dati il worker interroga libdvdnav/libdvdread per individuare
+una struttura DVD-Video e il titolo più lungo. Il candidato supporta film
+non protetti. Inserimento nella pagina e pulsante Riproduci film usano mpv
+in fullscreen. Per il collaudo usare un disco con due titoli di durata nota,
+ripetere Stop, reinserimento ed espulsione e verificare il ritorno a FM.
+
 ## Percorso collaudato sul Pioneer DVR-K06 Q609 (23 novembre 2026)
 
 1. Dopo POR, U-Boot ha avviato temporaneamente
@@ -527,3 +542,5 @@ mentre la manopola lo cambia in entrambe le direzioni entro 0..31.
 La candidata integrata `artifacts-ram11l-video-knob` e descritta nel documento
 FM: i sorgenti e il controllo live in `/tmp` sono verificati, il boot del nuovo
 initramfs integrato resta da ripetere.
+
+Il candidato di sviluppo DVD CSS integra libdvdcss 1.6.0 nel runtime ARM in sola lettura con cache delle chiavi disabilitata. QEMU verifica il caricamento della libreria durante la selezione del titolo e la riproduzione, la durata del secondo titolo del DVD PAL sintetico e il caso della libreria mancante. Restano da provare un film con CSS sul lettore J8, Stop ed espulsione durante l'apertura, reinserimento e autoplay.

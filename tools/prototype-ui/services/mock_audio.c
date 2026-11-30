@@ -1,6 +1,7 @@
 #include "services/mock_audio.h"
 #include "services/mock_catalog.h"
 #include "core/fm_request.h"
+#include "core/media_snapshots.h"
 #include <string.h>
 static bool start(void *context, radio_source_t source, unsigned item, uint32_t id, uint32_t now)
 {
@@ -11,7 +12,7 @@ static bool start(void *context, radio_source_t source, unsigned item, uint32_t 
         if(direction<0) frequency=frequency==FM_MIN_KHZ?FM_MAX_KHZ:frequency-FM_STEP_KHZ;
         if(direction>0) frequency=frequency==FM_MAX_KHZ?FM_MIN_KHZ:frequency+FM_STEP_KHZ;
         m->fm_frequency=frequency;
-    } else if(source!=RADIO_BROWSER && !radio_catalog_item(mock_catalog(),source,item)) return false;
+    } else if(source!=RADIO_BROWSER && !(source==RADIO_CD && cd_is_dvd(item)) && !radio_catalog_item(mock_catalog(),source,item)) return false;
     m->pending = true;
     m->due = now + 250;
     m->request = id;
