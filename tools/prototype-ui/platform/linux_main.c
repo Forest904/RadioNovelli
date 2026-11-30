@@ -930,6 +930,8 @@ int main(int argc, char **argv)
     tuner_lease_trace_t tuner_trace;
     tuner_lease_trace_bind(&tuner_trace,&resources);
     async_audio_t audio_executor;
+    fm_rds_t fm_rds={0};
+    radio_reception_t reception={0};
     if(!async_audio_start(&audio_executor,port)) {
         fprintf(stderr,"AUDIO_EXECUTOR_START_FAILED\n");
         return 1;
@@ -969,7 +971,11 @@ int main(int argc, char **argv)
         microphone_archive.microphone=microphone;
         app_runtime_bind_microphone(&application,&microphone_archive,
             capture_runner_microphone_refresh,microphone,microphone_cancel_intent);
-        if(fm_real) { view.fm_rds=&real_audio.fm.rds; view.reception=&real_audio.fm.reception; }
+        if(fm_real) {
+            async_audio_bind_tuner(&audio_executor,&real_audio.fm.rds,&real_audio.fm.reception);
+            view.fm_rds=&fm_rds;
+            view.reception=&reception;
+        }
         view.eq=preferences.eq;
         view.eq.route=view.eq.route==3?3:0;
         view.eq_profile=EQ_INTERNAL;
@@ -1294,6 +1300,7 @@ int main(int argc, char **argv)
             }
         }
         if(!probing && view.fm_rds) {
+            async_audio_tuner_snapshot(&audio_executor,&fm_rds,&reception);
             if(scanning && fm_catalog_runner_observe_rds(&fm_runner,view.fm_rds,
                                                           view.time_status.trusted))
                 view.dirty=true;

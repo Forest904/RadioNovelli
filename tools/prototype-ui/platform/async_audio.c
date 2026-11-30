@@ -69,6 +69,10 @@ static void *worker(void *context)
             pthread_mutex_unlock(&a->mutex);
         }
         pthread_mutex_lock(&a->mutex);
+        if(a->tuner_rds) {
+            a->published_rds=*a->tuner_rds;
+            a->published_reception=*a->tuner_reception;
+        }
         if(!a->closing && !a->stop_pending && !a->command_count && !a->controls_pending) {
             struct timespec deadline;
             clock_gettime(CLOCK_REALTIME,&deadline);
@@ -138,6 +142,20 @@ audio_port_t async_audio_port(async_audio_t *a)
     port.context=a; port.start=start; port.stop=stop; port.poll=poll;
     port.fm_frequency=fm_frequency;
     return port;
+}
+void async_audio_bind_tuner(async_audio_t *a,const fm_rds_t *rds,const radio_reception_t *reception)
+{
+    pthread_mutex_lock(&a->mutex);
+    a->tuner_rds=rds;
+    a->tuner_reception=reception;
+    pthread_mutex_unlock(&a->mutex);
+}
+void async_audio_tuner_snapshot(async_audio_t *a,fm_rds_t *rds,radio_reception_t *reception)
+{
+    pthread_mutex_lock(&a->mutex);
+    *rds=a->published_rds;
+    *reception=a->published_reception;
+    pthread_mutex_unlock(&a->mutex);
 }
 void async_audio_bind_controls(async_audio_t *a,bool (*set)(void *,unsigned,bool),
                                void *context)

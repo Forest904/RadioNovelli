@@ -2,6 +2,7 @@
 #include "platform/async_audio.h"
 #include <assert.h>
 #include <stdatomic.h>
+#include <string.h>
 #include <time.h>
 
 typedef struct { atomic_bool entered, unblock; atomic_uint stops, controls, volume; } held_t;
@@ -39,6 +40,13 @@ int main(void)
         struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
     }
     assert(atomic_load(&held.entered));
+    /* The UI can read a snapshot even while the tuner worker is busy. */
+    fm_rds_t tuner={.frequency=87600,.pi=0x5201,.sample_generation=2,.name="Radio Uno",.valid=true};
+    radio_reception_t signal={.identity=87600},received;
+    fm_rds_t snapshot;
+    async_audio_bind_tuner(&audio,&tuner,&signal);
+    async_audio_tuner_snapshot(&audio,&snapshot,&received);
+    assert(!snapshot.valid);
     assert(async_audio_controls(&audio,10,false));
     assert(async_audio_controls(&audio,30,true));
     assert(!port.stop(port.context,2));
@@ -56,6 +64,9 @@ int main(void)
         struct timespec pause={0,1000000}; nanosleep(&pause,NULL);
     }
     assert(atomic_load(&held.controls)==1 && atomic_load(&held.volume)==30);
+    async_audio_tuner_snapshot(&audio,&snapshot,&received);
+    assert(snapshot.valid && snapshot.pi==tuner.pi && snapshot.sample_generation==2 &&
+           !strcmp(snapshot.name,"Radio Uno") && snapshot.frequency==received.identity);
     assert(!async_audio_controls_failed(&audio));
     assert(async_audio_close(&audio));
     return 0;

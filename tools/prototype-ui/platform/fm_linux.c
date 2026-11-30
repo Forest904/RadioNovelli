@@ -100,7 +100,8 @@ static void rds_poll(fm_linux_t *f,uint32_t now)
         if(fm_rds_observe(&f->rds,f->frequency,f->rds_before,value,f->rds_pi,f->rds_pi_after,f->rds_name,f->rds_name_size,f->rds_text,f->rds_text_size) && f->rds.name[0]) {
             if(++f->rds_samples==0) ++f->rds_samples;
             f->rds.sample_generation=f->rds_samples;
-            fprintf(stderr,"FM_RDS_VALID sample=%u\n",f->rds_samples);
+            fprintf(stderr,"FM_RDS_VALID sample=%u khz=%u pi=%04x name=%s\n",
+                    f->rds_samples,f->rds.frequency,f->rds.pi,f->rds.name);
         }
         else { memset(&f->rds,0,sizeof(f->rds)); fprintf(stderr,"FM_RDS_INVALID khz=%u stage=decode\n",f->frequency); }
     }

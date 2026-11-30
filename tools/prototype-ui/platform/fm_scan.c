@@ -70,6 +70,10 @@ static bool command(fm_scan_t *scan,t4b_uart_t *uart,uint8_t type,uint8_t messag
         clock_ms(),uart->transaction.serial,type,message,uart->transaction.status,uart->transaction.reply.length,
         uart->transaction.status==T4B_NAK && uart->transaction.reply.length?uart->transaction.reply.payload[0]:0,
         uart->failed,atomic_load(&scan->cancel));
+    if(!scan->mode && type==1 && (message==0x68 || message==0x2d) &&
+       !atomic_load(&scan->cancel) && (uart->failed || uart->transaction.status!=T4B_DONE))
+        fprintf(stderr,"FM_SCAN_RDS khz=%u command=%02x status=%u transport_failed=%u\n",
+                scan->cursor,message,uart->transaction.status,uart->failed);
     return (cleanup_stop || !atomic_load(&scan->cancel)) && !uart->failed && uart->transaction.status==T4B_DONE;
 }
 static bool ack(fm_scan_t *s,t4b_uart_t *u,uint8_t type,uint8_t message,
@@ -108,9 +112,11 @@ static void observe_name(fm_scan_t *s,t4b_uart_t *u,unsigned khz,unsigned index)
     if(!command(s,u,1,0x2d,fm_program_name_request,sizeof(fm_program_name_request),1,0x2d,2,sizeof(first))) return;
     length=u->transaction.reply.length;
     memcpy(first,u->transaction.reply.payload,length);
-    if(!command(s,u,1,0x2d,fm_program_name_request,sizeof(fm_program_name_request),1,0x2d,2,sizeof(first)) ||
-       u->transaction.reply.length!=length ||
-       memcmp(first,u->transaction.reply.payload,length)) return;
+    if(!command(s,u,1,0x2d,fm_program_name_request,sizeof(fm_program_name_request),1,0x2d,2,sizeof(first))) return;
+    if(u->transaction.reply.length!=length || memcmp(first,u->transaction.reply.payload,length)) {
+        fprintf(stderr,"FM_SCAN_RDS khz=%u reason=changing_ps\n",khz);
+        return;
+    }
     if(!query(s,u,0x68,2,2)) return;
     pi_after=value(u);
     if(!query(s,u,0x12,4,4)) return;
@@ -122,7 +128,8 @@ static void observe_name(fm_scan_t *s,t4b_uart_t *u,unsigned khz,unsigned index)
         memcpy(s->names[index],rds.name,strlen(rds.name)+1);
         s->pi[index]=rds.pi;
         fprintf(stderr,"FM_SCAN_NAME khz=%u pi=%04x name=%s\n",khz,rds.pi,rds.name);
-    }
+    } else fprintf(stderr,"FM_SCAN_RDS khz=%u reason=rejected before=%u after=%u pi_before=%04x pi_after=%04x ps_bytes=%zu\n",
+                   khz,before,after,pi_before,pi_after,length);
 }
 static bool dab_stable(fm_scan_t *s,t4b_uart_t *u,unsigned *total)
 {

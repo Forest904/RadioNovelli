@@ -137,6 +137,46 @@ disponibile. Le otto voci hanno ora un esito di ascolto positivo sul target;
 la durata limitata delle prove non qualifica affidabilità continua o diritti
 di redistribuzione dei marchi in produzione.
 
+Nel ricontrollo COM8 del 29 novembre il CID eMMC era
+`150100384753443452137d1358903400`. L'ELF in esecuzione e `current`
+avevano entrambi l'hash di connected-7; verificato anche l'ELF connected-6
+in `previous`. p10 era RO, taint 0. Le copie attiva e precedente del
+catalogo misuravano rispettivamente 107.005 e 101.976 byte. La radio
+(10.0.0.5) ha aperto una connessione TCP al relay 10.0.0.3:18447 anche
+se il ping non riceveva risposta. Dal PC, HTTPS con la CA corrispondente
+a quella della radio ha restituito 200 su `/health/sync`. Confermati nel
+database pubblicazione Web 12, digest del contenuto, otto voci e otto loghi.
+
+**Riconoscimento sullo staging.** L'indice contiene una sola impronta.
+`/health/music` restituisce 503 con `index_day=null`, ma il POST
+autenticato dal PC riconosce un estratto di 12 secondi di `web-reference.mp3`
+(offset 5 s, WAV PCM mono 16 kHz, 16 bit): HTTP 200, *Vibe Ace* di Kevin
+MacLeod. Dodici secondi di silenzio nello stesso formato danno HTTP 204.
+Questi esiti forniscono i controlli del server per la prova successiva:
+cattura PCM sulla radio, POST del client e risultato sul display per sorgente.
+
+Prova Web successiva: pubblicazione 13 con le otto voci e loghi della 12 più
+«Test riconoscimento», stream MP3 LAN verificato HTTP 200 e hash identico al
+riferimento del banco. Lo snapshot completo misurava 5.951 byte e aveva
+SHA-256 `8e90d18981a79c9ad1746be08eed32b0f537c43e6a605994df1b506ca47456c5`.
+Dopo Stop e riavvio della sola app, il catalogo attivo sulla radio misurava
+107.654 byte e la copia precedente 107.005 byte. Sullo staging è poi stata
+attivata la pubblicazione 14 con lo stesso artefatto della 12, otto voci e
+otto loghi, SHA-256 `b412c52d33a25f5f197ed6ff54985461c12b312be541ba82b694d5434052062e`.
+Durante il successivo Stop/start COM8 ha smesso di restituire il prompt.
+L'utente ha confermato radio accesa e aggiornamento ricevuto; il catalogo
+attivo dopo il ripristino, il display e p10 richiedono ancora verifica live.
+WSL è stato riavviato su richiesta per liberare RAM; staging HTTPS tornato
+operativo, `/health/sync` HTTP 200 e pubblicazione 14 confermata nel database.
+Un POR successivo ha avviato il kernel 6.18.52 e l'app connected-7. Prima
+del nuovo sync il catalogo da 107.654 byte era ancora attivo; p10 era RO,
+`tainted=0`, `current` e `previous` puntavano agli hash attesi. Dopo Stop
+in Home e disconnessione/riconnessione Wi-Fi dal menu, l'utente ha confermato
+la scomparsa di «Test riconoscimento» sul display. Il server conferma la
+pubblicazione 14 con le otto voci originarie. COM8 continua a mostrare
+l'input senza restituire il prompt, quindi hash e dimensione della copia
+locale successiva al sync, p10 e taint finali restano da rileggere.
+
 Per il primo aggiornamento app-only del 26 novembre, la baseline era l'ELF EQ2 del
 25 novembre, SHA-256 `4244b133cec55307ab61999fbdda1da27f5ccd326bbb3bd5152afb621960048a`.
 Al termine dell'installazione EQ2 il link `previous` puntava a

@@ -1,6 +1,7 @@
 #ifndef RADIO_ASYNC_AUDIO_H
 #define RADIO_ASYNC_AUDIO_H
 #include "core/player.h"
+#include "services/fm_rds.h"
 #include <pthread.h>
 
 enum { ASYNC_AUDIO_CAPACITY=64 };
@@ -19,6 +20,10 @@ typedef struct {
     audio_result_t results[ASYNC_AUDIO_CAPACITY];
     unsigned command_head, command_count, result_head, result_count;
     unsigned fm_frequency;
+    const fm_rds_t *tuner_rds;
+    const radio_reception_t *tuner_reception;
+    fm_rds_t published_rds;
+    radio_reception_t published_reception;
     uint32_t clock_ms;
     bool started, closing, stop_pending;
     uint32_t stop_request;
@@ -30,6 +35,8 @@ typedef struct {
 
 bool async_audio_start(async_audio_t *audio,audio_port_t upstream);
 audio_port_t async_audio_port(async_audio_t *audio);
+void async_audio_bind_tuner(async_audio_t *audio,const fm_rds_t *rds,const radio_reception_t *reception);
+void async_audio_tuner_snapshot(async_audio_t *audio,fm_rds_t *rds,radio_reception_t *reception);
 void async_audio_bind_controls(async_audio_t *audio,bool (*set)(void *,unsigned,bool),
                                void *context);
 bool async_audio_controls(async_audio_t *audio,unsigned volume,bool muted);

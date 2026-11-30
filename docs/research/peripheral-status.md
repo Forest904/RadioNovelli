@@ -2,6 +2,18 @@
 
 ## Client connesso: verifica live del 29 novembre 2026
 
+Riconoscimento, banco PC verso staging: clip di riferimento HTTP 200
+(*Vibe Ace*, Kevin MacLeod), silenzio HTTP 204. Il controllo salute
+dell'indice segnala 503 per checkpoint assente. Sul target verificato il TCP
+verso il relay; cattura, POST e risultato a display restano da verificare
+per ciascuna sorgente. [Condizioni di prova](linux-6.18/application.md#client-connesso-stato-live-del-29-novembre-2026).
+Una pubblicazione Web di prova è stata ricevuta dalla radio. Lo staging è
+tornato alla pubblicazione 14, identica alla 12; il sync di ripristino sul
+target resta da verificare a causa della console COM8 senza prompt.
+Nel controllo successivo l'utente ha confermato la scomparsa di «Test
+riconoscimento» dopo ritorno del Wi-Fi. La verifica seriale finale della
+copia locale e di p10 resta aperta perché COM8 non restituisce il prompt.
+
 Il Browser della radio ha aperto la pagina leggera dello staging, cercato
 `thriller` e avviato il primo risultato nel player ufficiale. L'utente ha
 confermato audio, video, ritorno alla ricerca con Indietro e qualità 480p.
@@ -215,7 +227,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Tre cicli 0x00/0x40 misurati sulla nuova unità. L'utente ha confermato commutazione e ascolto con EQ2. [Cuffie](linux-6.18/headphones.md) |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
 | FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo UI e transizioni non provate restano aperti; cache distinta dalla ricezione, SNR n/d |
-| RDS | Baseline storica same-tune 87,6 MHz; R07 live: PI/PS provati su 101,9 e 87,6 MHz, PS NAK ripetuto; ultimo ELF mantiene UART `failed=0` dopo nove retry e audio/Stop corretti | Nessun nome positivo UI o cache validato; indagare risposta PS T4B su stazione corrente prima di assegnare nomi |
+| RDS | Storico a 87,6 MHz: PI `0x5201`, PS `R1`. In ottobre PS NAK a 101,9 e 87,6 MHz. Offline verificati nome salvato/riletto e titolo effettivo della scheda LVGL con PS live, assente o di altra sintonia | Restano da correlare risposta PS di connected-7, commit e nome sul pannello della radio. [Diagnosi FM](linux-6.18/fm.md#diagnosi-offline-del-catalogo-fm-30-novembre-2026) |
 | DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: app `76f8c59d...` installata; AutoSearch 0..40 con antenna estesa termina con 130 campioni e tre totali 0, enumerazione vuota; traccia 2207 eventi senza drop, poi FM udibile e Stop. Precedente `c5c717e2...`: Cancel durante Searching e Stop T4B sicuri | Causa live NON CONCLUSIVA; nessuna qualifica RF/audio DAB. Il valore zero non distingue RF e stato interno tuner. La UI mostra un messaggio ambiguo dopo Cancel. [Prove](linux-6.18/dab.md) |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
 | Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |

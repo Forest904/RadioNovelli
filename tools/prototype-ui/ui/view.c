@@ -1364,6 +1364,15 @@ void radio_view_refresh(radio_view_t *v)
             if(!khz) (void)fm_request_decode(p->item,&khz,&direction);
             snprintf(frequency,sizeof(frequency),"%u,%02u MHz",khz/1000,(khz%1000)/10);
             name=frequency;
+            if(v->fm_real && khz) {
+                const radio_collection_t *fm=&v->catalog->sources[RADIO_FM];
+                for(unsigned i=0;i<fm->count;++i) {
+                    if(fm->items[i].frequency_khz==khz && fm->items[i].title) {
+                        name=fm->items[i].title;
+                        break;
+                    }
+                }
+            }
             if(p->status==PLAYER_PLAYING && v->fm_rds && v->fm_rds->valid &&
                v->fm_rds->frequency==khz) name=v->fm_rds->name;
         }

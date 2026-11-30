@@ -554,6 +554,34 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->player.fm_frequency==98700);
     CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"u11-fm-controls"));
+    /* Read the actual LVGL label on the tuned card with and without live PS. */
+    const radio_catalog_t *original_catalog=s->view.catalog;
+    radio_catalog_t named_catalog=*original_catalog;
+    const radio_item_t stations[]={{"FM 87,60","87,60 MHz",87600},
+                                   {"Nome salvato","98,70 MHz",98700}};
+    named_catalog.sources[RADIO_FM]=(radio_collection_t){stations,2};
+    fm_rds_t live_ps={.valid=true,.frequency=98700,.name="PS LIVE"};
+    s->view.catalog=&named_catalog;
+    s->view.fm_real=true;
+    s->view.fm_rds=&live_ps;
+    for(unsigned pass=0;pass<3;++pass) {
+        s->view.dirty=true; pump(s,40);
+        const char *expected=pass==0?"PS LIVE":"Nome salvato";
+        lv_obj_t *card=lv_obj_get_child(s->view.carousel.track,1);
+        CHECK(card && !strcmp(lv_label_get_text(lv_obj_get_child(card,0)),expected));
+        card=lv_obj_get_child(s->view.carousel.track,0);
+        CHECK(card && !strcmp(lv_label_get_text(lv_obj_get_child(card,0)),"FM 87,60"));
+        lv_obj_t *mini=lv_obj_get_child(s->view.screen,-2); /* Above the navigation bar. */
+        lv_obj_t *now_playing=lv_obj_get_child(lv_obj_get_child(mini,0),0);
+        CHECK(now_playing && strstr(lv_label_get_text(now_playing),expected));
+        if(pass==2) CHECK(capture(s,directory,"fm-catalog-cached-name"));
+        live_ps.frequency=87600;
+        if(pass==1) live_ps.valid=false;
+    }
+    s->view.fm_rds=NULL;
+    s->view.catalog=original_catalog;
+    s->view.fm_real=false;
+    s->view.dirty=true; pump(s,40);
     click(s,960,498); pump(s,300);
     CHECK(s->player.status==PLAYER_STOPPED);
     /* Restore the fixture expected by the existing navigation regression. */

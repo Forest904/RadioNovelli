@@ -1,5 +1,43 @@
 # FM e RDS
 
+## Diagnosi offline del catalogo FM, 30 novembre 2026
+
+Nella baseline RAM a 87,6 MHz sono documentati PI `0x5201` e PS `R1`
+([prova audio](audio.md#percorso-qualificato)). In ottobre, su 87,6 e
+101,9 MHz la lettura del PS è stata rifiutata dal T4B. Le due prove
+appartengono a sessioni diverse. Nel binario archiviato di connected-7,
+SHA-256 `99d082e8…`, il parametro di `GetProgramName` è già
+`ff ff ff ff 01`. Manca una cattura equivalente dell'ultimo ascolto.
+
+I test host verificano che due campioni distinti e coerenti aggiornino la
+voce della frequenza corretta e che la cache conservi il nome alla rilettura.
+Il simulatore SDL legge il testo effettivo delle schede LVGL: sulla sintonia
+corrente appare il PS live, con PS assente o riferito a un'altra frequenza
+appare il nome salvato. La voce senza nome mostra la frequenza.
+Una nuova scansione completa ricostruisce il catalogo dai campioni
+appena raccolti: se ritrova una frequenza senza confermarne il PS, la nuova
+voce ha il solo valore di frequenza. Questo è distinto dal riascolto di una
+voce già nominata senza eseguire una nuova scansione.
+
+Nel sorgente corretto il thread audio pubblica una copia sincronizzata di
+RDS e ricezione per catalogo e UI. Prima questi leggevano direttamente le
+strutture modificabili dal worker. Durante la scansione `FM_SCAN_RDS` ora
+distingue il rifiuto della richiesta, un PS variabile e un campione scartato
+per sintonia, PI o decodifica. Per la verifica live confrontare sulla stessa
+frequenza `FM_SCAN_NAME` o `FM_RDS_VALID`, il titolo a display e la voce
+riletta dopo il commit. In ascolto `FM_CATALOG_NAME` indica il nome accettato
+prima del completamento della scrittura.
+
+La schermata di ascolto FM recupera il titolo dal catalogo per frequenza
+anche durante l'attesa del PS. Un PS valido sulla sintonia corrente ha priorità.
+Il test host verifica PI, frequenza e decodifica del nome. La verifica su
+radio richiede una stazione con PS leggibile e il riascolto dalla cache.
+
+Per la data via FM resta da identificare sul T4B Z23 una lettura del gruppo
+CT 4A o un'indicazione che l'orologio del modulo si sia sincronizzato con
+l'emittente corrente. Una data plausibile letta dal solo RTC non dimostra
+la ricezione di CT.
+
 ## Lettura del nome FM nel client connesso
 
 Il ramo FM di `GetProgramName` nella DLL Keystone fornita richiede
