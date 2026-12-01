@@ -21,7 +21,12 @@ presenta pause udibili e numerosi `WEB_PCM_UNDERRUN_RECOVER`: difetto
 ancora aperto. VBR 48 kHz e Stop riusciti, `SD_AUDIO_CLEANUP safe=1 failed=0`.
 Prossima prova: tracciare tempi e stato del sink ALSA attorno al primo
 `EPIPE`, confrontando la cadenza dei pacchetti decodificati con il consumo
-PCM; correggere la causa prima di un altro update.
+PCM; correggere la causa prima di un altro update. Il TinyALSA usato dal
+builder, in `tinyalsa/src/pcm.c`, con `PCM_NORESTART` restituisce `EPIPE`
+senza riavvio interno; `web_pcm_write` chiama `pcm_prepare`, ma il log live
+mostra che le scritture successive possono ancora fallire ripetutamente.
+Occorre misurare stato PCM e disponibilita dei frame prima di scegliere
+un nuovo recupero; il solo `pcm_prepare` non ha qualificato la riproduzione.
 
 ## Collaudo sulla nuova radio, 30 novembre 2026
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 
 
@@ -67,8 +68,13 @@ def main():
         run(['cmake', '-S', repo / 'tools/prototype-ui', '-B', build, '-G', 'Ninja',
              '-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
              f'-DRADIO_DEPS_DIR={repo}/firmware/ui-prototype/deps', *options])
-        # This generated source is part of the database; no hardware helpers run.
+        # Generate the sources and headers used by the syntax checks.
         run(['cmake', '--build', build, '--target', 'web_catalog_data.c'])
+        run([sys.executable, repo / 'tools/prototype-ui/compile-catalog-fold.py',
+             build / 'catalog-fold.inc'])
+        if arch == 'arm':
+            run([sys.executable, repo / 'tools/prototype-ui/cmake/embed-local-video.py',
+                 build / 'local_video_assets.h'])
         if arch == 'host':
             run(['cmake', '--build', build, '--target', 'SDL2-static', '--parallel', '8'])
         databases[arch] = index(json.loads((build / 'compile_commands.json').read_text()))
@@ -77,6 +83,16 @@ def main():
     known = databases['host'].keys() | databases['arm'].keys()
     supplemental = {}
     legacy = repo / 'tools/prototype-ui/services/web_decode.c'
+    browser = repo / 'tools/prototype-ui/browser'
+    standalone_browser = {
+        browser / 'probe_video_timing.c': [
+            shutil.which('arm-linux-gnueabihf-gcc'), '-std=gnu11', '-fPIC',
+        ],
+        browser / 'test_audio_adapter.c': [
+            shutil.which('gcc'), '-std=c11', '-D_POSIX_C_SOURCE=200809L',
+            '-I' + str(browser.parent), '-DBROWSER_PCM_DIRECTORY="/tmp/radio4g-editor-pcm"',
+        ],
+    }
     curl_headers = output / 'legacy-curl'
     with tarfile.open(repo / 'firmware/ui-prototype/deps/curl-8.18.0.tar.xz') as archive:
         for member in archive.getmembers():
@@ -87,6 +103,12 @@ def main():
                 target.write_bytes(archive.extractfile(member).read())
     for source in sources:
         if str(source) in known:
+            continue
+        if source in standalone_browser:
+            supplemental[str(source)] = {
+                'directory': str(repo), 'file': str(source),
+                'arguments': [*standalone_browser[source], '-c', str(source)],
+            }
             continue
         # Standalone RAM helpers have shell builders, not CMake targets.
         # Keep this explicit instead of inventing flags for unknown future files.
