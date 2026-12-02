@@ -162,3 +162,69 @@ procedure dei rispettivi moduli.
 
 - [Comandi canonici dell'app e configurazione editor](../tools/prototype-ui/README.md)
 - [Inventario e documentazione di ricerca](research/README.md)
+
+## Ambiente Ubuntu nativo dopo il trasferimento
+
+Il clone di lavoro è in `~/dev/RadioNovelli`. Il workspace firmware è in
+`~/radionovelli-6.18`. L'archivio selettivo è in `~/radionovelli-archive`
+e conserva i percorsi originali sotto `firmware/`. L'inventario
+`inventario.json` e i file `SHA256SUMS*` documentano gli originali, le
+release app, il bundle LTE attivo, il runtime Browser richiesto dal suo
+manifesto e le catture selezionate. Per le release app più recenti usare
+gli hash della [cronologia dell'unità](research/linux-6.18/application.md).
+
+Per una nuova build kernel/RAM, dalla root del clone:
+
+```bash
+set -e
+base_dir="$HOME/radionovelli-6.18"
+(cd "$base_dir" && sha256sum -c downloads/SHA256SUMS.wsl-baseline)
+export RADIONOVELLI_BUILD_ROOT="$(mktemp -d "$base_dir/kernel-native-XXXXXXXX")"
+export RADIONOVELLI_BASE_CONFIG="$base_dir/downloads/linux-6.18.52-wsl.config"
+mkdir "$RADIONOVELLI_BUILD_ROOT/build"
+tar -xJf "$base_dir/downloads/linux-6.18.52.tar.xz" -C "$RADIONOVELLI_BUILD_ROOT"
+bash tools/ram-test-6.18/common/build.sh
+python3 tools/ram-test-6.18/common/package.py \
+  --rescue "$base_dir/rescue.cpio.gz" \
+  --build "$RADIONOVELLI_BUILD_ROOT/build" \
+  --output "$RADIONOVELLI_BUILD_ROOT/ram-bundle"
+```
+
+Per il controllo DTB installare `device-tree-compiler`, `python3-venv` e
+`python3-dev`. Usare un virtualenv `schema-venv` nel workspace della
+build con `dtschema==2026.9`, poi eseguire
+`bash tools/ram-test-6.18/common/check-dt.sh`.
+
+La configurazione importata preserva le dipendenze V4L richieste dal
+frammento. Il bundle RAM prodotto qui è un artefatto di verifica offline.
+Per il banco usare la [console seriale Ubuntu](research/linux-6.18/console.md).
+
+Lo stato server locale è in `~/radio4g-server-build`. Il virtualenv
+`env` contiene le dipendenze del pilota e `django-secret` contiene la chiave
+locale. Per PostgreSQL, il cluster di sviluppo usa il socket privato
+`pgsocket` sulla porta 55432. Il database `radio` è per lo sviluppo,
+`radio_staging` contiene l'import dallo snapshot WSL SQLite e
+`radio_staging_verify` contiene il ripristino di verifica del backup.
+I corrispondenti stati su disco sono `pg-dev`, `staging-restored` e
+`staging-verify`. Il backup canonico è in `staging-backup`.
+
+Per riprendere lo sviluppo con PostgreSQL dalla root del clone:
+
+```bash
+server_home="$HOME/radio4g-server-build"
+pg_bin=/usr/lib/postgresql/16/bin
+export PGHOST="$server_home/pgsocket" PGPORT=55432 PGUSER="$USER" PGDATABASE=radio
+export RADIONOVELLI_BUILD_ROOT="$server_home/pg-dev"
+export RADIO_SECRET_KEY="$(cat "$server_home/django-secret")"
+unset RADIO_LOCAL_SQLITE
+if ! "$pg_bin/pg_ctl" -D "$server_home/pgdata" status >/dev/null; then
+    "$pg_bin/pg_ctl" -D "$server_home/pgdata" -l "$server_home/postgres.log" \
+        -o "-h '' -k $PGHOST -p $PGPORT" -w start
+fi
+"$server_home/env/bin/python" server/manage.py runserver 127.0.0.1:8000
+```
+
+L'indice musicale recuperato supera il controllo SQLite e non contiene
+un checkpoint. `/health/music` restituisce 503 per questo stato. Per
+qualificare il servizio musicale serve un indice con checkpoint da una
+sincronizzazione autorizzata. [Procedure server](../server/README.md)

@@ -21,7 +21,7 @@
 - UI: intenzioni e snapshot, niente I/O hardware/storage o join. Dominio/coordinamento indipendenti da LVGL/piattaforma; `linux_main.c` compone senza accentrare policy.
 - Ownership, generation, Stop/cancel e cleanup comuni; distinguere accettazione, completamento, commit e rilascio. Timeout non significa worker terminato.
 - Migrare un percorso alla volta, separando refactoring e feature; attribuire i difetti al livello corretto e preservare i comportamenti validati.
-- Usare WSL Ubuntu 24.04, builder canonici e `RADIONOVELLI_BUILD_ROOT`; test pertinenti, confini, host/ARM/QEMU e fault transazionali secondo il rischio.
+- Usare Ubuntu 24.04, builder canonici e `RADIONOVELLI_BUILD_ROOT`; per il checkout nativo seguire [la guida di trasferimento](docs/trasferimento-windows-ubuntu.md). Test pertinenti, confini, host/ARM/QEMU e fault transazionali secondo il rischio.
 - UI 1024x600: Home silenziosa, focus distinto dall'ascolto, Stop prioritario, wake senza autoplay. Test offline/probe/bundle non qualificano hardware o durabilita.
 
 ## Radio e invarianti
