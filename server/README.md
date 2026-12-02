@@ -187,6 +187,39 @@ Il [primo deploy automatico via SSH](https://github.com/Forest904/RadioNovelli/a
 ha completato i test Django/PostgreSQL, il test Compose e il controllo
 HTTPS dopo il deploy.
 
+## Esplora Web e Radio Browser
+
+Il servizio Compose `directory` accoda l'Italia al primo avvio. Il worker
+importa pagine Radio Browser in PostgreSQL, conserva le correzioni del
+curatore e rinnova le aree coperte ogni giorno. Le richieste circoscritte a
+una nuova nazione la accodano una sola volta. Le ricerche regionali usano
+la copertura della nazione. Per uno staging senza Compose usare
+`python manage.py sync_directory --seed-italy` per elaborare la coda
+corrente, oppure aggiungere `--watch` per lasciare il worker attivo.
+
+In **Directory stations**, verificare i metadati e gli eventuali duplicati.
+Per una prova server su un singolo candidato usare
+`python manage.py check_directory_stream STATIONUUID`. Il probe
+registra raggiungibilità e presenza di PCM decodificabile in un estratto.
+Un HLS cifrato o con segmento di inizializzazione richiede una verifica
+separata. La prova server non valuta la fluidità sulla radio.
+
+Registrare l'esito per l'URL verificato. L'azione **Prepara bozze Web dagli
+stream fluidi** espone gli stream approvati alla revisione, conserva i
+campi delle stazioni collegate e segnala i possibili duplicati. In
+**Stazioni → Rivedi il catalogo Esplora** controllare e pubblicare.
+Il catalogo Web del sync conserva la sua pubblicazione separata. Il
+ripristino di Esplora usa le revisioni in **Publications**.
+
+`GET /api/v1/web/stations` restituisce fino a 25 stazioni pubblicate,
+il conteggio e un cursore vincolato a filtri e revisione. Filtri disponibili
+`q`, `country`, `region`, `city`, `genre`, `language`, `codec`,
+`bitrate_min`, `bitrate_max` e `sort=popular`. Usare
+`GET /api/v1/web/facets` oppure `include_facets=1` per i conteggi.
+Un cursore di una revisione superata restituisce HTTP 409 e il client può
+ricaricare la prima pagina. I dati sorgente provengono da
+[Radio Browser](https://www.radio-browser.info/).
+
 ## Identificazione musicale
 
 Ottenere i cinque file giornalieri fingerprint, meta, track_fingerprint, track_meta e track_mbid in formato JSONL.GZ e importarli da una directory locale. Il primo giorno scelto definisce il punto di partenza del pilota. Per ricostruire i riferimenti storici occorre partire dal primo incremento disponibile. Le impronte AcoustID e i metadati contribuiti provengono dal progetto AcoustID e dai suoi contributori (CC BY-SA 3.0). Il collegamento MusicBrainz–AcoustID è CC0. L'indice derivato seleziona parole Chromaprint e le associa a posizioni e ID. Conservare questa attribuzione e la licenza quando si distribuiscono i dati derivati. [Dataset e licenza](https://acoustid.org/database) · [Incrementi pubblici](https://data.acoustid.org/) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)

@@ -65,6 +65,14 @@ services:
     mem_limit: 1g
     restart: unless-stopped
 
+  directory:
+    <<: *app
+    command: ["python", "manage.py", "sync_directory", "--watch", "--seed-italy"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   proxy:
     image: caddy:2.10
     environment:

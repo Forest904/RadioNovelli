@@ -5,16 +5,18 @@ from django import forms
 from django.contrib import admin, messages
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
+from django.utils import timezone
 from django.utils.html import format_html
 from django_otp.admin import OTPAdminSite
 from PIL import Image
 
 from .catalog import activate, prepare, review
-from .models import Artifact, Device, Publication, Station, Stream
+from .models import Artifact, Device, DirectoryStation, Publication, Station, Stream
 
 site = OTPAdminSite(name="radio_admin")
 
@@ -42,7 +44,7 @@ class StreamInline(admin.TabularInline):
     description="Riattiva la revisione catalogo selezionata", permissions=["change"]
 )
 def restore_catalog(modeladmin, request, queryset):
-    if queryset.count() != 1 or queryset.first().kind not in ("fm", "web"):
+    if queryset.count() != 1 or queryset.first().kind not in ("fm", "web", "web-directory"):
         modeladmin.message_user(
             request, "Selezionare una revisione FM o Web", messages.ERROR
         )
@@ -80,7 +82,7 @@ class StationAdmin(admin.ModelAdmin):
     def review_view(self, request, kind):
         if not self.has_change_permission(request):
             raise PermissionDenied
-        if kind not in ("fm", "web"):
+        if kind not in ("fm", "web", "web-directory"):
             raise Http404
         try:
             if request.method == "POST":
@@ -155,3 +157,105 @@ class PublicationAdmin(admin.ModelAdmin):
 site.register(Station, StationAdmin)
 site.register(Publication, PublicationAdmin)
 site.register(Device)
+
+
+class DirectoryReviewForm(forms.ModelForm):
+    observed_url = forms.URLField(widget=forms.HiddenInput, required=False, max_length=2048)
+    confirm_review = forms.BooleanField(required=False, label="Registra esito per questo URL")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["observed_url"] = self.instance.resolved_url or self.instance.url
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("confirm_review"):
+            current_url = self.instance.resolved_url or self.instance.url
+            if cleaned.get("observed_url") != current_url or not cleaned.get("review"):
+                raise forms.ValidationError("Lo stream è cambiato o manca l'esito. Ripeti la verifica.")
+        elif "review" in self.changed_data:
+            raise forms.ValidationError("Conferma la registrazione dell'esito.")
+        return cleaned
+
+
+@admin.register(DirectoryStation, site=site)
+class DirectoryStationAdmin(admin.ModelAdmin):
+    form = DirectoryReviewForm
+    list_display = ("name", "country", "region", "review", "reviewed_at", "station")
+    list_filter = ("country", "region", "review")
+    search_fields = ("name", "url", "resolved_url")
+    readonly_fields = (
+        "stationuuid", "name", "country", "region", "url", "resolved_url",
+        "metadata", "probe", "imported_at", "reviewed_url", "reviewed_by", "reviewed_at",
+        "possible_duplicates",
+    )
+    actions = ("prepare_approved",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "station":
+            kwargs["queryset"] = Station.objects.filter(kind="web")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    @admin.display(description="Possibili duplicati")
+    def possible_duplicates(self, candidate):
+        urls = [url for url in (candidate.url, candidate.resolved_url) if url]
+        return ", ".join(Station.objects.filter(kind="web", streams__url__in=urls)
+                         .distinct().values_list("name", flat=True)[:10])
+
+    def save_model(self, request, obj, form, change):
+        if form.cleaned_data["confirm_review"]:
+            obj.reviewed_url = obj.resolved_url or obj.url
+            obj.reviewed_by = request.user.get_username()
+            obj.reviewed_at = timezone.now()
+        obj.save(update_fields=["station", "review", "reviewed_url", "reviewed_by", "reviewed_at"])
+
+    @admin.action(description="Prepara bozze Web dagli stream fluidi", permissions=["change"])
+    def prepare_approved(self, request, queryset):
+        if not request.user.has_perm("radio.change_station") or not request.user.has_perm("radio.add_stream"):
+            raise PermissionDenied
+        prepared = 0
+        with transaction.atomic():
+            for candidate in queryset.select_for_update().order_by("pk"):
+                url = candidate.resolved_url or candidate.url
+                if candidate.review != "fluid" or candidate.reviewed_url != url:
+                    continue
+                station = candidate.station
+                if station is None:
+                    if self.possible_duplicates(candidate):
+                        self.message_user(
+                            request, f"{candidate.name}: collega la stazione esistente prima di preparare la bozza.",
+                            messages.WARNING,
+                        )
+                        continue
+                    if not request.user.has_perm("radio.add_station"):
+                        raise PermissionDenied
+                    station = Station.objects.create(
+                        kind="web", name=candidate.name, country=candidate.country,
+                        region=candidate.region, website=candidate.metadata.get("homepage", ""),
+                        directory_only=True, source="Radio Browser", rights="Logo soggetto a revisione",
+                    )
+                    candidate.station = station
+                    candidate.save(update_fields=["station"])
+                codec = candidate.metadata.get("codec")
+                bitrate = candidate.metadata.get("bitrate")
+                existing = station.streams.order_by("priority", "pk").first()
+                if existing and existing.url != url:
+                    self.message_user(
+                        request, f"{station.name}: scegli lo stream nelle bozze Stazioni.",
+                        messages.WARNING,
+                    )
+                stream, _ = Stream.objects.get_or_create(
+                    station=station, url=url, defaults=dict(
+                        codec=codec[:40] if isinstance(codec, str) else "",
+                        bitrate=bitrate if type(bitrate) is int and 0 < bitrate <= 1000000 else None,
+                        priority=existing.priority + 1 if existing else 0,
+                    ),
+                )
+                if stream.directory_approved_url != url:
+                    stream.directory_approved_url=url
+                    stream.save(update_fields=["directory_approved_url"])
+                prepared += 1
+        self.message_user(request, f"Bozze Web preparate: {prepared}. Rivedi il catalogo Esplora.")

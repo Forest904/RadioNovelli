@@ -34,9 +34,15 @@ def descriptor(item):
 @transaction.atomic
 def prepare(kind):
     rows = []
+    station_kind = "web" if kind == "web-directory" else kind
     for s in (
-        Station.objects.filter(kind=kind).order_by("pk").prefetch_related("streams")
+        Station.objects.filter(kind=station_kind).order_by("pk").prefetch_related("streams", "directorystation_set")
     ):
+        source = next(iter(s.directorystation_set.all()), None) if station_kind == "web" else None
+        if kind == "web" and s.directory_only:
+            continue
+        if kind == "web-directory" and not s.directory_only:
+            continue
         if not isinstance(s.aliases, list) or not all(
             isinstance(a, str) for a in s.aliases
         ):
@@ -57,7 +63,26 @@ def prepare(kind):
         row.update(id=str(s.pk), aliases=s.aliases)
         if s.logo:
             row["logo"] = descriptor(artifact(bytes(s.logo), "image/png"))
-        if kind == "web":
+        if station_kind == "web":
+            if source:
+                metadata = source.metadata
+                for field in ("votes", "clickcount"):
+                    value = metadata.get(field)
+                    row[field] = value if type(value) is int and value >= 0 else 0
+                row["genre"] = s.genre or ",".join(metadata.get("tags", []))
+                row["language"] = s.language or ",".join(metadata.get("languages", []))
+            if s.city:
+                row["city"] = s.city
+            streams = s.streams.order_by("priority", "pk")
+            if kind == "web-directory":
+                streams = [
+                    stream for stream in streams
+                    if stream.url == stream.directory_approved_url
+                    and (not stream.resolved_url or stream.resolved_url == stream.directory_approved_url)
+                    and stream.reachable is not False
+                ]
+                if not streams:
+                    continue
             row["streams"] = [
                 {
                     "url": stream.resolved_url or stream.url,
@@ -65,7 +90,7 @@ def prepare(kind):
                     "bitrate": stream.bitrate,
                     "priority": stream.priority,
                 }
-                for stream in s.streams.order_by("priority", "pk")
+                for stream in streams
             ]
             if not row["streams"]:
                 raise ValidationError("Stream mancante: " + s.name)
@@ -141,7 +166,7 @@ def review(kind, payload):
     from .models import Stream
 
     for stream in Stream.objects.filter(
-        station__kind=kind, reachable=False
+        station__kind="web" if kind == "web-directory" else kind, reachable=False
     ).select_related("station"):
         changes.append(
             f"Stream irraggiungibile: {stream.station.name} {stream.url} ({stream.checked_at})"
