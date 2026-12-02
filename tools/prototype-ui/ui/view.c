@@ -25,8 +25,9 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
        DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
-enum { RELEASE_DOWNLOAD=EQ_WIRED_PROFILE+1, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY };
+enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
+enum { UPDATES_DETAIL=10 };
 static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
 static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Uscita e cinque bande", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
@@ -214,6 +215,7 @@ static void on_action(lv_event_t *event)
                 (void)app_runtime_media(v->application,v->cd.context,v->cd.command,CD_CMD_REFRESH);
         }
     } else switch(action) {
+        case OPEN_UPDATES: v->detail=UPDATES_DETAIL; v->page=PAGE_DETAIL; break;
         case CELL_PAGE: v->detail=8; v->page=PAGE_DETAIL; break;
         case CELL_APN_EDIT: ui_form_open(&v->form,FORM_APN,"APN dati mobili",cellular_apn_result,v); break;
         case CELL_PIN_EDIT: ui_form_open(&v->form,FORM_PIN,"PIN SIM - un solo tentativo",cellular_pin_result,v); break;
@@ -389,9 +391,10 @@ static void on_action(lv_event_t *event)
         case ARTIST_SEARCH:
             if(v->artist_search) (void)v->artist_search(v->connected_context);
             break;
-        case RELEASE_DOWNLOAD: case RELEASE_INSTALL:
+        case RELEASE_CHECK: case RELEASE_DOWNLOAD: case RELEASE_INSTALL:
             if(v->update_request) (void)v->update_request(v->connected_context,
-                action==RELEASE_DOWNLOAD?1:2,v->available_version);
+                action==RELEASE_CHECK?UPDATE_CHECK:action==RELEASE_DOWNLOAD?UPDATE_DOWNLOAD:UPDATE_INSTALL,
+                v->update.available);
             break;
         case FM_DOWN:
             if(v->fm_draft>FM_MIN_KHZ) v->fm_draft-=FM_STEP_KHZ;
@@ -930,7 +933,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     ui_text(body,p->status==PLAYER_PLAYING && p->source==source?item_name(v,source,p->item):"Seleziona una traccia",636,132,320,&radio_font_21,UI_INK);
     ui_text(body,"Nessun audio reale",636,220,320,&radio_font_18,UI_MUTED);
 }
-static lv_obj_t *bluetooth_button(lv_obj_t *parent,const char *text,int x,int y,int w,int h,bool selected,intptr_t action)
+static lv_obj_t *state_button(lv_obj_t *parent,const char *text,int x,int y,int w,int h,bool selected,intptr_t action)
 {
     lv_obj_t *button=ui_button(parent,text,x,y,w,h,selected,on_action,action);
     lv_obj_set_style_opa(button,LV_OPA_40,LV_STATE_DISABLED);
@@ -943,8 +946,39 @@ static void cellular_button(radio_view_t *v,lv_obj_t *body,const char *text,int 
     lv_obj_set_style_opa(button,LV_OPA_40,LV_STATE_DISABLED);
     if(!cellular_action_available(v->cellular_available?&v->cellular:NULL,request)) lv_obj_add_state(button,LV_STATE_DISABLED);
 }
+static void update_settings(radio_view_t *v,lv_obj_t *body)
+{
+    const update_status_t *u=&v->update;
+    ui_text(body,"Aggiornamenti",0,8,976,&radio_font_28,UI_INK);
+    ui_text(body,"Versione attuale",0,62,320,&radio_font_21,UI_MUTED);
+    ui_text(body,v->app_version?v->app_version:"Simulatore",360,62,616,&radio_font_21,UI_INK);
+    ui_text(body,"Versione precedente",0,110,320,&radio_font_21,UI_MUTED);
+    ui_text(body,u->previous[0]?u->previous:"Non disponibile",360,110,616,&radio_font_21,UI_INK);
+    ui_text(body,"Aggiornamento disponibile",0,158,350,&radio_font_21,UI_MUTED);
+    ui_text(body,u->available[0]?u->available:u->checked?"Nessuno":"Da verificare",
+        360,158,616,&radio_font_21,UI_INK);
+
+    const char *status=u->busy?u->notice:!u->configured?"Servizio aggiornamenti non configurato":
+        !u->online?"Offline":u->checking?"Verifica in corso":
+        u->check_failed?"Verifica non riuscita":u->notice[0]?u->notice:
+        u->checked && !u->available[0]?"Nessun aggiornamento disponibile":"";
+    ui_text(body,status,0,211,976,&radio_font_18,UI_MUTED);
+    bool idle=!u->busy && !u->checking;
+    lv_obj_t *check=state_button(body,"Verifica aggiornamenti",0,269,350,52,false,RELEASE_CHECK);
+    if(!u->configured || !u->online || !idle) lv_obj_add_state(check,LV_STATE_DISABLED);
+    if(u->available[0]) {
+        lv_obj_t *apply=state_button(body,u->staged?"Installa":"Scarica",370,269,260,52,
+            false,u->staged?RELEASE_INSTALL:RELEASE_DOWNLOAD);
+        if(!idle || u->check_failed || (!u->online && !u->staged))
+            lv_obj_add_state(apply,LV_STATE_DISABLED);
+    }
+}
 static void settings(radio_view_t *v, lv_obj_t *body)
 {
+    if(v->page==PAGE_DETAIL && v->detail==UPDATES_DETAIL) {
+        update_settings(v,body);
+        return;
+    }
     if(v->page==PAGE_DETAIL && v->detail==8) {
         const cellular_state_t *c=v->cellular_available?&v->cellular:NULL;
         ui_text(body,"Dati mobili",0,8,976,&radio_font_28,UI_INK);
@@ -968,14 +1002,14 @@ static void settings(radio_view_t *v, lv_obj_t *body)
     if(v->page==PAGE_DETAIL && v->detail==4 && v->bluetooth_available) {
         const bt_state_t *s=&v->bluetooth;
         ui_text(body,"Bluetooth",0,0,320,&radio_font_28,UI_INK);
-        lv_obj_t *search=bluetooth_button(body,s->busy?"Annulla":"Cerca dispositivi",680,0,296,48,false,s->busy?BT_ABORT:BT_SEARCH);
+        lv_obj_t *search=state_button(body,s->busy?"Annulla":"Cerca dispositivi",680,0,296,48,false,s->busy?BT_ABORT:BT_SEARCH);
         if(s->cleanup_failed || (!s->available && !s->busy) || (s->busy && (s->phase==BT_FORGETTING || s->phase==BT_DISCONNECTING))) lv_obj_add_state(search,LV_STATE_DISABLED);
         ui_text(body,s->message,0,50,976,&radio_font_18,UI_INK);
         int selected=bt_find(s,v->bluetooth_selected);
         if(v->bluetooth_forget_confirm) {
             char question[180]; snprintf(question,sizeof(question),"Dimenticare %s? L'associazione verra rimossa.",selected>=0?s->devices[selected].name:"il dispositivo selezionato");
             ui_text(body,question,0,124,976,&radio_font_21,UI_INK);
-            lv_obj_t *yes=bluetooth_button(body,"Dimentica",0,204,300,52,false,BT_REMOVE_YES);
+            lv_obj_t *yes=state_button(body,"Dimentica",0,204,300,52,false,BT_REMOVE_YES);
             if(selected<0 || s->busy || !s->available) lv_obj_add_state(yes,LV_STATE_DISABLED);
             btn(body,"Annulla",324,204,300,52,false,BT_REMOVE_NO);
             return;
@@ -989,7 +1023,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             const char *status=d->connected?(d->pcm?"Connesso A2DP":"Link connesso"):d->paired?"Associato":"Da associare";
             snprintf(row,sizeof(row),"%s  %s\n%s%s",d->name,status,d->address,
                 d->resolved?(d->sink?"  Audio Sink":"  Non compatibile"):"  Servizi da verificare");
-            lv_obj_t *button=bluetooth_button(list,row,0,(int)i*64,952,60,(int)i==selected,BT_ROW_BASE+i);
+            lv_obj_t *button=state_button(list,row,0,(int)i*64,952,60,(int)i==selected,BT_ROW_BASE+i);
             lv_obj_t *label=lv_obj_get_child(button,0);
             lv_obj_set_height(label,56); lv_label_set_long_mode(label,LV_LABEL_LONG_DOT); lv_obj_center(label);
             if(s->busy) lv_obj_add_state(button,LV_STATE_DISABLED);
@@ -999,7 +1033,7 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         intptr_t actions[]={BT_ASSOCIATE,BT_LINK,BT_UNLINK,BT_REMOVE};
         bool enabled[]={d && !d->paired,d && d->paired && !d->pcm,d && d->connected,d!=NULL};
         for(unsigned i=0;i<4;i++) {
-            lv_obj_t *button=bluetooth_button(body,names[i],(int)i*246,262,238,48,false,actions[i]);
+            lv_obj_t *button=state_button(body,names[i],(int)i*246,262,238,48,false,actions[i]);
             if(!enabled[i] || s->busy || !s->available || s->cleanup_failed) lv_obj_add_state(button,LV_STATE_DISABLED);
         }
         ui_text(body,v->bluetooth_selected[0] && !d?"Dispositivo assente. Cerca nuovamente.":
@@ -1076,14 +1110,15 @@ static void settings(radio_view_t *v, lv_obj_t *body)
                      i==4?bt_connection_status(v->bluetooth_available?&v->bluetooth:NULL):values[i]);
             btn(v->settings_list,row,0,(int)i*60,960,52,v->settings_focus==i,DETAIL_BASE+i);
         }
-        btn(v->settings_list,"Camera - Scatta e galleria",0,360,960,52,v->settings_focus==6,DETAIL_BASE+6);
-        btn(v->settings_list,"Microfono - Registra e ascolta",0,420,960,52,v->settings_focus==7,DETAIL_BASE+7);
+        btn(v->settings_list,"Aggiornamenti",0,360,960,52,v->settings_focus==6,OPEN_UPDATES);
+        btn(v->settings_list,"Camera - Scatta e galleria",0,420,960,52,v->settings_focus==7,DETAIL_BASE+6);
+        btn(v->settings_list,"Microfono - Registra e ascolta",0,480,960,52,v->settings_focus==8,DETAIL_BASE+7);
         const char *lte_status=!v->cellular_available?"Non disponibile":
             v->cellular.busy?"Operazione in corso":v->cellular.phase==CELL_ONLINE?"Connesso":"Non connesso";
         char lte_row[80];
         snprintf(lte_row,sizeof(lte_row),"Dati mobili  ·  %s   ›",lte_status);
-        btn(v->settings_list,lte_row,0,480,960,52,v->settings_focus==8,CELL_PAGE);
-        btn(v->settings_list,"Browser - Internet e ricerca",0,540,960,52,v->settings_focus==9,DETAIL_BASE+9);
+        btn(v->settings_list,lte_row,0,540,960,52,v->settings_focus==9,CELL_PAGE);
+        btn(v->settings_list,"Browser - Internet e ricerca",0,600,960,52,v->settings_focus==10,DETAIL_BASE+9);
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
@@ -1139,12 +1174,6 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             snprintf(line,sizeof(line),"Bluetooth: %s",bt_connection_status(v->bluetooth_available?&v->bluetooth:NULL));
             ui_text(body,line,0,164,976,&radio_font_18,UI_INK);
             btn(body,"Rileggi stati",0,220,300,52,false,TIME_REFRESH);
-            if(v->available_version[0]) {
-                char label[160];
-                snprintf(label,sizeof(label),"%s %s",v->update_staged?"Installa":"Scarica",v->available_version);
-                btn(body,label,0,335,460,48,false,v->update_staged?RELEASE_INSTALL:RELEASE_DOWNLOAD);
-                ui_text(body,v->update_notice,482,344,485,&radio_font_18,UI_MUTED);
-            }
             if(v->fm_real) {
                 app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
                 btn(body,scan.running?"Interrompi scansione FM":"Aggiorna stazioni FM",
@@ -1237,7 +1266,7 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=10; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=11; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);

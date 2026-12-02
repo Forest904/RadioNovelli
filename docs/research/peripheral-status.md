@@ -16,7 +16,9 @@ Ascolto Web e Stop confermati anche su `connected-9`.
 Dal dominio definitivo, dopo avvio a freddo senza seriale, confermati
 sync del catalogo Web, loghi, ascolto e Stop su `connected-9`.
 Download e installazione di `connected-10` riusciti dal pannello
-via hotspot. [Prova dalla VPS](linux-6.18/application.md#aggiornamento-ota-dal-dominio-definitivo).
+via hotspot. Anche `connected-11` è stato installato da remoto al secondo
+tentativo. Sul pannello verificati versione attuale, versione precedente
+e controllo manuale senza nuove offerte. [Prova dalla VPS](linux-6.18/application.md#aggiornamento-ota-dal-dominio-definitivo).
 [Identità, dati e prove](linux-6.18/application.md#aggiornamento-firmato-dal-pannello-del-2-dicembre-2026).
 
 ## Aggiornamento media/audio del 1 dicembre 2026

@@ -33,8 +33,12 @@ prima di compilare su un host nuovo.
 Il candidato iniziale usa l'archivio app-only del packager. Per provare
 il passaggio successivo pubblicare in staging **l'ELF ARM** con versione
 successiva, `model=Radio4G` e `from_versions=["connected-1"]`; firmare
-i byte del manifesto fuori dalla radio. In Impostazioni → Diagnostica
-prima scaricare e poi scegliere Installa. Il manager installato riceve
+i byte del manifesto fuori dalla radio. Fino a `connected-10`, usare Impostazioni → Diagnostica.
+Da `connected-11`, usare Impostazioni → Aggiornamenti. La pagina mostra
+la versione in esecuzione, quella nello slot precedente e l’offerta
+firmata, se disponibile. Verifica aggiornamenti avvia un sync manuale
+oltre ai controlli automatici. Prima scegliere Scarica e, dopo la
+verifica del file, Installa. Il manager installato riceve
 in RAM l'ELF e il suo hash. La prova di ripristino usa `radio4g-app
 rollback` seguito da `radio4g-app start` con controllo finale dell'ELF
 in esecuzione, link current/previous, mount RO, audio e dati.

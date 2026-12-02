@@ -2,6 +2,8 @@
 #define RADIO_CONNECTED_RUNNER_H
 #include "services/connected_catalog.h"
 #include <pthread.h>
+#include "application/update_status.h"
+#include <sys/types.h>
 #include "services/music_clip.h"
 typedef struct {
     pthread_t thread;
@@ -12,8 +14,11 @@ typedef struct {
     unsigned errors,catalog_failures;
     connected_catalog_t *ready;
     connected_release_t release;
-    char staged_hash[65],update_notice[96];
-    unsigned update_request;
+    char staged_hash[65];
+    update_status_t update;
+    update_action_t update_action;
+    bool update_queued;
+    pid_t installer;
     bool configured,recognizing;
     unsigned music_generation;
     atomic_bool cancel_music;
@@ -24,8 +29,8 @@ typedef struct {
 bool connected_runner_start(connected_runner_t *);
 void connected_runner_network(connected_runner_t *,bool online);
 void connected_runner_error(connected_runner_t *);
-bool connected_update_request(void *context,unsigned action,const char *version);
-void connected_update_snapshot(connected_runner_t *,char version[80],char notice[96],bool *staged);
+bool connected_update_request(void *context,update_action_t action,const char *version);
+void connected_update_snapshot(connected_runner_t *,update_status_t *);
 int connected_install_staged(const char *hash);
 bool connected_music_request(void *,radio_source_t);
 void connected_music_cancel(connected_runner_t *);

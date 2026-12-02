@@ -349,6 +349,24 @@ static int r06_budget_test(simulator_t *s)
     return 0;
 }
 
+static lv_obj_t *find_label(lv_obj_t *parent,const char *text)
+{
+    if(lv_obj_check_type(parent,&lv_label_class) && !strcmp(lv_label_get_text(parent),text))
+        return parent;
+    for(unsigned i=0;i<lv_obj_get_child_count(parent);++i) {
+        lv_obj_t *found=find_label(lv_obj_get_child(parent,(int32_t)i),text);
+        if(found) return found;
+    }
+    return NULL;
+}
+static bool record_update(void *context,update_action_t action,const char *version)
+{
+    update_action_t *request=context;
+    if(action!=UPDATE_CHECK && strcmp(version,"connected-12")) return false;
+    *request=action;
+    return true;
+}
+
 static bool labels_fit(lv_obj_t *parent)
 {
     lv_area_t bounds;
@@ -431,11 +449,11 @@ static int self_test(simulator_t *s, const char *directory)
     radio_view_network_state(&s->view,&cellular,NULL,NULL);
     CHECK(!s->view.dirty);
     s->view.page=PAGE_SETTINGS; s->view.dirty=true; pump(s,30);
-    lv_obj_t *lte_button=lv_obj_get_child(s->view.settings_list,8);
+    lv_obj_t *lte_button=lv_obj_get_child(s->view.settings_list,9);
     CHECK(lte_button && strstr(lv_label_get_text(lv_obj_get_child(lte_button,0)),"Connesso"));
     cellular.phase=CELL_WIFI; cellular.wifi_selected=true;
     radio_view_network_state(&s->view,&cellular,NULL,NULL); pump(s,30);
-    lte_button=lv_obj_get_child(s->view.settings_list,8);
+    lte_button=lv_obj_get_child(s->view.settings_list,9);
     CHECK(lte_button && strstr(lv_label_get_text(lv_obj_get_child(lte_button,0)),"Non connesso"));
     radio_view_network_state(&s->view,NULL,NULL,NULL); s->view.page=PAGE_HOME; s->view.dirty=true; pump(s,30);
     /* Exercise the reusable component independently of mock audio fixtures. */
@@ -688,6 +706,48 @@ static int self_test(simulator_t *s, const char *directory)
         click(s,46,30);
         CHECK(s->view.page==PAGE_SETTINGS);
     }
+    radio_view_input(&s->view,INPUT_NAVIGATE,6,SDL_GetTicks());
+    pump(s,40);
+    CHECK(s->view.settings_focus==6);
+    click(s,350,400);
+    CHECK(s->view.page==PAGE_DETAIL && find_label(s->view.screen,"Aggiornamenti"));
+    s->view.app_version="connected-11";
+    s->view.update=(update_status_t){.configured=true};
+    s->view.dirty=true; pump(s,40);
+    CHECK(find_label(s->view.screen,"connected-11") && find_label(s->view.screen,"Non disponibile"));
+    CHECK(find_label(s->view.screen,"Offline"));
+    update_action_t requested=UPDATE_INSTALL;
+    s->view.connected_context=&requested; s->view.update_request=record_update;
+    s->view.update.online=true; s->view.update.checked=true;
+    strcpy(s->view.update.previous,"connected-10");
+    s->view.dirty=true; pump(s,40);
+    CHECK(find_label(s->view.screen,"connected-10"));
+    CHECK(find_label(s->view.screen,"Nessun aggiornamento disponibile"));
+    click(s,180,368); CHECK(requested==UPDATE_CHECK);
+    s->view.update.checking=true; s->view.dirty=true; pump(s,40);
+    CHECK(find_label(s->view.screen,"Verifica in corso"));
+    s->view.update.checking=false;
+    strcpy(s->view.update.available,"connected-12");
+    s->view.dirty=true; pump(s,40);
+    CHECK(find_label(s->view.screen,"connected-12") && !find_label(s->view.screen,"Installa"));
+    click(s,495,368); CHECK(requested==UPDATE_DOWNLOAD);
+    s->view.update.busy=true;
+    strcpy(s->view.update.notice,"Download in corso");
+    s->view.dirty=true; pump(s,40);
+    CHECK(find_label(s->view.screen,"Download in corso"));
+    requested=UPDATE_CHECK; click(s,495,368); CHECK(requested==UPDATE_CHECK);
+    s->view.update.busy=false;
+    strcpy(s->view.update.notice,"Download non riuscito");
+    s->view.dirty=true; pump(s,40);
+    CHECK(find_label(s->view.screen,"Download non riuscito"));
+    s->view.update.staged=true; s->view.update.notice[0]=0;
+    s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen) && find_label(s->view.screen,"Installa"));
+    click(s,495,368); CHECK(requested==UPDATE_INSTALL);
+    s->view.update_request=NULL; s->view.connected_context=NULL;
+    s->view.app_version=NULL; s->view.update=(update_status_t){0};
+    s->view.settings_focus=0;
+    click(s,46,30); CHECK(s->view.page==PAGE_SETTINGS);
     click(s,646,566);
     click(s,246,104); /* microSD */
     click(s,300,190);
@@ -1139,7 +1199,7 @@ static int camera_test(simulator_t *s,const char *directory)
 }
 static int microphone_test(simulator_t *s,const char *directory)
 {
-    s->view.page=PAGE_SETTINGS; s->view.settings_focus=7; s->view.dirty=true; pump(s,80);
+    s->view.page=PAGE_SETTINGS; s->view.settings_focus=8; s->view.dirty=true; pump(s,80);
     if(!capture(s,directory,"microphone-settings")) return 2;
     click(s,350,400);
     if(s->view.page!=PAGE_MICROPHONE) return 2;
@@ -1171,7 +1231,7 @@ static int browser_test(simulator_t *s,const char *directory)
     s->view.browser_audio_enabled=getenv("RADIO_BROWSER_TEST_AUDIO_LEASE")!=NULL;
     for(unsigned cycle=0;cycle<2;cycle++) {
         s->view.browser_resources_safe=false;
-        s->view.page=PAGE_SETTINGS; s->view.settings_focus=9; s->view.dirty=true; pump(s,100);
+        s->view.page=PAGE_SETTINGS; s->view.settings_focus=10; s->view.dirty=true; pump(s,100);
         click(s,350,400);
         if(s->view.page!=PAGE_BROWSER) return 2;
         if(!lv_image_cache_is_enabled()) return 2;

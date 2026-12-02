@@ -3,6 +3,7 @@
 #include "platform/persist_file.h"
 #include "platform/persistent_state.h"
 #include "platform/thread_reap.h"
+#include "platform/child_reap.h"
 #include <fcntl.h>
 #include <cJSON.h>
 #include <stdio.h>
@@ -12,12 +13,69 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <spawn.h>
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
 
 #define DIRECTORY "/persist/radio4g-data"
 #define STAGED "/tmp/radio4g-connected-update.elf"
 extern char **environ;
+static void read_previous_version(char version[80])
+{
+    char root[192]="/persist/app";
+    FILE *marker=fopen("/run/radio4g-app-root","r");
+    if(marker) {
+        bool read_ok=fgets(root,sizeof(root),marker)!=NULL;
+        fclose(marker);
+        if(!read_ok) return;
+        root[strcspn(root,"\r\n")]=0;
+        const char *leaf=strchr(root+17,'/');
+        if((strncmp(root,"/persist/bundles/p4-",20) && strncmp(root,"/persist/bundles/camera-",24)) ||
+           !leaf || strcmp(leaf,"/app")) return;
+    }
+    char link[256],target[74],exe[320];
+    snprintf(link,sizeof(link),"%s/previous",root);
+    ssize_t n=readlink(link,target,sizeof(target));
+    if(n!=73 || memcmp(target,"releases/",9)) return;
+    target[n]=0;
+    if(strspn(target+9,"0123456789abcdef")!=64) return;
+    snprintf(exe,sizeof(exe),"%s/%s/radio4g-ui",root,target);
+    struct stat old,current;
+    if(stat(exe,&old) || stat("/proc/self/exe",&current) || !S_ISREG(old.st_mode) ||
+       (old.st_dev==current.st_dev && old.st_ino==current.st_ino)) return;
+    int fd[2];
+    if(pipe2(fd,O_CLOEXEC|O_NONBLOCK)) return;
+    posix_spawn_file_actions_t actions;
+    int error=posix_spawn_file_actions_init(&actions);
+    pid_t child=0;
+    if(!error) {
+        error=posix_spawn_file_actions_adddup2(&actions,fd[1],STDOUT_FILENO);
+        char *args[]={exe,"--version",NULL};
+        if(!error) error=posix_spawn(&child,exe,&actions,NULL,args,environ);
+        posix_spawn_file_actions_destroy(&actions);
+    }
+    close(fd[1]);
+    if(!error) {
+        int status;
+        pid_t result=0;
+        for(unsigned i=0;i<100 && !result;++i) {
+            do { result=waitpid(child,&status,WNOHANG); } while(result<0 && errno==EINTR);
+            if(!result) nanosleep(&(struct timespec){.tv_nsec=10000000},NULL);
+        }
+        if(!result) {
+            (void)child_reap(&child,false,100,200);
+        } else if(result==child && WIFEXITED(status) && !WEXITSTATUS(status)) {
+            char value[81];
+            n=read(fd[0],value,sizeof(value));
+            if(n>1 && n<=80 && value[n-1]=='\n') {
+                value[n-1]=0;
+                if(strspn(value,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")==(size_t)n-1)
+                    strcpy(version,value);
+            }
+        }
+    }
+    close(fd[0]);
+}
 static bool download_release(const connected_config_t *cfg,const connected_release_t *release,atomic_bool *cancel)
 {
     connected_artifact_t ref={.size=release->bytes};
@@ -84,6 +142,11 @@ static bool save(connected_catalog_t *c,const char *path)
 static void *work(void *context)
 {
     connected_runner_t *r=context;
+    char previous_app[80]="";
+    read_previous_version(previous_app);
+    pthread_mutex_lock(&r->lock);
+    strcpy(r->update.previous,previous_app);
+    pthread_mutex_unlock(&r->lock);
     connected_config_t cfg;
     if(!connected_config_read(DIRECTORY "/connected.json",&cfg)) return NULL;
     pthread_mutex_lock(&r->lock); r->configured=true; pthread_mutex_unlock(&r->lock);
@@ -178,20 +241,34 @@ static void *work(void *context)
             continue;
         }
         if(diagnostics && diagnostic_due<due) due=diagnostic_due;
-        if(r->update_request) {
-            unsigned action=r->update_request; r->update_request=0;
+        if(r->installer>0) {
+            pid_t done=waitpid(r->installer,NULL,WNOHANG);
+            if(!done || (done<0 && errno==EINTR)) {
+                pthread_cond_timedwait(&r->changed,&r->lock,&(struct timespec){.tv_sec=now.tv_sec+1});
+                continue;
+            }
+            r->installer=0;
+            r->update.busy=false;
+            strcpy(r->update.notice,"Installazione non riuscita");
+        }
+        if(r->update_queued) {
+            update_action_t action=r->update_action;
+            r->update_queued=false;
             connected_release_t offered=r->release;
             pthread_mutex_unlock(&r->lock);
             bool ok=false;
-            if(action==1) ok=download_release(&cfg,&offered,&r->closing);
+            pid_t installer=0;
+            if(action==UPDATE_DOWNLOAD) ok=download_release(&cfg,&offered,&r->closing);
             else {
-                pid_t pid;
                 char *args[]={"radio4g-ui","--install-release",offered.sha256,NULL};
-                ok=posix_spawn(&pid,"/proc/self/exe",NULL,NULL,args,environ)==0;
+                ok=posix_spawn(&installer,"/proc/self/exe",NULL,NULL,args,environ)==0;
             }
             pthread_mutex_lock(&r->lock);
-            if(action==1 && ok) strcpy(r->staged_hash,offered.sha256);
-            strcpy(r->update_notice,ok?(action==1?"Scaricata e verificata":"Installazione richiesta"):"Aggiornamento non riuscito");
+            if(action==UPDATE_DOWNLOAD && ok) strcpy(r->staged_hash,offered.sha256);
+            if(action==UPDATE_INSTALL && ok) r->installer=installer;
+            else r->update.busy=false;
+            strcpy(r->update.notice,ok?(action==UPDATE_DOWNLOAD?"Scaricato e verificato":"Installazione in corso"):
+                (action==UPDATE_DOWNLOAD?"Download non riuscito":"Installazione non riuscita"));
             continue;
         }
         if(!r->online || now.tv_sec<due) {
@@ -215,6 +292,7 @@ static void *work(void *context)
             continue;
         }
         r->pending=false;
+        r->update.checking=true;
         pthread_mutex_unlock(&r->lock);
         connected_offer_t offer;
         connected_reply_t response={0};
@@ -235,6 +313,8 @@ static void *work(void *context)
             if(ok) {
                 strcpy(etag,response.etag);
                 pthread_mutex_lock(&r->lock);
+                if(strcmp(r->release.sha256,release.sha256))
+                    r->update.notice[0]=0;
                 r->release=release;
                 pthread_mutex_unlock(&r->lock);
             }
@@ -249,6 +329,9 @@ static void *work(void *context)
         }
         connected_reply_close(&response);
         pthread_mutex_lock(&r->lock);
+        r->update.checking=false;
+        r->update.checked=ok;
+        r->update.check_failed=!ok;
     }
     pthread_mutex_unlock(&r->lock);
     explicit_bzero(&cfg,sizeof(cfg)); return NULL;
@@ -261,25 +344,43 @@ void connected_runner_error(connected_runner_t *r)
     pthread_cond_signal(&r->changed);
     pthread_mutex_unlock(&r->lock);
 }
-bool connected_update_request(void *context,unsigned action,const char *version)
+bool connected_update_request(void *context,update_action_t action,const char *version)
 {
     connected_runner_t *r=context;
     if(!r->started) return false;
     pthread_mutex_lock(&r->lock);
-    bool ok=r->release.version[0] && !strcmp(r->release.version,version) && !r->update_request &&
-        ((action==1 && r->online) || (action==2 && !strcmp(r->staged_hash,r->release.sha256)));
-    if(ok) {
-        r->update_request=action; strcpy(r->update_notice,"Operazione in corso");
-        pthread_cond_signal(&r->changed);
+    bool ok=r->configured && !atomic_load(&r->closing) && !r->update.busy && !r->update.checking;
+    if(action==UPDATE_CHECK) {
+        ok=ok && r->online;
+        if(ok) {
+            r->pending=true;
+            r->update.notice[0]=0;
+        }
+    } else {
+        bool staged=r->release.sha256[0] && !strcmp(r->staged_hash,r->release.sha256);
+        ok=ok && !r->pending && !r->update.check_failed && r->release.version[0] &&
+            !strcmp(r->release.version,version) &&
+            ((action==UPDATE_DOWNLOAD && r->online && !staged) || (action==UPDATE_INSTALL && staged));
+        if(ok) {
+            r->update_action=action;
+            r->update_queued=true;
+            r->update.busy=true;
+            strcpy(r->update.notice,action==UPDATE_DOWNLOAD?"Download in corso":"Installazione in corso");
+        }
     }
-    pthread_mutex_unlock(&r->lock); return ok;
+    if(ok) pthread_cond_signal(&r->changed);
+    pthread_mutex_unlock(&r->lock);
+    return ok;
 }
-void connected_update_snapshot(connected_runner_t *r,char version[80],char notice[96],bool *staged)
+void connected_update_snapshot(connected_runner_t *r,update_status_t *out)
 {
-    if(!r->started) return;
     pthread_mutex_lock(&r->lock);
-    strcpy(version,r->release.version); strcpy(notice,r->update_notice);
-    *staged=r->release.sha256[0] && !strcmp(r->release.sha256,r->staged_hash);
+    *out=r->update;
+    out->configured=r->configured;
+    out->online=r->online;
+    out->checking=r->update.checking || (r->online && r->pending && !r->update.check_failed);
+    strcpy(out->available,r->release.version);
+    out->staged=r->release.sha256[0] && !strcmp(r->staged_hash,r->release.sha256);
     pthread_mutex_unlock(&r->lock);
 }
 bool connected_runner_start(connected_runner_t *r)

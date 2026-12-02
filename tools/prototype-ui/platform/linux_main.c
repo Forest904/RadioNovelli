@@ -967,7 +967,7 @@ int main(int argc, char **argv)
     if(fm_real) { controls.volume=preferences.volume; (void)async_audio_controls(&audio_executor,controls.volume,false); }
     if(probing) touch_probe_init(&probe,probe_report);
     else {
-        radio_view_init(&view,&application,&catalog); view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
+        radio_view_init(&view,&application,&catalog); view.app_version=RADIO_CONNECTED_VERSION; view.fm_real=fm_real; view.browser_audio_enabled=fm_real; view.dirty=true;
         view.dab_legacy_unverified=persistent;
         if(!getenv("RADIO_CAMERA_UNAVAILABLE")) camera=camera_client_start();
         archive_gate.camera=camera;
@@ -1109,11 +1109,11 @@ int main(int argc, char **argv)
                 view.music_request=available?connected_music_request:NULL;
                 strcpy(view.music_result,result); strcpy(view.music_query,query); view.dirty=true;
             }
-            char offered[80]="",notice[96]=""; bool staged=false;
-            connected_update_snapshot(&connected,offered,notice,&staged);
-            if(strcmp(view.available_version,offered) || strcmp(view.update_notice,notice) || view.update_staged!=staged) {
-                strcpy(view.available_version,offered); strcpy(view.update_notice,notice);
-                view.update_staged=staged; view.dirty=true;
+            update_status_t update={0};
+            connected_update_snapshot(&connected,&update);
+            if(memcmp(&view.update,&update,sizeof(update))) {
+                view.update=update;
+                if(view.page==PAGE_DETAIL) view.dirty=true;
             }
             if(player.status==PLAYER_ERROR && player.request!=last_failed_request) {
                 last_failed_request=player.request;

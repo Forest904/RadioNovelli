@@ -91,6 +91,23 @@ snapshot e dei loghi. I log aggregati per endpoint non includono il
 parametro della versione o l'hash richiesto. La versione installata
 risulta dalla conferma sul target. Il percorso ordinario app-only
 sul dominio definitivo è verificato su questa unità.
+Dalla stessa VPS è in offerta pilota `connected-11` per
+`connected-10`. Aggiunge Impostazioni → Aggiornamenti con versione attuale,
+versione precedente letta dallo slot del gestore, offerta firmata,
+verifica manuale, download e installazione. Due build ARM identiche,
+identità e API Camera e Browser verificate in QEMU. Firma e artefatti
+riletti dal dominio HTTPS prima di attivare il rollout 1% (coorte 0).
+SHA-256 ELF `69b52e697542e84ea6f7165893e4fd455b2a21a4b9855ea79da41d3ecc08cd48`.
+L’utente ha installato `connected-11` via hotspot con seriale
+scollegata, partendo da Diagnostica su `connected-10`. Il primo tentativo
+di download ha mostrato «Aggiornamento non riuscito». La VPS ha
+registrato HTTP 200 e il file riletto da PC aveva lo SHA-256 atteso.
+Al secondo tentativo la radio ha verificato il download e completato
+l’installazione. La causa del primo errore resta indeterminata.
+Sul pannello, Impostazioni → Aggiornamenti mostra `connected-11`
+come attuale e `connected-10` come precedente. Il controllo manuale
+ha mostrato «Nessun aggiornamento disponibile».
+
 [Cataloghi della VPS](../../../server/README.md#cataloghi-sync-e-release)
 
 Arresto e provisioning in `serial-internet-update-eUPszqQe/readable.log`

@@ -1,5 +1,6 @@
 #ifndef RADIO_VIEW_H
 #define RADIO_VIEW_H
+#include "application/update_status.h"
 #include "core/equalizer.h"
 #include "core/player.h"
 #include "core/catalog.h"
@@ -100,9 +101,9 @@ typedef struct {
     const uint8_t *(*station_art)(void *,const char *,const fm_rds_t *,size_t *,unsigned *,unsigned *);
     lv_image_dsc_t station_image;
     void *connected_context;
-    bool (*update_request)(void *,unsigned,const char *);
-    char available_version[80],update_notice[96];
-    bool update_staged;
+    bool (*update_request)(void *,update_action_t,const char *);
+    const char *app_version;
+    update_status_t update;
     bool (*music_request)(void *,radio_source_t);
     char music_result[512],music_query[256];
     bool (*artist_search)(void *);
