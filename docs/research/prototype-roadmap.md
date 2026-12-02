@@ -555,9 +555,10 @@ poi misura LAN senza installazione implicita; accesso esterno solo tramite VPN.
 la radio ha eseguito da Diagnostica l'aggiornamento firmato
 `connected-8` → `connected-9` con avvio a freddo, seriale scollegata
 e server HTTPS raggiunto via Internet da una rete distinta. Il primo
-sync di `connected-9` ha restituito HTTP 200. Per l'uso ordinario
-resta da provisionare un endpoint stabile. Il rollback manuale
-provato in questa sessione usa ancora la console.
+sync di `connected-9` ha restituito HTTP 200. Dopo il provisioning
+del dominio definitivo, la stessa radio ha eseguito anche
+`connected-9` → `connected-10` dal pannello su hotspot e senza seriale.
+Il rollback manuale provato in questa sessione usa ancora la console.
 [Evidenze live](linux-6.18/application.md#avvio-a-freddo-e-aggiornamento-da-reti-separate).
 
 Il launcher corrente offre staging/scambio/rollback; il gestore release host
@@ -579,10 +580,12 @@ funzionali non e un requisito concordato; evitare comunque installazioni parzial
 Definire i contratti remoti in S01/S03, dopo la diagnostica locale R06;
 implementare il server dopo la fase app. Python
 per server, Cloudflare per DNS/dominio, Hetzner per VPS e DB, GitHub Actions
-per CI/CD. Il [pilota server offline](../../server/README.md) usa Django e PostgreSQL, con indice musicale AcoustID locale. Staging locale verificato per rollout compatibile, revisione/ripristino dei cataloghi e restore PostgreSQL con download concorrenti. Sul corpus host con quattro riferimenti controllati il riconoscimento supera i gate numerici (12/12 puliti, 0 card su 1.005 negativi, p95 166 ms). Il campione FM filtrato resta senza match. Provisioning, copertura del repertorio italiano e qualifica integrata restano aperti.
-Il [deploy Docker su VPS](../../server/README.md#deploy-docker-su-vps) prepara
-un endpoint HTTPS con dominio stabile. Restano da verificare il deploy
-pubblico, il restore della VPS e il primo aggiornamento dal dominio definitivo.
+per CI/CD. Il [pilota server offline](../../server/README.md) usa Django e PostgreSQL, con indice musicale AcoustID locale. Staging locale verificato per rollout compatibile, revisione/ripristino dei cataloghi e restore PostgreSQL con download concorrenti. Sul corpus host con quattro riferimenti controllati il riconoscimento supera i gate numerici (12/12 puliti, 0 card su 1.005 negativi, p95 166 ms). Il campione FM filtrato resta senza match. Copertura del repertorio italiano e qualifica integrata restano aperte.
+Il [deploy Docker su VPS](../../server/README.md#deploy-docker-su-vps) è
+attivo su `radio.radionovelli.app`, con CI/CD via SSH verificato.
+Confermati provisioning della radio pilota, sync Web con loghi e primo
+aggiornamento firmato dal dominio definitivo. Resta da provare il
+ripristino della VPS di produzione.
 **Lavoro:** API versionate per manifesti app, cataloghi/dati e telemetria;
 compatibilita client, limiti richieste, autenticazione del dispositivo dove
 necessaria senza account utente, gestione chiavi e separazione staging/produzione.

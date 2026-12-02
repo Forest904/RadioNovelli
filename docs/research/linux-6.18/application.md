@@ -57,8 +57,41 @@ registrato sync `connected-8` alle 14:46, richiesta dell'ELF alle 14:48
 e sync `connected-9` alle 14:48:56, tutti HTTP 200 (ora italiana).
 L'utente ha confermato l'installazione da Diagnostica, il ritorno alla
 Home, l'ascolto Web e lo Stop. Il tunnel resta un endpoint di collaudo temporaneo.
-Endpoint stabile per gli aggiornamenti ordinari, retention RTC e interruzioni
-durante la transazione restano aperti.
+Retention RTC e recupero da interruzioni durante la transazione restano
+da qualificare.
+
+### Aggiornamento OTA dal dominio definitivo
+
+Sul medesimo target, la sessione `serial-production-Yn5cEo` ha
+verificato CID, UUID, ELF `connected-9` e spazio prima del provisioning
+del dominio `https://radio.radionovelli.app`. Profilo di produzione su p10
+con token dedicato, chiave pubblica Ed25519 della VPS, coorte 0 e
+diagnostica disattivata. Il profilo precedente è in
+`connected.pre-production.json`. Dopo il primo sync HTTPS, la radio
+ha salvato `catalog-production.v1` (105.484 byte) con l'hash della
+pubblicazione Web 2 e gli snapshot Web e FM. Per il contratto di
+`connected-9` è servito uno snapshot FM vuoto, senza dati editoriali.
+p4 e p10 RO, `tainted=0`. L’arresto da pannello ha prodotto
+`U24_STORAGE_UNMOUNTED` e `System halted`. Al riavvio a freddo con
+seriale scollegata, la VPS ha registrato il sync HTTP 200 alle 17:16
+(ora italiana), seguito da dieci download HTTP 200 per due snapshot
+e otto loghi. L’utente ha confermato l’ascolto Web, la visualizzazione
+dei loghi e lo Stop su `connected-9`.
+
+L’aggiornamento dalla VPS ha usato il candidato app-only
+`connected-10` da `connected-9`, con due build ARM identiche e controllo
+QEMU di versione, identità, Camera e Browser. Firma Ed25519 verificata
+con la chiave definitiva. Manifesto e bundle riletti via HTTPS.
+SHA-256 ELF `8d918fa2a6305210386b18685c0f1e07b766651c01399281d6a55fcbe6f4894c`.
+Rollout 1% con offerta verificata alla coorte 0. L’utente ha confermato
+download e installazione da Diagnostica con radio su hotspot e seriale
+scollegata. Nei log VPS (ora italiana) download HTTP 200 alle 17:21:18
+e nuovo sync HTTP 200 alle 17:21:54, seguito dai dieci download degli
+snapshot e dei loghi. I log aggregati per endpoint non includono il
+parametro della versione o l'hash richiesto. La versione installata
+risulta dalla conferma sul target. Il percorso ordinario app-only
+sul dominio definitivo è verificato su questa unità.
+[Cataloghi della VPS](../../../server/README.md#cataloghi-sync-e-release)
 
 Arresto e provisioning in `serial-internet-update-eUPszqQe/readable.log`
 sotto il build root. Richieste HTTP in

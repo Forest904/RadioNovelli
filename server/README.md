@@ -151,9 +151,41 @@ pulito senza buffering in una prova di un minuto sulla radio. La revisione
 12 è congelata come catalogo Web attivo dello staging, con otto record e
 otto loghi verificati nel database; la revisione 11 resta ripristinabile.
 
+Il 2 dicembre 2026 la VPS `radio.radionovelli.app` ha pubblicato
+il primo catalogo Web di produzione (pubblicazione 1). Usa le otto
+emittenti e gli stream della selezione Web 12, con attribuzione a
+Radio Browser e senza miniature. Il sync pubblico HTTPS offre lo
+snapshot da 3.378 byte con SHA-256
+`d63a42c710c936e153e2431dfb4a3656695500d717664ec865ff9b443801ee2f`.
+Verificati da PC download, dimensione, hash, otto record e risposta
+304 con ETag. Il primo sync della radio è stato collaudato con la
+revisione Web 2.
+
+La pubblicazione Web 2 del 2 dicembre mantiene le otto emittenti e
+aggiunge gli otto PNG già verificati in staging, con provenienza e hash
+in `staging/stations-web-logos-8b-20261129.json`. Lo snapshot pubblico
+misura 5.430 byte e ha SHA-256
+`399fcfc53059fbee0d36f332513aab51384bc1cd8293c0dd9936f08070df9f5e`.
+Verificati da PC il sync e il download HTTPS dello snapshot e di tutti
+gli otto PNG, con controllo di MIME, dimensione e SHA-256. La
+pubblicazione 1 rimane disponibile per il ripristino.
+Durante il provisioning del dominio definitivo, `connected-9` ha
+richiesto entrambi gli snapshot nella stessa offerta. La pubblicazione
+FM 3 contiene un elenco vuoto per consentire l'applicazione del Web,
+senza introdurre dati editoriali FM. SHA-256 dello snapshot FM
+`52bd272dec2af2f289532c866537b3fbca9d9e5f39c8716ef6d537fc3a5fe07b`.
+
 GET /api/v1/sync?model=MODEL&app=VERSION&schema=1&cohort=42 restituisce gli snapshot compatibili, la release ammissibile e un ETag. cohort è un numero stabile casuale 0–99 generato localmente. Il contratto client prevede controllo ad avvio con rete, riconnessione e ogni sei ore, accorpamento, jitter, retry differito, verifica hash e cambio atomico di catalogo. Preferiti e ricezione restano locali. La release richiede scelta utente e verifica della firma con chiave fidata sulla radio.
 
 Il comando publish_release BUNDLE MANIFEST SIGNATURE verifica una firma Ed25519 binaria sui byte esatti del manifest, usando RADIO_RELEASE_PUBLIC_KEY (32 byte esadecimali). Il JSON firmato contiene schema=1, kind=app, model, version, notes, from_versions (lista esplicita di versioni installate compatibili) e bundle con size, sha256 e url=/artifacts/HASH. La chiave privata rimane nell'ambiente di firma. Promuovere gli stessi tre file già verificati in staging. La prima pubblicazione parte allo 0%. Il curatore abilita progressivamente le coorti nel pannello. Portare la percentuale a zero sospende l'offerta. L'artefatto manifest distribuito contiene payload e signature in base64. Gli artefatti pubblicati sono immutabili e non contengono segreti.
+
+Il 2 dicembre 2026 la VPS ha offerto `connected-10` a partire da
+`connected-9` (rollout 1%, coorte 0). Verificati firma, rilettura HTTPS
+e installazione dal pannello via hotspot con seriale scollegata.
+[Collaudo sulla radio](../docs/research/linux-6.18/application.md#aggiornamento-ota-dal-dominio-definitivo).
+Il [primo deploy automatico via SSH](https://github.com/Forest904/RadioNovelli/actions/runs/46920788815)
+ha completato i test Django/PostgreSQL, il test Compose e il controllo
+HTTPS dopo il deploy.
 
 ## Identificazione musicale
 
