@@ -54,8 +54,10 @@ if os.getenv("RADIO_LOCAL_SQLITE") == "1":
     }
 USE_TZ = True
 STATIC_URL = "/static/"
-STATIC_ROOT = STATE / "static"
+STATIC_ROOT = Path(os.getenv("RADIO_STATIC_ROOT", STATE / "static"))
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = os.getenv("RADIO_LOCAL_SQLITE") != "1"
+if os.getenv("RADIO_BEHIND_HTTPS_PROXY") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 716800
 

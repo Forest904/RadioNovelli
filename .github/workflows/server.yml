@@ -30,3 +30,26 @@ jobs:
       - run: pip install -r server/requirements.txt
       - run: python server/manage.py makemigrations --check
       - run: cd server && python manage.py test
+  compose:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: server
+    env:
+      RADIO_DOMAIN: localhost
+      RADIO_SITE_ADDRESS: http://localhost
+      RADIO_SECRET_KEY: ci-only
+      RADIO_DB_PASSWORD: ci-only
+      RADIO_RELEASE_PUBLIC_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker compose config --quiet
+          docker compose up --build -d
+          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://localhost/health/sync
+          curl -fsS http://localhost/static/admin/css/base.css -o /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Length: 716801' http://localhost/api/v1/music/recognize)" = 413
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

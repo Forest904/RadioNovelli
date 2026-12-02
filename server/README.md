@@ -20,7 +20,87 @@ python manage.py addtotp <nome-amministratore>
 python manage.py runserver
 ```
 
-Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLITE e configurare PGHOST, PGDATABASE, PGUSER e PGPASSWORD con credenziali specifiche per ambiente. Per servire HTTPS configurare RADIO_HOSTS e terminazione TLS con l'host originale. Eseguire collectstatic e servire STATIC_ROOT. Per pubblicare su VPS, instradare il solo percorso music/recognize a un pool Gunicorn dedicato di quattro worker sincroni con limiti CPU/RAM del servizio. Avviare il pool principale con lo stesso radio.wsgi:application. I due pool condividono PostgreSQL e lo stato locale. Imporre 700 KiB sul percorso audio anche al proxy, disabilitare buffering su disco delle clip e logging di corpi, cookie, token e query. Il dominio, i segreti e gli ambienti di hosting richiedono configurazione dell'operatore.
+Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLITE e configurare PGHOST, PGDATABASE, PGUSER e PGPASSWORD con credenziali specifiche per ambiente. Per servire HTTPS configurare RADIO_HOSTS e terminazione TLS con l'host originale. Eseguire collectstatic e servire STATIC_ROOT.
+
+## Deploy Docker su VPS
+
+Lo stack Compose avvia PostgreSQL 16, esegue migrazioni e `collectstatic`,
+poi avvia i pool Gunicorn per l'app e per il riconoscimento audio. Caddy
+serve i file statici, termina TLS e instrada le clip al pool dedicato
+(quattro worker, limite a 716.800 byte all'ingresso del proxy).
+All'esterno sono pubblicate solo le porte TCP 80 e 443. Caddy gestisce
+emissione e rinnovo del certificato. I log di accesso del proxy e di Gunicorn
+restano disattivati. [HTTPS automatico di Caddy](https://caddyserver.com/docs/automatic-https)
+
+1. Preparare una VPS Ubuntu con Docker Engine e il plugin Compose. Nel
+   firewall della VPS aprire TCP 80 e 443 e limitare SSH agli indirizzi di
+   amministrazione. Puntare il record DNS A del sottodominio all'IPv4
+   pubblico della VPS, in modalità solo DNS. Aggiungere AAAA solo con IPv6
+   effettivamente raggiungibile. [Installazione Docker su Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
+2. Sul server, dalla directory `server/`, creare il file d'ambiente protetto.
+   Compilare `RADIO_DOMAIN` con il solo nome DNS, assegnare alla chiave
+   Django e alla password PostgreSQL due valori casuali distinti e
+   configurare `RADIO_RELEASE_PUBLIC_KEY` con i 32 byte esadecimali della
+   chiave pubblica Ed25519 destinata a questa radio. La chiave privata rimane
+   nell'ambiente di firma. `YOUTUBE_API_KEY` è facoltativa.
+
+   ```bash
+   install -m 600 .env.example .env
+   python3 -c 'import secrets; print(secrets.token_hex(32)); print(secrets.token_hex(32))'
+   ```
+
+3. Avviare lo stack e verificare HTTPS, database e asset statici da fuori
+   dalla VPS. Sostituire `radio.example.com` con il dominio scelto.
+
+   ```bash
+   docker compose config --quiet
+   docker compose up --build -d
+   docker compose ps -a
+   curl -fsS https://radio.example.com/health/sync
+   curl -fsS https://radio.example.com/static/admin/css/base.css -o /dev/null
+   ```
+
+4. Creare l'utente di amministrazione con TOTP. Importare e pubblicare i
+   cataloghi previsti prima della prova sulla radio. Emettere il token del
+   dispositivo solo se servono le API che lo richiedono e trasferirlo in
+   modo riservato. Su un database appena creato, `health/sync` restituisce
+   date nulle finché i cataloghi sono assenti.
+
+   ```bash
+   docker compose exec web python manage.py createsuperuser
+   docker compose exec web python manage.py addtotp NOME_ADMIN
+   docker compose exec web python manage.py issue_device
+   ```
+
+5. Dopo i controlli esterni, registrare una volta sulla radio il dominio
+   HTTPS e la chiave pubblica corrispondente. Riavviare a freddo con la
+   radio su hotspot e la seriale scollegata, verificare sync e cataloghi,
+   poi installare dal pannello una release pilota compatibile con la
+   versione installata. Confermare il ritorno alla Home e il sync della
+   nuova versione. Per le sessioni successive, pubblicare sullo stesso
+   endpoint e controllare l'offerta con il rollout per coorte.
+
+Conservare i volumi Compose di PostgreSQL, dello stato applicativo
+(artefatti e indice musicale) e dei certificati. `docker compose down`
+conserva i volumi nominati. Prima della messa in servizio, predisporre
+backup fuori dalla VPS e provare il ripristino di database e stato
+applicativo insieme. Conservare il file d'ambiente in un archivio
+protetto. In caso di migrazione VPS, ripristinare lo stato e aggiornare
+il DNS dello stesso sottodominio. I job periodici descritti sotto
+richiedono una configurazione separata sulla VPS.
+
+### VPS con Caddy condiviso
+
+Creare la rete Docker `radio4g-ingress` una sola volta e collegarvi il
+Caddy pubblico, sia nel container in esecuzione sia nella configurazione
+Compose che lo ricrea. Mantenere anche le sue reti esistenti. Nel file
+`.env` di Radio4G impostare
+`COMPOSE_FILE=compose.yaml:compose.shared-proxy.yaml`.
+L'override rimuove le porte pubblicate dal proxy Radio4G e collega solo
+quel servizio alla rete di ingresso. Nel Caddy pubblico instradare il
+sottodominio dedicato a `reverse_proxy radio4g-proxy:80`. Il Caddy interno
+passa a Django lo schema HTTPS usato dal client. Usare lo stesso file
+d'ambiente per il primo avvio e per il deploy automatico.
 
 ## Cataloghi, sync e release
 

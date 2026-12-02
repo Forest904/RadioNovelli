@@ -1,0 +1,14 @@
+services:
+  proxy:
+    ports: !reset []
+    environment:
+      RADIO_SITE_ADDRESS: "http://${RADIO_DOMAIN:?Impostare RADIO_DOMAIN}"
+      RADIO_UPSTREAM_PROTO: https
+    networks:
+      ingress:
+        aliases: [radio4g-proxy]
+
+networks:
+  ingress:
+    external: true
+    name: radio4g-ingress

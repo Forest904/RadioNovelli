@@ -23,3 +23,6 @@ __pycache__/
 
 # A CLI option must never become a serial capture directory.
 /--help/
+
+# Local VPS configuration and credentials.
+/server/.env

@@ -580,6 +580,9 @@ Definire i contratti remoti in S01/S03, dopo la diagnostica locale R06;
 implementare il server dopo la fase app. Python
 per server, Cloudflare per DNS/dominio, Hetzner per VPS e DB, GitHub Actions
 per CI/CD. Il [pilota server offline](../../server/README.md) usa Django e PostgreSQL, con indice musicale AcoustID locale. Staging locale verificato per rollout compatibile, revisione/ripristino dei cataloghi e restore PostgreSQL con download concorrenti. Sul corpus host con quattro riferimenti controllati il riconoscimento supera i gate numerici (12/12 puliti, 0 card su 1.005 negativi, p95 166 ms). Il campione FM filtrato resta senza match. Provisioning, copertura del repertorio italiano e qualifica integrata restano aperti.
+Il [deploy Docker su VPS](../../server/README.md#deploy-docker-su-vps) prepara
+un endpoint HTTPS con dominio stabile. Restano da verificare il deploy
+pubblico, il restore della VPS e il primo aggiornamento dal dominio definitivo.
 **Lavoro:** API versionate per manifesti app, cataloghi/dati e telemetria;
 compatibilita client, limiti richieste, autenticazione del dispositivo dove
 necessaria senza account utente, gestione chiavi e separazione staging/produzione.

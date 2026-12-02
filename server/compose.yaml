@@ -1,0 +1,93 @@
+name: radio4g
+
+x-app: &app
+  image: radio4g-server:local
+  build: .
+  environment: &app-env
+    RADIO_HOSTS: ${RADIO_DOMAIN:?Impostare RADIO_DOMAIN}
+    RADIO_SECRET_KEY: ${RADIO_SECRET_KEY:?Impostare RADIO_SECRET_KEY}
+    RADIO_BEHIND_HTTPS_PROXY: "1"
+    RADIO_RELEASE_PUBLIC_KEY: ${RADIO_RELEASE_PUBLIC_KEY:?Impostare RADIO_RELEASE_PUBLIC_KEY}
+    YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    PGHOST: db
+    PGDATABASE: radio
+    PGUSER: radio
+    PGPASSWORD: ${RADIO_DB_PASSWORD:?Impostare RADIO_DB_PASSWORD}
+  volumes:
+    - state:/var/lib/radio4g/server
+  networks: [backend]
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: radio
+      POSTGRES_USER: radio
+      POSTGRES_PASSWORD: ${RADIO_DB_PASSWORD:?Impostare RADIO_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "radio", "-d", "radio"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - state:/var/lib/radio4g/server
+      - static:/var/lib/radio4g-static
+    environment:
+      <<: *app-env
+      RADIO_STATIC_ROOT: /var/lib/radio4g-static
+    command: ["sh", "-ec", "python manage.py migrate --noinput && python manage.py collectstatic --noinput"]
+
+  web:
+    <<: *app
+    command: ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "radio.wsgi:application"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  music:
+    <<: *app
+    command: ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "4", "radio.wsgi:application"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cpus: 2
+    mem_limit: 1g
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2.10
+    environment:
+      RADIO_UPSTREAM_PROTO: "{scheme}"
+      RADIO_SITE_ADDRESS: ${RADIO_SITE_ADDRESS:-${RADIO_DOMAIN:?Impostare RADIO_DOMAIN}}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - static:/srv/static:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [backend]
+    depends_on: [web, music]
+    restart: unless-stopped
+
+networks:
+  backend:
+
+volumes:
+  postgres:
+  state:
+  static:
+  caddy-data:
+  caddy-config:
