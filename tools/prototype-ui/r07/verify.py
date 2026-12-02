@@ -98,6 +98,7 @@ def main():
                         help="existing verified host chrome-headless-shell")
     parser.add_argument("--strace", type=Path,
                         help="existing offline strace binary; defaults to the R06 tool cache")
+    parser.add_argument("--app-version", help="app version advertised to server sync")
     args = parser.parse_args()
     build_root = os.environ.get("RADIONOVELLI_BUILD_ROOT")
     if not build_root:
@@ -108,6 +109,8 @@ def main():
         parser.error("output must be new, outside Git and under RADIONOVELLI_BUILD_ROOT")
     output.mkdir(parents=True)
     env = os.environ.copy()
+    app_version_args = ([f"-DRADIO_CONNECTED_VERSION={args.app_version}"]
+                        if args.app_version is not None else [])
     report = {"schema": "radio4g-r07-offline-v1", "status": "OPEN",
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                   text=True).strip(),
@@ -148,7 +151,8 @@ def main():
                      str(APP / "r01/check-boundaries.py")], output, 120, env)
         host = output / "host"
         host_env = dict(env, RADIO_UI_BUILD_DIR=str(host))
-        host_ok = command_step(report, "host-suite", ["bash", str(APP / "build.sh")],
+        host_ok = command_step(report, "host-suite",
+                               ["bash", str(APP / "build.sh"), *app_version_args],
                                output, 3600, host_env)
         arm_ok = {}
         for variant in ("a", "b"):
@@ -157,7 +161,7 @@ def main():
             arm_ok[variant] = command_step(report, "arm-" + variant,
                 ["bash", str(APP / "build-linux.sh"),
                  "-DRADIO_DEVICE_CID=" + CID, "-DRADIO_MEDIA_UUID=" + P4_UUID,
-                 "-DRADIO_STORAGE_LAYOUT=proposed-2gib"], output, 3600, arm_env)
+                 "-DRADIO_STORAGE_LAYOUT=proposed-2gib", *app_version_args], output, 3600, arm_env)
             if arm_ok[variant]:
                 for name in ("radio4g-ui", "radio4g-camera", "radio4g-microphone",
                              "radio4g-recover"):

@@ -256,6 +256,9 @@ Il controllo `r01/check-boundaries.py` segue anche gli header transitivi e
 controlla le viste; la revisione manuale dei percorsi e i test dinamici restano
 necessari. TSan conserva il limite WSL gia documentato e non e contato come
 pass. Il gate non installa nulla e non qualifica hardware o eMMC.
+Per collaudare un aggiornamento dal server, passare
+`--app-version VERSIONE` al gate per impostare la versione dichiarata
+dal client nelle build host e ARM.
 
 Per un aggiornamento della sola UI sul boot R07 corrente, dopo PASS:
 

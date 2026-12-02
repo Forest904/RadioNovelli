@@ -1,5 +1,20 @@
 # Stato delle periferiche
 
+## Aggiornamento remoto del 2 dicembre 2026
+
+Installazione da Diagnostica via Wi-Fi HTTPS firmato e rollback manuale
+riusciti sulla nuova radio. Seconda installazione riuscita dal pannello
+con la sola rete Wi-Fi e seriale scollegata, sullo staging locale.
+Sync server, audio Web, Stop e Camera/Galleria verificati. FM
+sintonizzata con ascolto non conclusivo al chiuso.
+Riconnessione Bluetooth da ricollaudare a seguito del riavvio dell'app.
+[Terzo giro](linux-6.18/application.md#avvio-a-freddo-e-aggiornamento-da-reti-separate):
+avvio a freddo senza seriale, radio su hotspot e PC su Roma 3.
+Download e installazione di `connected-9` riusciti da staging HTTPS
+esterno, con sync della nuova versione e ritorno alla Home.
+Ascolto Web e Stop confermati anche su `connected-9`.
+[Identità, dati e prove](linux-6.18/application.md#aggiornamento-firmato-dal-pannello-del-2-dicembre-2026).
+
 ## Aggiornamento media/audio del 1 dicembre 2026
 
 App-only `8cbedb59...` installata sulla stessa unita con gate R07 PASS,

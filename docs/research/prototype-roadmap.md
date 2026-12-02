@@ -411,6 +411,12 @@ SIM/APN/PPP e cancellazione senza segreti nei log, policy ora attendibile.
 **Chiusura:** parser/worker/fault testati; poi WPA2 prima dei metodi estesi,
 LTE PWRMON/USB/AT prima di SIM/PPP/DNS/Web, regressione audio e cleanup;
 retention e recupero dopo perdita alimentazione con prova dedicata.
+
+**Lavoro futuro:** supportare le reti Wi-Fi pubbliche con captive portal.
+Rilevare il portale dopo l'associazione, aprire la pagina di accesso nel
+Browser su richiesta dell'utente e verificare Internet dopo il login.
+Il collaudo dell'aggiornamento remoto usa una rete senza portale.
+
 [Wi-Fi](linux-6.18/wifi-network.md), [LTE](linux-6.18/cellular.md).
 
 ### F05 - Batteria, energia e stati di alimentazione
@@ -544,6 +550,15 @@ dopo R05/R07. **Chiusura:** test autenticazione e trasferimento interrotto,
 poi misura LAN senza installazione implicita; accesso esterno solo tramite VPN.
 
 ### V2.2 - Aggiornamenti di rete verificati e recuperabili
+
+**Collaudo live del 2 dicembre 2026:** dopo il provisioning iniziale,
+la radio ha eseguito da Diagnostica l'aggiornamento firmato
+`connected-8` → `connected-9` con avvio a freddo, seriale scollegata
+e server HTTPS raggiunto via Internet da una rete distinta. Il primo
+sync di `connected-9` ha restituito HTTP 200. Per l'uso ordinario
+resta da provisionare un endpoint stabile. Il rollback manuale
+provato in questa sessione usa ancora la console.
+[Evidenze live](linux-6.18/application.md#avvio-a-freddo-e-aggiornamento-da-reti-separate).
 
 Il launcher corrente offre staging/scambio/rollback; il gestore release host
 non e qualificato nel boot ARM. Il trasporto remoto non deve aggirare

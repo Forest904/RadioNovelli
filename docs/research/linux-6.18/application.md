@@ -1,5 +1,69 @@
 # Sistema e applicazione Radio4G
 
+## Aggiornamento firmato dal pannello del 2 dicembre 2026
+
+Avvio normale sullo slot LTE `p4-bb4720d565220646`. L'app installata
+`8cbedb59…` dichiarava `connected-4`. Dopo l'associazione all'hotspot,
+NTP ha recuperato l'ora e la radio ha raggiunto lo staging PostgreSQL
+isolato sul PC Ubuntu. L'endpoint HTTPS, la CA e la chiave pubblica di
+staging sono stati configurati in RAM per questa sessione.
+
+Lo staging ha offerto `connected-8` alla radio di prova. Da Diagnostica
+l'utente ha scaricato e installato via Wi-Fi l'ELF ARM con manifesto
+Ed25519 e SHA-256
+`f0c519c4b8f53da913e280f872e56fb09769716cce177c53cce97f6955acf879`.
+Il server ha registrato il download e il sync HTTPS della nuova versione.
+ELF attivo e `current` concordi, `previous=8cbedb59…`, `UI_READY`, p4/p10
+RO e `tainted=0`. La copia locale del catalogo contiene Radio Easy
+Network. Web Radio udibile e Stop con cleanup sicuro. FM sintonizzata a
+98,7 MHz, ascolto non conclusivo in ambiente interno. L'utente ha
+confermato anteprima dopo lo scatto, apertura ed eliminazione della foto
+25. Il primo riavvio ha segnalato un reconnect Bluetooth ancora attivo,
+poi rilasciato. L'ascolto Bluetooth non è stato provato.
+
+Il rollback manuale via console ha riavviato `connected-4` con `UI_READY`,
+catalogo locale leggibile, 24 foto e hash invariato sullo scatto di
+controllo. La foto 25 è rimasta eliminata. p4 e p10 RO, `tainted=0`.
+
+Seconda installazione dallo stesso staging e sullo stesso hotspot,
+con solo Wi-Fi e seriale fisicamente scollegata secondo l'utente.
+Lo staging ha registrato un nuovo download del medesimo ELF (HTTP 200,
+9.118.880 byte) e il successivo sync HTTP 200 da `connected-8`.
+L'utente ha confermato il ritorno alla Home. Ultima app osservata dal
+server `connected-8` in questa fase. La prova da reti separate è
+riportata di seguito.
+
+Il gate offline ha passato 101/101 test host, riproducibilità ELF ARM,
+QEMU e transazioni del gestore. R07 nel complesso resta OPEN perché
+manca la baseline storica necessaria al packaging integrato sul PC
+Ubuntu. Evidenza live in `serial-remote-update-ZRP5udRJ/readable.log` e
+gate in `firmware/ui-prototype/r07-remote-update-20261202/report.json`,
+entrambi sotto `RADIONOVELLI_BUILD_ROOT`.
+
+### Avvio a freddo e aggiornamento da reti separate
+
+Seconda fase nella stessa giornata. PC su Roma 3, radio sull'hotspot
+mobile. Staging PostgreSQL isolato esposto via HTTPS con un tunnel
+temporaneo, con offerta `connected-9` per `connected-8`. Due build ARM
+identiche, identità e API Camera/Browser verificate in QEMU, manifesto
+Ed25519 e download HTTPS verificati. SHA-256 ELF
+`56c716e2f80e53bb855c1c6fee62a1867e395916d0467c956196230fcc22ea91`.
+
+Sync riuscito con profilo di prova in RAM, poi profilo salvato su p10
+con copia del precedente e ritorno RO. Arresto dal pannello con p4/p10
+smontate e `System halted` osservato. L'utente ha staccato la seriale,
+riacceso la radio e confermato Home e hotspot associato. Lo staging ha
+registrato sync `connected-8` alle 14:46, richiesta dell'ELF alle 14:48
+e sync `connected-9` alle 14:48:56, tutti HTTP 200 (ora italiana).
+L'utente ha confermato l'installazione da Diagnostica, il ritorno alla
+Home, l'ascolto Web e lo Stop. Il tunnel resta un endpoint di collaudo temporaneo.
+Endpoint stabile per gli aggiornamenti ordinari, retention RTC e interruzioni
+durante la transazione restano aperti.
+
+Arresto e provisioning in `serial-internet-update-eUPszqQe/readable.log`
+sotto il build root. Richieste HTTP in
+`~/radio4g-server-build/internet-update-vnpsVCJc/http.log` sul PC.
+
 ## Aggiornamento app-only del 1 dicembre 2026
 
 Sulla stessa unita il gate
