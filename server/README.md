@@ -16,7 +16,7 @@ export RADIO_LOCAL_SQLITE=1
 python manage.py migrate
 python manage.py test radio
 python manage.py createsuperuser
-python manage.py addtotp <nome-amministratore>
+python manage.py shell -c 'from django.contrib.auth import get_user_model; from django_otp.plugins.otp_totp.models import TOTPDevice; u = get_user_model().objects.get(username="NOME_ADMIN", is_superuser=True); d, _ = TOTPDevice.objects.get_or_create(user=u, name="admin-totp", defaults={"confirmed": True}); print(d.config_url)'
 python manage.py runserver
 ```
 
@@ -66,9 +66,12 @@ restano disattivati. [HTTPS automatico di Caddy](https://caddyserver.com/docs/au
    modo riservato. Su un database appena creato, `health/sync` restituisce
    date nulle finché i cataloghi sono assenti.
 
+   Sostituire `NOME_ADMIN` con lo username effettivo. Importare l’URI
+   `otpauth://` nell’app di autenticazione e trattarlo come un segreto.
+
    ```bash
    docker compose exec web python manage.py createsuperuser
-   docker compose exec web python manage.py addtotp NOME_ADMIN
+   docker compose exec web python manage.py shell -c 'from django.contrib.auth import get_user_model; from django_otp.plugins.otp_totp.models import TOTPDevice; u = get_user_model().objects.get(username="NOME_ADMIN", is_superuser=True); d, _ = TOTPDevice.objects.get_or_create(user=u, name="admin-totp", defaults={"confirmed": True}); print(d.config_url)'
    docker compose exec web python manage.py issue_device
    ```
 

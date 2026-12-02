@@ -53,3 +53,33 @@ jobs:
         run: docker compose logs
       - if: always()
         run: docker compose down -v
+  deploy:
+    needs: [test, compose]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {}
+    environment: production
+    concurrency:
+      group: radio4g-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ vars.RADIO_DEPLOY_HOST }}
+      DEPLOY_KEY: ${{ secrets.RADIO_DEPLOY_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.RADIO_DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Deploy commit testato
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$GITHUB_SHA" |
+            ssh -T -i "$ssh_dir/key" \
+              -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+              -o ConnectTimeout=10 \
+              "radio-deploy@$DEPLOY_HOST"

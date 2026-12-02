@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+read -r revision
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+
+cd /srv/radio4g
+exec 9>"$HOME/.radio4g-deploy.lock"
+flock 9
+
+GIT_TERMINAL_PROMPT=0 git fetch origin main
+git merge-base --is-ancestor "$revision" FETCH_HEAD
+
+last_deployed="$HOME/.radio4g-last-deployed"
+if [[ -f "$last_deployed" ]]; then
+    git merge-base --is-ancestor "$(cat "$last_deployed")" "$revision"
+fi
+
+git checkout --detach "$revision"
+cd server
+docker compose config --quiet
+docker compose up --build -d
+curl --retry 12 --retry-all-errors --retry-delay 2 --max-time 10 \
+    -fsS https://radio.radionovelli.app/health/sync
+printf '%s\n' "$revision" > "$last_deployed.tmp"
+mv "$last_deployed.tmp" "$last_deployed"
