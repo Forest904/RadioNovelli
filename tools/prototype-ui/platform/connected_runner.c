@@ -211,31 +211,6 @@ static void *work(void *context)
             }
             continue;
         }
-        if(r->youtube_pending) {
-            r->youtube_pending=false;
-            unsigned generation=r->music_generation;
-            cJSON *request=cJSON_CreateObject();
-            cJSON_AddStringToObject(request,"query",r->music_query);
-            char *body=cJSON_PrintUnformatted(request); cJSON_Delete(request);
-            pthread_mutex_unlock(&r->lock);
-            connected_reply_t reply={0}; char url[128]="";
-            if(body && connected_post(&cfg,"/api/v1/youtube/search","application/json",body,strlen(body),
-                                      &r->cancel_music,&reply) && reply.status==200) {
-                cJSON *result=cJSON_Parse((const char *)reply.data);
-                const char *u=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(result,"url"));
-                const char prefix[]="https://www.youtube.com/embed/";
-                if(u && !strncmp(u,prefix,sizeof(prefix)-1) &&
-                   strspn(u+sizeof(prefix)-1,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==11 &&
-                   !strcmp(u+sizeof(prefix)-1+11,"?autoplay=1")) strcpy(url,u);
-                cJSON_Delete(result);
-            }
-            free(body); pthread_mutex_lock(&r->lock);
-            if(generation==r->music_generation) {
-                strcpy(r->player_url,url);
-                if(!url[0]) strcpy(r->music_result,reply.status==204?"Nessun video disponibile":"Ricerca temporaneamente indisponibile");
-            }
-            connected_reply_close(&reply); continue;
-        }
         if(r->recognizing) {
             if(observed_generation!=r->music_generation) {
                 observed_generation=r->music_generation; clip_deadline=now.tv_sec+25;
@@ -424,10 +399,90 @@ void connected_update_snapshot(connected_runner_t *r,update_status_t *out)
     out->staged=r->release.sha256[0] && !strcmp(r->staged_hash,r->release.sha256);
     pthread_mutex_unlock(&r->lock);
 }
+static void cancel_youtube_locked(connected_runner_t *r,youtube_search_state_t state)
+{
+    ++r->youtube_generation;
+    atomic_store(&r->cancel_youtube,true);
+    r->youtube_pending=false;
+    r->youtube_query[0]=0;
+    r->youtube_result=(youtube_search_result_t){.state=state};
+}
+
+static void *youtube_work(void *context)
+{
+    connected_runner_t *r=context;
+    connected_config_t cfg;
+    bool configured=connected_config_read(DIRECTORY "/connected.json",&cfg) &&
+        !strncmp(cfg.origin,"https://",8);
+    pthread_mutex_lock(&r->lock);
+    r->youtube_configured=configured;
+    while(configured && !atomic_load(&r->closing)) {
+        if(!r->youtube_pending) { pthread_cond_wait(&r->youtube_changed,&r->lock); continue; }
+        uint64_t generation=r->youtube_generation;
+        char query[YOUTUBE_QUERY_BYTES];
+        strcpy(query,r->youtube_query);
+        r->youtube_query[0]=0;
+        r->youtube_pending=false;
+        atomic_store(&r->cancel_youtube,false);
+        pthread_mutex_unlock(&r->lock);
+        youtube_search_result_t result=connected_youtube_search(&cfg,query,&r->cancel_youtube);
+        explicit_bzero(query,sizeof(query));
+        pthread_mutex_lock(&r->lock);
+        if(r->youtube_generation==generation) r->youtube_result=result;
+    }
+    pthread_mutex_unlock(&r->lock);
+    explicit_bzero(&cfg,sizeof(cfg));
+    return NULL;
+}
+
+static bool youtube_submit(void *context,const char *query)
+{
+    connected_runner_t *r=context;
+    if(!query || !*query || strlen(query)>=sizeof(r->youtube_query)) return false;
+    pthread_mutex_lock(&r->lock);
+    bool accepted=r->online && !atomic_load(&r->closing);
+    cancel_youtube_locked(r,accepted?YOUTUBE_SEARCHING:YOUTUBE_OFFLINE);
+    if(accepted) {
+        strcpy(r->youtube_query,query);
+        r->youtube_pending=true;
+        pthread_cond_signal(&r->youtube_changed);
+    }
+    pthread_mutex_unlock(&r->lock);
+    return accepted;
+}
+
+static void youtube_cancel(void *context)
+{
+    connected_runner_t *r=context;
+    pthread_mutex_lock(&r->lock);
+    cancel_youtube_locked(r,YOUTUBE_IDLE);
+    pthread_mutex_unlock(&r->lock);
+}
+
+static youtube_search_result_t youtube_snapshot(void *context)
+{
+    connected_runner_t *r=context;
+    pthread_mutex_lock(&r->lock);
+    youtube_search_result_t result=r->youtube_result;
+    pthread_mutex_unlock(&r->lock);
+    return result;
+}
+
+youtube_search_port_t connected_youtube_port(connected_runner_t *r)
+{
+    if(!r->youtube_started) return (youtube_search_port_t){0};
+    pthread_mutex_lock(&r->lock);
+    bool configured=r->youtube_configured;
+    pthread_mutex_unlock(&r->lock);
+    return configured?(youtube_search_port_t){r,youtube_submit,youtube_cancel,youtube_snapshot}:
+        (youtube_search_port_t){0};
+}
+
 bool connected_runner_start(connected_runner_t *r)
 {
     memset(r,0,sizeof(*r)); atomic_init(&r->closing,false);
     atomic_init(&r->cancel_music,false);
+    atomic_init(&r->cancel_youtube,false);
     if(pthread_mutex_init(&r->lock,NULL)) return false;
     pthread_condattr_t attr;
     if(pthread_condattr_init(&attr)) goto fail_mutex;
@@ -436,7 +491,12 @@ bool connected_runner_start(connected_runner_t *r)
     pthread_condattr_destroy(&attr);
     if(rc) goto fail_mutex;
     if(pthread_create(&r->thread,NULL,work,r)) { pthread_cond_destroy(&r->changed); goto fail_mutex; }
-    r->started=true; return true;
+    r->started=true;
+    if(!pthread_cond_init(&r->youtube_changed,NULL)) {
+        if(!pthread_create(&r->youtube_thread,NULL,youtube_work,r)) r->youtube_started=true;
+        else pthread_cond_destroy(&r->youtube_changed);
+    }
+    return true;
 fail_mutex:
     pthread_mutex_destroy(&r->lock); return false;
 }
@@ -446,6 +506,7 @@ void connected_runner_network(connected_runner_t *r,bool online)
     pthread_mutex_lock(&r->lock);
     if(r->online!=online) {
         r->online=online; if(online) r->pending=true;
+        if(!online && r->youtube_started) cancel_youtube_locked(r,YOUTUBE_OFFLINE);
         pthread_cond_signal(&r->changed);
     }
     pthread_mutex_unlock(&r->lock);
@@ -462,7 +523,16 @@ bool connected_runner_close(connected_runner_t *r)
     if(!r->started) return true;
     connected_music_cancel(r);
     pthread_mutex_lock(&r->lock); atomic_store(&r->closing,true);
+    if(r->youtube_started) {
+        cancel_youtube_locked(r,YOUTUBE_IDLE);
+        pthread_cond_signal(&r->youtube_changed);
+    }
     pthread_cond_signal(&r->changed); pthread_mutex_unlock(&r->lock);
+    if(r->youtube_started) {
+        if(!radio_thread_reap(r->youtube_thread,7000)) return false;
+        pthread_cond_destroy(&r->youtube_changed);
+        r->youtube_started=false;
+    }
     if(!radio_thread_reap(r->thread,35000)) return false;
     connected_catalog_free(r->ready); pthread_cond_destroy(&r->changed);
     pthread_mutex_destroy(&r->lock); r->started=false; return true;
@@ -484,7 +554,7 @@ void connected_music_cancel(connected_runner_t *r)
     if(!r->started) return;
     pthread_mutex_lock(&r->lock); ++r->music_generation;
     atomic_store(&r->cancel_music,true); music_clip_cancel(); r->recognizing=false;
-    r->youtube_pending=false; r->player_url[0]=r->music_result[0]=r->music_query[0]=0;
+    r->music_result[0]=r->music_query[0]=0;
     pthread_cond_signal(&r->changed); pthread_mutex_unlock(&r->lock);
 }
 bool connected_music_snapshot(connected_runner_t *r,char result[512],char query[256])
@@ -494,22 +564,6 @@ bool connected_music_snapshot(connected_runner_t *r,char result[512],char query[
     strcpy(result,r->music_result); strcpy(query,r->music_query);
     pthread_mutex_unlock(&r->lock); return available;
 }
-bool connected_youtube_request(void *context)
-{
-    connected_runner_t *r=context;
-    pthread_mutex_lock(&r->lock);
-    bool ok=r->online && r->music_query[0];
-    if(ok) { r->youtube_pending=true; pthread_cond_signal(&r->changed); }
-    pthread_mutex_unlock(&r->lock); return ok;
-}
-bool connected_youtube_take(connected_runner_t *r,char url[128])
-{
-    if(!r->started) return false;
-    pthread_mutex_lock(&r->lock);
-    strcpy(url,r->player_url); r->player_url[0]=0;
-    pthread_mutex_unlock(&r->lock); return url[0]!=0;
-}
-
 bool connected_directory_request(void *context,const web_directory_query_t *query)
 {
     connected_runner_t *r=context;

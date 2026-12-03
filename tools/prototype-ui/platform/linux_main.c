@@ -744,8 +744,9 @@ static uint64_t linux_shutdown_clock(void *context)
 
 int main(int argc, char **argv)
 {
-    extern int connected_browser_launch(void);
-    if(argc==2 && !strcmp(argv[1],"--connected-browser")) return connected_browser_launch();
+    extern int connected_browser_launch(bool youtube);
+    if(argc==2 && !strcmp(argv[1],"--connected-browser")) return connected_browser_launch(false);
+    if(argc==2 && !strcmp(argv[1],"--connected-youtube")) return connected_browser_launch(true);
     if(argc==3 && !strcmp(argv[1],"--install-release")) return connected_install_staged(argv[2]);
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
     if(argc==3 && !strcmp(argv[1],"--station-cache-info") &&
@@ -1105,13 +1106,10 @@ int main(int argc, char **argv)
             char result[512]="",query[256]="";
             bool available=connected_music_snapshot(&connected,result,query);
             view.browser.connected_search=available;
-            view.artist_search=available?connected_youtube_request:NULL;
-            char player_url[128];
-            if(connected_youtube_take(&connected,player_url)) {
-                strcpy(view.artist_url,player_url);
-                view.artist_origin=view.page; strcpy(view.artist_card,view.music_result);
-                app_runtime_stop(view.application,tick()); view.page=PAGE_BROWSER; view.dirty=true;
-            }
+            youtube_search_port_t youtube=connected_youtube_port(&connected);
+            if(view.browser.youtube_search.submit!=youtube.submit) view.dirty=true;
+            view.browser.youtube_search=youtube;
+            view.browser.youtube_online=uplink;
             if(available!=!!view.music_request || strcmp(view.music_result,result) || strcmp(view.music_query,query)) {
                 view.music_request=available?connected_music_request:NULL;
                 strcpy(view.music_result,result); strcpy(view.music_query,query); view.dirty=true;

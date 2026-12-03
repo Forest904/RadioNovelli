@@ -22,6 +22,11 @@ bool browser_client_start(browser_client_t *c)
     c->frame_size=8; c->frame_height=480; c->revision=1;
     strcpy(c->status,"Primo frame"); return true;
 }
+bool browser_client_start_youtube(browser_client_t *c)
+{
+    c->active=true; c->youtube_ready=true; c->revision=1;
+    return true;
+}
 bool browser_client_send(browser_client_t *c,const char *command)
 {
     if(strstr(command,"test_hold")) {
@@ -93,6 +98,11 @@ int main(void)
     assert(!stopped.active);
     assert(!browser_session_snapshot(session,1100).operation.stopping);
     assert(browser_session_snapshot(session,1100).operation.observed==APP_IDLE);
+    assert(browser_session_destroy(session));
+    session=browser_session_create();
+    assert(session && browser_session_open_youtube(session));
+    browser_snapshot_t warm=browser_session_wait_revision(session,1);
+    assert(warm.active && warm.youtube_ready && !warm.frame);
     assert(browser_session_destroy(session));
     resource_arbiter_t resources; resources_init(&resources);
     mock_audio_t audio={0}; player_t player;

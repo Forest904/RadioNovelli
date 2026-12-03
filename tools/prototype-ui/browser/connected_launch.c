@@ -21,6 +21,15 @@ static char overlay_dir[64];
 static const unsigned char staging_script[]={
 #include "staging_trust.inc"
 };
+static const unsigned char youtube_cdp[]={
+#include "youtube_cdp.inc"
+};
+static const unsigned char youtube_bridge[]={
+#include "youtube_bridge.inc"
+};
+static const unsigned char youtube_url[]={
+#include "youtube_url.inc"
+};
 static void browser_notice(const char *stage,int error)
 {
     int fd=open("/dev/console",O_WRONLY|O_CLOEXEC);
@@ -73,6 +82,16 @@ static bool copy_control(const char *name,const char *directory)
     return ok;
 }
 
+static bool write_control(const char *name,const char *directory,const unsigned char *data,size_t size)
+{
+    char path[128];
+    snprintf(path,sizeof(path),"%s/%s",directory,name);
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0444);
+    if(fd<0) return false;
+    bool ok=persist_write_all(fd,data,size) && !fchmod(fd,0444);
+    return !close(fd) && ok;
+}
+
 static bool attach_staging_hosts(const connected_config_t *cfg,const char *directory)
 {
     if(!cfg->staging) return true;
@@ -96,12 +115,14 @@ static bool attach_staging_hosts(const connected_config_t *cfg,const char *direc
 
 static bool attach(const connected_config_t *cfg,const char *cookie)
 {
-    int src=open(CONTROL,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    bool youtube=cookie==NULL;
+    int src=youtube?-1:open(CONTROL,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
     struct stat st;
-    bool ok=src>=0 && !fstat(src,&st) && S_ISREG(st.st_mode) && !st.st_uid && !(st.st_mode&022) &&
-            st.st_size>0 && st.st_size<=128*1024;
+    bool ok=youtube || (src>=0 && !fstat(src,&st) && S_ISREG(st.st_mode) && !st.st_uid &&
+        !(st.st_mode&022) && st.st_size>0 && st.st_size<=128*1024);
     char directory[]="/tmp/radio4g-browser-controls.XXXXXX";
     ok=ok && mkdtemp(directory)!=NULL;
+    bool created=ok;
     if(ok) ok=unshare(CLONE_NEWNS)==0 &&
         mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL)==0 &&
         mount("tmpfs",directory,"tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,
@@ -110,27 +131,36 @@ static bool attach(const connected_config_t *cfg,const char *cookie)
     snprintf(temporary,sizeof(temporary),"%s/cdp.py",directory);
     int fd=ok?open(temporary,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0444):-1;
     char buf[4096];
-    while(ok && fd>=0) {
+    if(youtube && fd>=0) ok=persist_write_all(fd,youtube_cdp,sizeof(youtube_cdp));
+    while(!youtube && ok && fd>=0) {
         ssize_t n=read(src,buf,sizeof(buf));
         if(n<0 && errno==EINTR) continue;
         if(n<=0) { ok=n==0; break; }
         ok=persist_write_all(fd,buf,(size_t)n);
     }
     if(src>=0) close(src);
-    if(!ok || fd<0) browser_notice("SOURCE",errno);
+    ok=ok && fd>=0;
+    if(!ok) browser_notice("SOURCE",errno);
     if(ok && cfg->staging && cfg->ca_file[0]) ok=append_staging_cert(fd,cfg->ca_file);
     if(!ok) browser_notice("CERT",errno);
     cJSON *origin=cJSON_CreateString(cfg->origin);
     char *quoted=cJSON_PrintUnformatted(origin);
-    ok=ok && fd>=0 && quoted && dprintf(fd,"\n_radio_origin=%s\n_radio_cookie='%s'\n",quoted,cookie)>0 &&
-       persist_write_all(fd,bridge_extension,sizeof(bridge_extension)-1) && !fchmod(fd,0444);
+    if(youtube)
+        ok=ok && quoted && dprintf(fd,"\nYOUTUBE_PAGE = %s + '/youtube/player/'\n",quoted)>0;
+    else
+        ok=ok && quoted && dprintf(fd,"\n_radio_origin=%s\n_radio_cookie='%s'\n",quoted,cookie)>0 &&
+            persist_write_all(fd,bridge_extension,sizeof(bridge_extension)-1);
+    ok=ok && !fchmod(fd,0444);
     free(quoted); cJSON_Delete(origin);
     if(!ok) browser_notice("EXTENSION",errno);
-    if(ok) ok=copy_control("bridge.py",directory) &&
-        copy_control("url.py",directory) && copy_control("asound.conf",directory) &&
-        !chmod(directory,0755);
+    if(ok && youtube) ok=write_control("bridge.py",directory,youtube_bridge,sizeof(youtube_bridge)) &&
+        write_control("url.py",directory,youtube_url,sizeof(youtube_url));
+    if(ok && !youtube) ok=copy_control("bridge.py",directory) && copy_control("url.py",directory);
+    if(ok) ok=copy_control("asound.conf",directory) && !chmod(directory,0755);
+    bool bound=false;
     if(ok) {
-        ok=mount(directory,CONTROL_DIR,NULL,MS_BIND,NULL)==0;
+        bound=mount(directory,CONTROL_DIR,NULL,MS_BIND,NULL)==0;
+        ok=bound;
         if(!ok) browser_notice("BIND",errno);
     }
     if(ok) {
@@ -139,13 +169,21 @@ static bool attach(const connected_config_t *cfg,const char *cookie)
     }
     if(fd>=0) close(fd);
     if(ok) snprintf(overlay_dir,sizeof(overlay_dir),"%s",directory);
-    else if(directory[0]) { umount2(directory,MNT_DETACH); rmdir(directory); }
+    else if(created) {
+        if(bound) umount2(CONTROL_DIR,MNT_DETACH);
+        umount2(directory,MNT_DETACH);
+        rmdir(directory);
+    }
     return ok;
 }
-int connected_browser_launch(void)
+int connected_browser_launch(bool youtube)
 {
     connected_config_t cfg;
-    if(connected_config_read("/persist/radio4g-data/connected.json",&cfg) && !strncmp(cfg.origin,"https://",8)) {
+    bool configured=connected_config_read("/persist/radio4g-data/connected.json",&cfg) &&
+        !strncmp(cfg.origin,"https://",8);
+    bool prepared=false;
+    if(configured && youtube) prepared=attach(&cfg,NULL);
+    if(configured && !youtube) {
         char url[300]; snprintf(url,sizeof(url),"%s/youtube/",cfg.origin);
         connected_request_t req={.url=url,.bearer=cfg.token,.ca_file=cfg.ca_file[0]?cfg.ca_file:NULL,.limit=65536};
         connected_reply_t reply={0};
@@ -154,12 +192,16 @@ int connected_browser_launch(void)
         else if(!attach(&cfg,reply.session)) browser_notice("ATTACH",errno);
         else browser_notice("READY",0);
         connected_reply_close(&reply);
-        explicit_bzero(&cfg,sizeof(cfg));
     }
+    explicit_bzero(&cfg,sizeof(cfg));
+    if(youtube && !prepared) return 125;
     pid_t child=fork();
     if(child<0) return 125;
     if(child==0) {
-        execl("/usr/bin/radio4g-browser-launch","radio4g-browser-launch",(char *)NULL);
+        const char *diagnostics=getenv("RADIO_BROWSER_DIAGNOSTICS");
+        const char *launcher=youtube && diagnostics && !strcmp(diagnostics,"1")?
+            "/usr/bin/radio4g-browser-launch-diag":"/usr/bin/radio4g-browser-launch";
+        execl(launcher,launcher,(char *)NULL);
         _exit(125);
     }
     int status;

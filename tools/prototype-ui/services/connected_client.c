@@ -125,3 +125,37 @@ bool connected_post(const connected_config_t *cfg,const char *path,const char *t
     connected_request_t q={.bearer=cfg->token,.content_type=type,.post=data,.post_size=size,.limit=65536,.cancel=cancel};
     return send_request(cfg,path,&q,r);
 }
+
+youtube_search_result_t connected_youtube_search(const connected_config_t *cfg,const char *query,
+                                                  const atomic_bool *cancel)
+{
+    youtube_search_result_t result={.state=YOUTUBE_UNAVAILABLE};
+    cJSON *request=cJSON_CreateObject();
+    char *body=cJSON_AddStringToObject(request,"query",query)?cJSON_PrintUnformatted(request):NULL;
+    cJSON_Delete(request);
+    if(!body) return result;
+    connected_request_t q={.bearer=cfg->token,.content_type="application/json",.post=body,
+        .post_size=strlen(body),.limit=4096,.cancel=cancel,.timeout_ms=6000};
+    connected_reply_t reply={0};
+    if(send_request(cfg,"/api/v1/youtube/search",&q,&reply)) {
+        if(reply.status==204) result.state=YOUTUBE_EMPTY;
+        if(reply.status==429) result.state=YOUTUBE_LIMITED;
+        if(reply.status==200) {
+            cJSON *data=parse(reply.data,reply.size);
+            const char *url=member(data,"url");
+            const char prefix[]="https://www.youtube.com/embed/";
+            if(url && !strncmp(url,prefix,sizeof(prefix)-1)) {
+                const char *id=url+sizeof(prefix)-1;
+                if(strspn(id,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==11 &&
+                   !strcmp(id+11,"?autoplay=1")) {
+                    memcpy(result.video_id,id,11);
+                    result.state=YOUTUBE_FOUND;
+                }
+            }
+            cJSON_Delete(data);
+        }
+    }
+    connected_reply_close(&reply);
+    free(body);
+    return result;
+}

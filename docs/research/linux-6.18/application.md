@@ -189,6 +189,45 @@ la presenza di questo componente sul sistema attivo. Prima del collaudo
 confrontare il runtime montato con quello del candidato.
 [MicroSD](microsd.md) e [lettore ottico](optical.md).
 
+### Ricerca YouTube nativa e preavvio del player
+
+Il candidato separa la ricerca LVGL dal player Chromium. Da Impostazioni →
+Cerca su YouTube il campo è subito disponibile. In parallelo la radio
+rilascia l'audio, prepara il FIFO e apre la pagina HTTPS `/youtube/player/`
+del portale. Il client invia la query all'API con bearer mentre Chromium si
+prepara. La pagina crea l'iframe ufficiale soltanto quando riceve l'ID del
+primo risultato. Se l'autoplay è bloccato si tocca Play nel player.
+Indietro conserva la query e riusa Chromium per un minuto di inattività.
+Stop, uscita e standby cancellano la ricerca e rilasciano il processo e
+l'audio. Pubblicare la pagina su staging prima di provare l'app.
+
+Il riferimento per il 10× è **Cerca → riproduzione stabile sulla radio**.
+Confrontare la versione attuale e il candidato alternando le prove, con le
+stesse query, clip e rete. Includere il tocco su Play quando serve.
+Correlare `YOUTUBE_TIMING`, `YOUTUBE_WARM`, `YOUTUBE_PLAYER`,
+`BROWSER_PCM_FIRST_WRITE` e la durata di `youtube_upstream` sul server.
+`first_playing_refresh` è il primo refresh osservato nello stato Playing.
+Il primo write PCM è riportato una volta per acquisizione audio. Per
+verificare continuità, scatti e inizio video/audio usare il pannello e
+l'uscita audio sullo stesso tratto dei video. Registrare anche i tentativi
+che non raggiungono una riproduzione stabile e distinguere invio rapido,
+digitazione e ricerca da riconoscimento.
+
+Con `RADIO_BROWSER_DIAGNOSTICS=1` il launcher diagnostico espone gli eventi
+e le misure del player. Per il confronto isolato, `RADIO_BROWSER_PROBE_MODE=pipe`
+esclude la cattura JPEG. Se le pause permangono, confrontare con la clip
+locale e correlare buffer e cadenza prima di intervenire sul renderer.
+Chromium host e simulatore hanno verificato ricerca con runtime freddo,
+Play esplicito, ritorno con query conservata, Stop con risposta tardiva,
+scadenza del preavvio e crash con rilascio audio simulato. La misura del
+10× e la fluidità restano da verificare sul target.
+
+Il candidato `youtube-fast-1` ha superato 103 test host, le due build ARM
+identiche e i contratti QEMU. Il confezionamento R07 è aperto per assenza del
+manifesto storico `v1-browser-r8-scroll7-2gib-reviewed/SHA256SUMS`. La verifica
+R06 eseguita senza payload ha passato 59 controlli su 60. L'audit delle
+scritture Camera supera il budget anche sulla build precedente.
+
 ### Client connesso: stato live del 29 novembre 2026
 
 Sulla radio verificata via COM8, `/run/radio4g-app-root` indica

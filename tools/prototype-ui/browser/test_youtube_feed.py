@@ -1,0 +1,159 @@
+"""Exercise the dedicated bridge with a loopback replacement for YouTube."""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import select
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+
+from bridge import jpeg_dimensions
+
+ROOT = Path(__file__).resolve().parents[3]
+BRIDGE = Path(__file__).with_name('bridge.py')
+PAGE = (ROOT / 'server/radio/templates/youtube_player.html').read_text()
+
+FAKE_API = b'''
+window.YT = {Player: class {
+    constructor(frame, {events}) {
+        this.frame = frame;
+        this.listener = (event) => {
+            if (event.source === frame.contentWindow && event.data === 'fixture_playing') {
+                events.onStateChange({data: 3});
+                setTimeout(() => events.onStateChange({data: 1}), 100);
+            }
+        };
+        window.addEventListener('message', this.listener);
+        frame.addEventListener('load', () => {
+            events.onReady();
+            setTimeout(() => events.onAutoplayBlocked(), 120);
+        }, {once: true});
+    }
+    destroy() {
+        window.removeEventListener('message', this.listener);
+        this.frame.remove();
+    }
+}};
+window.onYouTubeIframeAPIReady();
+'''
+FAKE_IFRAME = b'''
+<body style="margin:0;background:#acdde3">
+<button id="play" style="position:absolute;inset:30px;width:200px;height:80px">Play</button>
+<script>
+play.onclick = () => {
+    document.body.style.background = '#194a1c';
+    setInterval(() => { play.style.opacity = play.style.opacity == '0.5' ? '1' : '0.5'; }, 100);
+    parent.postMessage('fixture_playing', '*');
+};
+</script>
+'''
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/youtube/player/':
+            origin = f'http://localhost:{self.server.server_port}'
+            content = PAGE.replace('https://www.youtube.com', origin).encode()
+            content_type = 'text/html'
+        elif self.path == '/iframe_api':
+            content, content_type = FAKE_API, 'text/javascript'
+        elif self.path.startswith('/embed/'):
+            content, content_type = FAKE_IFRAME, 'text/html'
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def log_message(self, *_):
+        pass
+
+
+def read_exact(pipe, size, deadline):
+    data = bytearray()
+    while len(data) < size:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([pipe], [], [], remaining)[0]:
+            raise TimeoutError('No worker packet')
+        chunk = os.read(pipe.fileno(), size - len(data))
+        if not chunk:
+            raise RuntimeError('Worker closed before the expected packet')
+        data.extend(chunk)
+    return data
+
+
+def exercise_bridge(chromium, url, runtime):
+    with subprocess.Popen(['python3', str(BRIDGE), '--executable', chromium,
+                           '--runtime', runtime, '--youtube-page', url],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+        def send(command, **fields):
+            worker.stdin.write(json.dumps(dict(command=command, **fields)).encode() + b'\n')
+            worker.stdin.flush()
+
+        def wait_for(packet, value, *, allow_frames=True):
+            deadline = time.monotonic() + 8
+            while True:
+                header = read_exact(worker.stdout, 5, deadline)
+                kind, length = struct.unpack('<cI', header)
+                assert 0 < length <= 4 * 1024 * 1024
+                data = read_exact(worker.stdout, length, deadline)
+                if kind == b'F':
+                    assert allow_frames, 'Screencast emitted while preparing the empty player'
+                    assert jpeg_dimensions(data) == (1024, 480)
+                    send('frame_ready')
+                if kind == packet and (value is None or value == data):
+                    return
+
+        try:
+            wait_for(b'R', b'1', allow_frames=False)
+            assert not select.select([worker.stdout], [], [], .25)[0]
+            for attempt in (1, 2):
+                send('youtube_play', video='dQw4w9WgXcQ', attempt=attempt)
+                wait_for(b'M', struct.pack('<BI', 3, attempt))
+                send('touch', x=174, y=60)
+                wait_for(b'M', struct.pack('<BI', 4, attempt))
+                wait_for(b'F', None)
+                send('youtube_clear')
+                wait_for(b'M', struct.pack('<BI', 0, 0))
+                assert not select.select([worker.stdout], [], [], .25)[0]
+            worker.stdin.close()
+            assert worker.wait(timeout=8) == 0
+            assert not list(Path(runtime).iterdir())
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--executable', required=True)
+    parser.add_argument('--simulator')
+    args = parser.parse_args()
+    with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as runtime:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            url = f'http://127.0.0.1:{server.server_port}/youtube/player/'
+            exercise_bridge(args.executable, url, runtime)
+            print('YOUTUBE_BRIDGE PASS warm shell, simulated Play, frames, two clears and cleanup')
+            if args.simulator:
+                # The host simulator deliberately SIGKILLs a worker. The target
+                # instead drops the whole private tmpfs on supervisor exit.
+                with tempfile.TemporaryDirectory() as simulator_runtime:
+                    env = dict(os.environ, SDL_VIDEODRIVER='dummy', RADIO_BROWSER_EXECUTABLE=args.executable,
+                               RADIO_BROWSER_RUNTIME=simulator_runtime, RADIO_YOUTUBE_TEST_PAGE=url)
+                    subprocess.run([args.simulator, '--youtube-test'], env=env, check=True, timeout=60)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+if __name__ == '__main__':
+    main()

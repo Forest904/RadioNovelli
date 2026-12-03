@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include "application/youtube.h"
 
 enum { BROWSER_FRAME_MAX=4*1024*1024 };
 typedef struct {
@@ -19,11 +20,15 @@ typedef struct {
     size_t frame_size;
     unsigned frame_height;
     unsigned revision;
+    bool youtube_ready;
+    youtube_player_state_t youtube_state;
+    uint32_t youtube_attempt,frame_attempt;
     char status[256], url[2049];
 } browser_client_t;
 
 void browser_client_init(browser_client_t *client);
 bool browser_client_start(browser_client_t *client);
+bool browser_client_start_youtube(browser_client_t *client);
 bool browser_client_send(browser_client_t *client,const char *command);
 bool browser_client_text(browser_client_t *client,const char *command,const char *text);
 void browser_client_poll(browser_client_t *client,uint32_t now);

@@ -8,6 +8,7 @@ typedef struct {
     const char *url, *bearer, *etag, *content_type, *ca_file;
     const void *post;
     size_t post_size, limit;
+    long timeout_ms;
     const atomic_bool *cancel;
     bool staging_loopback;
 } connected_request_t;

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "application/coordinator.h"
+#include "application/youtube.h"
 
 typedef struct browser_session browser_session_t;
 typedef struct {
@@ -16,6 +17,9 @@ typedef struct {
     size_t frame_size;
     unsigned frame_height;
     bool video_active;
+    bool youtube_ready;
+    youtube_player_state_t youtube_state;
+    uint32_t youtube_attempt,frame_attempt;
     char status[256],url[2049];
     app_snapshot_t operation;
 } browser_snapshot_t;
@@ -24,6 +28,7 @@ browser_session_t *browser_session_create(void);
 bool browser_session_command(browser_session_t *session,const char *json);
 bool browser_session_text(browser_session_t *session,const char *operation,const char *value);
 bool browser_session_open(browser_session_t *session);
+bool browser_session_open_youtube(browser_session_t *session);
 void browser_session_stop(browser_session_t *session,uint32_t now);
 bool browser_session_frame_presented(browser_session_t *session);
 void browser_session_frame_retired(browser_session_t *session);

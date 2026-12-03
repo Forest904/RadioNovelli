@@ -26,6 +26,11 @@ bool app_runtime_browser_open(app_runtime_t *runtime,bool audio_safe,bool closin
         audio_safe && !closing && !already_requested && !failed &&
         !runtime->stop_pending && browser_session_open(runtime->browser);
 }
+bool app_runtime_youtube_open(app_runtime_t *runtime)
+{
+    return runtime && runtime->browser && runtime->controls->power==CONTROL_AWAKE &&
+        !runtime->stop_pending && browser_session_open_youtube(runtime->browser);
+}
 bool app_runtime_browser_wait_failed(bool visible,bool audio_safe,bool closing,
                                      bool active,bool start_requested,uint32_t now_ms,
                                      uint32_t opened_at_ms)

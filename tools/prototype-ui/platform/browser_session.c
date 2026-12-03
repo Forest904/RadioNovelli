@@ -8,7 +8,7 @@
 #include <time.h>
 
 enum { BROWSER_COMMAND_CAPACITY=64 };
-typedef enum { BROWSER_SEND, BROWSER_TEXT, BROWSER_START, BROWSER_RESET } browser_command_kind_t;
+typedef enum { BROWSER_SEND, BROWSER_TEXT, BROWSER_START, BROWSER_START_YOUTUBE, BROWSER_RESET } browser_command_kind_t;
 typedef struct {
     browser_command_kind_t kind;
     uint64_t id,generation;
@@ -38,7 +38,9 @@ static void publish(browser_session_t *s)
     s->snapshot=(browser_snapshot_t){.generation=s->generation,.revision=c->revision,
         .active=c->active,.closing=c->closing,.failed=c->failed,.process_id=(int)c->pid,
         .frame=c->frame,.frame_size=c->frame_size,.frame_height=c->frame_height,
-        .video_active=c->video_active,.operation=app_snapshot(&s->coordinator)};
+        .video_active=c->video_active,.youtube_ready=c->youtube_ready,.youtube_state=c->youtube_state,
+        .youtube_attempt=c->youtube_attempt,.frame_attempt=c->frame_attempt,
+        .operation=app_snapshot(&s->coordinator)};
     memcpy(s->snapshot.status,c->status,sizeof(c->status));
     memcpy(s->snapshot.url,c->url,sizeof(c->url));
     pthread_cond_broadcast(&s->published);
@@ -84,7 +86,9 @@ static void *worker(void *context)
         bool accepted=true;
         if(have) switch(command.kind) {
         case BROWSER_START:
-            accepted=browser_client_start(&s->client);
+        case BROWSER_START_YOUTUBE:
+            accepted=command.kind==BROWSER_START?browser_client_start(&s->client):
+                browser_client_start_youtube(&s->client);
             pthread_mutex_lock(&s->mutex); ++s->generation; pthread_mutex_unlock(&s->mutex);
             break;
         case BROWSER_SEND: accepted=browser_client_send(&s->client,command.text); break;
@@ -185,6 +189,8 @@ bool browser_session_text(browser_session_t *s,const char *operation,const char 
 }
 bool browser_session_open(browser_session_t *s)
 { return submit(s,(browser_command_t){.kind=BROWSER_START}); }
+bool browser_session_open_youtube(browser_session_t *s)
+{ return submit(s,(browser_command_t){.kind=BROWSER_START_YOUTUBE}); }
 void browser_session_stop(browser_session_t *s,uint32_t now)
 {
     if(!s || !s->started) return;

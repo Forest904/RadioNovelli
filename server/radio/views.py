@@ -184,10 +184,14 @@ def resolve(query):
         "q": query,
         "key": os.environ["YOUTUBE_API_KEY"],
     }
-    with urlopen(
-        "https://www.googleapis.com/youtube/v3/search?" + urlencode(params), timeout=4
-    ) as response:
-        items = json.load(response)["items"]
+    started = time.monotonic()
+    try:
+        with urlopen(
+            "https://www.googleapis.com/youtube/v3/search?" + urlencode(params), timeout=4
+        ) as response:
+            items = json.load(response)["items"]
+    finally:
+        log.info("youtube_upstream duration_ms=%d", (time.monotonic() - started) * 1000)
     if items:
         video = items[0]["id"]["videoId"]
         if re.fullmatch(r"[a-zA-Z0-9_-]{11}", video):
@@ -200,6 +204,13 @@ def resolve(query):
 def search_page(request):
     request.session["device"] = request.device.pk
     return render(request, "search.html")
+
+
+@require_GET
+def youtube_player_page(request):
+    response = render(request, "youtube_player.html")
+    response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
 @csrf_exempt

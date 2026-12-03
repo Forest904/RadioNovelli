@@ -12,6 +12,7 @@ import math
 import os
 from pathlib import Path
 import queue
+import re
 import select
 import shutil
 import struct
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 from cdp import Chromium, ProtocolError, ReplyTimeout
+import cdp
 from url import navigation
 
 MAX_FRAME = 4 * 1024 * 1024
@@ -142,10 +144,124 @@ Trascina la barra a destra per scorrere.</p>
 I dati di navigazione vengono cancellati alla chiusura.</p></html>'''
 
 
+class YoutubePage:
+    """Control the trusted top-level page. Iframe events cannot issue commands."""
+    states = dict(ready=2, blocked=3, playing=4, paused=5, buffering=6, ended=7, error=8)
+    events = {'Page.domContentEventFired', 'Runtime.executionContextCreated',
+              'Runtime.executionContextsCleared', 'Runtime.bindingCalled'}
+
+    def __init__(self, url, main_frame, call, send, cast, capture):
+        self.url = url
+        self.main_frame = main_frame
+        self.call = call
+        self.send = send
+        self.cast = cast
+        self.capture = capture
+        self.context = None
+        self.ready = False
+        self.attempt = 0
+        self.capture_since = 0
+        self.deadline = 0
+
+    def start(self):
+        self.call('Runtime.enable')
+        self.call('Runtime.addBinding', {'name': 'radioYoutubeEvent'})
+        if self.call('Page.navigate', {'url': self.url}).get('errorText'):
+            raise ProtocolError('YouTube page unavailable')
+        self.deadline = time.monotonic() + 20
+
+    def evaluate(self, expression):
+        source = f'location.href === {json.dumps(self.url)} && ({expression})'
+        return self.call('Runtime.evaluate', {'expression': source, 'returnByValue': True}
+                         ).get('result', {}).get('value')
+
+    def state(self, code):
+        self.send(b'M', struct.pack('<BI', code, self.attempt))
+
+    def health(self):
+        if not self.ready and time.monotonic() > self.deadline:
+            raise ProtocolError('YouTube page unavailable')
+
+    def event(self, method, params):
+        if method == 'Runtime.executionContextsCleared':
+            self.context = None
+        elif method == 'Runtime.executionContextCreated':
+            context = params['context']
+            auxiliary = context.get('auxData', {})
+            if auxiliary.get('isDefault') and auxiliary.get('frameId') == self.main_frame:
+                self.context = context['id']
+        elif method == 'Page.frameNavigated':
+            frame = params.get('frame', {})
+            if not frame.get('parentId') and self.ready and frame.get('url') != self.url:
+                raise ProtocolError('YouTube page unavailable')
+        elif method == 'Page.domContentEventFired' and not self.ready:
+            if self.evaluate('typeof window.radioYoutubePage?.show === "function"'):
+                self.ready = True
+                self.send(b'R', b'1')
+        elif method == 'Runtime.bindingCalled' and self.attempt and self.context is not None:
+            self.player_event(params)
+
+    def player_event(self, params):
+        payload = params.get('payload', '')
+        if (params.get('name') != 'radioYoutubeEvent' or
+                params.get('executionContextId') != self.context or len(payload) > 80):
+            return
+        try:
+            values = json.loads(payload)
+        except ValueError:
+            return
+        if (isinstance(values, list) and len(values) == 2 and
+                type(values[0]) is int and values[0] == self.attempt and
+                isinstance(values[1], str) and values[1] in self.states):
+            self.state(self.states[values[1]])
+
+    def show(self, command):
+        video, attempt = command.get('video'), command.get('attempt')
+        if (not self.ready or self.attempt or not isinstance(video, str) or
+                not re.fullmatch(r'[A-Za-z0-9_-]{11}', video) or
+                type(attempt) is not int or not 1 <= attempt <= 0xffffffff):
+            return
+        self.attempt = attempt
+        if not self.evaluate(f'window.radioYoutubePage.show({json.dumps(video)}, {attempt})'):
+            raise ProtocolError('YouTube page unavailable')
+        self.state(1)
+        self.capture_since = time.time()
+        if self.capture:
+            self.call('Page.startScreencast', self.cast)
+
+    def clear(self):
+        if not self.attempt:
+            return
+        self.attempt = 0
+        if not self.evaluate('window.radioYoutubePage.clear()'):
+            raise ProtocolError('YouTube page unavailable')
+        if self.capture:
+            self.call('Page.stopScreencast')
+        self.state(0)
+
+    def accept_frame(self, params):
+        # A late compositor frame from a previous screencast must be ACKed
+        # but cannot appear in the next playback attempt.
+        timestamp = params.get('metadata', {}).get('timestamp', 0)
+        return self.attempt and timestamp >= self.capture_since
+
+    def metrics(self):
+        if not self.attempt:
+            return
+        value = self.evaluate('window.radioYoutubePage.metrics()')
+        if isinstance(value, dict):
+            fields = ('position', 'duration', 'loaded')
+            metrics = {key: round(value[key], 3) for key in fields
+                       if type(value.get(key)) in (int, float) and math.isfinite(value[key])}
+            print('YOUTUBE_MEDIA attempt=%d %s' % (self.attempt, json.dumps(metrics, sort_keys=True)),
+                  file=sys.stderr, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable', required=True)
     parser.add_argument('--runtime', required=True, type=Path)
+    parser.add_argument('--youtube-page', default=getattr(cdp, 'YOUTUBE_PAGE', None))
     args = parser.parse_args()
     commands = queue.Queue(maxsize=32)
     wake = threading.Event()
@@ -216,6 +332,8 @@ def main():
     session_dir = Path(tempfile.mkdtemp(prefix='session-', dir=args.runtime))
     browser = None
     player = None
+    if args.youtube_page and 'RADIO_BROWSER_PLAYER_FD' in os.environ:
+        os.close(int(os.environ.pop('RADIO_BROWSER_PLAYER_FD')))
     if 'RADIO_BROWSER_PLAYER_FD' in os.environ:
         from video_player import PlayerConnection, watch_url
         player = PlayerConnection(int(os.environ['RADIO_BROWSER_PLAYER_FD']))
@@ -224,10 +342,13 @@ def main():
     command_reader.start()
     try:
         send(b'S', 'Avvio browser...')
-        browser = Chromium(args.executable, session_dir, wake=wake, event_methods={
+        event_methods = {
             'Page.loadEventFired', 'Page.frameStartedLoading', 'Page.frameNavigated',
             'Page.navigatedWithinDocument', 'Page.javascriptDialogOpening',
-            'Inspector.targetCrashed', 'Target.targetCreated', 'Page.fileChooserOpened'})
+            'Inspector.targetCrashed', 'Target.targetCreated', 'Page.fileChooserOpened'}
+        if args.youtube_page:
+            event_methods |= YoutubePage.events
+        browser = Chromium(args.executable, session_dir, wake=wake, event_methods=event_methods)
         if stop.is_set():
             browser.cancel.set()
         # First ARM launch can take ~15 s before DevTools answers on the radio.
@@ -253,16 +374,18 @@ def main():
         call('Page.enable')
         call('Page.addScriptToEvaluateOnNewDocument', {'source': YOUTUBE_WORKER_GUARD})
         call('Inspector.enable')
-        call('Page.addScriptToEvaluateOnNewDocument', {'source': SCROLLBAR_SCRIPT,
-             'worldName': 'radio4g-scrollbar'})
+        if not args.youtube_page:
+            call('Page.addScriptToEvaluateOnNewDocument', {'source': SCROLLBAR_SCRIPT,
+                 'worldName': 'radio4g-scrollbar'})
         main_frame = call('Page.getFrameTree')['frameTree']['frame']['id']
         call('Page.setInterceptFileChooserDialog', {'enabled': True})
         call('Emulation.setDeviceMetricsOverride', {'width': 1024, 'height': 480,
                                                    'deviceScaleFactor': 1, 'mobile': False})
         call('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 1})
-        call('Page.setDocumentContent', {'frameId': main_frame, 'html': WELCOME})
-        call('Runtime.evaluate', {'expression': SCROLLBAR_SCRIPT})
-        send(b'S', 'Inserisci un indirizzo o una ricerca')
+        if not args.youtube_page:
+            call('Page.setDocumentContent', {'frameId': main_frame, 'html': WELCOME})
+            call('Runtime.evaluate', {'expression': SCROLLBAR_SCRIPT})
+            send(b'S', 'Inserisci un indirizzo o una ricerca')
         interactive = True
         baseline = os.environ.get('RADIO_BROWSER_FRAME_PROFILE') == 'baseline'
         pacer = FramePacer(baseline)
@@ -291,10 +414,17 @@ def main():
         frame_sent_at = 0
         next_health = time.monotonic() + 10
         health_failed = False
+        youtube_metrics_due = time.monotonic()+2
         slow_notice = False
         scrollbar_down = False
-        if os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe':
-            browser.call('Page.startScreencast', {'format': 'jpeg', 'quality': quality, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1}, session=session, timeout=30)
+        cast = {'format': 'jpeg', 'quality': quality, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1}
+        youtube = None
+        capture = os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe'
+        if args.youtube_page:
+            youtube = YoutubePage(args.youtube_page, main_frame, call, send, cast, capture)
+            youtube.start()
+        elif capture:
+            browser.call('Page.startScreencast', cast, session=session, timeout=30)
         while not stop.is_set():
             wake.clear()
             if player and player.active:
@@ -306,7 +436,15 @@ def main():
             phase = 'health'
             if browser.failure:
                 raise ProtocolError('Browser terminato')
-            if not (player and player.active) and not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
+            if youtube:
+                youtube.health()
+                if browser.diagnostics and time.monotonic() >= youtube_metrics_due:
+                    youtube_metrics_due = time.monotonic()+2
+                    try:
+                        youtube.metrics()
+                    except ReplyTimeout:
+                        pass
+            if not youtube and not (player and player.active) and not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
                 # Missing frames may simply mean a static page. Separate
                 # browser-pipe health from renderer execution without reading
                 # page data; bounded probes run only in the diagnostic build.
@@ -352,7 +490,14 @@ def main():
                     if action in ('video_back', 'previous', 'touch'):
                         player.close()
                     continue
-                if action == 'frame_ready':
+                if youtube and action == 'youtube_play':
+                    youtube.show(command)
+                    next_frame = 0
+                elif youtube and action == 'youtube_clear':
+                    youtube.clear()
+                elif youtube and action not in ('frame_ready', 'touch'):
+                    pass
+                elif action == 'frame_ready':
                     if awaiting_ui:
                         pacer.consumed(time.monotonic() - frame_sent_at)
                         next_frame = frame_sent_at + pacer.interval
@@ -451,6 +596,8 @@ def main():
                             else:
                                 call('Input.dispatchMouseEvent', pointer)
             except ReplyTimeout:
+                if youtube and action in ('youtube_play', 'youtube_clear'):
+                    raise
                 # Unknown command outcome: never replay clicks/navigation.
                 # A busy browser can miss a browser-scope heartbeat as well.
                 # The pipe reader reports EOF and transport faults independently.
@@ -464,7 +611,12 @@ def main():
                     break
                 event = browser.events.get_nowait()
                 method = event.get('method')
-                if method == 'Page.loadEventFired':
+                params = event.get('params', {})
+                if youtube and (method in YoutubePage.events or method in
+                                ('Page.frameNavigated', 'Page.frameStartedLoading', 'Page.loadEventFired')):
+                    if event.get('sessionId') == session:
+                        youtube.event(method, params)
+                elif method == 'Page.loadEventFired':
                     loading_since = None
                     if not page_failed:
                         send(b'S', 'Pronto')
@@ -545,8 +697,9 @@ def main():
             if not (player and player.active) and not awaiting_ui and time.monotonic() >= next_frame:
                 phase = 'frame'
                 event, acknowledgements = browser.take_frame()
-                if event:
-                    encoded = event.get('params', {}).get('data', '')
+                params = event.get('params', {}) if event else {}
+                if event and (not youtube or youtube.accept_frame(params)):
+                    encoded = params.get('data', '')
                     if len(encoded) > MAX_FRAME * 4 // 3 + 4:
                         raise ProtocolError('Frame exceeds limit')
                     decode_start = time.monotonic()
@@ -564,11 +717,11 @@ def main():
                         frame_sent_at = time.monotonic()
                         awaiting_ui = True
                         next_frame = frame_sent_at + pacer.interval
-                    for scope, ident in acknowledgements:
-                        try:
-                            browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
-                        except ReplyTimeout:
-                            pass  # ACK written fully; never duplicate it.
+                for scope, ident in acknowledgements:
+                    try:
+                        browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
+                    except ReplyTimeout:
+                        pass  # ACK written fully; never duplicate it.
             if commands.empty() and browser.events.empty():
                 delay = .05
                 if not awaiting_ui and next_frame > time.monotonic():

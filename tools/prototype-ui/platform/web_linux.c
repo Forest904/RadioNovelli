@@ -240,6 +240,7 @@ static void *run(void *context)
                 }
                 if(n<0 || (unsigned)n>frames) goto cleanup;
                 if(n) {
+                    if(raw && !total) printf("BROWSER_PCM_FIRST_WRITE monotonic_ms=%u frames=%d\n",ms(),n);
                     if(!raw) music_clip_feed(RADIO_WEB,buffer+head*2,(unsigned)n,rate);
                     if(!raw) filtered-=(unsigned)n;
                     head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; total+=(unsigned)n;

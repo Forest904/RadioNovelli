@@ -1,5 +1,13 @@
 # Stato delle periferiche
 
+## YouTube con ricerca nativa
+
+Il candidato mostra la ricerca in LVGL, avvia Chromium durante la
+digitazione e usa il player ufficiale del portale. Il collaudo del 29
+novembre resta l'ultima prova live. Il confronto Cerca → riproduzione
+stabile e la diagnosi delle pause si svolgono sulla radio.
+[Percorso e misure](linux-6.18/application.md#ricerca-youtube-nativa-e-preavvio-del-player).
+
 ## Scatto, galleria e captive portal implementati offline
 
 La candidata `camera-portal-1` include diretta durante il salvataggio, swipe

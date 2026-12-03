@@ -13,6 +13,7 @@ urlpatterns = [
     re_path(r"^artifacts/(?P<digest>[0-9a-f]{64})$", views.download),
     path("api/v1/music/recognize", views.recognize),
     path("youtube/", views.search_page),
+    path("youtube/player/", views.youtube_player_page),
     path("api/v1/youtube/search", views.youtube),
     path("api/v1/diagnostics", views.diagnostics),
 ]

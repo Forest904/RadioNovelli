@@ -292,6 +292,12 @@ POST /api/v1/music/recognize con Authorization: Bearer TOKEN, Content-Type: audi
 
 Con YOUTUBE_API_KEY sul server, POST /api/v1/youtube/search accetta un bearer e JSON con query e restituisce url del player incorporabile, 204 per zero risultati, 503 per indisponibilità. Per l'interfaccia web aprire /youtube/ con bearer sulla prima richiesta. Il server crea una sessione per il modulo con CSRF, player e Indietro. Il pulsante artista usa lo stesso risolutore. Ogni servizio dispone di 24 richieste al minuto per dispositivo. RADIO_YOUTUBE_SEARCHES_PER_UTC_DAY imposta il tetto globale di tentativi al giorno UTC (100 di default). La chiave Google va limitata all'API e al server.
 
+La ricerca nativa della radio usa lo stesso endpoint autenticato e apre
+`GET /youtube/player/` in Chromium durante la digitazione. Distribuire
+questa pagina HTTPS prima della candidata app. La pagina pubblica non
+crea una sessione e riceve l'ID del video solo quando la radio ha un
+risultato. Il log `youtube_upstream` riporta la durata della ricerca Google.
+
 POST /api/v1/diagnostics accetta un oggetto JSON di soli contatori crash, error, slow_ui, update_failed e catalog_failed, ciascuno fra 1 e 100. Il server aggrega per giorno. Pianificare purge_diagnostics giornalmente per la retention di 30 giorni anche senza nuovi invii. Salvare PostgreSQL e gli incrementi sorgente con checkpoint e attribuzioni, provare il ripristino in staging e mantenere separati i segreti di firma. GitHub Actions esegue migrazioni e test su PostgreSQL.
 
 ## Evidenze e prossima prova

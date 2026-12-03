@@ -12,6 +12,15 @@ from .models import Device, Publication, Station
 
 
 class Staging(TestCase):
+    def test_youtube_player_shell_requires_no_session(self):
+        response = self.client.get("/youtube/player/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
+        self.assertFalse(response.cookies)
+        self.assertContains(response, "window.radioYoutubePage")
+        self.assertNotContains(response, "<iframe")
+        self.assertEqual(self.client.post("/youtube/player/").status_code, 405)
+
     def test_release_fallback(self):
         args = {"schema": 1, "model": "R", "app": "1", "cohort": "4"}
         a = artifact(b"test", "application/json")

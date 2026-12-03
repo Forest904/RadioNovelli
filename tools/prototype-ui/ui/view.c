@@ -26,7 +26,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
        DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
-enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK };
+enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK, OPEN_YOUTUBE };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 enum { UPDATES_DETAIL=10 };
 static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -56,6 +56,18 @@ static app_snapshot_t browser_operation(void *context,uint32_t now_ms)
 {
     radio_view_t *v=context;
     return app_runtime_browser_snapshot(v->application,now_ms).operation;
+}
+static void open_youtube(radio_view_t *v,const char *query)
+{
+    if(!v->browser.youtube_search.submit ||
+       app_runtime_resource_active(v->application,SERVICE_CAMERA) ||
+       app_runtime_resource_active(v->application,SERVICE_MICROPHONE)) return;
+    v->browser_return=v->page;
+    v->browser.youtube_mode=true;
+    v->browser.youtube_autosubmit=query!=NULL;
+    snprintf(v->browser.youtube_query,sizeof(v->browser.youtube_query),"%s",query?query:"");
+    app_runtime_stop(v->application,lv_tick_get());
+    v->page=PAGE_BROWSER;
 }
 enum {
     DIRECTORY_OPEN=18000, DIRECTORY_FILTERS, DIRECTORY_CLEAR, DIRECTORY_FIRST,
@@ -236,10 +248,13 @@ static void on_action(lv_event_t *event)
                     ui_form_open(&v->form,FORM_PASSWORD,title,password_result,v);
             }
         }
+    } else if(action == OPEN_YOUTUBE) {
+        open_youtube(v,NULL);
     } else if(action == DETAIL_BASE+9) {
         if(app_runtime_resource_active(v->application,SERVICE_CAMERA) ||
            app_runtime_resource_active(v->application,SERVICE_MICROPHONE)) return;
         app_runtime_stop(v->application,lv_tick_get());
+        v->browser_return=PAGE_SETTINGS;
         v->page=PAGE_BROWSER;
     } else if(action == DETAIL_BASE+7) {
         v->page=PAGE_MICROPHONE;
@@ -496,7 +511,11 @@ static void on_action(lv_event_t *event)
                 (void)v->music_request(v->connected_context,v->player->source);
             break;
         case ARTIST_SEARCH:
-            if(v->artist_search) (void)v->artist_search(v->connected_context);
+            if(v->music_query[0] && v->browser.youtube_search.submit) {
+                v->artist_origin=v->page;
+                strcpy(v->artist_card,v->music_result);
+                open_youtube(v,v->music_query);
+            }
             break;
         case RELEASE_CHECK: case RELEASE_DOWNLOAD: case RELEASE_INSTALL:
             if(v->update_request) (void)v->update_request(v->connected_context,
@@ -1327,7 +1346,10 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         char lte_row[80];
         snprintf(lte_row,sizeof(lte_row),"Dati mobili  ·  %s   ›",lte_status);
         btn(v->settings_list,lte_row,0,540,960,52,v->settings_focus==9,CELL_PAGE);
-        btn(v->settings_list,"Browser - Internet e ricerca",0,600,960,52,v->settings_focus==10,DETAIL_BASE+9);
+        bool youtube=v->browser.youtube_search.submit!=NULL;
+        if(youtube) btn(v->settings_list,"Cerca su YouTube",0,600,960,52,v->settings_focus==10,OPEN_YOUTUBE);
+        btn(v->settings_list,"Browser - Internet e ricerca",0,youtube?660:600,960,52,
+            v->settings_focus==(youtube?11u:10u),DETAIL_BASE+9);
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
@@ -1437,6 +1459,7 @@ void radio_view_init(radio_view_t *v, app_runtime_t *application,
     browser_view_init(&v->browser,application);
     app_runtime_bind_external(application,APP_EXTERNAL_BROWSER,v,browser_operation);
     v->browser_resources_safe=true;
+    v->browser_return=PAGE_SETTINGS;
     v->application=application;
     v->player=application->player;
     v->controls=application->controls;
@@ -1475,7 +1498,7 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=11; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=v->browser.youtube_search.submit?12:11; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);
@@ -1524,15 +1547,22 @@ void radio_view_refresh(radio_view_t *v)
             (!v->cellular_available || (v->cellular.wifi_selected && !v->cellular.busy));
         if(v->controls->power!=CONTROL_AWAKE || (v->browser.portal_mode && !same_wifi))
             browser_view_stop(&v->browser,lv_tick_get());
-        if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested) {
+        if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested)
             browser_view_open(&v->browser,v->screen);
-            if(v->artist_url[0]) strcpy(v->browser.pending_address,v->artist_url);
-        }
+        bool youtube=v->browser.youtube_mode;
+        bool suspended=youtube && v->browser.youtube_suspended;
+        browser_snapshot_t latest=app_runtime_browser_snapshot(v->application,lv_tick_get());
+        bool browser_busy=latest.active || latest.operation.stopping;
+        bool audio_released=!v->player->owned && !v->player->queued && v->player->status==PLAYER_STOPPED;
+        if(suspended && !v->browser.close_requested && !browser_busy && audio_released)
+            browser_view_youtube_released(&v->browser,lv_tick_get());
+        suspended=youtube && v->browser.youtube_suspended;
         bool resources=v->browser_resources_safe;
         app_browser_decision_t browser_decision=app_runtime_browser_audio_step(v->application,
-            v->browser_audio_enabled,resources,v->browser.close_requested,
-            v->browser.observed.failed,v->browser.observed.active,lv_tick_get());
-        if(browser_decision.stop_browser) browser_view_stop(&v->browser,lv_tick_get());
+            v->browser_audio_enabled,resources,v->browser.close_requested || suspended,
+            !youtube && latest.failed,browser_busy,lv_tick_get());
+        if(browser_decision.stop_browser && !suspended && !v->browser.close_requested)
+            browser_view_stop(&v->browser,lv_tick_get());
         v->browser_audio_requested=browser_decision.audio_requested;
         browser_view_poll(&v->browser,lv_tick_get(),resources && browser_decision.audio_ready);
         if(v->browser.root) {
@@ -1541,15 +1571,15 @@ void radio_view_refresh(radio_view_t *v)
                 v->output_state==AUDIO_OUTPUT_EXTERNAL?"Audio: esterni":"Audio: speaker";
             lv_obj_t *label=lv_obj_get_child(v->browser.output_button,0);
             if(strcmp(lv_label_get_text(label),output)) lv_label_set_text(label,output);
-            if(v->controls->volume_visible) {
+            if(v->controls->volume_visible && !youtube) {
                 char volume[48];
                 snprintf(volume,sizeof(volume),"Volume %u%%%s",v->controls->volume,v->controls->muted?" - Muto":"");
                 if(strcmp(lv_label_get_text(v->browser.status),volume)) lv_label_set_text(v->browser.status,volume);
-            } else if(v->browser.rendered==v->browser.observed.revision &&
+            } else if(!youtube && v->browser.rendered==v->browser.observed.revision &&
                       strcmp(lv_label_get_text(v->browser.status),v->browser.observed.status))
                 lv_label_set_text(v->browser.status,v->browser.observed.status);
         }
-        if(v->browser_audio_enabled && v->browser.observed.failed && !v->browser.observed.active)
+        if(!youtube && v->browser_audio_enabled && v->browser.observed.failed && !v->browser.observed.active)
             browser_view_stop(&v->browser,lv_tick_get());
         if(v->browser.close_requested && (!v->browser_audio_enabled || !v->player->owned) &&
            browser_view_cleanup(&v->browser)) {
@@ -1561,8 +1591,9 @@ void radio_view_refresh(radio_view_t *v)
                 v->page=PAGE_DETAIL;
                 if(same_wifi && v->controls->power==CONTROL_AWAKE)
                     (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_CHECK_INTERNET,NULL,NULL);
-            } else v->page=v->artist_url[0]?v->artist_origin:PAGE_SETTINGS;
-            v->artist_url[0]=0; v->dirty=true;
+            } else v->page=v->browser_return;
+            v->browser.youtube_mode=false;
+            v->dirty=true;
         } else return;
     }
     if(v->sd_catalog && lv_tick_get()-v->sd_render_at>=250) {

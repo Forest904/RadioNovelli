@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>Video YouTube</title>
+<style>
+html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+body { display: grid; place-items: center; }
+iframe { width: min(854px, 100vw); height: min(480px, 100vh); border: 0; display: block; }
+</style>
+<link rel="preconnect" href="https://www.youtube.com">
+<script>
+(() => {
+    let active = null;
+    function report(entry, state) {
+        if (entry === active && typeof window.radioYoutubeEvent === "function") {
+            window.radioYoutubeEvent(JSON.stringify([entry.attempt, state]));
+        }
+    }
+    function clear() {
+        const entry = active;
+        active = null;
+        if (entry) {
+            try { entry.player?.destroy(); }
+            finally { entry.iframe.remove(); }
+        }
+        return true;
+    }
+    function bind() {
+        const entry = active;
+        if (!entry || entry.player || !window.YT?.Player) return;
+        entry.player = new YT.Player(entry.iframe, {events: {
+            onReady: () => report(entry, "ready"),
+            onAutoplayBlocked: () => report(entry, "blocked"),
+            onStateChange: ({data}) => {
+                const state = {0: "ended", 1: "playing", 2: "paused", 3: "buffering", 5: "ready"}[data];
+                if (state) report(entry, state);
+            },
+            onError: () => report(entry, "error")
+        }});
+    }
+    window.onYouTubeIframeAPIReady = bind;
+    window.radioYoutubePage = Object.freeze({
+        show(id, attempt) {
+            if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id) ||
+                !Number.isSafeInteger(attempt) || attempt < 1) return false;
+            clear();
+            const iframe = document.createElement("iframe");
+            const url = new URL("https://www.youtube.com/embed/" + id);
+            url.search = new URLSearchParams({autoplay: "1", enablejsapi: "1", origin: location.origin});
+            iframe.title = "Video YouTube";
+            iframe.allow = "autoplay; fullscreen";
+            iframe.allowFullscreen = true;
+            iframe.referrerPolicy = "strict-origin-when-cross-origin";
+            iframe.src = url.href;
+            active = {iframe, attempt, player: null};
+            document.body.append(iframe);
+            bind();
+            return true;
+        },
+        clear,
+        metrics() {
+            const player = active?.player;
+            if (!player) return null;
+            return {position: player.getCurrentTime?.(), duration: player.getDuration?.(),
+                    loaded: player.getVideoLoadedFraction?.()};
+        }
+    });
+})();
+</script>
+<script async src="https://www.youtube.com/iframe_api"></script>
+<body></body>
+</html>

@@ -1388,6 +1388,97 @@ static int browser_test(simulator_t *s,const char *directory)
     puts("BROWSER_UI_PASS host_only=1 open=2 keyboard=1 back=2 worker_crash=1 audio_stopped=1 resource_gate=1");
     return 0;
 }
+typedef struct {
+    unsigned searches,cancels;
+    youtube_search_result_t result;
+} youtube_fixture_t;
+
+static bool youtube_fixture_submit(void *context,const char *query)
+{
+    youtube_fixture_t *fixture=context;
+    if(strcmp(query,"musica")) return false;
+    ++fixture->searches;
+    fixture->result=(youtube_search_result_t){.state=YOUTUBE_SEARCHING};
+    return true;
+}
+
+static void youtube_fixture_cancel(void *context)
+{
+    youtube_fixture_t *fixture=context;
+    ++fixture->cancels;
+    fixture->result=(youtube_search_result_t){0};
+}
+
+static youtube_search_result_t youtube_fixture_snapshot(void *context)
+{ return ((youtube_fixture_t *)context)->result; }
+
+#define YOUTUBE_CHECK(condition) do { if(!(condition)) { fprintf(stderr,"YouTube check line %d: %s\n",__LINE__,#condition); return 1; } } while(0)
+
+static int youtube_test(simulator_t *s)
+{
+    static youtube_fixture_t fixture;
+    browser_view_t *view=&s->view.browser;
+    view->youtube_search=(youtube_search_port_t){&fixture,youtube_fixture_submit,
+        youtube_fixture_cancel,youtube_fixture_snapshot};
+    view->youtube_online=true;
+    s->view.browser_audio_enabled=true;
+    s->view.browser_resources_safe=false;
+    s->view.page=PAGE_SETTINGS; s->view.settings_focus=10; s->view.dirty=true;
+    pump(s,100);
+    click(s,350,400);
+    YOUTUBE_CHECK(view->youtube_mode && view->root && !view->observed.active);
+    YOUTUBE_CHECK(!lv_obj_has_flag(view->keyboard,LV_OBJ_FLAG_HIDDEN));
+    lv_textarea_set_text(view->address,"musica");
+    click(s,910,180);
+    YOUTUBE_CHECK(fixture.searches==1 && view->youtube_waiting && !view->observed.active);
+    fixture.result=(youtube_search_result_t){.state=YOUTUBE_FOUND,.video_id="dQw4w9WgXcQ"};
+    pump(s,100);
+    YOUTUBE_CHECK(view->youtube_resolved && !view->youtube_visible);
+    s->view.browser_resources_safe=true;
+    uint32_t started=SDL_GetTicks();
+    while(!view->youtube_submit_frame && SDL_GetTicks()-started<12000) pump(s,25);
+    YOUTUBE_CHECK(view->youtube_submit_frame && view->youtube_visible && s->player.owned);
+    pid_t pid=view->observed.process_id;
+    click(s,174,180);
+    started=SDL_GetTicks();
+    while(!view->youtube_play_frame && SDL_GetTicks()-started<5000) pump(s,25);
+    YOUTUBE_CHECK(view->youtube_play_frame);
+    click(s,48,32);
+    YOUTUBE_CHECK(!view->youtube_visible && !strcmp(lv_textarea_get_text(view->address),"musica"));
+    YOUTUBE_CHECK(view->observed.process_id==pid && s->player.owned);
+    click(s,910,180);
+    YOUTUBE_CHECK(fixture.searches==2 && view->youtube_waiting);
+    click(s,150,32);
+    fixture.result=(youtube_search_result_t){.state=YOUTUBE_FOUND,.video_id="dQw4w9WgXcQ"};
+    started=SDL_GetTicks();
+    while(s->view.page==PAGE_BROWSER && SDL_GetTicks()-started<8000) pump(s,25);
+    YOUTUBE_CHECK(fixture.cancels==1 && s->view.page==PAGE_SETTINGS && !s->player.owned && !view->root);
+    click(s,350,400);
+    started=SDL_GetTicks();
+    while((!view->observed.active || !view->observed.youtube_ready) && SDL_GetTicks()-started<12000) pump(s,25);
+    YOUTUBE_CHECK(view->observed.youtube_ready && s->player.owned);
+    view->youtube_activity=lv_tick_get()-60000;
+    started=SDL_GetTicks();
+    while(s->player.owned && SDL_GetTicks()-started<8000) pump(s,25);
+    YOUTUBE_CHECK(view->youtube_suspended && !view->observed.active && !s->player.owned);
+    click(s,170,182);
+    started=SDL_GetTicks();
+    while((!view->observed.active || !view->observed.youtube_ready) && SDL_GetTicks()-started<12000) pump(s,25);
+    YOUTUBE_CHECK(view->observed.active && view->observed.youtube_ready && s->player.owned);
+    YOUTUBE_CHECK(kill(view->observed.process_id,SIGKILL)==0);
+    started=SDL_GetTicks();
+    while(s->player.owned && SDL_GetTicks()-started<8000) pump(s,25);
+    YOUTUBE_CHECK(view->youtube_suspended && !view->observed.active && !s->player.owned);
+    click(s,48,32);
+    pump(s,100);
+    YOUTUBE_CHECK(s->view.page==PAGE_SETTINGS && !view->root);
+    view->youtube_search=(youtube_search_port_t){0};
+    puts("YOUTUBE_UI PASS cold search, playback, warm Back, stale result, idle expiry, crash and Stop");
+    return 0;
+}
+
+#undef YOUTUBE_CHECK
+
 int main(int argc, char **argv)
 {
     bool testing=argc==3 && strcmp(argv[1],"--self-test")==0;
@@ -1398,9 +1489,10 @@ int main(int argc, char **argv)
     bool camera_testing=argc==3 && strcmp(argv[1],"--camera-test")==0;
     bool microphone_testing=argc==3 && strcmp(argv[1],"--microphone-test")==0;
     bool browser_testing=argc==3 && strcmp(argv[1],"--browser-test")==0;
+    bool youtube_testing=argc==2 && strcmp(argv[1],"--youtube-test")==0;
     bool intent_testing=argc==2 && strcmp(argv[1],"--intent-test")==0;
     bool r06_testing=argc==2 && strcmp(argv[1],"--r06-budget-test")==0;
-    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing && !intent_testing && !r06_testing) {
+    if(argc!=1 && !testing && !fault_testing && !cd_testing && !sd_testing && !bt_testing && !camera_testing && !microphone_testing && !browser_testing && !youtube_testing && !intent_testing && !r06_testing) {
         fprintf(stderr,"Usage: %s [--self-test existing-output-directory]\n",argv[0]);
         return 2;
     }
@@ -1448,12 +1540,15 @@ int main(int argc, char **argv)
     else if(camera_testing) result=camera_test(&sim,argv[2]);
     else if(microphone_testing) result=microphone_test(&sim,argv[2]);
     else if(browser_testing) result=browser_test(&sim,argv[2]);
+    else if(youtube_testing) result=youtube_test(&sim);
     else while(!atomic_load(&quit_requested)) step(&sim);
     player_stop(&sim.player,lv_tick_get());
     browser_view_stop(&sim.view.browser,lv_tick_get());
     uint32_t browser_stop_at=lv_tick_get();
-    while(sim.view.browser.observed.active && lv_tick_get()-browser_stop_at<8000) {
-        browser_view_poll(&sim.view.browser,lv_tick_get(),false); SDL_Delay(5);
+    while(lv_tick_get()-browser_stop_at<8000) {
+        browser_snapshot_t snapshot=app_runtime_browser_snapshot(&sim.application,lv_tick_get());
+        if(!snapshot.active && !snapshot.operation.stopping) break;
+        SDL_Delay(5);
     }
     if(!browser_view_cleanup(&sim.view.browser)) result=1;
     if(sim.view.page==PAGE_BROWSER) sim.view.page=PAGE_SETTINGS;

@@ -19,11 +19,21 @@ typedef struct {
     bool start_requested, audio_wait_failed;
     bool connected_search;
     uint64_t expected_generation;
+    youtube_search_port_t youtube_search;
+    bool youtube_mode,youtube_online,youtube_autosubmit;
+    bool youtube_visible,youtube_waiting,youtube_suspended,youtube_rewarm;
+    bool youtube_warm_reported,youtube_resolved,youtube_submit_frame,youtube_play_frame;
+    uint32_t youtube_activity,youtube_started_at,youtube_attempt;
+    youtube_player_state_t youtube_state;
+    char youtube_query[YOUTUBE_QUERY_BYTES];
+    lv_obj_t *go_button,*youtube_title;
+    const unsigned char *youtube_frame;
 } browser_view_t;
 void browser_view_init(browser_view_t *view,app_runtime_t *application);
 void browser_view_open(browser_view_t *view,lv_obj_t *screen);
 void browser_view_poll(browser_view_t *view,uint32_t now,bool audio_safe);
 void browser_view_stop(browser_view_t *view,uint32_t now);
+void browser_view_youtube_released(browser_view_t *view,uint32_t now);
 bool browser_view_cleanup(browser_view_t *view);
 /* Shutdown has already observed an inactive Browser in its reaped worker.
  * Backend retire/reset is performed by the supervised services worker. */

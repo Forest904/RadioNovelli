@@ -95,7 +95,8 @@ bool connected_http(const connected_request_t *q,connected_reply_t *r)
     SET(CURLOPT_URL,q->url);
     SET(CURLOPT_PROTOCOLS_STR,loopback?"http":"https");
     SET(CURLOPT_FOLLOWLOCATION,0L); SET(CURLOPT_PROXY,""); SET(CURLOPT_NOSIGNAL,1L);
-    SET(CURLOPT_CONNECTTIMEOUT_MS,5000L); SET(CURLOPT_TIMEOUT_MS,30000L);
+    SET(CURLOPT_CONNECTTIMEOUT_MS,5000L);
+    SET(CURLOPT_TIMEOUT_MS,q->timeout_ms>0?q->timeout_ms:30000L);
     if(q->staging_loopback && !loopback) {
         unsigned a,b,d,e,port;
         int end=0;

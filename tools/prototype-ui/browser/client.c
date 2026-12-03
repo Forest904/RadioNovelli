@@ -25,7 +25,7 @@ static void notice(browser_client_t *c,const char *text)
     snprintf(c->status,sizeof(c->status),"%s",text); ++c->revision;
 }
 
-bool browser_client_start(browser_client_t *c)
+static bool start(browser_client_t *c,bool youtube)
 {
     if(c->active) return false;
     free(c->payload); free(c->frame); free(c->retired_frame); browser_client_init(c);
@@ -69,7 +69,7 @@ bool browser_client_start(browser_client_t *c)
     char *argv[]={(char *)program,NULL};
 #ifndef RADIO_BROWSER_TESTING
     program="/proc/self/exe";
-    char *connected_argv[]={"radio4g-ui","--connected-browser",NULL};
+    char *connected_argv[]={"radio4g-ui",youtube?"--connected-youtube":"--connected-browser",NULL};
 #endif
 #else
     const char *program="/usr/bin/python3";
@@ -77,13 +77,16 @@ bool browser_client_start(browser_client_t *c)
     const char *runtime=getenv("RADIO_BROWSER_RUNTIME");
     if(!executable) executable="/nonexistent/chromium";
     if(!runtime) runtime="/tmp/radio4g-browser-sim";
+    const char *youtube_page=youtube?getenv("RADIO_YOUTUBE_TEST_PAGE"):NULL;
+    if(youtube && !youtube_page) youtube_page="https://radio4g.invalid/youtube/player/";
     char *argv[]={(char *)program,RADIO_BROWSER_SCRIPT_PATH,"--executable",(char *)executable,
-                  "--runtime",(char *)runtime,NULL};
+                  "--runtime",(char *)runtime,youtube_page?"--youtube-page":NULL,(char *)youtube_page,NULL};
 #endif
 #if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
     (void)argv;
     int error=posix_spawn(&c->pid,program,&actions,&attr,connected_argv,environ);
 #else
+    (void)youtube;
     int error=posix_spawn(&c->pid,program,&actions,&attr,argv,environ);
 #endif
     posix_spawnattr_destroy(&attr); posix_spawn_file_actions_destroy(&actions);
@@ -97,6 +100,9 @@ bool browser_client_start(browser_client_t *c)
     fcntl(c->input,F_SETFL,O_NONBLOCK); fcntl(c->output,F_SETFL,O_NONBLOCK);
     c->active=true; notice(c,"Avvio browser..."); return true;
 }
+
+bool browser_client_start(browser_client_t *c) { return start(c,false); }
+bool browser_client_start_youtube(browser_client_t *c) { return start(c,true); }
 
 bool browser_client_send(browser_client_t *c,const char *command)
 {
@@ -147,7 +153,16 @@ static void packet(browser_client_t *c)
         }
         if(c->retired_frame) { c->failed=true; return; }
         c->retired_frame=c->frame; c->frame=c->payload; c->frame_size=c->length;
+        c->frame_attempt=c->youtube_attempt;
         c->frame_height=height; c->payload=NULL; ++c->revision;
+    } else if(c->header[0]=='R' && c->length==1 && c->payload[0]=='1') {
+        c->youtube_ready=true;
+        ++c->revision;
+    } else if(c->header[0]=='M' && c->length==5 && c->payload[0]<=YOUTUBE_PLAYER_ERROR) {
+        c->youtube_state=(youtube_player_state_t)c->payload[0];
+        c->youtube_attempt=(uint32_t)c->payload[1]|(uint32_t)c->payload[2]<<8|
+            (uint32_t)c->payload[3]<<16|(uint32_t)c->payload[4]<<24;
+        ++c->revision;
     } else if(c->header[0]=='V' && c->length==1 && (c->payload[0]=='0' || c->payload[0]=='1')) {
         c->video_active=c->payload[0]=='1';
         ++c->revision;

@@ -187,6 +187,7 @@ bool app_runtime_browser_command(app_runtime_t *runtime,const char *json);
 bool app_runtime_browser_text(app_runtime_t *runtime,const char *operation,const char *text);
 bool app_runtime_browser_open(app_runtime_t *runtime,bool audio_safe,bool closing,
                               bool already_requested,bool failed);
+bool app_runtime_youtube_open(app_runtime_t *runtime);
 bool app_runtime_browser_wait_failed(bool visible,bool audio_safe,bool closing,
                                      bool active,bool start_requested,uint32_t now_ms,
                                      uint32_t opened_at_ms);

@@ -107,9 +107,9 @@ typedef struct {
     update_status_t update;
     bool (*music_request)(void *,radio_source_t);
     char music_result[512],music_query[256];
-    bool (*artist_search)(void *);
-    char artist_url[128],artist_card[512];
+    char artist_card[512];
     ui_page_t artist_origin;
+    ui_page_t browser_return;
     cd_view_port_t cd;
     cd_snapshot_t cd_status;
     bool cd_watch_active, cd_insertion_armed;
