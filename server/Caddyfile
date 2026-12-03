@@ -1,4 +1,20 @@
+(wifi_check) {
+	handle /wifi-check {
+		header Cache-Control "no-store"
+		respond 204
+	}
+}
+
+{$RADIO_PORTAL_HTTP_ADDRESS:http://wifi-check.radionovelli.app} {
+	import wifi_check
+	handle {
+		respond 404
+	}
+}
+
 {$RADIO_SITE_ADDRESS} {
+	import wifi_check
+
 	handle_path /static/* {
 		root * /srv/static
 		file_server

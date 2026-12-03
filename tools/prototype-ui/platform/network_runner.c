@@ -153,7 +153,7 @@ static bool submit(network_runner_t *r,network_command_t command)
 bool network_runner_wifi(network_runner_t *r,wifi_action_t action,
                          const wifi_network_t *network,const char *value)
 {
-    if(action>WIFI_STATUS || (value && strlen(value)>=WIFI_SECRET_SIZE)) return false;
+    if(action>WIFI_CHECK_INTERNET || (value && strlen(value)>=WIFI_SECRET_SIZE)) return false;
     network_command_t command={.kind=NETWORK_WIFI,.wifi_action=action,
         .has_network=network!=NULL,.has_value=value!=NULL};
     if(network) command.network=*network;

@@ -11,6 +11,7 @@ import runpy
 import shutil
 import subprocess
 import tarfile
+import uuid
 
 APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parents[1]
@@ -37,20 +38,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("arm_a", "arm_b", "output"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--baseline", type=Path, default=BASE,
+                        help="location of the pinned LTE delivery")
+    parser.add_argument("--previous-app", type=Path,
+                        help="verified current ELF if updated since the LTE delivery")
     args = parser.parse_args()
+    base = args.baseline
     out = args.output
     if out.exists():
         parser.error("use a new output directory")
-    old_manifest = BASE / "release-manifest.json"
-    template = BASE / "stage-p10.sh"
+    old_manifest = base / "release-manifest.json"
+    template = base / "stage-p10.sh"
     if sha(old_manifest.read_bytes()) != BASE_MANIFEST or sha(template.read_bytes()) != BASE_STAGE:
         raise ValueError("installed reference mismatch")
-    subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=BASE, check=True)
+    subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=base, check=True)
     old = json.loads(old_manifest.read_bytes())
     incoming = copy.deepcopy(old)
     parse = runpy.run_path(str(APP / "package-persistent.py"))["entries"]
     archive = runpy.run_path(str(APP / "microphone/package.py"))["archive"]
-    entries = parse(BASE / "system/initramfs.cpio.gz")
+    entries = parse(base / "system/initramfs.cpio.gz")
     delta = {}
     for name in ("radio4g-ui", "radio4g-camera", "radio4g-camera-preview"):
         data = (args.arm_a / name).read_bytes()
@@ -58,7 +64,14 @@ def main():
             raise ValueError("ARM build mismatch: " + name)
         delta[name] = data
     delta["radio4g-camera-hardware"] = (APP / "camera/hardware.sh").read_bytes().replace(b"\r\n", b"\n")
-    bid = "p4-" + sha((BASE_MANIFEST + "".join(sha(delta[n]) for n in sorted(delta))).encode())[:16]
+    previous_app = (args.previous_app or base / "app/radio4g-ui").read_bytes()
+    identity = old["identity"]
+    for program in (previous_app, delta["radio4g-ui"], delta["radio4g-camera"]):
+        if (program[:4] != b"\x7fELF" or program[18:20] != b"\x28\x00" or
+                identity["cid"].encode() not in program or uuid.UUID(identity["p4_uuid"]).bytes not in program):
+            raise ValueError("app or Camera daemon does not match the pinned ARM target")
+    prior_app = sha(previous_app)
+    bid = "p4-" + sha((BASE_MANIFEST + prior_app + "".join(sha(delta[n]) for n in sorted(delta))).encode())[:16]
     boot = entries["usr/bin/radio4g-boot"][1]
     if old["id"].encode() not in boot:
         raise ValueError("installed boot helper identity mismatch")
@@ -71,17 +84,17 @@ def main():
     for name in ("system", "browser", "app", "rollback-app"):
         (out / name).mkdir()
     for name in ("zImage", "board.dtb"):
-        shutil.copyfile(BASE / "system" / name, out / "system" / name)
+        shutil.copyfile(base / "system" / name, out / "system" / name)
     init = out / "system/initramfs.cpio.gz"
     init.write_bytes(archive(entries))
     if parse(init) != entries or init.stat().st_size >= 0x18000000 - 0x12c00000:
         raise ValueError("invalid initramfs")
     (out / "app/radio4g-ui").write_bytes(delta["radio4g-ui"])
-    shutil.copyfile(BASE / "app/radio4g-ui", out / "rollback-app/radio4g-ui")
+    (out / "rollback-app/radio4g-ui").write_bytes(previous_app)
     for name in ("app", "rollback-app"):
         checksums(out / name)
     prior_root = "/persist/bundles/" + old["id"]
-    runtime = json.loads((BASE / "browser/runtime-reference.json").read_bytes())
+    runtime = json.loads((base / "browser/runtime-reference.json").read_bytes())
     old_reuse = runtime["verified_installed_reuse"].split("/")[3]
     runtime["verified_installed_reuse"] = prior_root + "/browser/runtime.squashfs"
     write_json(out / "browser/runtime-reference.json", runtime)
@@ -96,11 +109,11 @@ def main():
     store.compatible(old, incoming)
     manifest = out / "release-manifest.json"
     write_json(manifest, incoming)
-    prior_app = old["components"]["app/radio4g-ui"]["sha256"]
+    baseline_app = old["components"]["app/radio4g-ui"]["sha256"]
     pins = {old["id"]: bid, old_reuse: old["id"], BASE_MANIFEST: sha(manifest.read_bytes()),
             old["system"]["initramfs.cpio.gz"]: new_init,
-            prior_app: sha(delta["radio4g-ui"]),
-            sha((BASE / "rollback-app/radio4g-ui").read_bytes()): prior_app}
+            baseline_app: sha(delta["radio4g-ui"]),
+            sha((base / "rollback-app/radio4g-ui").read_bytes()): prior_app}
     stage = re.sub("|".join(map(re.escape, pins)), lambda m: pins[m[0]], template.read_text())
     start = stage.index("oldroot=")
     end = stage.index('echo "', start)

@@ -18,14 +18,20 @@ typedef struct {
     wifi_eap_t eap;
     char identity[97], anonymous[97], domain[97], certificate[33];
 } wifi_network_t;
+typedef enum { WIFI_INTERNET_IDLE, WIFI_INTERNET_CHECKING, WIFI_INTERNET_PORTAL,
+    WIFI_INTERNET_AVAILABLE, WIFI_INTERNET_UNKNOWN } wifi_internet_t;
+#define WIFI_PORTAL_HTTP_URL "http://wifi-check.radionovelli.app/wifi-check"
+#define WIFI_PORTAL_HTTPS_URL "https://radio.radionovelli.app/wifi-check"
 typedef struct {
     wifi_network_t networks[WIFI_MAX_NETWORKS];
     unsigned count;
     bool busy, connected, fault;
     char message[160], address[48], connected_ssid[33];
     char negotiated[64];
+    wifi_internet_t internet;
+    unsigned link_generation;
 } wifi_state_t;
-typedef enum { WIFI_SCAN, WIFI_CONNECT, WIFI_FORGET, WIFI_STATUS } wifi_action_t;
+typedef enum { WIFI_SCAN, WIFI_CONNECT, WIFI_FORGET, WIFI_STATUS, WIFI_CHECK_INTERNET } wifi_action_t;
 typedef struct {
     void *context;
     bool (*request)(void *,wifi_action_t,const wifi_network_t *,const char *);

@@ -410,9 +410,18 @@ Sulla nuova radio foto VGA e WAV stereo 10 s sono stati salvati e riaperti
 dopo POR. Una successiva preview ha fallito Runtime PM/CSI: persistenza dei
 file e ripetibilita del sensore sono risultati distinti.
 
-**Lavoro/offline:** lifecycle senza rebind indiscriminati, quote e fault archivio;
-galleria a schermo intero, swipe, zoom, rotazione ed Elimina con conferma,
-preservando RAW/metadati. Separare consultazione da acquisizione esclusiva.
+**Implementato offline:** scatto dalla diretta VGA con salvataggio in background,
+swipe fra le foto e rotazione persistente di foto e miniatura. Zoom ed Elimina
+con conferma sono disponibili. L’orientamento è salvato separatamente dai RAW.
+La candidata `camera-portal-1` ha superato 103 test host, le prove nel simulatore
+e le verifiche Camera su ARM/QEMU. Risultati e obiettivi di latenza sono nel
+[dossier Camera](linux-6.18/camera.md#scatto-con-diretta-continua-e-galleria-avanzata).
+
+**Prossimo bundle cumulativo:** integrare UI e componenti Camera abbinati,
+eseguire il gate integrato R06/R07 e concentrare sulla stessa release le prove
+live F03 e F04. Per F03 misurare latenza e continuità dell’anteprima e verificare
+swipe, rotazione, rilettura dopo POR e integrità dell’archivio.
+
 **Chiusura:** contratti servizio/archivio e UI testati; poi preview ripetibile,
 scatto e WAV integri, bias dopo FM/DAB senza correzione manuale, associazione
 J18/J19 ai lati fisici. Nessuna qualifica automatica autofocus/5 MP.
@@ -431,10 +440,13 @@ SIM/APN/PPP e cancellazione senza segreti nei log, policy ora attendibile.
 LTE PWRMON/USB/AT prima di SIM/PPP/DNS/Web, regressione audio e cleanup;
 retention e recupero dopo perdita alimentazione con prova dedicata.
 
-**Lavoro futuro:** supportare le reti Wi-Fi pubbliche con captive portal.
-Rilevare il portale dopo l'associazione, aprire la pagina di accesso nel
-Browser su richiesta dell'utente e verificare Internet dopo il login.
-Il collaudo dell'aggiornamento remoto usa una rete senza portale.
+**Implementato offline:** dopo DHCP il controllo vincolato al Wi-Fi rileva
+il captive portal, apre la pagina di accesso nel Browser su richiesta e
+verifica Internet al rientro. Il login su un portale sintetico è stato provato
+con Chromium e gli endpoint sono stati verificati con Caddy in locale.
+Pubblicazione degli endpoint e collaudo con AP reale
+restano nella finestra del prossimo bundle cumulativo.
+[Accesso alle reti con captive portal](linux-6.18/wifi-network.md#accesso-alle-reti-con-captive-portal).
 
 [Wi-Fi](linux-6.18/wifi-network.md), [LTE](linux-6.18/cellular.md).
 

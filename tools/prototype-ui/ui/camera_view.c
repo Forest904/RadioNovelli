@@ -1,8 +1,9 @@
 #include "ui/camera_view.h"
+#include <stdlib.h>
 #include "ui/theme.h"
 #include <stdio.h>
 #include <string.h>
-enum { SHOOT=1, BARS, GALLERY, CANCEL, FINISH, ZOOM, PREVIOUS, NEXT, DETAILS, BACK_CAMERA, REMOVE, YES, NO, ITEM=100 };
+enum { SHOOT=1, BARS, GALLERY, CANCEL, FINISH, ZOOM, PREVIOUS, NEXT, DETAILS, BACK_CAMERA, REMOVE, YES, NO, ROTATE, ITEM=100 };
 static int selected(radio_view_t *v)
 {
     if(v->camera_available) for(unsigned i=0;i<v->camera_status.count;i++)
@@ -19,7 +20,10 @@ static void action(lv_event_t *e)
     unsigned a=(unsigned)(uintptr_t)lv_event_get_user_data(e); int i=selected(v);
     if(!v->camera_available) return;
     if(a>=ITEM && a<ITEM+v->camera_status.count) {
-        if(archive_command(v,CAM_LOAD,v->camera_status.records[a-ITEM].id)) v->page=PAGE_PHOTO;
+        if(archive_command(v,CAM_LOAD,v->camera_status.records[a-ITEM].id)) {
+            v->camera_zoom=false;
+            v->page=PAGE_PHOTO;
+        }
     } else switch(a) {
     case SHOOT: case BARS:
         if(!v->camera_request && v->camera_status.state!=CAM_CAPTURE && v->camera_status.state!=CAM_SAVE)
@@ -31,11 +35,15 @@ static void action(lv_event_t *e)
     case ZOOM: v->camera_zoom=!v->camera_zoom; break;
     case PREVIOUS: case NEXT:
         i+=a==PREVIOUS?-1:1;
-        if(i>=0 && (unsigned)i<v->camera_status.count)
-            (void)archive_command(v,CAM_LOAD,v->camera_status.records[i].id);
+        if(!v->camera_delete_confirm && i>=0 && (unsigned)i<v->camera_status.count &&
+           archive_command(v,CAM_LOAD,v->camera_status.records[i].id)) v->camera_zoom=false;
         break;
     case DETAILS: v->page=PAGE_CAMERA_DETAILS; break;
     case BACK_CAMERA: v->page=PAGE_CAMERA; break;
+    case ROTATE:
+        if(i>=0 && !v->camera_delete_confirm && v->camera_pixels->advanced_gallery)
+            (void)archive_command(v,CAM_ROTATE,v->camera_status.records[i].id);
+        break;
     case REMOVE: v->camera_delete_confirm=true; break;
     case NO: v->camera_delete_confirm=false; break;
     case YES:
@@ -55,6 +63,38 @@ static lv_obj_t *picture(radio_view_t *v,lv_obj_t *p,unsigned slot,const uint16_
     lv_image_set_pivot(image,0,0); lv_image_set_scale(image,scale); lv_obj_set_pos(image,x,y);
     return image;
 }
+static void photo_swipe(lv_event_t *event)
+{
+    radio_view_t *view=lv_event_get_user_data(event);
+    lv_indev_t *input=lv_indev_active();
+    if(!input || view->camera_delete_confirm) return;
+    lv_point_t point;
+    lv_indev_get_point(input,&point);
+    if(lv_event_get_code(event)==LV_EVENT_PRESSED) {
+        view->camera_swipe_start=point;
+        return;
+    }
+    int dx=point.x-view->camera_swipe_start.x;
+    int dy=point.y-view->camera_swipe_start.y;
+    int index=selected(view);
+    if(index<0 || abs(dx)<70 || abs(dx)<2*abs(dy)) return;
+    index+=dx<0?1:-1;
+    if(index>=0 && (unsigned)index<view->camera_status.count &&
+       archive_command(view,CAM_LOAD,view->camera_status.records[index].id)) {
+        view->camera_zoom=false;
+        view->dirty=true;
+    }
+}
+
+static void orient_picture(lv_obj_t *image,unsigned width,unsigned height,
+                           unsigned box_width,unsigned box_height,unsigned turns,unsigned scale)
+{
+    lv_image_set_pivot(image,width/2,height/2);
+    lv_image_set_rotation(image,(int32_t)turns*900);
+    lv_image_set_scale(image,scale);
+    lv_obj_set_pos(image,((int)box_width-(int)width)/2,((int)box_height-(int)height)/2);
+}
+
 void camera_view_render(radio_view_t *v,lv_obj_t *body)
 {
     if(!v->camera_available) { ui_text(body,"Servizio camera non disponibile",0,0,960,&radio_font_21,UI_INK); return; }
@@ -68,7 +108,10 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         lv_obj_set_scroll_dir(grid,LV_DIR_VER);
         for(unsigned i=0;i<s->count;i++) {
             int x=(int)(i%5)*194,y=(int)(i/5)*166;
-            picture(v,grid,i,v->camera_pixels->thumbs[i],CAM_THUMB_W,CAM_THUMB_H,x,y,256);
+            lv_obj_t *box=ui_panel(grid,x,y,160,120,UI_PAPER);
+            unsigned turns=v->camera_pixels->orientation[i];
+            lv_obj_t *image=picture(v,box,i,v->camera_pixels->thumbs[i],CAM_THUMB_W,CAM_THUMB_H,0,0,256);
+            orient_picture(image,CAM_THUMB_W,CAM_THUMB_H,160,120,turns,turns%2?192:256);
             char name[32]; snprintf(name,sizeof(name),"%s %u",s->records[i].pattern?"Barre":"Foto",s->records[i].id);
             button(grid,name,x,y+120,180,ITEM+i);
         }
@@ -87,16 +130,31 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         ui_text(scroll,info,0,0,950,&radio_font_18,UI_INK); return;
     }
     if(v->page==PAGE_PHOTO) {
-        if(index>=0) picture(v,body,CAM_MAX,v->camera_pixels->full,CAM_WIDTH,CAM_HEIGHT,0,0,v->camera_zoom?256:192);
+        if(index>=0) {
+            lv_obj_t *area=ui_panel(body,0,0,640,480,UI_PAPER);
+            lv_obj_remove_flag(area,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN);
+            lv_obj_add_flag(area,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_PRESS_LOCK);
+            lv_obj_add_event_cb(area,photo_swipe,LV_EVENT_PRESSED,v);
+            lv_obj_add_event_cb(area,photo_swipe,LV_EVENT_RELEASED,v);
+            lv_obj_t *image=picture(v,area,CAM_MAX,v->camera_pixels->full,CAM_WIDTH,CAM_HEIGHT,0,0,256);
+            orient_picture(image,CAM_WIDTH,CAM_HEIGHT,640,480,
+                v->camera_pixels->orientation[index],v->camera_zoom?256:192);
+        }
         int x=660;
         button(body,"Camera",x,0,300,BACK_CAMERA); button(body,"Galleria",x,54,300,GALLERY);
         button(body,v->camera_zoom?"Adatta":"Scala 1:1",x,108,300,ZOOM);
         button(body,"Precedente",x,162,145,PREVIOUS); button(body,"Successiva",x+155,162,145,NEXT);
-        button(body,"Dettagli",x,216,300,DETAILS);
+        button(body,"Dettagli",x,216,145,DETAILS);
+        if(v->camera_pixels->advanced_gallery) {
+            lv_obj_t *rotate=button(body,"Ruota",x+155,216,145,ROTATE);
+            if(busy || index<0 || v->camera_delete_confirm) lv_obj_add_state(rotate,LV_STATE_DISABLED);
+        }
         button(body,"Elimina",x,270,300,REMOVE);
         if(v->camera_delete_confirm) {
             ui_text(body,"Eliminare questa foto?",x,328,300,&radio_font_18,UI_INK);
             button(body,"Si",x,360,145,YES); button(body,"Annulla",x+155,360,145,NO);
+        } else if(busy || s->error) {
+            ui_text(body,s->message,x,328,300,&radio_font_18,UI_INK);
         }
         return;
     }

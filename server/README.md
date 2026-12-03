@@ -105,6 +105,37 @@ sottodominio dedicato a `reverse_proxy radio4g-proxy:80`. Il Caddy interno
 passa a Django lo schema HTTPS usato dal client. Usare lo stesso file
 d'ambiente per il primo avvio e per il deploy automatico.
 
+## Endpoint per le reti con captive portal
+
+L’app usa `http://wifi-check.radionovelli.app/wifi-check` per rilevare
+l’intercettazione e `https://radio.radionovelli.app/wifi-check` per
+verificare Internet. Il Caddy del repository risponde 204 con
+`Cache-Control: no-store`. Il virtual host HTTP espone quel solo percorso.
+Configurare il DNS del nome HTTP senza regole di upgrade a HTTPS (inclusi
+redirect Cloudflare e HSTS ereditato). La risposta HTTP è pubblica e
+anonima.
+
+Sul Caddy pubblico condiviso, mantenere il proxy del dominio HTTPS esistente
+verso `radio4g-proxy:80`. Aggiungere il virtual host HTTP esatto al Caddy
+pubblico. Sul proxy interno l’override Compose continua a non pubblicare
+porte verso Internet.
+
+```caddyfile
+http://wifi-check.radionovelli.app {
+    handle /wifi-check {
+        header Cache-Control "no-store"
+        respond 204
+    }
+    handle {
+        respond 404
+    }
+}
+```
+
+Verificare da staging il 204 su entrambi gli URL, il mancato redirect HTTP e
+il 404 su ogni altro percorso del nome HTTP prima del collaudo del login.
+Questa configurazione non implica un deploy o una modifica DNS.
+
 ## Cataloghi, sync e release
 
 In /admin/ il curatore gestisce stazioni, stream e miniature. Il comando import_stations accetta un file JSON locale contenente una lista con id UUID, kind (fm/web), name, source, rights e gli eventuali campi del modello. Ogni import aggiorna le bozze per UUID e sostituisce gli stream dichiarati nella riga. Le modifiche diventano visibili solo pubblicando il catalogo completo del tipo scelto. Il caricamento prepara immagini PNG entro 192×192 e riferimenti per hash. Eseguire check_streams periodicamente sotto un utente con uscita HTTP/S limitata a destinazioni Internet pubbliche, anche per i redirect. Controlla raggiungibilità e playlist M3U/PLS delle URL inserite dal curatore. Un esito positivo indica una risposta HTTP utilizzabile dal probe. La decodifica sul target ha un gate distinto.

@@ -24,7 +24,7 @@ bool capture_runner_camera_intent(void *context,unsigned operation,unsigned id)
 {
     camera_archive_runner_t *r=context;
     if(!r->camera) return false;
-    if(operation==CAM_LOAD || operation==CAM_DELETE) {
+    if(operation==CAM_LOAD || operation==CAM_DELETE || operation==CAM_ROTATE) {
         if(r->pending || r->token) return false;
         r->operation=operation; r->id=id; r->pending=true;
         if(!++r->generation) ++r->generation;
@@ -53,7 +53,7 @@ void capture_runner_camera_archive_poll(void *context)
         pthread_mutex_unlock(&r->camera->mutex);
         if(!finished) return;
         (void)camera_client_poll(r->camera);
-        if(r->operation==CAM_DELETE && r->camera->status.state==CAM_SAVE) return;
+        if(r->operation!=CAM_LOAD && r->camera->status.state==CAM_SAVE) return;
         bool safe=r->operation==CAM_LOAD ||
             (r->camera->status.safe && !r->camera->status.error &&
              r->camera->status.state!=CAM_BLOCKED && r->camera->status.state!=CAM_ERROR &&
@@ -79,9 +79,9 @@ void capture_runner_camera_archive_close(camera_archive_runner_t *r,bool safe)
 {
     if(r->pending) resources_cancel_pending(r->resources,SERVICE_GALLERY,r->generation);
     r->pending=false;
-    /* Quiescence (including CAM_FINISH) does not prove a pending delete's
-     * p4 commit. Only archive_poll may confirm that lease. */
-    if(r->token && r->operation==CAM_DELETE) safe=false;
+    /* Quiescence does not prove a pending archive write's p4 commit.
+     * Only archive_poll may confirm that lease. */
+    if(r->token && r->operation!=CAM_LOAD) safe=false;
     archive_release(r->resources,SERVICE_GALLERY,&r->token,safe);
 }
 
@@ -200,18 +200,28 @@ bool capture_runner_camera_step(app_runtime_t *runtime,radio_view_t *view,
        camera->status.safe && camera->status.state!=CAM_PREVIEW &&
        !camera_client_busy(camera))
         app_runtime_capture_release(runtime,SERVICE_CAMERA,true);
+    if(view->page==PAGE_CAMERA && camera->pixels.advanced_gallery &&
+       camera->status.state==CAM_SAVE && camera->status.request>view->camera_last_flash) {
+        view->camera_last_flash=camera->status.request;
+        view->camera_flash_until=now_ms+130;
+        view->dirty=true;
+    }
     if(camera->status.completed>view->camera_last_completed) {
         view->camera_last_completed=camera->status.completed;
-        view->camera_flash_until=now_ms+130;
-        view->camera_photo_until=now_ms+950;
+        if(!camera->pixels.advanced_gallery) {
+            view->camera_flash_until=now_ms+130;
+            view->camera_photo_until=now_ms+950;
+        }
         view->dirty=true;
     }
     if(view->page!=PAGE_CAMERA && view->camera_request==CAM_PREVIEW_START)
         view->camera_request=0;
     if(view->page!=PAGE_CAMERA) {
-        if(camera->status.state==CAM_CAPTURE)
+        if(camera->status.state==CAM_CAPTURE && !camera->pixels.advanced_gallery)
             (void)camera_client_command(camera,CAM_CANCEL,0);
-        else if(camera->status.state==CAM_PREVIEW)
+        else if(camera->status.state==CAM_PREVIEW ||
+            (camera->pixels.advanced_gallery && !camera->status.safe &&
+             (camera->status.state==CAM_CAPTURE || camera->status.state==CAM_SAVE)))
             (void)camera_client_command(camera,CAM_PREVIEW_STOP,0);
     }
     if(view->page==PAGE_CAMERA && !view->camera_request && !view->camera_power_request &&

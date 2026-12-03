@@ -139,3 +139,67 @@ done:
     curl_easy_cleanup(c); curl_slist_free_all(headers); curl_slist_free_all(resolve);
     return ok;
 }
+
+#undef SET
+
+static size_t discard_probe_body(void *data,size_t size,size_t count,void *opaque)
+{
+    (void)data; (void)opaque;
+    /* Abort after the headers. A captive page can be arbitrarily large. */
+    (void)size; (void)count;
+    return 0;
+}
+
+static long probe_wifi(const char *url,bool tls,const atomic_bool *cancel,bool *portal)
+{
+    if(atomic_load(cancel)) return 0;
+    CURL *curl=curl_easy_init();
+    if(!curl) return 0;
+    long status=0;
+    struct curl_blob ca={(void *)radio_web_ca,radio_web_ca_size,CURL_BLOB_NOCOPY};
+    connected_request_t request={.cancel=cancel};
+#define SET_PROBE(option,value) if(curl_easy_setopt(curl,option,value)!=CURLE_OK) goto done
+    SET_PROBE(CURLOPT_URL,url);
+    SET_PROBE(CURLOPT_PROTOCOLS_STR,tls?"https":"http");
+    SET_PROBE(CURLOPT_INTERFACE,"if!wlan0");
+    SET_PROBE(CURLOPT_IPRESOLVE,CURL_IPRESOLVE_V4);
+    SET_PROBE(CURLOPT_FOLLOWLOCATION,0L);
+    SET_PROBE(CURLOPT_PROXY,"");
+    SET_PROBE(CURLOPT_NOSIGNAL,1L);
+    SET_PROBE(CURLOPT_CONNECTTIMEOUT_MS,1500L);
+    SET_PROBE(CURLOPT_TIMEOUT_MS,2200L);
+    SET_PROBE(CURLOPT_WRITEFUNCTION,discard_probe_body);
+    SET_PROBE(CURLOPT_XFERINFOFUNCTION,progress);
+    SET_PROBE(CURLOPT_XFERINFODATA,&request);
+    SET_PROBE(CURLOPT_NOPROGRESS,0L);
+    if(tls) { SET_PROBE(CURLOPT_CAINFO_BLOB,&ca); }
+    CURLcode outcome=curl_easy_perform(curl);
+    if(outcome==CURLE_OK || (!tls && outcome==CURLE_WRITE_ERROR)) {
+        curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
+        if(!tls) {
+            char *content=NULL,*redirect=NULL;
+            curl_easy_getinfo(curl,CURLINFO_CONTENT_TYPE,&content);
+            curl_easy_getinfo(curl,CURLINFO_REDIRECT_URL,&redirect);
+            *portal=status==511 ||
+                (status==200 && content && !strncasecmp(content,"text/html",9)) ||
+                (status>=300 && status<400 && redirect &&
+                 (!strncmp(redirect,"http://",7) || !strncmp(redirect,"https://",8)));
+        }
+    }
+done:
+    curl_easy_cleanup(curl);
+    return status;
+#undef SET_PROBE
+}
+
+wifi_internet_t wifi_portal_probe(const atomic_bool *cancel)
+{
+    pthread_once(&init_once,init_http);
+    if(init_status!=CURLE_OK) return WIFI_INTERNET_UNKNOWN;
+    bool portal=false;
+    (void)probe_wifi(WIFI_PORTAL_HTTP_URL,false,cancel,&portal);
+    long https=probe_wifi(WIFI_PORTAL_HTTPS_URL,true,cancel,&portal);
+    if(atomic_load(cancel)) return WIFI_INTERNET_UNKNOWN;
+    if(portal) return WIFI_INTERNET_PORTAL;
+    return https==204?WIFI_INTERNET_AVAILABLE:WIFI_INTERNET_UNKNOWN;
+}

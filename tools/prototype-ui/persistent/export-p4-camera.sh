@@ -11,7 +11,12 @@ cd /data/radio4g/v1/camera
 find . -type f -exec sha256sum '{}' + | sort > /tmp/p4-camera-rollback.sha256
 find . -mindepth 1 -maxdepth 1 -type d | wc -l
 find . -type f | wc -l
-tar -cf - -C /data/radio4g/v1 camera | gzip -1 > /tmp/radio4g-p4-camera-rollback.tgz
+set -- camera
+if [ -d /data/radio4g/v1/camera-orientation ]; then
+    set -- "$@" camera-orientation
+    find ../camera-orientation -type f -exec sha256sum '{}' + | sort >> /tmp/p4-camera-rollback.sha256
+fi
+tar -cf - -C /data/radio4g/v1 "$@" | gzip -1 > /tmp/radio4g-p4-camera-rollback.tgz
 sha256sum /tmp/p4-camera-rollback.sha256 /tmp/radio4g-p4-camera-rollback.tgz
 wc -c /tmp/radio4g-p4-camera-rollback.tgz
 echo 'Export both /tmp files to the host and verify all hashes before creating /tmp/p4-new-camera-export.verified'

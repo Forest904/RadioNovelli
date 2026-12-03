@@ -14,6 +14,7 @@ typedef struct {
     uint32_t scrollbar_sent_at;
     int32_t scrollbar_y;
     bool scrollbar_dragging, scrollbar_gesture;
+    bool portal_mode;
     bool close_requested, keyboard_page, address_editing, owns_image_cache, frame_ack_pending;
     bool start_requested, audio_wait_failed;
     bool connected_search;

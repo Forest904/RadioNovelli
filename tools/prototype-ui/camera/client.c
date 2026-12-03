@@ -15,13 +15,15 @@ static bool transfer(int fd,void *p,size_t n,bool send_data)
     while(n) { ssize_t k=send_data?send(fd,b,n,MSG_NOSIGNAL):recv(fd,b,n,0); if(k<=0) return false; b+=k; n-=(size_t)k; }
     return true;
 }
-static bool rpc(cam_request_t r,cam_snapshot_t *s,uint16_t *rgb,uint32_t *frame_number)
+static bool rpc(cam_request_t r,cam_snapshot_t *s,uint16_t *rgb,uint32_t *frame_number,uint8_t *orientation)
 {
     int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0); if(fd<0) return false;
     struct timeval t={.tv_sec=2}; setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof(t)); setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof(t));
     struct sockaddr_un addr={.sun_family=AF_UNIX}; snprintf(addr.sun_path,sizeof(addr.sun_path),"%s",cam_socket_path());
     bool ok=!connect(fd,(void *)&addr,sizeof(addr)) && transfer(fd,&r,sizeof(r),true) && transfer(fd,s,sizeof(*s),false) &&
-        s->protocol==CAM_PROTOCOL && s->count<=CAM_MAX;
+        (s->protocol==CAM_PROTOCOL ||
+         (s->protocol==CAM_PROTOCOL_V2 && (r.op==CAM_FEATURES || r.protocol==CAM_PROTOCOL_V2))) &&
+        s->count<=CAM_MAX;
     if(ok && r.op==CAM_LOAD) { uint32_t n=0; ok=rgb && transfer(fd,&n,sizeof(n),false) && n==CAM_BYTES && transfer(fd,rgb,n,false); }
     if(ok && r.op==CAM_PREVIEW_FRAME) {
         uint32_t n=0,sequence=0;
@@ -29,6 +31,8 @@ static bool rpc(cam_request_t r,cam_snapshot_t *s,uint16_t *rgb,uint32_t *frame_
             transfer(fd,&sequence,sizeof(sequence),false) && transfer(fd,rgb,CAM_PREVIEW_BYTES,false)));
         if(ok && frame_number) *frame_number=n?sequence:0;
     }
+    if(ok && r.protocol==CAM_PROTOCOL_V2)
+        ok=orientation && transfer(fd,orientation,CAM_MAX,false);
     close(fd); return ok;
 }
 static void *worker(void *arg)
@@ -38,14 +42,26 @@ static void *worker(void *arg)
     if(!pixels || !scratch) { free(pixels); free(scratch); return NULL; }
     uint32_t selected=0,preview_number=0;
     uint32_t thumbnail_ids[CAM_MAX]={0};
+    bool extended=false,features_known=false;
+    uint8_t orientation[CAM_MAX]={0};
     for(;;) {
         pthread_mutex_lock(&c->mutex);
-        bool end=c->stop; cam_request_t r={CAM_PROTOCOL,previous.state==CAM_PREVIEW?CAM_PREVIEW_FRAME:CAM_STATUS,0,0};
+        bool preview=previous.state==CAM_PREVIEW || (extended &&
+            (previous.state==CAM_CAPTURE || previous.state==CAM_SAVE));
+        bool end=c->stop;
+        cam_request_t r={CAM_PROTOCOL,preview?CAM_PREVIEW_FRAME:CAM_STATUS,0,0};
         if(c->queued) { r=c->command; c->queued=false; }
         pthread_mutex_unlock(&c->mutex);
         if(end) break;
+        if(!features_known) {
+            cam_snapshot_t features;
+            features_known=rpc((cam_request_t){CAM_PROTOCOL,CAM_FEATURES,0,0},
+                               &features,NULL,NULL,NULL);
+            extended=features_known && features.protocol==CAM_PROTOCOL_V2;
+        }
+        r.protocol=extended?CAM_PROTOCOL_V2:CAM_PROTOCOL;
         uint32_t frame_number=0;
-        bool ok=rpc(r,&s,r.op==CAM_LOAD?pixels->full:r.op==CAM_PREVIEW_FRAME?pixels->preview:NULL,&frame_number);
+        bool ok=rpc(r,&s,r.op==CAM_LOAD?pixels->full:r.op==CAM_PREVIEW_FRAME?pixels->preview:NULL,&frame_number,orientation);
         if(ok && r.op==CAM_PREVIEW_FRAME && frame_number) {
             for(unsigned y=0;y<CAM_PREVIEW_H;y++)
                 for(unsigned x=0;x<CAM_PREVIEW_W/2;x++) {
@@ -56,10 +72,14 @@ static void *worker(void *arg)
                     pixels->preview[right]=value;
                 }
         }
-        bool changed=(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME) ||
+        bool capabilities_changed=pixels->advanced_gallery!=extended;
+        pixels->advanced_gallery=extended;
+        if(ok) s.protocol=CAM_PROTOCOL;
+        bool changed=capabilities_changed || (r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME) ||
             s.revision!=previous.revision || s.state!=previous.state || s.safe!=previous.safe;
         if(r.op==CAM_PREVIEW_FRAME && frame_number && frame_number!=preview_number) changed=true;
-        if(frame_number) preview_number=frame_number;
+        if(r.op==CAM_PREVIEW_FRAME && ok && preview_number!=frame_number) changed=true;
+        if(r.op==CAM_PREVIEW_FRAME && ok) preview_number=frame_number;
         if(!ok) {
             s=previous; s.state=CAM_ERROR; s.safe=0; s.error=1;
             snprintf(s.message,sizeof(s.message),"Servizio camera non disponibile; verifica richiesta"); changed=true;
@@ -67,7 +87,8 @@ static void *worker(void *arg)
             if(r.op==CAM_LOAD) selected=r.id;
             if(s.completed!=previous.completed && s.selected) {
                 cam_snapshot_t ignored; cam_request_t load={CAM_PROTOCOL,CAM_LOAD,s.selected,0};
-                if(rpc(load,&ignored,pixels->full,NULL)) selected=s.selected;
+                if(extended && s.state==CAM_PREVIEW) selected=s.selected;
+                else if(rpc(load,&ignored,pixels->full,NULL,NULL)) selected=s.selected;
                 else { s.error=1; snprintf(s.message,sizeof(s.message),"Foto salvata ma anteprima non leggibile"); }
             }
             /* Preview has a strict client lease. Never drain the gallery while
@@ -77,7 +98,7 @@ static void *worker(void *arg)
                     if(thumbnail_ids[i]==s.records[i].id) continue;
                     uint64_t began=cam_now();
                     cam_snapshot_t ignored; cam_request_t load={CAM_PROTOCOL,CAM_LOAD,s.records[i].id,0};
-                    if(rpc(load,&ignored,scratch,NULL)) { cam_thumbnail(scratch,pixels->thumbs[i]); thumbnail_ids[i]=s.records[i].id; }
+                    if(rpc(load,&ignored,scratch,NULL,NULL)) { cam_thumbnail(scratch,pixels->thumbs[i]); thumbnail_ids[i]=s.records[i].id; }
                     else memset(pixels->thumbs[i],0,CAM_THUMB_BYTES);
                     fprintf(stderr,"CAM_CLIENT thumbnail=%u elapsed_ms=%llu state=%u\n",s.records[i].id,
                         (unsigned long long)(cam_now()-began),s.state);
@@ -86,10 +107,16 @@ static void *worker(void *arg)
                 }
             }
         }
+        bool orientation_changed=memcmp(pixels->orientation,orientation,CAM_MAX)!=0;
+        if(orientation_changed) {
+            memcpy(pixels->orientation,orientation,CAM_MAX);
+            changed=true;
+        }
         s.selected=selected;
         if(changed) {
             pthread_mutex_lock(&c->mutex); c->pending=s; c->pending_preview_number=preview_number;
-            if(ok && r.op==CAM_PREVIEW_FRAME && s.state==CAM_PREVIEW && s.completed==previous.completed) {
+            if(ok && r.op==CAM_PREVIEW_FRAME && !orientation_changed && !capabilities_changed &&
+               s.revision==previous.revision && s.completed==previous.completed) {
                 memcpy(c->pending_pixels.preview,pixels->preview,CAM_PREVIEW_BYTES);
             } else {
                 memcpy(&c->pending_pixels,pixels,sizeof(*pixels));
@@ -101,7 +128,7 @@ static void *worker(void *arg)
             pthread_mutex_unlock(&c->mutex);
         }
         previous=s;
-        struct timespec pause={0,s.state==CAM_PREVIEW?65000000:150000000}; nanosleep(&pause,NULL);
+        struct timespec pause={0,preview || s.state==CAM_PREVIEW?65000000:150000000}; nanosleep(&pause,NULL);
     }
     free(pixels); free(scratch); return NULL;
 }

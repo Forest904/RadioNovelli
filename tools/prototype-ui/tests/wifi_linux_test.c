@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "services/connected_http.h"
 #include "platform/linux_wifi.h"
 #include <assert.h>
 #include <errno.h>
@@ -127,6 +128,13 @@ static void clean_files(void)
     snprintf(path,sizeof(path),"%s/resolv.conf",root); assert(access(path,F_OK)!=0);
     assert(!daemon_pid[0] && !daemon_pid[1] && !credentials_in_argv);
 }
+static wifi_internet_t probe_result=WIFI_INTERNET_AVAILABLE;
+
+wifi_internet_t __wrap_wifi_portal_probe(const atomic_bool *cancel)
+{
+    return atomic_load(cancel)?WIFI_INTERNET_UNKNOWN:probe_result;
+}
+
 int main(void)
 {
     snprintf(root,sizeof(root),"/tmp/radio4g-wifi-test-XXXXXX"); assert(mkdtemp(root));
@@ -168,7 +176,19 @@ int main(void)
         assert(linux_wifi_close(&w)); clean_files();
     }
     scenario=6; linux_wifi_init(&w); p=linux_wifi_port(&w); network.security=WIFI_OPEN;
+    probe_result=WIFI_INTERNET_PORTAL;
     assert(p.request(&w,WIFI_CONNECT,&network,NULL)); finish(&w); assert(w.state.connected);
+    assert(w.state.internet==WIFI_INTERNET_PORTAL);
+    unsigned generation=w.state.link_generation;
+    probe_result=WIFI_INTERNET_UNKNOWN;
+    assert(p.request(&w,WIFI_CHECK_INTERNET,NULL,NULL));
+    assert(w.state.internet==WIFI_INTERNET_CHECKING);
+    finish(&w);
+    assert(w.state.connected && w.state.internet==WIFI_INTERNET_UNKNOWN);
+    probe_result=WIFI_INTERNET_AVAILABLE;
+    assert(p.request(&w,WIFI_CHECK_INTERNET,NULL,NULL)); finish(&w);
+    assert(w.state.connected && w.state.internet==WIFI_INTERNET_AVAILABLE &&
+           w.state.link_generation==generation);
     assert(linux_wifi_close(&w)); clean_files();
     assert(rmdir(root)==0);
     puts("Wi-Fi async contract: success, auth timeout, DHCP timeout, DNS failure, external owner, cancel and cleanup passed");

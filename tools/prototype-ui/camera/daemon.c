@@ -68,6 +68,51 @@ static bool request_stream_shot(const char *path,uint64_t accepted_ms)
     if(close(fd)) ok=false;
     return ok && !rename(temp,path);
 }
+static pid_t save_photo(const char *root,uint32_t id,bool pattern,bool persistent,bool preview)
+{
+    pid_t pid=fork();
+    if(pid) return pid;
+    if(preview) {
+        pid_t audit=hardware("verify-preview",false);
+        int status;
+        pid_t done;
+        if(audit<0) _exit(1);
+        do { done=waitpid(audit,&status,0); } while(done<0 && errno==EINTR);
+        if(done!=audit || !WIFEXITED(status) || WEXITSTATUS(status)) _exit(1);
+    }
+    if(cam_gallery_save(root,cam_state_path(),id,pattern,persistent)) _exit(0);
+    _exit(errno==ENOSPC?2:errno==ENODEV?3:1);
+}
+
+static void saved_photo(cam_snapshot_t *s,const char *root,uint32_t *next,int status,
+                        bool preview,bool *failed,bool *final_pending)
+{
+    if(WIFEXITED(status) && WEXITSTATUS(status)==0 &&
+       cam_gallery_index_saved(root,*next,s)) {
+        s->completed=s->request;
+        s->selected=(*next)++;
+        s->error=0;
+        s->safe=!preview && !*final_pending;
+        message(s,preview?CAM_PREVIEW:CAM_READY,"Foto salvata e verificata");
+        return;
+    }
+    *failed=true;
+    *final_pending=true;
+    s->error=1;
+    s->safe=0;
+    message(s,CAM_ERROR,WIFEXITED(status) && WEXITSTATUS(status)==2?
+        "Spazio insufficiente o quota Camera raggiunta su p4":
+        WIFEXITED(status) && WEXITSTATUS(status)==3?
+        "Archivio p4 assente, errato o non scrivibile":
+        "Salvataggio fallito; archivio da verificare");
+}
+
+static void refresh_orientations(const char *root,const cam_snapshot_t *s,uint8_t *turns)
+{
+    memset(turns,0,CAM_MAX);
+    for(unsigned i=0;i<s->count;i++) turns[i]=cam_gallery_orientation(root,&s->records[i]);
+}
+
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
@@ -123,17 +168,41 @@ int main(int argc,char **argv)
         snprintf(partial,sizeof(partial),"%s/.%08u.tmp",root,next);
         if(access(existing,F_OK) && access(partial,F_OK)) break;
     }
-    pid_t child=0; uint64_t started=0,preview_stop_at=0,last_preview_client=0,last_preview_frame=0,preview_stream_at=0;
+    uint8_t turns[CAM_MAX];
+    refresh_orientations(root,&s,turns);
+    pid_t child=0,writer=0; uint64_t started=0,preview_stop_at=0,last_preview_client=0,last_preview_frame=0,preview_stream_at=0;
     bool pattern=false,final_pending=false,failed=false,pending_capture=false;
     char shot[512],captured[512];
     snprintf(shot,sizeof(shot),"%s/preview.shot",cam_state_path());
     snprintf(captured,sizeof(captured),"%s/preview.captured",cam_state_path());
     bool stream_shot=false;
+    uint32_t rotation_index=0;
+    uint64_t shot_started=0;
     uint32_t job=0,after_delete=CAM_OFF; uint64_t cancel_at=0;
-    while(!stopping || child || final_pending) {
+    while(!stopping || child || writer || final_pending) {
         if(stopping && !child && s.state!=CAM_FINISHED) final_pending=true;
+        if(stopping || final_pending) stream_shot=false;
         if(stopping && child && job==CAM_CAPTURE) { kill(-child,SIGTERM); final_pending=true; failed=true; }
-        if(stopping && child && job==CAM_PREVIEW) { preview_stop(); if(!preview_stop_at) preview_stop_at=cam_now(); final_pending=true; }
+        if(writer) {
+            int status;
+            if(waitpid(writer,&status,WNOHANG)==writer) {
+                writer=0;
+                saved_photo(&s,root,&next,status,child!=0,&failed,&final_pending);
+            }
+        }
+        if(stream_shot && !preview_stop_at && !final_pending && !access(captured,F_OK)) {
+            stream_shot=false;
+            writer=save_photo(root,next,false,persistent,true);
+            if(writer<0) {
+                writer=0; failed=true; final_pending=true; s.error=1;
+            } else message(&s,CAM_SAVE,"Salvataggio e verifica foto");
+        }
+        if(stream_shot && cam_now()-shot_started>3000) {
+            stream_shot=false;
+            failed=true; final_pending=true; s.error=1;
+            message(&s,CAM_ERROR,"Nessun fotogramma valido dopo lo scatto");
+        }
+        if((stopping || final_pending) && child && job==CAM_PREVIEW) { preview_stop(); if(!preview_stop_at) preview_stop_at=cam_now(); final_pending=true; }
         if(child && job==CAM_PREVIEW && !preview_stop_at && !preview_stream_at) {
             char marker[512]; snprintf(marker,sizeof(marker),"%s/preview.stream",cam_state_path());
             if(!access(marker,F_OK)) {
@@ -165,7 +234,7 @@ int main(int argc,char **argv)
             kill(-child,SIGKILL); final_pending=true; failed=true; s.error=1;
             snprintf(s.message,sizeof(s.message),"Timeout: camera bloccata fino al POR");
         }
-        if(child && job==CAM_CAPTURE && cancel_at && cam_now()-cancel_at>(stream_shot?8000u:1000u)) kill(-child,SIGKILL);
+        if(child && job==CAM_CAPTURE && cancel_at && cam_now()-cancel_at>1000u) kill(-child,SIGKILL);
         if(child && job==CAM_FINISH && cam_now()-started>10000 && s.state!=CAM_BLOCKED) {
             s.safe=0; s.error=1;
             message(&s,CAM_BLOCKED,"Cleanup oltre deadline: stato non sicuro, richiesto POR");
@@ -177,12 +246,10 @@ int main(int argc,char **argv)
                     (unsigned long long)cam_now(),job,(long)child,status,
                     (unsigned long long)(cam_now()-started),final_pending,failed);
                 child=0; bool ok=WIFEXITED(status) && WEXITSTATUS(status)==0;
-                if(stream_shot && job==CAM_CAPTURE) {
-                    if(access(captured,F_OK)) ok=false;
-                    stream_shot=false;
-                }
                 if(job==CAM_PREVIEW) {
+                    ok=ok && preview_stop_at!=0;
                     preview_stop_at=0;
+                    stream_shot=false;
                     if(!ok) { failed=true; final_pending=true; s.error=1;
                         message(&s,CAM_BLOCKED,"Anteprima interrotta: richiesto POR"); }
                     else if(pending_capture && !final_pending) {
@@ -190,30 +257,27 @@ int main(int argc,char **argv)
                         message(&s,CAM_CAPTURE,"Preparazione, assestamento e scatto (10 frame)");
                         job=CAM_CAPTURE; child=hardware("capture",pattern); started=cam_now();
                         if(child<0) { child=0; failed=true; final_pending=true; }
-                    } else if(!final_pending) { s.safe=1; message(&s,CAM_READY,"Anteprima fermata"); }
+                    } else if(!final_pending && !writer) { s.safe=1; message(&s,CAM_READY,"Anteprima fermata"); }
                 } else if(job==CAM_CAPTURE && ok && !final_pending) {
                     s.safe=1; message(&s,CAM_SAVE,"Salvataggio e verifica foto"); job=CAM_SAVE;
-                    child=fork();
-                    if(child==0) {
-                        if(cam_gallery_save(root,cam_state_path(),next,pattern,persistent)) _exit(0);
-                        _exit(errno==ENOSPC?2:errno==ENODEV?3:1);
-                    }
+                    child=save_photo(root,next,pattern,persistent,false);
                     if(child<0) { child=0; ok=false; failed=true; final_pending=true; s.error=1; }
                 } else if(job==CAM_SAVE) {
-                    if(ok) { s.completed=s.request; s.selected=next++; message(&s,CAM_READY,"Foto salvata e verificata"); }
-                    else {
-                        failed=true; final_pending=true; s.error=1;
-                        message(&s,CAM_ERROR,WIFEXITED(status) && WEXITSTATUS(status)==2?
-                            "Spazio insufficiente o quota Camera raggiunta su p4":
-                            WIFEXITED(status) && WEXITSTATUS(status)==3?
-                            "Archivio p4 assente, errato o non scrivibile":
-                            "Salvataggio fallito; archivio da verificare");
-                    }
-                    cam_gallery_scan(root,&s);
+                    saved_photo(&s,root,&next,status,false,&failed,&final_pending);
                 } else if(job==CAM_DELETE) {
                     if(ok) message(&s,after_delete,"Foto eliminata");
                     else { failed=true; final_pending=true; s.error=1; message(&s,CAM_ERROR,"Eliminazione fallita; archivio da verificare"); }
                     cam_gallery_scan(root,&s);
+                    refresh_orientations(root,&s,turns);
+                } else if(job==CAM_ROTATE) {
+                    if(ok) {
+                        turns[rotation_index]=(turns[rotation_index]+1)%4;
+                        s.safe=1;
+                        message(&s,after_delete,"Orientamento salvato");
+                    } else {
+                        failed=true; final_pending=true; s.error=1;
+                        message(&s,CAM_ERROR,"Impossibile salvare l'orientamento");
+                    }
                 } else if(job==CAM_FINISH) {
                     s.safe=ok; final_pending=false;
                     message(&s,failed || !ok?CAM_BLOCKED:CAM_FINISHED,ok?"Camera disattivata. Nuovi scatti dopo POR":"Cleanup non confermato. Richiesto POR");
@@ -222,31 +286,31 @@ int main(int argc,char **argv)
                 if(!ok && job==CAM_CAPTURE) message(&s,CAM_BLOCKED,"Acquisizione interrotta. Richiesto POR");
             }
         }
-        if(final_pending && !child) {
+        if(final_pending && !child && !writer) {
             s.safe=0;
             job=CAM_FINISH; child=hardware("finish",false); started=cam_now();
             if(child<0) { child=0; final_pending=false; s.safe=0; message(&s,CAM_BLOCKED,"Cleanup non avviato"); if(stopping) break; }
         }
         struct pollfd p={.fd=server,.events=POLLIN};
-        if(poll(&p,1,50)<=0 || !(p.revents&POLLIN)) continue;
+        if(poll(&p,1,stream_shot?15:50)<=0 || !(p.revents&POLLIN)) continue;
         int fd=accept4(server,NULL,NULL,SOCK_CLOEXEC); if(fd<0) continue;
         struct timeval timeout={.tv_sec=2}; setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout)); setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
         cam_request_t r={0};
-        if(!transfer(fd,&r,sizeof(r),false) || r.protocol!=CAM_PROTOCOL) { close(fd); continue; }
+        if(!transfer(fd,&r,sizeof(r),false) || (r.protocol!=CAM_PROTOCOL && r.protocol!=CAM_PROTOCOL_V2)) { close(fd); continue; }
         uint64_t request_started=cam_now();
         if(r.op!=CAM_STATUS && r.op!=CAM_PREVIEW_FRAME)
             fprintf(stderr,"CAM_REQUEST ms=%llu op=%u id=%u request=%u state=%u child=%ld\n",
                 (unsigned long long)request_started,r.op,r.id,r.request,s.state,(long)child);
         uint16_t *rgb=NULL; uint32_t frame_size=0;
         if(r.op==CAM_SCENE || r.op==CAM_PATTERN) {
-            if((!child || job==CAM_PREVIEW) && !preview_stop_at && !final_pending &&
+            if(!writer && (!child || job==CAM_PREVIEW) && !preview_stop_at && !final_pending &&
                (s.state==CAM_OFF || s.state==CAM_READY || s.state==CAM_PREVIEW) && s.count<CAM_MAX &&
                s.used<CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) {
                 pattern=r.op==CAM_PATTERN; s.request++; s.safe=0; s.error=0; cancel_at=0;
                 if(child && job==CAM_PREVIEW && !pattern) {
-                    if(!request_stream_shot(shot,request_started)) { failed=true; final_pending=true; preview_stop(); preview_stop_at=cam_now(); }
+                    if((unlink(captured) && errno!=ENOENT) || !request_stream_shot(shot,request_started)) { failed=true; final_pending=true; preview_stop(); preview_stop_at=cam_now(); }
                     else {
-                        stream_shot=true; job=CAM_CAPTURE; started=cam_now();
+                        stream_shot=true; shot_started=cam_now();
                         message(&s,CAM_CAPTURE,"Scatto dalla diretta");
                     }
                 } else if(child && job==CAM_PREVIEW) { pending_capture=true; preview_stop(); preview_stop_at=cam_now();
@@ -256,21 +320,28 @@ int main(int argc,char **argv)
                     if(child<0) { child=0; failed=true; final_pending=true; } }
             } else { s.error=1; s.revision++; snprintf(s.message,sizeof(s.message),"Scatto rifiutato: camera occupata, bloccata o galleria piena"); }
         } else if(r.op==CAM_PREVIEW_START) {
-            if(!child && !final_pending && (s.state==CAM_OFF || s.state==CAM_READY)) {
+            if(!child && !writer && !final_pending && (s.state==CAM_OFF || s.state==CAM_READY)) {
                 s.safe=0; s.error=0; message(&s,CAM_PREVIEW,"Anteprima in diretta");
                 job=CAM_PREVIEW; child=preview_prepare()?hardware("preview",false):-1; started=last_preview_client=cam_now();
                 last_preview_frame=preview_stream_at=0;
                 if(child<0) { child=0; failed=true; final_pending=true; }
             }
         } else if(r.op==CAM_PREVIEW_STOP) {
-            if(child && job==CAM_PREVIEW && !preview_stop_at) { preview_stop(); preview_stop_at=cam_now(); }
+            if(child && job==CAM_PREVIEW && !preview_stop_at) {
+                stream_shot=false;
+                preview_stop(); preview_stop_at=cam_now();
+            } else if(child && job==CAM_CAPTURE && !cancel_at) {
+                kill(-child,SIGTERM);
+                cancel_at=cam_now();
+                final_pending=true;
+                failed=true;
+            }
         } else if(r.op==CAM_CANCEL || r.op==CAM_FINISH) {
             if(s.state!=CAM_FINISHED && !(s.state==CAM_BLOCKED && s.safe)) {
                 final_pending=true;
                 s.safe=0;
                 if(child && job==CAM_CAPTURE) {
-                    if(stream_shot) preview_stop();
-                    else kill(-child,SIGTERM);
+                    kill(-child,SIGTERM);
                     cancel_at=cam_now(); failed=r.op==CAM_CANCEL;
                 }
                 if(child && job==CAM_PREVIEW && !preview_stop_at) { preview_stop(); preview_stop_at=cam_now(); }
@@ -279,12 +350,31 @@ int main(int argc,char **argv)
         } else if(r.op==CAM_LOAD) {
             cam_record_t record; rgb=malloc(CAM_BYTES);
             if(!rgb || !cam_gallery_load(root,r.id,&record,rgb)) { free(rgb); rgb=NULL; }
-        } else if(r.op==CAM_DELETE && !child && !final_pending) {
+        } else if(r.op==CAM_DELETE && !child && !writer && !final_pending) {
             after_delete=s.state;
             message(&s,CAM_SAVE,"Eliminazione e verifica archivio");
             job=CAM_DELETE; child=fork();
             if(child==0) _exit(cam_gallery_delete(root,r.id,persistent)?0:1);
             if(child<0) { child=0; failed=true; final_pending=true; s.error=1; }
+        } else if(r.op==CAM_ROTATE && r.protocol==CAM_PROTOCOL_V2) {
+            unsigned index=0;
+            while(index<s.count && s.records[index].id!=r.id) index++;
+            if(index==s.count || child || writer || final_pending) {
+                s.error=1;
+                message(&s,s.state,"Rotazione non disponibile");
+            } else {
+                rotation_index=index;
+                after_delete=s.state;
+                s.error=0; s.safe=0;
+                message(&s,CAM_SAVE,"Salvataggio orientamento");
+                job=CAM_ROTATE;
+                child=fork();
+                if(child==0) _exit(cam_gallery_rotate(root,&s.records[index],persistent)?0:1);
+                if(child<0) {
+                    child=0; s.safe=1; s.error=1;
+                    message(&s,after_delete,"Impossibile avviare il salvataggio");
+                }
+            }
         } else if(r.op==CAM_PREVIEW_FRAME && child && job==CAM_PREVIEW && !preview_stop_at) {
             last_preview_client=cam_now();
             char path[512]; snprintf(path,sizeof(path),"%s/preview.rgb",cam_state_path());
@@ -303,10 +393,14 @@ int main(int argc,char **argv)
             }
             if(image>=0) close(image);
         }
+        bool extended=r.protocol==CAM_PROTOCOL_V2 || r.op==CAM_FEATURES;
+        if(extended) s.protocol=CAM_PROTOCOL_V2;
         (void)transfer(fd,&s,sizeof(s),true);
+        s.protocol=CAM_PROTOCOL;
         if(r.op==CAM_LOAD) { uint32_t size=rgb?CAM_BYTES:0; if(transfer(fd,&size,sizeof(size),true) && size) (void)transfer(fd,rgb,size,true); }
         if(r.op==CAM_PREVIEW_FRAME) { (void)transfer(fd,&frame_size,sizeof(frame_size),true);
             if(frame_size) (void)transfer(fd,rgb,frame_size,true); }
+        if(r.protocol==CAM_PROTOCOL_V2) (void)transfer(fd,turns,sizeof(turns),true);
         free(rgb); close(fd);
         if(r.op==CAM_LOAD) fprintf(stderr,"CAM_LOAD id=%u elapsed_ms=%llu\n",r.id,
             (unsigned long long)(cam_now()-request_started));

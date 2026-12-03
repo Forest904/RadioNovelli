@@ -155,6 +155,9 @@ typedef struct {
     uint32_t camera_wait_at;
     uint32_t camera_last_completed, camera_flash_until, camera_photo_until;
     bool camera_zoom, camera_delete_confirm;
+    unsigned wifi_portal_generation;
+    uint32_t camera_last_flash;
+    lv_point_t camera_swipe_start;
     lv_image_dsc_t camera_images[CAM_MAX+2];
     lv_obj_t *settings_list;
     lv_obj_t *camera_scroll;

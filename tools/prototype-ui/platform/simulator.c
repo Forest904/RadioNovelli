@@ -1203,6 +1203,33 @@ static int bluetooth_test(simulator_t *s,const char *directory)
     return 0;
 #undef BT_CHECK
 }
+typedef struct { unsigned operation,id; } camera_ui_fixture_t;
+
+static bool camera_fixture_command(void *context,unsigned operation,unsigned id)
+{
+    camera_ui_fixture_t *fixture=context;
+    *fixture=(camera_ui_fixture_t){operation,id};
+    return true;
+}
+
+static void camera_swipe(simulator_t *s,int from,int to)
+{
+    int y=265,step=from<to?22:-22;
+    pointer_event(s,SDL_MOUSEBUTTONDOWN,from,y);
+    pump(s,35);
+    for(int x=from;step>0?x<to:x>to;x+=step) {
+        SDL_Event motion={0};
+        motion.type=SDL_MOUSEMOTION;
+        motion.motion.windowID=s->window_id;
+        motion.motion.state=SDL_BUTTON_LMASK;
+        motion.motion.x=x; motion.motion.y=y;
+        SDL_PushEvent(&motion);
+        pump(s,12);
+    }
+    pointer_event(s,SDL_MOUSEBUTTONUP,to,y);
+    pump(s,65);
+}
+
 static int camera_test(simulator_t *s,const char *directory)
 {
     camera_client_t *camera=calloc(1,sizeof(*camera));
@@ -1232,8 +1259,42 @@ static int camera_test(simulator_t *s,const char *directory)
         s->view.page=pages[i]; s->view.camera_zoom=true; s->view.dirty=true;
         pump(s,80); if(!capture(s,directory,names[i])) return 2;
     }
+    camera_ui_fixture_t fixture={0};
+    app_runtime_bind_camera(s->view.application,&fixture,camera_fixture_command);
+    camera->pixels.advanced_gallery=true;
+    camera->pixels.orientation[0]=1;
+    s->view.page=PAGE_PHOTO;
+    if(!radio_view_camera_state(&s->view,&camera->status,&camera->pixels,0)) return 2;
+    pump(s,80);
+    camera_swipe(s,180,520);
+    if(fixture.operation) { fprintf(stderr,"Unexpected camera edge action %u/%u\n",fixture.operation,fixture.id); return 2; }
+    camera_swipe(s,520,180);
+    if(fixture.operation!=CAM_LOAD || fixture.id!=2 || s->view.camera_zoom) {
+        fprintf(stderr,"Camera next action %u/%u zoom=%u\n",fixture.operation,fixture.id,s->view.camera_zoom);
+        return 2;
+    }
+    camera->status.selected=2;
+    if(!radio_view_camera_state(&s->view,&camera->status,&camera->pixels,0)) return 2;
+    pump(s,80);
+    camera_swipe(s,180,520);
+    if(fixture.operation!=CAM_LOAD || fixture.id!=1) {
+        fprintf(stderr,"Camera previous action %u/%u\n",fixture.operation,fixture.id);
+        return 2;
+    }
+    click(s,900,291);
+    if(fixture.operation!=CAM_ROTATE || fixture.id!=2) {
+        fprintf(stderr,"Camera rotate action %u/%u\n",fixture.operation,fixture.id);
+        return 2;
+    }
+    camera->pixels.orientation[1]=1;
+    if(!radio_view_camera_state(&s->view,&camera->status,&camera->pixels,0)) return 2;
+    pump(s,80);
+    if(!capture(s,directory,"photo-rotated")) return 2;
+    app_runtime_bind_camera(s->view.application,NULL,NULL);
     (void)radio_view_camera_state(&s->view,NULL,NULL,0);
-    pthread_mutex_destroy(&camera->mutex); free(camera); return 0;
+    pthread_mutex_destroy(&camera->mutex); free(camera);
+    puts("CAMERA_UI_PASS: swipe, boundary, rotate intent, zoom reset");
+    return 0;
 }
 static int microphone_test(simulator_t *s,const char *directory)
 {

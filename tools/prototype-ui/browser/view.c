@@ -1,4 +1,5 @@
 #include "browser/view.h"
+#include "core/wifi.h"
 #include "ui/theme.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -162,7 +163,7 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     v->root=ui_panel(screen,0,0,1024,600,UI_PAPER);
     lv_display_add_event_cb(lv_obj_get_display(v->root),frame_presented,LV_EVENT_REFR_READY,v);
     lv_obj_set_user_data(v->root,v);
-    ui_button(v->root,"Back",8,8,88,48,false,action,BACK);
+    ui_button(v->root,v->portal_mode?"Indietro":"Back",8,8,88,48,false,action,BACK);
     ui_button(v->root,"Pagina <",104,8,126,48,false,action,PREVIOUS);
     ui_button(v->root,"Ricarica",238,8,116,48,false,action,RELOAD);
     ui_button(v->root,"Tastiera",362,8,120,48,false,action,KEYBOARD);
@@ -176,7 +177,13 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     lv_textarea_set_placeholder_text(v->address,"Indirizzo o ricerca");
     lv_obj_set_style_text_font(v->address,&radio_font_21,0);
     lv_obj_add_event_cb(v->address,address_focus,LV_EVENT_CLICKED,v);
-    ui_button(v->root,"Vai",912,64,104,48,false,action,GO);
+    lv_obj_t *go=ui_button(v->root,"Vai",912,64,104,48,false,action,GO);
+    if(v->portal_mode) {
+        lv_obj_add_state(v->address,LV_STATE_DISABLED);
+        lv_obj_add_flag(go,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(v->output_button,LV_OBJ_FLAG_HIDDEN);
+        ui_button(v->root,"Verifica accesso",490,8,180,48,false,action,BACK);
+    }
     v->image=lv_image_create(v->root);
     lv_obj_set_pos(v->image,0,120); lv_obj_set_size(v->image,1024,480);
     lv_obj_add_flag(v->image,LV_OBJ_FLAG_CLICKABLE);
@@ -186,7 +193,10 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_RELEASED,v);
     lv_obj_add_event_cb(v->image,scrollbar_pointer,LV_EVENT_PRESS_LOST,v);
     v->startup_youtube=ui_button(v->root,"Apri YouTube",48,208,236,64,false,action,YOUTUBE);
-    if(v->connected_search)
+    if(v->portal_mode) {
+        lv_obj_add_flag(v->startup_youtube,LV_OBJ_FLAG_HIDDEN);
+        snprintf(v->pending_address,sizeof(v->pending_address),"%s",WIFI_PORTAL_HTTP_URL);
+    } else if(v->connected_search)
         snprintf(v->pending_address,sizeof(v->pending_address),"%s",
                  "https://radio4g.invalid/youtube/");
     else v->pending_address[0]='\0';

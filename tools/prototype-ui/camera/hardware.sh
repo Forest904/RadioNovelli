@@ -74,6 +74,14 @@ finish)
     ! grep -q '^ov5640 ' /proc/modules
     idle
     ;;
+verify-preview)
+    taint
+    video=$(cat "$state/preview.video")
+    case "$video" in /dev/video[0-9]*) ;; *) exit 1 ;; esac
+    cp "$state/controls.preview" "$state/controls"
+    v4l2-ctl -d "$video" --get-fmt-video >> "$state/controls"
+    audit_csi
+    ;;
 capture|preview)
     action=$1
     pattern=${2:?}; case "$pattern" in 0|1) ;; *) exit 2;; esac
@@ -105,13 +113,10 @@ capture|preview)
     if [ "$action" = preview ]; then
         # The daemon clears stale files before fork. Never erase a stop that
         # arrived while bind/graph setup was in progress.
+        printf 'capture_source=preview\n' > "$state/controls.preview"
+        v4l2-ctl -d "$subdev" --list-ctrls >> "$state/controls.preview"
+        printf '%s\n' "$video" > "$state/preview.video"
         radio4g-camera-preview "$video" "$state/preview.stop"
-        if [ -e "$state/preview.captured" ]; then
-            printf 'capture_source=preview\n' > "$state/controls"
-            v4l2-ctl -d "$subdev" --list-ctrls >> "$state/controls"
-            v4l2-ctl -d "$video" --get-fmt-video >> "$state/controls"
-            audit_csi
-        fi
         rm -f "$state/preview.rgb" "$state/preview.tmp" "$state/preview.stop"
         restore; trap - EXIT
         idle

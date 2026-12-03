@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 int preview_main(int argc,char **argv);
-static unsigned sequence,trigger;
+static unsigned sequence,trigger,stop_after;
 static bool known;
 static uint64_t accepted;
 static unsigned char raw[CAM_BYTES];
@@ -37,6 +37,10 @@ int __wrap_ioctl(int fd,unsigned long op,...)
         b->sequence=sequence;
         memset(raw,sequence,sizeof(raw));
         assert(pwrite(fd,raw,sizeof(raw),b->index*CAM_BYTES)==CAM_BYTES);
+        if(sequence==stop_after) {
+            FILE *f=fopen("preview.stop","w");
+            assert(f && !fclose(f));
+        }
         if(sequence==trigger) {
             accepted=cam_now()-20;
             FILE *f=fopen("preview.shot","wb");
@@ -65,10 +69,11 @@ int main(void)
         trigger=i==0?1:12;
         known=i!=2;
         sequence=0;
+        unsigned expected=i==0?11:i==1?15:16;
+        stop_after=expected+3;
         char *args[]={"preview","video","preview.stop",NULL};
         assert(preview_main(3,args)==0);
-        unsigned expected=i==0?11:i==1?15:16;
-        assert(sequence==expected && !access("preview.captured",F_OK));
+        assert(sequence==stop_after && !access("preview.captured",F_OK));
         const char *names[]={"first.uyvy","last.uyvy"};
         for(unsigned n=0;n<2;n++) {
             FILE *f=fopen(names[n],"rb");
@@ -76,7 +81,7 @@ int main(void)
             for(size_t j=0;j<sizeof(raw);j++) assert(raw[j]==(n?expected:1));
             assert(!unlink(names[n]));
         }
-        assert(!unlink("preview.shot") && !unlink("preview.captured"));
+        assert(access("preview.shot",F_OK) && !unlink("preview.captured") && !unlink("preview.stop"));
     }
     assert(!unlink("video") && !unlink("preview.rgb") && !unlink("preview.stream"));
     assert(!chdir("/") && !rmdir(dir));

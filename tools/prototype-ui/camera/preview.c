@@ -114,7 +114,8 @@ int main(int argc,char **argv)
             /* EOF/unknown clocks cannot date exposure. A buffer returned to the
              * driver after the request cannot still contain its queued old frame. */
             if(requested && valid>=10 && (known_exposure ? stamp>requested : (recycled & (1u<<b.index))!=0)) {
-                if(save_raw("first.uyvy",first) || save_raw("last.uyvy",buffers[b.index])) result=1;
+                if(unlink(shot) || save_raw("first.uyvy",first) ||
+                   save_raw("last.uyvy",buffers[b.index])) result=1;
                 else {
                     char done[512];
                     snprintf(done,sizeof(done),"%s/preview.captured",cam_state_path());
@@ -124,7 +125,9 @@ int main(int argc,char **argv)
                         b.sequence,(unsigned long long)requested,(unsigned long long)stamp,
                         (unsigned long long)now,b.flags);
                 }
-                break;
+                if(result) break;
+                requested=0;
+                recycled=0;
             }
         }
         if(requested) recycled|=1u<<b.index;

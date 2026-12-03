@@ -1,5 +1,27 @@
 # Wi-Fi e rete
 
+## Accesso alle reti con captive portal
+
+La candidata `camera-portal-1` distingue connessione Wi-Fi locale e accesso a
+Internet. Dopo il DHCP controlla due endpoint Radio4G con richieste anonime
+vincolate a `wlan0`. Redirect, pagina HTML o risposta 511 sul controllo HTTP
+segnalano un possibile portale. HTTPS verificato con risposta 204 conferma
+Internet. Un errore di rete o TLS senza risposta di portale lascia l’accesso
+da verificare.
+
+Da Impostazioni → Wi-Fi, **Accedi alla rete** apre il Browser temporaneo sul
+controllo HTTP. Completare il login del luogo e premere **Verifica accesso**.
+Indietro chiude il Browser e ripete il controllo. Il cambio Wi-Fi o il
+passaggio a LTE chiudono la sessione del portale.
+
+Il controllo HTTPS richiede ora e CA attendibili. Login sintetico in Chromium
+e risposte HTTP/HTTPS del proxy sono verificati offline. Pubblicare entrambi
+gli endpoint nella finestra del prossimo bundle cumulativo e usare un AP con
+portale controllato per verificare login, annullamento e un ascolto Web seguito
+da Stop dopo l’accesso.
+[Configurazione del proxy](../../../server/README.md#endpoint-per-le-reti-con-captive-portal).
+
+
 ## Prototype 1 R07 live, 29 ottobre 2026
 
 Il primo tentativo automatico ha fallito in associazione; reconnect manuale

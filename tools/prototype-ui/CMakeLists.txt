@@ -466,10 +466,10 @@ target_link_libraries(wifi-profiles-test PRIVATE radio_core pthread)
 target_compile_options(wifi-profiles-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 add_test(NAME wifi-profiles-contract COMMAND wifi-profiles-test)
 add_executable(wifi-linux-test tests/wifi_linux_test.c platform/linux_wifi.c platform/wifi_profiles.c platform/persistent_state.c platform/child_reap.c)
-target_link_libraries(wifi-linux-test PRIVATE radio_core pthread)
+target_link_libraries(wifi-linux-test PRIVATE radio_core radio_connected pthread)
 target_compile_options(wifi-linux-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 target_link_options(wifi-linux-test PRIVATE
-  -Wl,--wrap=open,--wrap=access,--wrap=mkdir,--wrap=rmdir,--wrap=unlink,--wrap=clock_gettime
+  -Wl,--wrap=wifi_portal_probe,--wrap=open,--wrap=access,--wrap=mkdir,--wrap=rmdir,--wrap=unlink,--wrap=clock_gettime
   -Wl,--wrap=posix_spawn_file_actions_adddup2,--wrap=posix_spawnp,--wrap=waitpid,--wrap=kill)
 add_test(NAME wifi-linux-contract COMMAND wifi-linux-test)
 set_tests_properties(wifi-linux-contract PROPERTIES TIMEOUT 30)
@@ -653,6 +653,9 @@ set_tests_properties(simulator-ui-intentions PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 5)
 add_test(NAME simulator-r06-app-budget COMMAND radio4g-sim --r06-budget-test)
 set_tests_properties(simulator-r06-app-budget PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 20)
+add_test(NAME simulator-camera-gallery COMMAND radio4g-sim --camera-test ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(simulator-camera-gallery PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 20)
 add_test(NAME simulator-microphone COMMAND radio4g-sim --microphone-test ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(simulator-microphone PROPERTIES

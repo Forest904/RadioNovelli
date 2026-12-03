@@ -1,5 +1,24 @@
 # Stato delle periferiche
 
+## Scatto, galleria e captive portal implementati offline
+
+La candidata `camera-portal-1` include diretta durante il salvataggio, swipe
+e rotazione per foto. Suite host 103/103 e prove Camera ARM/QEMU superate.
+Il simulatore ha verificato swipe e comando di rotazione. Tempi di scatto e
+salvataggio, continuità del pannello e rilettura dopo POR saranno verificati
+sulla radio con il prossimo bundle cumulativo.
+[Camera](linux-6.18/camera.md#scatto-con-diretta-continua-e-galleria-avanzata).
+
+Aggiunto il controllo Internet sul Wi-Fi e il login esplicito nel Browser.
+Verificato offline il passaggio fra portale, accesso da verificare e accesso
+disponibile con risposte simulate del probe. Chromium host ha seguito il
+redirect e inviato il modulo di un portale sintetico. Caddy locale ha
+restituito 204 sia in HTTP sia in HTTPS e 404 per le altre route del nome
+HTTP. Pubblicazione degli endpoint e collaudo con access point reale sono
+rinviati alla stessa finestra di rilascio. Il gate integrato R06/R07 resta
+aperto per il bundle cumulativo.
+[Wi-Fi](linux-6.18/wifi-network.md#accesso-alle-reti-con-captive-portal).
+
 ## Fonte dati FM AGCOM
 
 Import, revisioni e ripristino degli XLS verificati su PostgreSQL con dati sintetici. Il replay Chromium ha scaricato gli XLS di prova. Il portale pubblico ha restituito HTTP 403 da Ubuntu e dalla VPS. Restano da verificare export reali, copertura e paginazione. La ricezione FM continua a essere misurata sul tuner. [Fonte FM AGCOM](linux-6.18/fm.md#fonte-fm-agcom-lato-server)

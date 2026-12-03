@@ -95,6 +95,7 @@ services:
     image: caddy:2.10
     environment:
       RADIO_UPSTREAM_PROTO: "{scheme}"
+      RADIO_PORTAL_HTTP_ADDRESS: ${RADIO_PORTAL_HTTP_ADDRESS:-http://wifi-check.radionovelli.app}
       RADIO_SITE_ADDRESS: ${RADIO_SITE_ADDRESS:-${RADIO_DOMAIN:?Impostare RADIO_DOMAIN}}
     ports:
       - "80:80"

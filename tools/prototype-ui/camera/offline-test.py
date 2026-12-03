@@ -49,8 +49,8 @@ preview)
       if [ -e "$CAM_TEST_STATE/missing-shot" ]; then break; fi
       python3 -c 'import os; from pathlib import Path; p=Path(os.environ["CAM_TEST_STATE"]); b=bytes([128,16,128,235])*153600; (p/"first.uyvy").write_bytes(b); (p/"last.uyvy").write_bytes(b)'
       echo capture_source=preview > "$CAM_TEST_STATE/controls"
+      rm "$CAM_TEST_STATE/preview.shot"
       touch "$CAM_TEST_STATE/preview.captured"
-      break
     fi
     sleep .05
   done
@@ -62,7 +62,8 @@ esac
 ''')
     helper.chmod(0o700)
     env = dict(os.environ, CAM_TEST_SOCKET=str(base/'socket'), CAM_TEST_STATE=str(state),
-        CAM_TEST_ROOT=str(root), CAM_TEST_HELPER=str(helper))
+        CAM_TEST_ROOT=str(root), CAM_TEST_HELPER=str(helper),
+        CAM_TEST_HOLD_SAVE=str(state/'hold-save'))
     def start():
         proc = subprocess.Popen([binary, '--ram'], env=env)
         for _ in range(100):
@@ -76,16 +77,17 @@ esac
             part=sock.recv(n-len(data)); assert part
             data+=part
         return data
-    def rpc(op=0, id=0):
+    def rpc(op=0, id=0, extended=False):
+        protocol=0x43414d32 if extended else 0x43414d31
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(3); sock.connect(env['CAM_TEST_SOCKET'])
-            sock.sendall(struct.pack('4I', 0x43414d31, op, id, 1))
+            sock.sendall(struct.pack('4I', protocol, op, id, 1))
             value=Snapshot.from_buffer_copy(receive(sock,c.sizeof(Snapshot)))
-            assert value.protocol==0x43414d31
+            assert value.protocol==(0x43414d32 if op==10 else protocol)
             if op in (5,9):
                 size=struct.unpack('I',receive(sock,4))[0]
                 return value,receive(sock,size)
-            return value
+            return (value,receive(sock,128)) if extended else value
     def wait(predicate, seconds=8):
         end=time.monotonic()+seconds
         while time.monotonic()<end:
@@ -107,11 +109,34 @@ esac
         wait(lambda x:x.state==3 and x.safe)
         rpc(7)
         wait(lambda x:x.state==7)
-        for i in range(3):
-            rpc(1 if i%2==0 else 2)
-            s=wait(lambda x: x.count==i+1 and x.state==3)
-            assert s.safe and s.completed==i+1
-            if i==0: assert b"live frame" in s.records[0].build
+        assert rpc(10).protocol==0x43414d32
+        (state/'hold-save').touch()
+        rpc(1)
+        pending=wait(lambda x:x.state==2)
+        assert not pending.safe and pending.count==0 and rpc(9)[1]
+        assert rpc(1).request==pending.request, "one capture at a time"
+        (state/'hold-save').unlink()
+        s=wait(lambda x:x.count==1 and x.state==7)
+        assert not s.safe and s.completed==1 and b"live frame" in s.records[0].build
+        assert rpc(9)[1], "the existing preview must survive commit"
+        (state/'hold-save').touch()
+        rpc(1)
+        pending=wait(lambda x:x.state==2 and x.request==2)
+        assert not pending.safe and rpc(9)[1]
+        rpc(8)
+        assert not rpc().safe, "page exit must wait for the pending save"
+        (state/'hold-save').unlink()
+        committed=wait(lambda x:x.state==3 and x.safe)
+        assert committed.completed==2 and committed.count==2
+        raw_before=(root/'00000001/raw.uyvy').read_bytes()
+        for turns in (1,2,3,0,1):
+            rpc(11,1,extended=True)
+            wait(lambda x:x.state==3 and x.safe)
+            assert rpc(extended=True)[1][0]==turns
+        assert (root/'00000001/raw.uyvy').read_bytes()==raw_before
+        rpc(2)
+        s=wait(lambda x:x.count==3 and x.state==3)
+        assert s.safe and s.completed==3 and s.records[2].pattern==1
         if len(sys.argv)>2:
             subprocess.run([sys.argv[2]],env=env,check=True,timeout=30)
             assert not (state/'final').exists()

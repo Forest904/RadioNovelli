@@ -1,5 +1,35 @@
 # Camera OV5640
 
+## Scatto con diretta continua e galleria avanzata
+
+La candidata `camera-portal-1` seleziona il RAW dopo la richiesta durante la
+diretta VGA. Il worker salva la coppia di RAW in background mentre il servizio
+continua a distribuire i frame dell’anteprima. È ammesso uno scatto in corso.
+Il riscontro sul display precede la conferma di salvataggio, che arriva dopo
+verifica e ritorno di p4 in sola lettura. Il servizio indicizza il solo record
+appena verificato dopo uno scatto riuscito.
+
+Nella vista foto si passa alla foto successiva con swipe a sinistra e alla
+precedente con swipe a destra. **Ruota** salva un passo di 90° in senso orario
+e aggiorna foto e miniatura. L’orientamento è associato al record in
+`/data/radio4g/v1/camera-orientation`, incluso nell’export Camera. I RAW,
+le miniature su disco e il formato record v1 restano leggibili dalle release
+precedenti. Se il servizio Camera espone soltanto v1, la UI usa il percorso
+compatibile e la rotazione non viene mostrata.
+
+Il bundle offline `p4-ac3045b1c62ea098` abbina UI, daemon, programma di
+anteprima e helper. Due build ARM e due payload sono identici.
+SHA-256 del payload `b0c53817094941808f0029660345b7c8616f1460c93d9d335825b7259f97a05e`.
+Diretta continua e rotazione richiedono i componenti Camera abbinati alla UI.
+Il bundle documenta la verifica offline. Il collaudo sulla radio è rinviato
+alla pubblicazione del prossimo bundle cumulativo.
+Per il collaudo con galleria popolata, confrontare almeno 20 scatti sulla stessa
+unità, distinguendo scelta del frame, intervallo massimo fra aggiornamenti
+del pannello, verifica del record e ritorno RO. Gli obiettivi sono p95 entro
+300 ms alla scelta del frame, nessuna pausa oltre 500 ms e p95 del salvataggio
+inferiore del 20% rispetto alla baseline. Tempi e orientamento dopo POR
+restano da verificare sulla radio.
+
 ## Stato corrente
 
 **PASS mirato sul candidato Browser/MMC `p4-2437d4cf858088d6`: dieci cicli

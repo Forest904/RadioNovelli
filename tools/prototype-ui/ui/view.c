@@ -26,7 +26,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
        DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
-enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES };
+enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 enum { UPDATES_DETAIL=10 };
 static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -459,6 +459,18 @@ static void on_action(lv_event_t *event)
                 password_result(v,"");
             } else ui_form_open(&v->form,FORM_PASSWORD,v->wifi_selected.security==WIFI_WEP?
                 "Chiave WEP: 5/13 ASCII o 10/26 hex":"Password Wi-Fi",password_result,v);
+            break;
+        case WIFI_PORTAL:
+            if(v->wifi_available && v->wifi.connected && !v->wifi.busy &&
+               (v->wifi.internet==WIFI_INTERNET_PORTAL || v->wifi.internet==WIFI_INTERNET_UNKNOWN)) {
+                v->wifi_portal_generation=v->wifi.link_generation;
+                v->browser.portal_mode=true;
+                v->page=PAGE_BROWSER;
+            }
+            break;
+        case WIFI_INTERNET_RECHECK:
+            if(v->wifi_available && v->wifi.connected)
+                (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_CHECK_INTERNET,NULL,NULL);
             break;
         case WIFI_SEARCH:
             if(v->wifi_available) (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_SCAN,NULL,NULL);
@@ -1282,8 +1294,18 @@ static void settings(radio_view_t *v, lv_obj_t *body)
             lv_obj_t *b=ui_button(list,row,0,(int)i*58,952,52,false,on_action,WIFI_NET_BASE+i);
             if(w->busy || w->connected || w->fault || !w->networks[i].supported) lv_obj_add_state(b,LV_STATE_DISABLED);
         }
-        ui_text(body,v->wifi_notice[0]?v->wifi_notice:"Reti salvate sulla radio. Accessi con login web esclusi.",0,286,976,&radio_font_18,UI_MUTED);
-        if(w->negotiated[0]) ui_text(body,w->negotiated,0,318,976,&radio_font_18,UI_MUTED);
+        if(w->connected) {
+            const char *internet=w->internet==WIFI_INTERNET_AVAILABLE?"Internet disponibile":
+                w->internet==WIFI_INTERNET_PORTAL?"Accesso richiesto":
+                w->internet==WIFI_INTERNET_UNKNOWN?"Internet da verificare":"Verifica in corso";
+            ui_text(body,internet,0,284,430,&radio_font_21,UI_INK);
+            if(w->negotiated[0]) ui_text(body,w->negotiated,0,322,430,&radio_font_18,UI_MUTED);
+            if(!w->busy && (w->internet==WIFI_INTERNET_PORTAL || w->internet==WIFI_INTERNET_UNKNOWN))
+                btn(body,"Accedi alla rete",446,285,250,48,false,WIFI_PORTAL);
+            if(!w->busy && w->internet!=WIFI_INTERNET_CHECKING && w->internet!=WIFI_INTERNET_IDLE)
+                btn(body,"Verifica Internet",720,285,256,48,false,WIFI_INTERNET_RECHECK);
+        } else if(v->wifi_notice[0])
+            ui_text(body,v->wifi_notice,0,286,976,&radio_font_18,UI_MUTED);
         return;
     }
     if(v->page==PAGE_SETTINGS) {
@@ -1497,7 +1519,11 @@ void radio_view_refresh(radio_view_t *v)
         v->dirty=true;
     }
     if(v->page==PAGE_BROWSER || v->browser.root || v->browser.observed.active) {
-        if(v->controls->power!=CONTROL_AWAKE) browser_view_stop(&v->browser,lv_tick_get());
+        bool same_wifi=v->wifi_available && v->wifi.connected &&
+            v->wifi_portal_generation==v->wifi.link_generation &&
+            (!v->cellular_available || (v->cellular.wifi_selected && !v->cellular.busy));
+        if(v->controls->power!=CONTROL_AWAKE || (v->browser.portal_mode && !same_wifi))
+            browser_view_stop(&v->browser,lv_tick_get());
         if(v->page==PAGE_BROWSER && !v->browser.root && !v->browser.close_requested) {
             browser_view_open(&v->browser,v->screen);
             if(v->artist_url[0]) strcpy(v->browser.pending_address,v->artist_url);
@@ -1529,7 +1555,13 @@ void radio_view_refresh(radio_view_t *v)
            browser_view_cleanup(&v->browser)) {
             v->browser_audio_requested=false;
             app_runtime_browser_audio_reset(v->application);
-            v->page=v->artist_url[0]?v->artist_origin:PAGE_SETTINGS;
+            if(v->browser.portal_mode) {
+                v->browser.portal_mode=false;
+                v->detail=3;
+                v->page=PAGE_DETAIL;
+                if(same_wifi && v->controls->power==CONTROL_AWAKE)
+                    (void)app_runtime_wifi(v->application,v->wifi_port,WIFI_CHECK_INTERNET,NULL,NULL);
+            } else v->page=v->artist_url[0]?v->artist_origin:PAGE_SETTINGS;
             v->artist_url[0]=0; v->dirty=true;
         } else return;
     }
@@ -1761,7 +1793,7 @@ bool radio_view_camera_state(radio_view_t *v,const cam_snapshot_t *status,
         if(!v->camera_pixels) return false;
     }
     if(v->page==PAGE_CAMERA && v->camera_available && v->camera_preview_image &&
-       !v->dirty && pixels && status->state==CAM_PREVIEW && preview_number &&
+       !v->dirty && pixels && preview_number &&
        !memcmp(status,&v->camera_status,sizeof(*status))) {
         memcpy(v->camera_pixels->preview,pixels->preview,CAM_PREVIEW_BYTES);
         v->camera_preview_number=preview_number;

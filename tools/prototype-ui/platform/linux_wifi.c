@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/linux_wifi.h"
+#include "services/connected_http.h"
 #include "platform/child_reap.h"
 #include "platform/thread_reap.h"
 #include "platform/persistent_state.h"
@@ -133,6 +134,8 @@ static bool cleanup(linux_wifi_t *w)
     wipe(w->password,sizeof(w->password));
     w->result.connected=false; w->result.address[0]=0; w->result.connected_ssid[0]=0;
     w->result.negotiated[0]=0;
+    w->result.internet=WIFI_INTERNET_IDLE;
+    w->bssid[0]=0;
     if(!ok) w->cleanup_failed=true;
     return ok;
 }
@@ -216,6 +219,14 @@ static bool address(const char *status,char *out,size_t size)
     size_t len=strcspn(p,"\r\n");
     if(!len || len>=size || (len==7 && !strncmp(p,"0.0.0.0",7))) return false;
     memcpy(out,p,len); out[len]=0; return true;
+}
+static bool note_bssid(linux_wifi_t *w,const char *status)
+{
+    const char *bssid=!strncmp(status,"bssid=",6)?status+6:strstr(status,"\nbssid=");
+    if(bssid && *bssid=='\n') bssid+=7;
+    if(!bssid || strcspn(bssid,"\r\n")!=17 || !strncmp(w->bssid,bssid,17)) return false;
+    snprintf(w->bssid,sizeof(w->bssid),"%.17s",bssid);
+    return true;
 }
 static void negotiated(linux_wifi_t *w,const char *status)
 {
@@ -303,7 +314,24 @@ static void *worker(void *context)
         if(!cli(w,"status",out,sizeof(out)) || !strstr(out,"wpa_state=COMPLETED") ||
            !address(out,w->result.address,sizeof(w->result.address)))
             error="Connessione persa. Seleziona la rete per riprovare.";
-        else negotiated(w,out);
+        else {
+            negotiated(w,out);
+            if(note_bssid(w,out) || strcmp(w->state.address,w->result.address)) {
+                w->result.link_generation++;
+                w->result.internet=WIFI_INTERNET_IDLE;
+            }
+        }
+    } else if(w->action==WIFI_CHECK_INTERNET) {
+        w->result.internet=wifi_portal_probe(&w->cancel);
+        if(!atomic_load(&w->cancel) &&
+           (!cli(w,"status",out,sizeof(out)) || !strstr(out,"wpa_state=COMPLETED") ||
+            !address(out,w->result.address,sizeof(w->result.address)))) {
+            error="Connessione persa. Seleziona la rete per riprovare.";
+        } else if(!atomic_load(&w->cancel) &&
+                   (note_bssid(w,out) || strcmp(w->state.address,w->result.address))) {
+            w->result.link_generation++;
+            w->result.internet=WIFI_INTERNET_IDLE;
+        }
     } else {
         if(!prepare(w)) { printf("WIFI_STAGE failed=prepare\n"); error="Wi-Fi non disponibile o gia in uso."; }
         else if(w->action==WIFI_SCAN) {
@@ -354,7 +382,10 @@ static void *worker(void *context)
                     if(!readable) error="Configurazione DNS non leggibile dal Browser.";
                 }
                 if(!error) {
+                    note_bssid(w,out);
                     w->result.connected=true;
+                    w->result.internet=WIFI_INTERNET_IDLE;
+                    w->result.link_generation++;
                     snprintf(w->result.connected_ssid,sizeof(w->result.connected_ssid),"%s",w->network.ssid);
                     int dns=RUN(w,5000,true,"nslookup","example.com");
                     snprintf(w->result.message,sizeof(w->result.message),dns==0?
@@ -380,7 +411,10 @@ static void *worker(void *context)
             }
         }
     }
-    if(atomic_load(&w->cancel)) error="Operazione annullata. Wi-Fi disconnesso.";
+    if(atomic_load(&w->cancel)) {
+        if(w->action==WIFI_CHECK_INTERNET) w->result.internet=WIFI_INTERNET_UNKNOWN;
+        else error="Operazione annullata. Wi-Fi disconnesso.";
+    }
     if(error) { (void)cleanup(w); snprintf(w->result.message,sizeof(w->result.message),"%s",error); }
     wipe(w->password,sizeof(w->password));
     w->result.fault=w->cleanup_failed;
@@ -406,7 +440,16 @@ static bool request(void *context,wifi_action_t action,const wifi_network_t *net
         wipe(&saved,sizeof(saved));
         if(!password && (network->security==WIFI_OPEN || network->security==WIFI_OWE)) password="";
     }
-    if(action==WIFI_FORGET && w->running) { atomic_store(&w->cancel,true); return true; }
+    if(w->running && action==WIFI_CHECK_INTERNET && w->state.connected) {
+        if(w->action!=WIFI_CHECK_INTERNET) w->portal_check_pending=true;
+        return true;
+    }
+    if(action==WIFI_FORGET && w->running) {
+        if(w->action==WIFI_CHECK_INTERNET) w->forget_pending=true;
+        atomic_store(&w->cancel,true);
+        return true;
+    }
+    if(action==WIFI_CHECK_INTERNET && !w->state.connected) return false;
     if(w->running || w->cleanup_failed) { wipe(remembered,sizeof(remembered)); return false; }
     if(action==WIFI_CONNECT && !wifi_credentials_valid(network,password)) {
         if(password) snprintf(w->state.message,sizeof(w->state.message),"Profilo o credenziali non validi per questa sicurezza.");
@@ -421,7 +464,8 @@ static bool request(void *context,wifi_action_t action,const wifi_network_t *net
     atomic_store(&w->cancel,false); atomic_store(&w->done,false);
     if(pthread_create(&w->thread,NULL,worker,w)) { wipe(w->password,sizeof(w->password)); return false; }
     w->running=true;
-    if(action!=WIFI_STATUS) {
+    if(action==WIFI_CHECK_INTERNET) w->state.internet=WIFI_INTERNET_CHECKING;
+    else if(action!=WIFI_STATUS) {
         w->state.busy=true;
         snprintf(w->state.message,sizeof(w->state.message),"%s",action==WIFI_SCAN?"Ricerca reti in corso...":
                  action==WIFI_CONNECT?"Connessione in corso...":"Disconnessione in corso...");
@@ -452,8 +496,15 @@ bool linux_wifi_poll(linux_wifi_t *w)
         changed=memcmp(&w->state,&w->result,sizeof(w->state))!=0;
         w->state=w->result; w->next_status=now_ms()+5000;
     }
-    if(!w->running && w->state.connected && now_ms()>=w->next_status)
-        (void)request(w,WIFI_STATUS,NULL,NULL);
+    if(!w->running && w->forget_pending) {
+        w->forget_pending=false; w->portal_check_pending=false;
+        changed=request(w,WIFI_FORGET,NULL,NULL) || changed;
+    } else if(!w->running && w->state.connected) {
+        if(w->portal_check_pending || w->state.internet==WIFI_INTERNET_IDLE) {
+            w->portal_check_pending=false;
+            changed=request(w,WIFI_CHECK_INTERNET,NULL,NULL) || changed;
+        } else if(now_ms()>=w->next_status) (void)request(w,WIFI_STATUS,NULL,NULL);
+    }
     return changed;
 }
 bool linux_wifi_close(linux_wifi_t *w)
@@ -463,6 +514,7 @@ bool linux_wifi_close(linux_wifi_t *w)
         if(!radio_thread_reap(w->thread,5000)) return false;
         w->running=false;
     }
+    w->portal_check_pending=false; w->forget_pending=false;
     bool ok=cleanup(w) && !w->cleanup_failed;
     printf("UI_WIFI_CLEANUP release_confirmed=%u\n",ok); return ok;
 }

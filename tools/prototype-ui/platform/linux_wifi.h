@@ -12,6 +12,8 @@ typedef struct {
     atomic_bool cancel,done;
     bool running,owned,cleanup_failed,resolver_saved,resolver_existed;
     unsigned loaded;
+    bool portal_check_pending,forget_pending;
+    char bssid[18];
     pid_t supplicant,dhcp;
     wifi_action_t action;
     char resolver[4096];

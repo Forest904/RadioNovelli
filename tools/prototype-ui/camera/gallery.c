@@ -152,6 +152,7 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     uint8_t *raw=malloc(CAM_BYTES),*first=malloc(CAM_BYTES); uint16_t *thumb=malloc(CAM_THUMB_BYTES);
     char name[600],temp[512],final[512]; bool begun=false,ok=false,published=false; cam_record_t r={0};
     const char *stage="capture-read";
+    uint64_t began_at=cam_now(),prepared_at=0,written_at=0,verified_at=0;
     snprintf(name,sizeof(name),"%s/last.uyvy",capture);
     if(!raw || !first || !thumb || !read_bytes(name,raw,CAM_BYTES)) goto done;
     snprintf(name,sizeof(name),"%s/first.uyvy",capture);
@@ -165,6 +166,11 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     if(f) { size_t n=fread(r.controls,1,sizeof(r.controls)-1,f); r.controls[n]=0; fclose(f); }
     if(!strncmp(r.controls,"capture_source=preview\n",23))
         snprintf(r.build,sizeof(r.build),"camera-v1 BT.601 limited RGB565; live frame + stream first");
+#ifdef CAMERA_TESTING
+    const char *hold=getenv("CAM_TEST_HOLD_SAVE");
+    if(hold) for(unsigned i=0;i<200 && access(hold,F_OK)==0;i++) usleep(10000);
+#endif
+    prepared_at=cam_now();
     if(persistent) {
         stage="media-begin";
         if(!radio_media_begin()) { errno=ENODEV; goto done; }
@@ -212,6 +218,7 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     }
 #endif
     if(ok) ok=sync_dir(root);
+    written_at=cam_now();
     if(ok) stage="record-verify";
     if(ok) { cam_record_t verified; ok=record_read(root,id,&verified,NULL) && !memcmp(&verified,&r,sizeof(r)); }
 #ifdef CAMERA_TESTING
@@ -220,14 +227,80 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     /* Keep a failed multi-file transaction for explicit recovery. */
 done:;
     int failure_errno=ok?0:errno;
+    verified_at=cam_now();
     if(begun && published) radio_media_published(ok);
     if(begun && !end_transaction()) { ok=false; failure_errno=EIO; stage="media-end"; }
-    fprintf(stderr,"CAM_SAVE_RESULT mono_ms=%llu id=%u stage=%s ok=%u errno=%d\n",
-        (unsigned long long)cam_now(),id,stage,ok,failure_errno);
+    fprintf(stderr,"CAM_SAVE_RESULT mono_ms=%llu id=%u stage=%s ok=%u errno=%d begin=%llu prepared=%llu written=%llu verified=%llu\n",
+        (unsigned long long)cam_now(),id,stage,ok,failure_errno,(unsigned long long)began_at,
+        (unsigned long long)prepared_at,(unsigned long long)written_at,(unsigned long long)verified_at);
     free(raw); free(first); free(thumb);
     if(!ok) errno=failure_errno;
     return ok;
 }
+bool cam_gallery_index_saved(const char *root,uint32_t id,cam_snapshot_t *s)
+{
+    char name[512];
+    cam_record_t record;
+    if(s->count>=CAM_MAX || !path(name,sizeof(name),root,id,"record") ||
+       !read_bytes(name,&record,sizeof(record)) || record.id!=id) return false;
+    s->records[s->count++]=record;
+    s->used+=CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(record);
+    return true;
+}
+
+/* Keep orientation outside the legacy record directories so a v1 service
+ * can still remove a photo. Key by the capture identity as IDs can be reused. */
+static bool orientation_path(char *out,size_t size,const char *root,const cam_record_t *r)
+{
+    int len=snprintf(out,size,"%s-orientation/%08u",root,r->id);
+    return len>0 && (size_t)len<size;
+}
+typedef struct {
+    uint64_t captured_at;
+    char hash[65];
+    uint8_t turns;
+} camera_orientation_t;
+
+unsigned cam_gallery_orientation(const char *root,const cam_record_t *r)
+{
+    char name[512];
+    camera_orientation_t orientation;
+    if(!orientation_path(name,sizeof(name),root,r) ||
+       !read_bytes(name,&orientation,sizeof(orientation)) ||
+       orientation.captured_at!=r->monotonic_ms ||
+       memcmp(orientation.hash,r->hash,sizeof(orientation.hash)) ||
+       orientation.turns>3) return 0;
+    return orientation.turns;
+}
+
+bool cam_gallery_rotate(const char *root,const cam_record_t *r,bool persistent)
+{
+    char directory[512],name[512],temp[520];
+    int len=snprintf(directory,sizeof(directory),"%s-orientation",root);
+    if(len<0 || (size_t)len>=sizeof(directory) ||
+       !orientation_path(name,sizeof(name),root,r)) return false;
+    snprintf(temp,sizeof(temp),"%s.tmp",name);
+    camera_orientation_t orientation={.captured_at=r->monotonic_ms,
+        .turns=(cam_gallery_orientation(root,r)+1)%4};
+    memcpy(orientation.hash,r->hash,sizeof(orientation.hash));
+    if(persistent && !radio_media_begin()) return false;
+    if(unlink(temp) && errno!=ENOENT) {
+        if(persistent) (void)end_transaction();
+        return false;
+    }
+    bool published=mkdir_private(directory) && write_bytes(temp,&orientation,sizeof(orientation)) &&
+        !rename(temp,name);
+    bool ok=published && sync_dir(directory);
+    if(ok) {
+        char *parent=strrchr(directory,'/');
+        if(parent) { *parent=0; ok=sync_dir(*directory?directory:"/"); }
+    }
+    if(!published) unlink(temp);
+    if(persistent && published) radio_media_published(ok);
+    if(persistent && !end_transaction()) ok=false;
+    return ok;
+}
+
 bool cam_gallery_delete(const char *root,uint32_t id,bool persistent)
 {
     cam_record_t r; if(!record_read(root,id,&r,NULL)) return false;
@@ -235,7 +308,17 @@ bool cam_gallery_delete(const char *root,uint32_t id,bool persistent)
     char dir[512],tomb[512]; snprintf(dir,sizeof(dir),"%s/%08u",root,id); snprintf(tomb,sizeof(tomb),"%s/.%08u.deleted",root,id);
     bool published=!rename(dir,tomb);
     bool ok=published && sync_dir(root);
-    if(ok) { remove_partial(tomb); ok=access(tomb,F_OK)!=0 && sync_dir(root); }
+    if(ok) {
+        remove_partial(tomb);
+        ok=access(tomb,F_OK)!=0 && sync_dir(root);
+        char orientation[512];
+        if(ok && orientation_path(orientation,sizeof(orientation),root,&r)) {
+            if(!unlink(orientation)) {
+                *strrchr(orientation,'/')=0;
+                ok=sync_dir(orientation);
+            } else if(errno!=ENOENT) ok=false;
+        }
+    }
     if(persistent && published) radio_media_published(ok);
     if(persistent && !end_transaction()) ok=false;
     return ok;

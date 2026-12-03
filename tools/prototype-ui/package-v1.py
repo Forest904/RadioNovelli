@@ -88,6 +88,9 @@ def main():
         if target['p4_uuid'] != OLD_UUID:
             assert uuid.UUID(OLD_UUID).bytes not in data, program
         put('usr/bin/' + program, data)
+    preview = (args.app_build / 'radio4g-camera-preview').read_bytes()
+    assert preview[:4] == b'\x7fELF' and preview[18:20] == b'\x28\x00', 'radio4g-camera-preview'
+    put('usr/bin/radio4g-camera-preview', preview)
     for name, source in {
         'radio4g-app': 'persistent/app.sh',
         'radio4g-camera-hardware': 'camera/hardware.sh',

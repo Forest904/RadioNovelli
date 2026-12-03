@@ -1,5 +1,6 @@
 #ifndef RADIO_CONNECTED_HTTP_H
 #define RADIO_CONNECTED_HTTP_H
+#include "core/wifi.h"
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,5 +21,6 @@ typedef struct {
 } connected_reply_t;
 /* Worker only. Release the reply even on transfer or HTTP errors. */
 bool connected_http(const connected_request_t *request, connected_reply_t *reply);
+wifi_internet_t wifi_portal_probe(const atomic_bool *cancel);
 void connected_reply_close(connected_reply_t *reply);
 #endif
