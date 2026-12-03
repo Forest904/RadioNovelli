@@ -33,7 +33,9 @@ OTA app-only `favorites-eq-1` in offerta pilota da `connected-14` alla
 coorte 0, con gate R07 PASS. Il simulatore ha verificato le liste distinte
 per sorgente, l'indisponibilità DAB/Web e il richiamo EQ.
 Il contratto ARM/QEMU ha verificato identità, dati legacy e recupero della
-copia precedente. Ascolto ed eMMC restano da qualificare sulla radio.
+copia precedente. L’utente conferma l’installazione OTA e il funzionamento
+dei preferiti sulla radio. Restano aperti la rifinitura UI e il collaudo
+dettagliato per sorgente, EQ e persistenza.
 [Comportamento e gate](linux-6.18/application.md#preferiti-ed-equalizzatore).
 
 ## Scatto, galleria e captive portal implementati offline

@@ -1110,7 +1110,8 @@ in rollout pilota 1% (coorte 0). ELF app-only da 9.370.048 byte, SHA-256
 `4309d39bf67dcbab6492cbbba2d0e898a99f8ba1096e7cbfe13e65e0a22200d8`.
 Verificati staging Django/PostgreSQL, firma Ed25519 e download HTTPS,
 offerta alla coorte prevista ed esclusione delle altre versioni e coorti.
-Installazione sulla radio da verificare.
+L’utente conferma l’installazione sulla radio e il funzionamento dei
+preferiti. Segnala che la UI richiede una rifinitura.
 
 R07 PASS con 105 test host, due build ARM e due payload identici, contratti
 ARM/QEMU e 61 controlli R06. Gli input storici scroll7 e bridge sono stati
@@ -1144,9 +1145,10 @@ con l'ELF precedente. Il ritorno all'app precedente conserva i nuovi file.
 Il simulatore 1024×600 ha verificato navigazione, salvataggio senza Play,
 richiamo FM e reazione all'indisponibilità DAB e Web. Il contratto ARM sotto
 QEMU ha verificato riapertura, scritture tramite i formati legacy, errori
-ENOSPC e di sincronizzazione. Restano da verificare installazione e rollback
-sull'unità, persistenza dopo riavvio e ascolto con FM, Web e un servizio DAB
-ricevuto, identificato e udibile.
+ENOSPC e di sincronizzazione. Restano da documentare sull’unità le prove
+per singola sorgente, il richiamo dei preset EQ, la persistenza dopo
+riavvio e il rollback. Per DAB serve un servizio ricevuto, identificato
+e udibile.
 
 ## Matrice audio
 
