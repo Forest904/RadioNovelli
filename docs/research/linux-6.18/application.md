@@ -293,7 +293,12 @@ seguita da un confronto end-to-end con l'iframe su rete stabile.
 
 ### Assistenza remota per il collaudo YouTube
 
-La candidata `connected-13` chiede un consenso di 30 minuti da
+L'aggiornamento app-only firmato `connected-13` (commit `80f557d`) è in
+offerta pilota dal 3 dicembre 2026 per le radio con `connected-12` nella
+coorte 0. Manifesto, firma e bundle sono stati verificati via HTTPS.
+L'offerta è stata verificata anche su versioni e coorti escluse.
+
+`connected-13` chiede un consenso di 30 minuti da
 Impostazioni → Aggiornamenti. Annotare l'ID breve della radio, riprodurre
 il problema YouTube e richiedere il report dalla scheda Dispositivi del
 portale mentre la radio è accesa e connessa. Per diagnosticare l'avvio,
@@ -307,6 +312,49 @@ precedente, del runtime Browser e dell'avvio Bluetooth, più un riepilogo
 del kernel. L'app deve essere viva e raggiungere il portale. Per guasti
 prima dell'avvio dell'app o della rete serve la console di recupero.
 [Operazioni sul portale](../../../server/README.md#pubblicazione-e-staging).
+
+Offline sono passati 104 test host, 60 controlli R06 e lo scambio del
+report tra il runner C e Django. Le due build ARM sono identiche e QEMU
+conferma la versione. R07 resta aperto per il manifesto del payload
+storico mancante. Sulla VPS sono confermate la migrazione
+`0014_support_report` e la risposta 401 senza credenziali. La VPS rimuove
+ogni ora i report scaduti da almeno sette giorni.
+
+Nel collaudo del 3 dicembre l'utente ha confermato `connected-13`,
+Wi-Fi e consenso. Il primo report remoto è arrivato circa 14 s dopo la
+richiesta. Il portale ha risposto alla ricerca in 308 ms e ha servito
+la pagina player con HTTP 200 in 4 ms circa 38 s più tardi. Il secondo
+report conferma runtime disponibile e montato, poi
+`BROWSER_YOUTUBE_NAVIGATE`, `BROWSER_YOUTUBE_FAILURE phase_code=1
+reason_code=1 code=0` e uscita del bridge. Il bridge ha atteso per 2 s
+la risposta DevTools di `Page.navigate` e ha chiuso la sessione prima
+di confermare il documento. Il test successivo deve coprire una risposta
+DevTools tardiva e misurare separatamente il preavvio, la navigazione e
+la riproduzione stabile.
+
+Nella riprova sulla stessa radio, l'utente ha confermato che il player si
+è aperto e che, dopo il tocco su Play, sono partiti audio e video. La
+ricerca nativa è sembrata nettamente più rapida del vecchio percorso
+Browser. Il portale ha risposto alla ricerca in 313 ms e, circa 9,5 s
+dopo, ha servito la pagina player con HTTP 200 in 9 ms. Questa misura
+si ferma alla pagina del portale. Il tempo fino alla riproduzione
+stabile e il confronto quantitativo con il Browser restano aperti.
+
+Durante l'ascolto l'utente ha osservato blocchi di buffering e audio e
+video a scatti. Al tocco nel player per interrompere la visione, il
+riquadro è diventato nero ed è comparso «Video non disponibile».
+Il terzo report è arrivato circa 18 s dopo la richiesta. I suoi 40
+eventi UI erano tutti periodici e il report non conteneva più gli eventi
+YouTube della riprova. La pagina del player inoltre riduce `onError`
+a uno stato generico e scarta il codice numerico. La causa del
+buffering e della schermata nera resta da identificare.
+
+Nel prossimo collaudo, acquisire un report mentre si manifesta il
+buffering e uno subito dopo il tocco che provoca la schermata nera.
+Conservare nel report le transizioni del player e il codice numerico
+dell'iframe. Confrontare sulla stessa clip avanzamento e buffer
+del media, continuità PCM e cadenza dei frame presentati. Verificare
+separatamente pausa/ripresa nel player, Stop e Indietro dell'app.
 
 ### Client connesso: stato live del 29 novembre 2026
 

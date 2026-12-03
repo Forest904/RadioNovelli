@@ -6,15 +6,19 @@
 passa l'audio al tocco su Cerca e decodifica i frame RGB565 fuori da LVGL.
 Le prove offline includono tre geometrie JPEG e Chromium/Weston su PC.
 KMS sulla radio, accelerazione hardware e confronto Cerca → riproduzione
-stabile restano aperti. Il collaudo del 29 novembre resta l'ultima prova
-live dell'iframe.
+stabile restano aperti.
 [Percorso e misure](linux-6.18/application.md#youtube-con-audio-separato-dal-preavvio-e-frame-rgb565).
 Il suo aggiornamento app-only `connected-12` è in offerta pilota dalla
 VPS per `connected-11`, coorte 0. Dopo riaccensione l'utente conferma
 `connected-12`, touch, FM e passaggio audio al tocco su Cerca. Il player
-risulta indisponibile. Il prossimo controllo serve a localizzare l'errore
-di avvio Chromium.
-[Offerta OTA](linux-6.18/application.md#aggiornamento-ota-dal-dominio-definitivo).
+risulta indisponibile. Sulla pilota `connected-13` il primo tentativo
+ha incontrato un timeout DevTools. Nella riprova del 3 dicembre il
+player ha riprodotto audio e video dopo Play. L'utente riferisce
+ricerca più rapida, buffering, audio e video a scatti e schermata
+nera con «Video non disponibile» dopo un tocco nel player.
+Consegna dei report remoti verificata. Fluidità e gestione di
+pausa/ripresa restano aperte.
+[Offerta OTA e assistenza](linux-6.18/application.md#assistenza-remota-per-il-collaudo-youtube).
 
 ## Scatto, galleria e captive portal implementati offline
 

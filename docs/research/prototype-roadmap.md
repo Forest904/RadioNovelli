@@ -472,6 +472,20 @@ Il suo errore deve restare confinato, senza compromettere il sistema radio.
 **Lavoro/offline:** adattamento ai contratti R02-R04, limiti processi/memoria,
 crash/timeout/Back e cleanup audio/rete; nessun rifacimento Browser nel core.
 **Chiusura dell'isolamento:** guasti isolati e ritorno UI sicuro nei test.
+**Ricerca nativa.** Sulla pilota `connected-13` l'utente ha confermato
+audio e video dopo Play e ha percepito una ricerca più rapida. Restano
+buffering, scatti e una schermata nera al tocco nel player. Misurare
+Cerca → riproduzione stabile su più tentativi. Verificare pausa,
+ripresa, Stop e Indietro durante il collaudo.
+[Evidenze del 3 dicembre](linux-6.18/application.md#assistenza-remota-per-il-collaudo-youtube).
+
+**Dal riconoscimento brani.** Mostrare una scheda con titolo, artista
+e gli altri metadati disponibili. Il pulsante «Cerca su YouTube»
+riusa l'apertura nativa già collegata alla barra di ascolto. Per
+cercare il brano riconosciuto, usare titolo e artista come query.
+Aprire YouTube al tocco sul pulsante e tornare alla scheda con
+Indietro. Verificare questi passaggi sulla radio con un match reale.
+
 **Obiettivo video.** Riprodurre in tempo reale sul display della radio prima
 la clip scaricata e poi un video YouTube selezionato dal Browser. File e
 stream devono condividere il player e il percorso video dal demux al display.
