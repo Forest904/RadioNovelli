@@ -29,8 +29,9 @@ restano da collaudare. [Correttivo e misure](linux-6.18/application.md#correttiv
 
 ## Preferiti radio e preset Equalizzatore
 
-Implementati offline in un candidato app-only. Il simulatore ha verificato
-le liste distinte per sorgente, l'indisponibilità DAB/Web e il richiamo EQ.
+OTA app-only `favorites-eq-1` in offerta pilota da `connected-14` alla
+coorte 0, con gate R07 PASS. Il simulatore ha verificato le liste distinte
+per sorgente, l'indisponibilità DAB/Web e il richiamo EQ.
 Il contratto ARM/QEMU ha verificato identità, dati legacy e recupero della
 copia precedente. Ascolto ed eMMC restano da qualificare sulla radio.
 [Comportamento e gate](linux-6.18/application.md#preferiti-ed-equalizzatore).
