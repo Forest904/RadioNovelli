@@ -12,6 +12,6 @@ with tempfile.TemporaryDirectory() as temporary:
         str(source/'audio.c'),str(source.parent/'platform/web_audio.c'),
         str(source.parent/'core/player.c'),str(source.parent/'core/resources.c'),
         str(source.parent/'application/diagnostics.c'),
-        str(source/'test_audio_adapter.c'),'-Wl,--wrap=chown',
+        str(source/'test_audio_adapter.c'),'-Wl,--wrap=chown','-Wl,--wrap=fstat',
         '-o',str(executable)],check=True)
     subprocess.run([str(executable)],check=True)

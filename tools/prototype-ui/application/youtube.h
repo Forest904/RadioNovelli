@@ -3,6 +3,8 @@
 #include <stdbool.h>
 
 enum { YOUTUBE_QUERY_BYTES = 721, YOUTUBE_ID_BYTES = 12 };
+/* RADIO_BROWSER item that opens the session's prepared FIFO. */
+enum { YOUTUBE_AUDIO_ITEM = 1 };
 typedef enum {
     YOUTUBE_IDLE, YOUTUBE_SEARCHING, YOUTUBE_FOUND, YOUTUBE_EMPTY,
     YOUTUBE_OFFLINE, YOUTUBE_LIMITED, YOUTUBE_UNAVAILABLE

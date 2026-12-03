@@ -228,6 +228,44 @@ manifesto storico `v1-browser-r8-scroll7-2gib-reviewed/SHA256SUMS`. La verifica
 R06 eseguita senza payload ha passato 59 controlli su 60. L'audit delle
 scritture Camera supera il budget anche sulla build precedente.
 
+### YouTube con audio separato dal preavvio e frame RGB565
+
+In `youtube-fast-2` il runner prepara il FIFO in RAM e avvia Chromium
+mentre la sorgente corrente suona. Il tocco su Cerca invia la query e
+richiede il passaggio audio in parallelo. L'iframe parte dopo risultato,
+pagina e acquisizione audio. Il test host verifica anche lo scarto del PCM
+residuo, Stop, risposta tardiva, crash e scadenza del preavvio.
+
+Il worker decodifica i JPEG YouTube in RGB565 con tre buffer riutilizzabili.
+Il bridge tiene il frame compresso più recente. Il worker pubblica un solo
+frame pronto e LVGL rilascia il buffer precedente a refresh terminato.
+`RADIO_YOUTUBE_CAPTURE` seleziona `1024x480` (predefinito),
+`854x480` o `640x360`. `RADIO_YOUTUBE_FRAME_MS` imposta l'intervallo
+minimo del profilo adattivo (50 ms di default). Con la diagnostica,
+`YOUTUBE_DECODE`, `BROWSER_FRAME` e `BROWSER_FB_COPY` separano decodifica,
+trasporto e copia nel framebuffer. Il refresh LVGL resta un riferimento
+applicativo.
+
+Il confronto offline con una clip sintetica H.264/Opus di 4 s a 15 fps
+ha decodificato 60 frame senza scarti in Chromium PC, senza cattura e
+con ciascuna geometria. Il CDP ha trasportato circa il 29% di dati Base64
+in meno a 640×360 rispetto a 1024×480. La prova Chromium/Weston host
+con renderer software ha riprodotto la clip senza screencast e ha
+verificato il ciclo del player simulato. Il percorso selezionato nell'app
+usa JPEG. Wayland resta un prototipo host. L'integrazione con la barra
+LVGL, il passaggio DRM/touch e le prove Etnaviv, DMA-BUF e CODA960
+restano aperti. Il builder Wayland richiede il sorgente Chromium ARM
+predisposto con la procedura canonica.
+
+Build e verifica offline di `youtube-fast-2` in
+`$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/r07-youtube-fast-2/`.
+Superati 103 test host, due build ARM identiche, contratti QEMU e
+sanitizer. Il confronto dei due decoder JPEG è eseguibile su ARM con
+`youtube-jpeg-probe`; i tempi emulati non decidono il decoder per il
+target. R07 resta aperto per il manifesto storico mancante. Il prossimo
+test discriminante sulla radio è la stessa clip con e senza screencast,
+seguita da un confronto end-to-end con l'iframe su rete stabile.
+
 ### Client connesso: stato live del 29 novembre 2026
 
 Sulla radio verificata via COM8, `/run/radio4g-app-root` indica

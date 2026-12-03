@@ -24,6 +24,7 @@ struct browser_session {
     browser_command_t commands[BROWSER_COMMAND_CAPACITY];
     unsigned head,count,high_water;
     browser_snapshot_t snapshot;
+    const unsigned char *youtube_front,*youtube_previous;
     app_coordinator_t coordinator;
     uint64_t stop_id,stop_generation;
     uint64_t generation;
@@ -37,7 +38,8 @@ static void publish(browser_session_t *s)
     pthread_mutex_lock(&s->mutex);
     s->snapshot=(browser_snapshot_t){.generation=s->generation,.revision=c->revision,
         .active=c->active,.closing=c->closing,.failed=c->failed,.process_id=(int)c->pid,
-        .frame=c->frame,.frame_size=c->frame_size,.frame_height=c->frame_height,
+        .frame=c->frame,.frame_size=c->frame_size,.frame_width=c->frame_width,
+        .frame_height=c->frame_height,.frame_rgb565=c->frame_rgb565,
         .video_active=c->video_active,.youtube_ready=c->youtube_ready,.youtube_state=c->youtube_state,
         .youtube_attempt=c->youtube_attempt,.frame_attempt=c->frame_attempt,
         .operation=app_snapshot(&s->coordinator)};
@@ -55,6 +57,8 @@ static void *worker(void *context)
         browser_command_t command={0};
         bool have=false,stop=s->stop_pending,ack=s->ack_pending,retire=s->retire_pending;
         uint32_t now=s->now;
+        s->client.display_frame=s->youtube_front;
+        s->client.display_previous=s->youtube_previous;
         s->stop_pending=s->ack_pending=s->retire_pending=false;
         if(stop) {
             app_command_t request;
@@ -81,7 +85,10 @@ static void *worker(void *context)
         }
         pthread_mutex_unlock(&s->mutex);
         if(stop) browser_client_stop(&s->client,now);
-        if(retire) { free(s->client.retired_frame); s->client.retired_frame=NULL; }
+        if(retire) {
+            if(!s->client.frame_rgb565) free(s->client.retired_frame);
+            s->client.retired_frame=NULL;
+        }
         if(ack) (void)browser_client_send(&s->client,"{\"command\":\"frame_ready\"}\n");
         bool accepted=true;
         if(have) switch(command.kind) {
@@ -130,8 +137,7 @@ static void *worker(void *context)
         browser_client_poll(&s->client,final_now+i*5);
         struct timespec pause={0,5000000}; nanosleep(&pause,NULL);
     }
-    s->shutdown_safe=!s->client.active;
-    if(s->shutdown_safe) (void)browser_client_destroy(&s->client);
+    s->shutdown_safe=!s->client.active && browser_client_destroy(&s->client);
     return NULL;
 }
 browser_session_t *browser_session_create(void)
@@ -216,6 +222,31 @@ void browser_session_frame_retired(browser_session_t *s)
     if(!s || !s->started) return;
     pthread_mutex_lock(&s->mutex);
     s->retire_pending=true; pthread_cond_signal(&s->wake);
+    pthread_mutex_unlock(&s->mutex);
+}
+bool browser_session_youtube_frame(browser_session_t *s,uint32_t attempt,browser_snapshot_t *out)
+{
+    if(!s) return false;
+    pthread_mutex_lock(&s->mutex);
+    browser_snapshot_t *latest=&s->snapshot;
+    bool available=!s->closing && latest->active && !latest->closing && !latest->failed &&
+        latest->frame_rgb565 && latest->frame_attempt==attempt && latest->frame &&
+        latest->frame!=s->youtube_front && !s->youtube_previous;
+    if(available) {
+        s->youtube_previous=s->youtube_front;
+        s->youtube_front=latest->frame;
+        *out=*latest;
+    }
+    pthread_mutex_unlock(&s->mutex);
+    return available;
+}
+
+void browser_session_youtube_release_frame(browser_session_t *s,bool detach)
+{
+    if(!s) return;
+    pthread_mutex_lock(&s->mutex);
+    s->youtube_previous=NULL;
+    if(detach) s->youtube_front=NULL;
     pthread_mutex_unlock(&s->mutex);
 }
 bool browser_session_reset(browser_session_t *s)

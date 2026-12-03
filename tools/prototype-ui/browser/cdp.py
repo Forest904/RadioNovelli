@@ -27,7 +27,7 @@ class ReplyTimeout(ProtocolError):
 
 
 class Chromium:
-    def __init__(self, executable, profile, extra=(), wake=None, event_methods=None):
+    def __init__(self, executable, profile, extra=(), wake=None, event_methods=None, wayland=False):
         self.wake = wake
         self.event_methods = event_methods
         if os.geteuid() == 0:
@@ -59,7 +59,8 @@ class Chromium:
                 endpoints.append(fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10))
                 os.close(fd)
         child_read, self.write_fd, self.read_fd, child_write = endpoints[:4]
-        argv = [str(executable), '--headless', '--remote-debugging-pipe', '--lang=it',
+        display = '--ozone-platform=wayland' if wayland else '--headless'
+        argv = [str(executable), display, '--remote-debugging-pipe', '--lang=it',
                 '--user-data-dir=' + str(profile), '--no-first-run', '--no-default-browser-check',
                 '--disable-background-networking', '--disable-sync', '--disable-extensions',
                 '--disable-component-update',

@@ -195,9 +195,11 @@ void app_runtime_browser_stop(app_runtime_t *runtime,uint32_t now_ms);
 browser_snapshot_t app_runtime_browser_snapshot(app_runtime_t *runtime,uint32_t now_ms);
 bool app_runtime_browser_frame_presented(app_runtime_t *runtime);
 void app_runtime_browser_frame_retired(app_runtime_t *runtime);
+bool app_runtime_youtube_frame(app_runtime_t *,uint32_t attempt,browser_snapshot_t *);
+void app_runtime_youtube_release_frame(app_runtime_t *,bool detach);
 bool app_runtime_browser_reset(app_runtime_t *runtime);
 app_browser_decision_t app_runtime_browser_audio_step(app_runtime_t *runtime,
-    bool enabled,bool resources_safe,bool closing,bool failed,bool active,uint32_t now_ms);
+    bool enabled,bool resources_safe,bool closing,bool failed,bool active,bool youtube,uint32_t now_ms);
 void app_runtime_browser_audio_reset(app_runtime_t *runtime);
 bool app_runtime_media(app_runtime_t *runtime,void *context,
                        bool (*command)(void *,cd_command_t),cd_command_t action);

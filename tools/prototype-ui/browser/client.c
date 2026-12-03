@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "browser/client.h"
 #include "browser/jpeg.h"
+#ifdef RADIO_BROWSER_RGB565
+#include "browser/frame_decode.h"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -18,6 +21,20 @@ extern char **environ;
 void browser_client_init(browser_client_t *c)
 {
     memset(c,0,sizeof(*c)); c->input=c->output=-1;
+#if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
+    c->pcm_fd=-1;
+#endif
+}
+
+static bool release_prepared_pcm(browser_client_t *c)
+{
+#if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
+    if(c->pcm_fd>=0) { close(c->pcm_fd); c->pcm_fd=-1; }
+    return browser_pcm_unlink(&c->pcm_path);
+#else
+    (void)c;
+    return true;
+#endif
 }
 
 static void notice(browser_client_t *c,const char *text)
@@ -27,8 +44,7 @@ static void notice(browser_client_t *c,const char *text)
 
 static bool start(browser_client_t *c,bool youtube)
 {
-    if(c->active) return false;
-    free(c->payload); free(c->frame); free(c->retired_frame); browser_client_init(c);
+    if(!browser_client_destroy(c)) return false;
     int input[2],output[2];
     if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,input)<0) {
         c->failed=true; notice(c,"Risorse browser non disponibili"); return false;
@@ -84,7 +100,9 @@ static bool start(browser_client_t *c,bool youtube)
 #endif
 #if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
     (void)argv;
-    int error=posix_spawn(&c->pid,program,&actions,&attr,connected_argv,environ);
+    if(youtube) c->pcm_fd=browser_pcm_create(&c->pcm_path);
+    int error=youtube && c->pcm_fd<0?errno:
+        posix_spawn(&c->pid,program,&actions,&attr,connected_argv,environ);
 #else
     (void)youtube;
     int error=posix_spawn(&c->pid,program,&actions,&attr,argv,environ);
@@ -94,6 +112,7 @@ static bool start(browser_client_t *c,bool youtube)
     if(error) {
         fprintf(stderr,"BROWSER_SPAWN errno=%d\n",error);
         close(input[0]); close(output[0]); c->pid=0;
+        (void)release_prepared_pcm(c);
         c->failed=true; notice(c,"Browser non disponibile"); return false;
     }
     c->input=input[0]; c->output=output[0];
@@ -139,8 +158,65 @@ void browser_client_stop(browser_client_t *c,uint32_t now)
     c->closing=true; c->close_at=now; notice(c,"Chiusura browser...");
 }
 
+static uint32_t read_le32(const unsigned char *p)
+{ return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
+
+#ifdef RADIO_BROWSER_RGB565
+static bool youtube_frame(browser_client_t *c)
+{
+    const unsigned char *p=c->payload;
+    unsigned width,height;
+    if(c->length<=8) return false;
+    uint32_t attempt=read_le32(p);
+    unsigned expected_width=(unsigned)p[4]|(unsigned)p[5]<<8;
+    unsigned expected_height=(unsigned)p[6]|(unsigned)p[7]<<8;
+    if(!attempt || attempt!=c->youtube_attempt ||
+       !((expected_width==1024 && expected_height==480) ||
+         (expected_width==854 && expected_height==480) ||
+         (expected_width==640 && expected_height==360)) ||
+       !browser_jpeg_size(p+8,c->length-8,&width,&height) ||
+       width!=expected_width || height!=expected_height) return false;
+    unsigned slot=0;
+    for(;slot<3;++slot) {
+        const unsigned char *pixels=(const unsigned char *)c->frame_pixels[slot];
+        if(!pixels || (pixels!=c->frame && pixels!=c->display_frame && pixels!=c->display_previous)) break;
+    }
+    if(slot==3) {
+        ++c->decode_drops;
+        return true;
+    }
+    if(!c->frame_pixels[slot]) c->frame_pixels[slot]=malloc(1024u*480u*sizeof(uint16_t));
+    if(!c->frame_pixels[slot]) return false;
+    struct timespec begin,end;
+    bool diagnostic=getenv("RADIO_BROWSER_DIAGNOSTICS")!=NULL ||
+        getenv("RADIO_BROWSER_TEST_DIAGNOSTICS")!=NULL;
+    if(diagnostic) clock_gettime(CLOCK_MONOTONIC,&begin);
+    if(!browser_decode_rgb565(p+8,c->length-8,width,height,c->frame_pixels[slot])) return false;
+    if(diagnostic) {
+        clock_gettime(CLOCK_MONOTONIC,&end);
+        fprintf(stderr,"YOUTUBE_DECODE attempt=%u width=%u height=%u elapsed_ms=%.2f decode_drops=%u\n",
+            attempt,width,height,(end.tv_sec-begin.tv_sec)*1000.0+(end.tv_nsec-begin.tv_nsec)/1000000.0,c->decode_drops);
+    }
+    c->frame=(unsigned char *)c->frame_pixels[slot];
+    c->frame_rgb565=true;
+    c->frame_width=width;
+    c->frame_height=height;
+    c->frame_size=(size_t)width*height*2u;
+    c->frame_attempt=attempt;
+    ++c->revision;
+    return true;
+}
+#endif
+
 static void packet(browser_client_t *c)
 {
+#ifdef RADIO_BROWSER_RGB565
+    if(c->header[0]=='Y') {
+        if(!youtube_frame(c)) { c->failed=true; notice(c,"Frame YouTube non valido"); }
+        else (void)browser_client_send(c,"{\"command\":\"frame_ready\"}\n");
+        return;
+    }
+#endif
     if(c->header[0]=='F') {
         static const unsigned char magic[]={137,80,78,71,13,10,26,10};
         unsigned height=browser_jpeg_height(c->payload,c->length);
@@ -151,17 +227,16 @@ static void packet(browser_client_t *c)
            memcmp(c->payload+16,"\0\0\4\0",4) || (height!=480 && height!=216))) {
             c->failed=true; notice(c,"Frame browser non valido"); return;
         }
-        if(c->retired_frame) { c->failed=true; return; }
+        if(c->retired_frame || c->frame_rgb565) { c->failed=true; return; }
         c->retired_frame=c->frame; c->frame=c->payload; c->frame_size=c->length;
         c->frame_attempt=c->youtube_attempt;
-        c->frame_height=height; c->payload=NULL; ++c->revision;
+        c->frame_width=1024; c->frame_height=height; c->payload=NULL; ++c->revision;
     } else if(c->header[0]=='R' && c->length==1 && c->payload[0]=='1') {
         c->youtube_ready=true;
         ++c->revision;
     } else if(c->header[0]=='M' && c->length==5 && c->payload[0]<=YOUTUBE_PLAYER_ERROR) {
         c->youtube_state=(youtube_player_state_t)c->payload[0];
-        c->youtube_attempt=(uint32_t)c->payload[1]|(uint32_t)c->payload[2]<<8|
-            (uint32_t)c->payload[3]<<16|(uint32_t)c->payload[4]<<24;
+        c->youtube_attempt=read_le32(c->payload+1);
         ++c->revision;
     } else if(c->header[0]=='V' && c->length==1 && (c->payload[0]=='0' || c->payload[0]=='1')) {
         c->video_active=c->payload[0]=='1';
@@ -203,7 +278,7 @@ void browser_client_poll(browser_client_t *c,uint32_t now)
             if(c->used==c->length) {
                 packet(c); free(c->payload); c->payload=NULL;
                 c->used=c->length=c->header_used=0;
-                if(c->failed || c->header[0]=='F') break;
+                if(c->failed || c->header[0]=='F' || c->header[0]=='Y') break;
             }
         }
     }
@@ -222,12 +297,17 @@ void browser_client_poll(browser_client_t *c,uint32_t now)
             WIFSIGNALED(status)?WTERMSIG(status):0,expected,c->failed);
         close(c->input); close(c->output); c->input=c->output=-1;
         c->pid=0; c->active=false; c->closing=false;
-        c->failed=!expected; notice(c,expected?"Browser chiuso":"Browser terminato: chiudi e riapri");
+        bool released=release_prepared_pcm(c);
+        c->failed=!expected || !released;
+        notice(c,!c->failed?"Browser chiuso":"Browser terminato: chiudi e riapri");
     }
 }
 
 bool browser_client_destroy(browser_client_t *c)
 {
-    if(c->active) return false;
-    free(c->payload); free(c->frame); free(c->retired_frame); browser_client_init(c); return true;
+    if(c->active || !release_prepared_pcm(c)) return false;
+    free(c->payload);
+    if(!c->frame_rgb565) { free(c->frame); free(c->retired_frame); }
+    for(unsigned i=0;i<3;++i) free(c->frame_pixels[i]);
+    browser_client_init(c); return true;
 }

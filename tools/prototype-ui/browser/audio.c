@@ -1,21 +1,18 @@
 #define _GNU_SOURCE
 #include "browser/audio.h"
-#include <fcntl.h>
+#include "application/youtube.h"
+#include <errno.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#ifndef BROWSER_PCM_DIRECTORY
-#define BROWSER_PCM_DIRECTORY "/run/radio4g-browser-pcm"
-#endif
-#define DIRECTORY BROWSER_PCM_DIRECTORY
-#define FIFO DIRECTORY "/pcm"
 
-static bool remove_fifo(browser_audio_t *a)
+static bool clear_pcm(int fd)
 {
-    bool okay=true;
-    if(a->fifo_owned) { if(unlink(FIFO)) okay=false; else a->fifo_owned=false; }
-    if(a->directory_owned) { if(rmdir(DIRECTORY)) okay=false; else a->directory_owned=false; }
-    return okay;
+    unsigned char ignored[4096];
+    for(unsigned i=0;i<256;++i) {
+        ssize_t size=read(fd,ignored,sizeof(ignored));
+        if(!size || (size<0 && errno==EAGAIN)) return true;
+        if(size<0 && errno!=EINTR) return false;
+    }
+    return false;
 }
 static bool start(void *context,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
 {
@@ -23,14 +20,10 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     if(a->selected) return false;
     if(source!=RADIO_BROWSER) return a->legacy.start(a->legacy.context,source,item,request,now);
     a->selected=true; a->stopping=a->reported=false; a->request=request; a->pcm.safe=true;
-    if(mkdir(DIRECTORY,0700)) return false;
-    a->directory_owned=true;
-    if(mkfifo(FIFO,0600)) return false;
-    a->fifo_owned=true;
-    if(chown(FIFO,0,490) || chmod(FIFO,0620)) return false;
-    int fd=open(FIFO,O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW);
+    bool prepared=item==YOUTUBE_AUDIO_ITEM;
+    int fd=prepared?browser_pcm_open_prepared():browser_pcm_create(&a->path);
     if(fd<0) return false;
-    bool okay=web_linux_start_pcm(&a->pcm,fd);
+    bool okay=(!prepared || clear_pcm(fd)) && web_linux_start_pcm(&a->pcm,fd);
     close(fd); return okay;
 }
 static bool stop(void *context,uint32_t request)
@@ -48,7 +41,7 @@ static bool poll(void *context,uint32_t now,audio_result_t *result)
     web_linux_poll(&a->pcm);
     if(!a->pcm.running) {
         if(a->stopping) {
-            bool removed=remove_fifo(a);
+            bool removed=browser_pcm_unlink(&a->path);
             result->event=a->pcm.safe && removed?AUDIO_RELEASED:AUDIO_FAILED;
             a->selected=false; return true;
         }

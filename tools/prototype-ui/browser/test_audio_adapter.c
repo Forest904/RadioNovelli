@@ -1,4 +1,5 @@
 #include "browser/audio.h"
+#include "application/youtube.h"
 #include "platform/web_audio.h"
 #include "core/player.h"
 #include <assert.h>
@@ -14,6 +15,16 @@ static unsigned legacy_starts,legacy_stops;
 static unsigned web_starts,web_stops;
 int __wrap_chown(const char *path,uid_t owner,gid_t group)
 { (void)path; assert(owner==0 && group==490); return 0; }
+int __real_fstat(int fd,struct stat *status);
+int __wrap_fstat(int fd,struct stat *status)
+{
+    int result=__real_fstat(fd,status);
+    if(!result && (S_ISFIFO(status->st_mode) || S_ISDIR(status->st_mode))) {
+        status->st_uid=0;
+        if(S_ISFIFO(status->st_mode)) status->st_gid=490;
+    }
+    return result;
+}
 void web_linux_init(web_linux_t *w) { memset(w,0,sizeof(*w)); w->raw_fd=-1; }
 bool web_linux_start_pcm(web_linux_t *w,int fd)
 { owned=dup(fd); assert(owned>=0); w->running=true; w->safe=false; atomic_store(&w->phase,WEB_CONNECTED); return true; }
@@ -36,6 +47,24 @@ int main(void)
     audio_result_t result;
     assert(port.start(port.context,RADIO_FM,0,1,0)); assert(port.stop(port.context,2));
     assert(legacy_starts==1 && legacy_stops==1);
+    browser_pcm_path_t prepared={0};
+    int reader=browser_pcm_create(&prepared);
+    assert(reader>=0 && owned<0);
+    assert(port.start(port.context,RADIO_FM,0,20,0));
+    assert(owned<0);
+    int stale=open(BROWSER_PCM_FIFO,O_WRONLY|O_NONBLOCK);
+    assert(stale>=0 && write(stale,"old!",4)==4);
+    assert(port.stop(port.context,21));
+    assert(port.start(port.context,RADIO_BROWSER,YOUTUBE_AUDIO_ITEM,22,0));
+    char pcm[4];
+    assert(read(owned,pcm,sizeof(pcm))<0);
+    assert(write(stale,"new!",4)==4 && read(owned,pcm,sizeof(pcm))==4 && !memcmp(pcm,"new!",4));
+    close(stale);
+    assert(!port.stop(port.context,23));
+    assert(port.poll(port.context,0,&result) && result.event==AUDIO_RELEASED);
+    assert(access(BROWSER_PCM_FIFO,F_OK)==0);
+    close(reader);
+    assert(browser_pcm_unlink(&prepared));
     for(unsigned cycle=0;cycle<2;++cycle) {
         fail_release=cycle==1;
         assert(port.start(port.context,RADIO_BROWSER,0,3,0));
@@ -85,5 +114,5 @@ int main(void)
     player_stop(&player,16); player_poll(&player,17);
     assert(player.status==PLAYER_STOPPED && !player.owned &&
            access(BROWSER_PCM_DIRECTORY,F_OK)!=0 && owned==-1);
-    puts("PASS Browser audio adapter: FIFO, Browser/Web/Browser, release failure, reopen, foreign path preservation");
+    puts("PASS Browser audio adapter: prepared FIFO, stale PCM, Browser/Web/Browser, release failure and foreign path");
 }

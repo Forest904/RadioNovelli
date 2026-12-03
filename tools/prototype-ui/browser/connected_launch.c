@@ -145,9 +145,17 @@ static bool attach(const connected_config_t *cfg,const char *cookie)
     if(!ok) browser_notice("CERT",errno);
     cJSON *origin=cJSON_CreateString(cfg->origin);
     char *quoted=cJSON_PrintUnformatted(origin);
-    if(youtube)
+    if(youtube) {
         ok=ok && quoted && dprintf(fd,"\nYOUTUBE_PAGE = %s + '/youtube/player/'\n",quoted)>0;
-    else
+        const char *capture=getenv("RADIO_YOUTUBE_CAPTURE");
+        if(capture && (!strcmp(capture,"854x480") || !strcmp(capture,"640x360")))
+            ok=ok && dprintf(fd,"YOUTUBE_CAPTURE = '%s'\n",capture)>0;
+        const char *interval=getenv("RADIO_YOUTUBE_FRAME_MS");
+        if(interval && strspn(interval,"0123456789")==strlen(interval) && strlen(interval)<=3) {
+            long value=strtol(interval,NULL,10);
+            if(value>=33 && value<=200) ok=ok && dprintf(fd,"YOUTUBE_FRAME_MS = %ld\n",value)>0;
+        }
+    } else
         ok=ok && quoted && dprintf(fd,"\n_radio_origin=%s\n_radio_cookie='%s'\n",quoted,cookie)>0 &&
             persist_write_all(fd,bridge_extension,sizeof(bridge_extension)-1);
     ok=ok && !fchmod(fd,0444);

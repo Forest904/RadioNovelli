@@ -17,18 +17,20 @@ static void youtube_timing(browser_view_t *v,const char *stage)
 static void frame_presented(lv_event_t *e)
 {
     browser_view_t *v=lv_event_get_user_data(e);
-    /* ACK after LVGL refresh, not merely after assigning compressed pixels. */
-    if(v->frame_ack_pending && app_runtime_browser_frame_presented(v->application)) {
-        v->frame_ack_pending=false;
-        if(v->youtube_mode && v->youtube_visible && !v->youtube_submit_frame) {
-            v->youtube_submit_frame=true;
-            youtube_timing(v,"first_player_frame");
-        }
-        if(v->youtube_mode && v->youtube_visible && v->youtube_state==YOUTUBE_PLAYER_PLAYING &&
-           !v->youtube_play_frame) {
-            v->youtube_play_frame=true;
-            youtube_timing(v,"first_playing_refresh");
-        }
+    if(!v->frame_ack_pending) return;
+    if(!v->youtube_mode) {
+        if(app_runtime_browser_frame_presented(v->application)) v->frame_ack_pending=false;
+        return;
+    }
+    app_runtime_youtube_release_frame(v->application,false);
+    v->frame_ack_pending=false;
+    if(v->youtube_visible && !v->youtube_submit_frame) {
+        v->youtube_submit_frame=true;
+        youtube_timing(v,"first_player_frame");
+    }
+    if(v->youtube_visible && v->youtube_state==YOUTUBE_PLAYER_PLAYING && !v->youtube_play_frame) {
+        v->youtube_play_frame=true;
+        youtube_timing(v,"first_playing_refresh");
     }
 }
 
@@ -71,6 +73,10 @@ static void youtube_submit(browser_view_t *v)
     v->youtube_started_at=lv_tick_get();
     v->youtube_resolved=false;
     v->youtube_waiting=v->youtube_search.submit(v->youtube_search.context,query);
+    if(v->youtube_waiting && !v->youtube_audio_intent) {
+        v->youtube_audio_intent=true;
+        app_runtime_stop(v->application,v->youtube_started_at);
+    }
     lv_label_set_text(v->status,v->youtube_waiting?"Ricerca YouTube…":"Connessione Internet assente.");
     youtube_timing(v,"submit");
 }
@@ -90,8 +96,8 @@ static void youtube_player_view(browser_view_t *v,bool visible)
             lv_image_cache_drop(&v->frame);
             v->frame.data=NULL;
         }
-        if(v->frame_ack_pending && app_runtime_browser_frame_presented(v->application))
-            v->frame_ack_pending=false;
+        app_runtime_youtube_release_frame(v->application,true);
+        v->frame_ack_pending=false;
         lv_obj_remove_flag(v->address,LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(v->go_button,LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(v->youtube_title,LV_OBJ_FLAG_HIDDEN);
@@ -192,11 +198,19 @@ static void page_touch(lv_event_t *e)
     lv_indev_t *indev=lv_indev_active();
     if(!indev) return;
     lv_point_t point; lv_indev_get_point(indev,&point);
-    if(v->youtube_mode && (!v->youtube_visible || v->observed.frame_attempt!=v->youtube_attempt)) return;
+    if(v->youtube_mode && (!v->youtube_visible || !v->frame.data)) return;
     if(!v->youtube_mode && (point.x>=976 || v->scrollbar_gesture)) return;
     if(point.y<120 || point.y>=600) return;
+    int x=point.x,y=point.y-120;
+    if(v->youtube_mode) {
+        x=point.x-v->player_x;
+        y=point.y-v->player_y;
+        if(x<0 || y<0 || (unsigned)x>=v->player_width || (unsigned)y>=v->player_height) return;
+        x=(int)((unsigned)x*v->frame.header.w/v->player_width);
+        y=(int)((unsigned)y*v->frame.header.h/v->player_height);
+    }
     char command[100];
-    snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",(int)point.x,(int)point.y-120);
+    snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",x,y);
     if(v->youtube_mode && !v->youtube_play_frame) youtube_timing(v,"player_touch");
     app_runtime_browser_command(v->application,command);
 }
@@ -349,6 +363,7 @@ static void youtube_suspend(browser_view_t *v,uint32_t now,const char *notice)
     v->youtube_suspended=true;
     v->youtube_rewarm=false;
     v->youtube_waiting=false;
+    v->youtube_audio_intent=false;
     v->youtube_search.cancel(v->youtube_search.context);
     if(v->youtube_visible) youtube_player_view(v,false);
     if(notice) lv_label_set_text(v->status,notice);
@@ -366,10 +381,9 @@ void browser_view_youtube_released(browser_view_t *v,uint32_t now)
     v->expected_generation=v->observed.generation+1;
     v->opened_at=now;
     v->youtube_warm_reported=false;
-    v->youtube_frame=NULL;
 }
 
-static void youtube_poll(browser_view_t *v,uint32_t now,bool audio_safe)
+static void youtube_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool audio_safe)
 {
     if(!v->root || v->close_requested) return;
     if(!v->youtube_suspended && !v->youtube_online) {
@@ -386,7 +400,7 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool audio_safe)
         youtube_suspend(v,now,NULL);
         return;
     }
-    if(!v->youtube_suspended && audio_safe && !v->start_requested)
+    if(!v->youtube_suspended && resources_safe && !v->start_requested)
         v->start_requested=app_runtime_youtube_open(v->application);
     if(!v->youtube_suspended && v->observed.youtube_ready && !v->youtube_warm_reported) {
         v->youtube_warm_reported=true;
@@ -400,7 +414,7 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool audio_safe)
             youtube_timing(v,"result");
             lv_label_set_text(v->status,"Preparazione del player…");
         }
-        if(result.state==YOUTUBE_FOUND && v->observed.youtube_ready && !v->youtube_suspended) {
+        if(result.state==YOUTUBE_FOUND && v->observed.youtube_ready && audio_safe && !v->youtube_suspended) {
             char command[96];
             snprintf(command,sizeof(command),"{\"command\":\"youtube_play\",\"video\":\"%s\",\"attempt\":%u}\n",
                 result.video_id,v->youtube_attempt);
@@ -437,15 +451,28 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool audio_safe)
 
 static void present_frame(browser_view_t *v)
 {
-    v->frame=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RAW,
-        .w=1024,.h=v->observed.frame_height},.data_size=(uint32_t)v->observed.frame_size,.data=v->observed.frame};
-    lv_obj_set_height(v->image,(int32_t)v->observed.frame_height);
+    unsigned width=v->observed.frame_width,height=v->observed.frame_height;
+    bool rgb=v->observed.frame_rgb565;
+    v->frame=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,
+        .cf=rgb?LV_COLOR_FORMAT_RGB565:LV_COLOR_FORMAT_RAW,.w=width,.h=height,.stride=rgb?width*2u:0},
+        .data_size=(uint32_t)v->observed.frame_size,.data=v->observed.frame};
+    lv_obj_set_size(v->image,(int32_t)width,(int32_t)height);
     lv_image_set_src(v->image,&v->frame);
+    if(v->youtube_mode) {
+        unsigned scale=480u*256u/height;
+        v->player_width=width*scale/256u;
+        v->player_height=height*scale/256u;
+        v->player_x=(int)(1024u-v->player_width)/2;
+        v->player_y=120+(int)(480u-v->player_height)/2;
+        lv_image_set_pivot(v->image,0,0);
+        lv_image_set_scale(v->image,scale);
+        lv_obj_set_pos(v->image,v->player_x,v->player_y);
+    }
     lv_obj_invalidate(v->image);
     v->frame_ack_pending=true;
 }
 
-void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
+void browser_view_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool audio_safe)
 {
     v->observed=app_runtime_browser_snapshot(v->application,now);
     if(v->observed.generation<v->expected_generation) {
@@ -453,20 +480,17 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool audio_safe)
         v->observed.youtube_ready=false;
         v->observed.revision=0;
     }
-    if(app_runtime_browser_wait_failed(v->root!=NULL && !v->youtube_suspended,audio_safe,v->close_requested,
+    if(!v->youtube_mode && app_runtime_browser_wait_failed(v->root!=NULL,audio_safe,v->close_requested,
        v->observed.active,v->start_requested,now,v->opened_at)) v->audio_wait_failed=true;
     if(v->youtube_mode) {
-        youtube_poll(v,now,audio_safe);
-        if(v->root && v->observed.frame && v->observed.frame!=v->youtube_frame) {
+        if(v->youtube_audio_intent && !audio_safe && now-v->youtube_started_at>=15000)
+            v->audio_wait_failed=true;
+        youtube_poll(v,now,resources_safe,audio_safe);
+        if(v->root && v->youtube_visible && !v->close_requested && !v->frame_ack_pending &&
+           app_runtime_youtube_frame(v->application,v->youtube_attempt,&v->observed)) {
             if(v->frame.data) lv_image_cache_drop(&v->frame);
-            app_runtime_browser_frame_retired(v->application);
-            v->youtube_frame=v->observed.frame;
-            if(v->youtube_visible && !v->close_requested && v->observed.frame_attempt==v->youtube_attempt) {
-                lv_obj_remove_flag(v->image,LV_OBJ_FLAG_HIDDEN);
-                present_frame(v);
-            } else if(!app_runtime_browser_frame_presented(v->application)) {
-                v->frame_ack_pending=true;
-            }
+            lv_obj_remove_flag(v->image,LV_OBJ_FLAG_HIDDEN);
+            present_frame(v);
         }
         return;
     }
@@ -508,12 +532,13 @@ void browser_view_cleanup_local(browser_view_t *v)
         lv_obj_delete(v->root);
     }
     if(v->owns_image_cache) lv_image_cache_resize(0,true);
+    if(v->youtube_mode) app_runtime_youtube_release_frame(v->application,true);
     v->root=v->image=v->status=v->address=v->keyboard=v->output_button=NULL;
     memset(&v->frame,0,sizeof(v->frame));
     v->rendered=0; v->start_requested=false; v->frame_ack_pending=false;
     v->close_requested=false; v->owns_image_cache=false;
     v->youtube_visible=v->youtube_waiting=v->youtube_suspended=v->youtube_rewarm=false;
-    v->youtube_frame=NULL;
+    v->youtube_audio_intent=false;
 }
 bool browser_view_cleanup(browser_view_t *v)
 {

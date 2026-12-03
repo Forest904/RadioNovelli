@@ -56,13 +56,14 @@ document.addEventListener('DOMContentLoaded',install,{once:true});})();'''
 
 class FramePacer:
     """Bound production by measured consumer latency, never queue old frames."""
-    def __init__(self, baseline=False):
+    def __init__(self, baseline=False, interval=.05):
         self.baseline = baseline
-        self.interval = .2 if baseline else .05
+        self.floor = .2 if baseline else interval
+        self.interval = self.floor
 
     def consumed(self, seconds):
         if not self.baseline:
-            target = max(.05, min(.5, seconds * 1.25))
+            target = max(self.floor, min(.5, seconds * 1.25))
             # Back off promptly; recover gradually to avoid oscillation.
             self.interval = target if target > self.interval else .8*self.interval + .2*target
 
@@ -161,6 +162,7 @@ class YoutubePage:
         self.ready = False
         self.attempt = 0
         self.capture_since = 0
+        self.started = 0
         self.deadline = 0
 
     def start(self):
@@ -222,6 +224,7 @@ class YoutubePage:
                 type(attempt) is not int or not 1 <= attempt <= 0xffffffff):
             return
         self.attempt = attempt
+        self.started = time.monotonic()
         if not self.evaluate(f'window.radioYoutubePage.show({json.dumps(video)}, {attempt})'):
             raise ProtocolError('YouTube page unavailable')
         self.state(1)
@@ -253,7 +256,8 @@ class YoutubePage:
             fields = ('position', 'duration', 'loaded')
             metrics = {key: round(value[key], 3) for key in fields
                        if type(value.get(key)) in (int, float) and math.isfinite(value[key])}
-            print('YOUTUBE_MEDIA attempt=%d %s' % (self.attempt, json.dumps(metrics, sort_keys=True)),
+            print('YOUTUBE_MEDIA attempt=%d elapsed_ms=%d %s' %
+                  (self.attempt, (time.monotonic()-self.started)*1000, json.dumps(metrics, sort_keys=True)),
                   file=sys.stderr, flush=True)
 
 
@@ -262,7 +266,19 @@ def main():
     parser.add_argument('--executable', required=True)
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--youtube-page', default=getattr(cdp, 'YOUTUBE_PAGE', None))
+    parser.add_argument('--youtube-wayland-probe', action='store_true',
+                        help='Use a nested Wayland compositor with the local YouTube fixture')
+    captures = ('1024x480', '854x480', '640x360')
+    parser.add_argument('--youtube-capture', choices=captures, default=getattr(
+        cdp, 'YOUTUBE_CAPTURE', os.environ.get('RADIO_YOUTUBE_CAPTURE', '1024x480')))
+    parser.add_argument('--youtube-frame-ms', type=int,
+                        default=getattr(cdp, 'YOUTUBE_FRAME_MS', int(os.environ.get('RADIO_YOUTUBE_FRAME_MS', '50'))))
     args = parser.parse_args()
+    if args.youtube_page and (args.youtube_capture not in captures or not 33 <= args.youtube_frame_ms <= 200):
+        parser.error('Invalid YouTube capture size or frame interval')
+    if args.youtube_wayland_probe and (not args.youtube_page or not os.environ.get('WAYLAND_DISPLAY')):
+        parser.error('The Wayland probe requires a fixture URL and a Wayland display')
+    width, initial_height = map(int, args.youtube_capture.split('x')) if args.youtube_page else (1024, 480)
     commands = queue.Queue(maxsize=32)
     wake = threading.Event()
     pending_scrollbar = [None]
@@ -348,7 +364,8 @@ def main():
             'Inspector.targetCrashed', 'Target.targetCreated', 'Page.fileChooserOpened'}
         if args.youtube_page:
             event_methods |= YoutubePage.events
-        browser = Chromium(args.executable, session_dir, wake=wake, event_methods=event_methods)
+        browser = Chromium(args.executable, session_dir, wake=wake, event_methods=event_methods,
+                           wayland=args.youtube_wayland_probe)
         if stop.is_set():
             browser.cancel.set()
         # First ARM launch can take ~15 s before DevTools answers on the radio.
@@ -379,7 +396,7 @@ def main():
                  'worldName': 'radio4g-scrollbar'})
         main_frame = call('Page.getFrameTree')['frameTree']['frame']['id']
         call('Page.setInterceptFileChooserDialog', {'enabled': True})
-        call('Emulation.setDeviceMetricsOverride', {'width': 1024, 'height': 480,
+        call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': initial_height,
                                                    'deviceScaleFactor': 1, 'mobile': False})
         call('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 1})
         if not args.youtube_page:
@@ -388,7 +405,7 @@ def main():
             send(b'S', 'Inserisci un indirizzo o una ricerca')
         interactive = True
         baseline = os.environ.get('RADIO_BROWSER_FRAME_PROFILE') == 'baseline'
-        pacer = FramePacer(baseline)
+        pacer = FramePacer(baseline, args.youtube_frame_ms / 1000 if args.youtube_page else .05)
         quality = 75 if baseline else 65
         if os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1':
             try:
@@ -406,8 +423,8 @@ def main():
             except ProtocolError:
                 pass
         next_frame = 0
-        viewport_height = 480
-        desired_height = 480
+        viewport_height = initial_height
+        desired_height = initial_height
         loading_since = None
         page_failed = False
         awaiting_ui = False
@@ -417,9 +434,12 @@ def main():
         youtube_metrics_due = time.monotonic()+2
         slow_notice = False
         scrollbar_down = False
-        cast = {'format': 'jpeg', 'quality': quality, 'maxWidth': 1024, 'maxHeight': 480, 'everyNthFrame': 1}
+        cast = {'format': 'jpeg', 'quality': quality, 'maxWidth': width, 'maxHeight': initial_height,
+                'everyNthFrame': 1}
         youtube = None
-        capture = os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe'
+        pending_frame = None
+        discarded = 0
+        capture = not args.youtube_wayland_probe and os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe'
         if args.youtube_page:
             youtube = YoutubePage(args.youtube_page, main_frame, call, send, cast, capture)
             youtube.start()
@@ -492,9 +512,11 @@ def main():
                     continue
                 if youtube and action == 'youtube_play':
                     youtube.show(command)
+                    pending_frame = None
                     next_frame = 0
                 elif youtube and action == 'youtube_clear':
                     youtube.clear()
+                    pending_frame = None
                 elif youtube and action not in ('frame_ready', 'touch'):
                     pass
                 elif action == 'frame_ready':
@@ -550,7 +572,7 @@ def main():
                     desired_height = 216 if command['visible'] else 480
                 elif action == 'touch':
                     x, y = command.get('x'), command.get('y')
-                    if isinstance(x, int) and isinstance(y, int) and 0 <= x < 1024 and 0 <= y < viewport_height:
+                    if isinstance(x, int) and isinstance(y, int) and 0 <= x < width and 0 <= y < viewport_height:
                         if player:
                             expression = f"document.elementFromPoint({x},{y})?.closest('a[href]')?.href"
                             try:
@@ -692,11 +714,26 @@ def main():
                     send(b'S', 'Pagina occupata. Chiudi e riapri la tastiera per riprovare.')
             # Never wait synchronously for a screenshot: input and lifecycle
             # events continue while the compositor produces its next frame.
-            # ACK only after the UI has consumed the preceding frame. Thus a
-            # slow decode reduces FPS instead of accumulating stale images.
+            if youtube and (pending_frame is None or time.monotonic() >= next_frame):
+                event, acknowledgements = browser.take_frame()
+                if event and youtube.accept_frame(event.get('params', {})):
+                    discarded += max(0,len(acknowledgements)-1) + (pending_frame is not None)
+                    pending_frame = event
+                for scope, ident in acknowledgements:
+                    try:
+                        browser.call('Page.screencastFrameAck', {'sessionId': ident}, session=scope, timeout=2)
+                    except ReplyTimeout:
+                        pass
+                if awaiting_ui and event:
+                    next_frame = time.monotonic()+pacer.interval
+            # YouTube keeps only the latest captured frame in the bridge.
+            # LVGL separately returns the RGB buffer after its refresh.
             if not (player and player.active) and not awaiting_ui and time.monotonic() >= next_frame:
                 phase = 'frame'
-                event, acknowledgements = browser.take_frame()
+                if youtube:
+                    event,pending_frame,acknowledgements = pending_frame,None,[]
+                else:
+                    event,acknowledgements = browser.take_frame()
                 params = event.get('params', {}) if event else {}
                 if event and (not youtube or youtube.accept_frame(params)):
                     encoded = params.get('data', '')
@@ -704,15 +741,18 @@ def main():
                         raise ProtocolError('Frame exceeds limit')
                     decode_start = time.monotonic()
                     frame = base64.b64decode(encoded, validate=True)
-                    width, height = jpeg_dimensions(frame)
+                    frame_width, height = jpeg_dimensions(frame)
                     # A frame from the previous viewport may be in flight.
-                    if (width, height) == (1024, viewport_height):
+                    if (frame_width, height) == (width, viewport_height):
                         transport_start = time.monotonic()
-                        send(b'F', frame)
+                        if youtube:
+                            send(b'Y',struct.pack('<IHH',youtube.attempt,frame_width,height)+frame)
+                        else:
+                            send(b'F', frame)
                         if browser.diagnostics:
-                            print('BROWSER_FRAME bytes=%d decode_ms=%.2f send_ms=%.2f interval_ms=%.2f' %
+                            print('BROWSER_FRAME bytes=%d decode_ms=%.2f send_ms=%.2f interval_ms=%.2f bridge_drops=%d' %
                                   (len(frame), (transport_start-decode_start)*1000,
-                                   (time.monotonic()-transport_start)*1000, pacer.interval*1000),
+                                   (time.monotonic()-transport_start)*1000, pacer.interval*1000,discarded),
                                   file=sys.stderr, flush=True)
                         frame_sent_at = time.monotonic()
                         awaiting_ui = True

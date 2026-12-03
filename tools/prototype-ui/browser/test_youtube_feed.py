@@ -89,10 +89,13 @@ def read_exact(pipe, size, deadline):
     return data
 
 
-def exercise_bridge(chromium, url, runtime):
-    with subprocess.Popen(['python3', str(BRIDGE), '--executable', chromium,
-                           '--runtime', runtime, '--youtube-page', url],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+def exercise_bridge(chromium, url, runtime, capture, wayland=False):
+    dimensions = tuple(map(int, capture.split('x')))
+    command = ['python3', str(BRIDGE), '--executable', chromium,
+               '--runtime', runtime, '--youtube-page', url, '--youtube-capture', capture]
+    if wayland:
+        command.append('--youtube-wayland-probe')
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
         def send(command, **fields):
             worker.stdin.write(json.dumps(dict(command=command, **fields)).encode() + b'\n')
             worker.stdin.flush()
@@ -104,9 +107,11 @@ def exercise_bridge(chromium, url, runtime):
                 kind, length = struct.unpack('<cI', header)
                 assert 0 < length <= 4 * 1024 * 1024
                 data = read_exact(worker.stdout, length, deadline)
-                if kind == b'F':
-                    assert allow_frames, 'Screencast emitted while preparing the empty player'
-                    assert jpeg_dimensions(data) == (1024, 480)
+                if kind == b'Y':
+                    assert allow_frames and not wayland, 'Unexpected screencast frame'
+                    attempt,width,height=struct.unpack('<IHH',data[:8])
+                    assert attempt in (1,2) and (width,height)==dimensions
+                    assert jpeg_dimensions(data[8:]) == dimensions
                     send('frame_ready')
                 if kind == packet and (value is None or value == data):
                     return
@@ -119,7 +124,8 @@ def exercise_bridge(chromium, url, runtime):
                 wait_for(b'M', struct.pack('<BI', 3, attempt))
                 send('touch', x=174, y=60)
                 wait_for(b'M', struct.pack('<BI', 4, attempt))
-                wait_for(b'F', None)
+                if not wayland:
+                    wait_for(b'Y', None)
                 send('youtube_clear')
                 wait_for(b'M', struct.pack('<BI', 0, 0))
                 assert not select.select([worker.stdout], [], [], .25)[0]
@@ -135,20 +141,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable', required=True)
     parser.add_argument('--simulator')
+    parser.add_argument('--wayland', action='store_true', help='Use the Wayland compositor from the environment')
     args = parser.parse_args()
     with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as runtime:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
             url = f'http://127.0.0.1:{server.server_port}/youtube/player/'
-            exercise_bridge(args.executable, url, runtime)
-            print('YOUTUBE_BRIDGE PASS warm shell, simulated Play, frames, two clears and cleanup')
+            if args.wayland:
+                exercise_bridge(args.executable, url, runtime, '1024x480', wayland=True)
+                print('YOUTUBE_WAYLAND PASS warm shell, simulated Play, two clears, no screencast')
+            else:
+                for capture in ('1024x480','854x480','640x360'):
+                    exercise_bridge(args.executable, url, runtime, capture)
+                print('YOUTUBE_BRIDGE PASS warm shell, simulated Play, frames, two clears and cleanup')
             if args.simulator:
                 # The host simulator deliberately SIGKILLs a worker. The target
                 # instead drops the whole private tmpfs on supervisor exit.
                 with tempfile.TemporaryDirectory() as simulator_runtime:
                     env = dict(os.environ, SDL_VIDEODRIVER='dummy', RADIO_BROWSER_EXECUTABLE=args.executable,
-                               RADIO_BROWSER_RUNTIME=simulator_runtime, RADIO_YOUTUBE_TEST_PAGE=url)
+                               RADIO_BROWSER_RUNTIME=simulator_runtime, RADIO_YOUTUBE_TEST_PAGE=url,
+                               RADIO_YOUTUBE_CAPTURE='640x360')
                     subprocess.run([args.simulator, '--youtube-test'], env=env, check=True, timeout=60)
         finally:
             server.shutdown()

@@ -66,7 +66,6 @@ static void open_youtube(radio_view_t *v,const char *query)
     v->browser.youtube_mode=true;
     v->browser.youtube_autosubmit=query!=NULL;
     snprintf(v->browser.youtube_query,sizeof(v->browser.youtube_query),"%s",query?query:"");
-    app_runtime_stop(v->application,lv_tick_get());
     v->page=PAGE_BROWSER;
 }
 enum {
@@ -1553,18 +1552,20 @@ void radio_view_refresh(radio_view_t *v)
         bool suspended=youtube && v->browser.youtube_suspended;
         browser_snapshot_t latest=app_runtime_browser_snapshot(v->application,lv_tick_get());
         bool browser_busy=latest.active || latest.operation.stopping;
-        bool audio_released=!v->player->owned && !v->player->queued && v->player->status==PLAYER_STOPPED;
+        bool audio_released=youtube && !v->browser_audio_requested ? true :
+            !v->player->owned && !v->player->queued && v->player->status==PLAYER_STOPPED;
         if(suspended && !v->browser.close_requested && !browser_busy && audio_released)
             browser_view_youtube_released(&v->browser,lv_tick_get());
         suspended=youtube && v->browser.youtube_suspended;
         bool resources=v->browser_resources_safe;
+        bool wants_audio=!youtube || (v->browser.youtube_audio_intent && latest.active);
         app_browser_decision_t browser_decision=app_runtime_browser_audio_step(v->application,
-            v->browser_audio_enabled,resources,v->browser.close_requested || suspended,
-            !youtube && latest.failed,browser_busy,lv_tick_get());
+            v->browser_audio_enabled,resources && wants_audio,v->browser.close_requested || suspended,
+            !youtube && latest.failed,browser_busy,youtube,lv_tick_get());
         if(browser_decision.stop_browser && !suspended && !v->browser.close_requested)
             browser_view_stop(&v->browser,lv_tick_get());
         v->browser_audio_requested=browser_decision.audio_requested;
-        browser_view_poll(&v->browser,lv_tick_get(),resources && browser_decision.audio_ready);
+        browser_view_poll(&v->browser,lv_tick_get(),resources,resources && browser_decision.audio_ready);
         if(v->browser.root) {
             const char *output=v->output_state==AUDIO_OUTPUT_BT_ACTIVE?"Audio: Bluetooth":
                 v->output_state==AUDIO_OUTPUT_JACK?"Audio: jack":
@@ -1581,7 +1582,8 @@ void radio_view_refresh(radio_view_t *v)
         }
         if(!youtube && v->browser_audio_enabled && v->browser.observed.failed && !v->browser.observed.active)
             browser_view_stop(&v->browser,lv_tick_get());
-        if(v->browser.close_requested && (!v->browser_audio_enabled || !v->player->owned) &&
+        if(v->browser.close_requested && (!v->browser_audio_enabled || !v->player->owned ||
+           (youtube && !v->browser_audio_requested)) &&
            browser_view_cleanup(&v->browser)) {
             v->browser_audio_requested=false;
             app_runtime_browser_audio_reset(v->application);

@@ -117,14 +117,14 @@ int main(void)
     assert(runtime.browser);
     assert(!app_runtime_browser_create(&runtime));
     app_browser_decision_t decision=app_runtime_browser_audio_step(&runtime,
-        true,false,false,false,false,10);
+        true,false,false,false,false,false,10);
     assert(!decision.audio_requested && !audio.starts);
-    decision=app_runtime_browser_audio_step(&runtime,true,true,false,false,false,11);
+    decision=app_runtime_browser_audio_step(&runtime,true,true,false,false,false,false,11);
     assert(decision.audio_requested && audio.starts==1);
     app_runtime_step(&runtime,261);
-    decision=app_runtime_browser_audio_step(&runtime,true,true,false,false,true,262);
+    decision=app_runtime_browser_audio_step(&runtime,true,true,false,false,true,false,262);
     assert(decision.audio_ready && player.status==PLAYER_PLAYING);
-    (void)app_runtime_browser_audio_step(&runtime,true,true,true,false,false,263);
+    (void)app_runtime_browser_audio_step(&runtime,true,true,true,false,false,false,263);
     assert(player.status==PLAYER_STOPPING || player.status==PLAYER_STOPPED);
     assert(!app_runtime_play(&runtime,RADIO_FM,0,264,(app_play_guard_t){0}));
     app_runtime_browser_audio_reset(&runtime);

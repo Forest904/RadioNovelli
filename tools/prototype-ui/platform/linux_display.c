@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "platform/linux_display.h"
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -6,15 +7,29 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     linux_display_t *s=lv_display_get_driver_data(display);
     size_t row_bytes=(size_t)lv_area_get_width(area)*2;
+    struct timespec begin,end;
+    if(s->measure_flush) clock_gettime(CLOCK_MONOTONIC,&begin);
     for(int y=area->y1;y<=area->y2;++y) {
         memcpy(s->mapped+(size_t)y*s->stride+(size_t)area->x1*2,pixels,row_bytes);
         pixels+=row_bytes;
+    }
+    if(s->measure_flush) {
+        clock_gettime(CLOCK_MONOTONIC,&end);
+        s->copied_bytes+=row_bytes*(size_t)lv_area_get_height(area);
+        s->copy_ns+=(uint64_t)(end.tv_sec-begin.tv_sec)*1000000000u+end.tv_nsec-begin.tv_nsec;
+        if(lv_display_flush_is_last(display)) {
+            printf("BROWSER_FB_COPY monotonic_ms=%llu bytes=%llu elapsed_us=%llu\n",
+                (unsigned long long)((uint64_t)end.tv_sec*1000u+end.tv_nsec/1000000u),
+                (unsigned long long)s->copied_bytes,(unsigned long long)(s->copy_ns/1000u));
+            s->copied_bytes=s->copy_ns=0;
+        }
     }
     lv_display_flush_ready(display);
 }
@@ -22,6 +37,8 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 bool linux_display_open(linux_display_t *s, const char *path)
 {
     memset(s,0,sizeof(*s));
+    const char *diagnostics=getenv("RADIO_BROWSER_DIAGNOSTICS");
+    s->measure_flush=diagnostics && !strcmp(diagnostics,"1");
     s->fd=-1;
     struct fb_fix_screeninfo fixed;
     struct fb_var_screeninfo mode;

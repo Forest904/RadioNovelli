@@ -2,11 +2,13 @@
 
 ## YouTube con ricerca nativa
 
-Il candidato mostra la ricerca in LVGL, avvia Chromium durante la
-digitazione e usa il player ufficiale del portale. Il collaudo del 29
-novembre resta l'ultima prova live. Il confronto Cerca → riproduzione
-stabile e la diagnosi delle pause si svolgono sulla radio.
-[Percorso e misure](linux-6.18/application.md#ricerca-youtube-nativa-e-preavvio-del-player).
+`youtube-fast-2` prepara Chromium mentre la sorgente corrente suona,
+passa l'audio al tocco su Cerca e decodifica i frame RGB565 fuori da LVGL.
+Le prove offline includono tre geometrie JPEG e Chromium/Weston su PC.
+KMS sulla radio, accelerazione hardware e confronto Cerca → riproduzione
+stabile restano aperti. Il collaudo del 29 novembre resta l'ultima prova
+live dell'iframe.
+[Percorso e misure](linux-6.18/application.md#youtube-con-audio-separato-dal-preavvio-e-frame-rgb565).
 
 ## Scatto, galleria e captive portal implementati offline
 

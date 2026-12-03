@@ -15,7 +15,8 @@ typedef struct {
     /* Immutable until the UI drops its cache and calls frame_retired. */
     const unsigned char *frame;
     size_t frame_size;
-    unsigned frame_height;
+    unsigned frame_width,frame_height;
+    bool frame_rgb565;
     bool video_active;
     bool youtube_ready;
     youtube_player_state_t youtube_state;
@@ -32,6 +33,8 @@ bool browser_session_open_youtube(browser_session_t *session);
 void browser_session_stop(browser_session_t *session,uint32_t now);
 bool browser_session_frame_presented(browser_session_t *session);
 void browser_session_frame_retired(browser_session_t *session);
+bool browser_session_youtube_frame(browser_session_t *,uint32_t attempt,browser_snapshot_t *);
+void browser_session_youtube_release_frame(browser_session_t *,bool detach);
 bool browser_session_reset(browser_session_t *session);
 browser_snapshot_t browser_session_snapshot(browser_session_t *session,uint32_t now);
 /* Wait for a published revision; useful to consumers that own a worker thread. */

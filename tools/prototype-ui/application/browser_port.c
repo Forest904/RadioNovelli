@@ -29,7 +29,7 @@ bool app_runtime_browser_open(app_runtime_t *runtime,bool audio_safe,bool closin
 bool app_runtime_youtube_open(app_runtime_t *runtime)
 {
     return runtime && runtime->browser && runtime->controls->power==CONTROL_AWAKE &&
-        !runtime->stop_pending && browser_session_open_youtube(runtime->browser);
+        browser_session_open_youtube(runtime->browser);
 }
 bool app_runtime_browser_wait_failed(bool visible,bool audio_safe,bool closing,
                                      bool active,bool start_requested,uint32_t now_ms,
@@ -47,11 +47,15 @@ bool app_runtime_browser_frame_presented(app_runtime_t *runtime)
 { return runtime && runtime->browser && browser_session_frame_presented(runtime->browser); }
 void app_runtime_browser_frame_retired(app_runtime_t *runtime)
 { if(runtime && runtime->browser) browser_session_frame_retired(runtime->browser); }
+bool app_runtime_youtube_frame(app_runtime_t *runtime,uint32_t attempt,browser_snapshot_t *out)
+{ return runtime && browser_session_youtube_frame(runtime->browser,attempt,out); }
+void app_runtime_youtube_release_frame(app_runtime_t *runtime,bool detach)
+{ if(runtime) browser_session_youtube_release_frame(runtime->browser,detach); }
 bool app_runtime_browser_reset(app_runtime_t *runtime)
 { return runtime && runtime->browser && browser_session_reset(runtime->browser); }
 
 app_browser_decision_t app_runtime_browser_audio_step(app_runtime_t *runtime,
-    bool enabled,bool resources_safe,bool closing,bool failed,bool active,uint32_t now_ms)
+    bool enabled,bool resources_safe,bool closing,bool failed,bool active,bool youtube,uint32_t now_ms)
 {
     app_browser_decision_t decision={0};
     if(!runtime) return decision;
@@ -59,7 +63,7 @@ app_browser_decision_t app_runtime_browser_audio_step(app_runtime_t *runtime,
     if(enabled && !closing && app_browser_audio_request(true,closing,
        runtime->browser_audio_requested,resources_safe,player->status==PLAYER_STOPPED,
        player->owned,player->queued)) {
-        runtime->browser_audio_requested=app_runtime_play(runtime,RADIO_BROWSER,0,
+        runtime->browser_audio_requested=app_runtime_play(runtime,RADIO_BROWSER,youtube?YOUTUBE_AUDIO_ITEM:0,
             now_ms,(app_play_guard_t){0});
     }
     if(enabled && app_browser_audio_stop(true,runtime->browser_audio_requested,

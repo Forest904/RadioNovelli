@@ -33,9 +33,15 @@
       "min_processes": 8,
       "require_threads": true,
       "expected_bytes": 3814776,
-      "expected_other_bytes": 32,
-      "allowed_other_write_patterns": ["/tmp/camera-contract-[^/]+/state/shot\\.tmp"],
-      "allowed_other_mutation_patterns": ["/tmp/camera-contract-[^/]+/state/(owner|shot\\.tmp|preview\\.(rgb|stop|stream|tmp|shot|captured))"]
+      "expected_other_bytes": 440,
+      "allowed_other_write_patterns": [
+        "/tmp/camera-contract-[^/]+/state/shot\\.tmp",
+        "/tmp/camera-contract-[^/]+/gallery-orientation/00000001\\.tmp"
+      ],
+      "allowed_other_mutation_patterns": [
+        "/tmp/camera-contract-[^/]+/state/(owner|shot\\.tmp|preview\\.(rgb|stop|stream|tmp|shot|captured))",
+        "/tmp/camera-contract-[^/]+/gallery-orientation/(00000001(\\.tmp)?|00000002|00000003)"
+      ]
     },
     "microphone-test": {
       "min_processes": 1,
