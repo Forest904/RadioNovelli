@@ -127,3 +127,80 @@ class DirectoryArea(models.Model):
     due_at = models.DateTimeField(db_index=True)
     lease_until = models.DateTimeField(null=True)
     failures = models.PositiveIntegerField(default=0)
+
+
+class AgcomPlant(models.Model):
+    digest = models.CharField(max_length=64, primary_key=True)
+    plant_id = models.CharField(max_length=100, db_index=True)
+    region = models.CharField(max_length=2)
+    province = models.CharField(max_length=2)
+    frequency_khz = models.PositiveIntegerField()
+    details = models.JSONField()
+
+    class Meta:
+        indexes = [models.Index(fields=["region", "province", "frequency_khz"], name="agcom_location_frequency")]
+
+
+class AgcomRevision(models.Model):
+    digest = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    plants = models.ManyToManyField(AgcomPlant)
+    active = models.BooleanField(default=False)
+    activated_at = models.DateTimeField(null=True)
+    activated_by = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(models.Value(1), condition=models.Q(active=True), name="one_active_agcom_revision"),
+        ]
+
+
+class AgcomRun(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Bozza"
+        QUEUED = "queued", "In coda"
+        RUNNING = "running", "In esecuzione"
+        INTERRUPTED = "interrupted", "Interrotta"
+        INCOMPLETE = "incomplete", "Incompleta"
+        READY = "ready", "Verificata"
+
+    snapshot_date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    author = models.CharField(max_length=150)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    revision = models.ForeignKey(AgcomRevision, on_delete=models.PROTECT, null=True)
+    job = models.CharField(max_length=8, default="validate")
+    provincial_regions = models.JSONField(default=list)
+    region_totals = models.JSONField(default=dict)
+    error = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "Snapshot AGCOM"
+        verbose_name_plural = "Catasto FM AGCOM"
+        constraints = [
+            models.UniqueConstraint(models.Value(1), condition=models.Q(status__in=["queued", "running"]), name="one_queued_or_running_agcom_run"),
+        ]
+
+
+class AgcomExport(models.Model):
+    run = models.ForeignKey(AgcomRun, on_delete=models.PROTECT, related_name="exports")
+    region = models.CharField(max_length=2)
+    province = models.CharField(max_length=2, blank=True)
+    observed_at = models.DateTimeField()
+    origin = models.CharField(max_length=8)
+    author = models.CharField(max_length=150, blank=True)
+    expected_count = models.PositiveIntegerField()
+    name = models.CharField(max_length=255, blank=True)
+    digest = models.CharField(max_length=64, blank=True)
+    size = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run", "region", "province"], name="unique_agcom_run_area"),
+        ]
+
+
+class AgcomEvent(models.Model):
+    run = models.ForeignKey(AgcomRun, on_delete=models.PROTECT, related_name="events")
+    at = models.DateTimeField(auto_now_add=True)
+    detail = models.JSONField()

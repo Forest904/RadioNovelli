@@ -1,0 +1,51 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p><a href="{% url 'radio_admin:radio_agcomrun_changelist' %}">Catasto FM AGCOM</a> · <a href="{% url 'radio_admin:agcom_report' run.pk %}">Scarica report JSON</a></p>
+<p>{{ run.snapshot_date }} · {{ run.author }} · <strong>{{ run.get_status_display }}</strong>{% if run.revision_id %} · Revisione {{ run.revision_id }}{% if active.pk == run.revision_id %} (attiva){% endif %}{% endif %}</p>
+{% if run.error %}<p class="errornote">{{ run.error }}</p>{% endif %}
+{% if editable %}
+<form method="post">
+  {% csrf_token %}
+  {% if crawl_enabled %}<button type="submit" name="action" value="crawl">{% if events %}Riprendi acquisizione{% else %}Avvia acquisizione{% endif %}</button>{% else %}<p>Acquisizione automatica in attesa di un profilo del portale verificato.</p>{% endif %}
+  <button type="submit" name="action" value="validate">Verifica completezza</button>
+</form>
+<h2>Import manuale</h2>
+<p>Carica gli export della data dello snapshot. Per una ricerca conclusa con zero risultati, registra il totale senza un file.</p>
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit" name="action" value="upload">Salva export</button>
+</form>
+{% endif %}
+{% if run.revision_id %}
+<h2>Confronto con la revisione attiva</h2>
+<ul>{% for label, count, ids in diff %}<li>{{ label }} ({{ count }}){% if ids %} · {{ ids|join:', ' }}{% endif %}</li>{% endfor %}</ul>
+{% if active.pk != run.revision_id %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="base" value="{{ active.pk|default_if_none:'0'|default:'0' }}">
+  <button type="submit" name="action" value="activate">Attiva questa revisione</button>
+</form>
+{% endif %}
+<h2>Impianti della revisione ({{ plants.paginator.count }})</h2>
+<table>
+<thead><tr><th>ID AGCOM</th><th>Provincia</th><th>Frequenza (kHz)</th><th>Titolare</th><th>Emittente</th><th>Sito</th></tr></thead>
+<tbody>{% for plant in plants %}<tr><td>{{ plant.plant_id }}</td><td>{{ plant.province }}</td><td>{{ plant.frequency_khz }}</td><td>{{ plant.details.operator }}</td><td>{{ plant.details.station }}</td><td>{{ plant.details.site }}</td></tr>{% endfor %}</tbody>
+</table>
+<p>{% if plants.has_previous %}<a href="?page={{ plants.previous_page_number }}">Pagina precedente</a>{% endif %}
+{% if plants.has_next %}<a href="?page={{ plants.next_page_number }}">Pagina successiva</a>{% endif %}</p>
+{% endif %}
+<h2>Copertura</h2>
+<table>
+<thead><tr><th>Area</th><th>Impianti attesi</th><th>Fonte del conteggio</th><th>Originale</th></tr></thead>
+<tbody>
+{% for area, item, required in coverage %}
+<tr><td>{{ area }}{% if not required %} (sostituito dal dettaglio provinciale){% endif %}</td>
+{% if item %}<td>{{ item.expected_count }}</td><td>{% if item.origin == 'manual' %}Attestato da {{ item.author }}{% else %}Portale AGCOM{% endif %}</td><td>{% if item.digest %}<a href="{% url 'radio_admin:agcom_original' run.pk item.pk %}">{{ item.name }}</a>{% else %}Esito vuoto{% endif %}</td>{% else %}<td colspan="3">Da acquisire</td>{% endif %}</tr>
+{% endfor %}
+</tbody></table>
+{% if events %}
+<h2>Ultimi eventi</h2>
+<ul>{% for event in events %}<li>{{ event.at }} · {{ event.detail.event }} {{ event.detail.region }} {{ event.detail.province }} {{ event.detail.error }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

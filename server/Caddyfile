@@ -17,6 +17,15 @@
 		}
 	}
 
+	handle /admin/radio/agcomrun/* {
+		request_body {
+			max_size 17825792
+		}
+		reverse_proxy web:8000 {
+			header_up X-Forwarded-Proto {$RADIO_UPSTREAM_PROTO}
+		}
+	}
+
 	handle {
 		reverse_proxy web:8000 {
 			header_up X-Forwarded-Proto {$RADIO_UPSTREAM_PROTO}

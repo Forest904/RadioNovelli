@@ -49,6 +49,7 @@ jobs:
           curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://localhost/health/sync
           curl -fsS http://localhost/static/admin/css/base.css -o /dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Length: 716801' http://localhost/api/v1/music/recognize)" = 413
+          docker compose run --rm --no-deps -e RADIO_AGCOM_BROWSER_TESTS=1 agcom python manage.py test radio.test_agcom_browser
       - if: failure()
         run: docker compose logs
       - if: always()

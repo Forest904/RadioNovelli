@@ -73,3 +73,6 @@ LOGGING = {
         }
     },
 }
+
+# An operator installs a profile only after verifying the public portal in staging.
+AGCOM_PROFILE = os.getenv("RADIO_AGCOM_PROFILE", "")

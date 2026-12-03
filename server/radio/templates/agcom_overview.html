@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Revisione attiva: {% if active %}{{ active.pk }} · {{ active.activated_at }}{% else %}nessuna{% endif %}</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Crea snapshot</button>
+</form>
+<h2>Snapshot</h2>
+<table>
+  <thead><tr><th>Run</th><th>Data dello snapshot</th><th>Autore</th><th>Stato</th><th>Revisione</th></tr></thead>
+  <tbody>
+  {% for run in runs %}
+  <tr><td><a href="{% url 'radio_admin:agcom_detail' run.pk %}">{{ run.pk }}</a></td><td>{{ run.snapshot_date }}</td><td>{{ run.author }}</td><td>{{ run.get_status_display }}</td><td>{{ run.revision_id|default_if_none:'—' }}</td></tr>
+  {% empty %}<tr><td colspan="5">Nessuno snapshot.</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p>
+{% if runs.has_previous %}<a href="?page={{ runs.previous_page_number }}">Pagina precedente</a>{% endif %}
+{% if runs.has_next %}<a href="?page={{ runs.next_page_number }}">Pagina successiva</a>{% endif %}
+</p>
+{% endblock %}

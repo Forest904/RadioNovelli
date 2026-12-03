@@ -9,6 +9,7 @@ x-app: &app
     RADIO_BEHIND_HTTPS_PROXY: "1"
     RADIO_RELEASE_PUBLIC_KEY: ${RADIO_RELEASE_PUBLIC_KEY:?Impostare RADIO_RELEASE_PUBLIC_KEY}
     YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    RADIO_AGCOM_PROFILE: ${RADIO_AGCOM_PROFILE:-}
     PGHOST: db
     PGDATABASE: radio
     PGUSER: radio
@@ -68,6 +69,23 @@ services:
   directory:
     <<: *app
     command: ["python", "manage.py", "sync_directory", "--watch", "--seed-italy"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  agcom:
+    <<: *app
+    image: radio4g-agcom:local
+    build:
+      context: .
+      target: agcom
+    command: ["python", "manage.py", "agcom_fm", "--watch"]
+    init: true
+    shm_size: 256m
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./staging/playwright/seccomp.json
     depends_on:
       migrate:
         condition: service_completed_successfully

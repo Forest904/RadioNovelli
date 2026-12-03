@@ -187,6 +187,30 @@ Il [primo deploy automatico via SSH](https://github.com/Forest904/RadioNovelli/a
 ha completato i test Django/PostgreSQL, il test Compose e il controllo
 HTTPS dopo il deploy.
 
+## Catasto FM AGCOM
+
+Il **Catasto FM AGCOM** in `/admin/` è riservato ai superuser con TOTP. La fonte AGCOM rappresenta gli impianti dichiarati. Le revisioni del Catasto, le bozze editoriali e le stazioni osservate dal tuner hanno identità e cicli distinti. La scelta della località e la distribuzione dei candidati alle radio sono lavori successivi. [Avvertenze AGCOM](https://www.agcom.it/node/10552)
+
+### Operazioni
+
+1. Creare uno snapshot con la data di acquisizione. Se il profilo Playwright è configurato, avviare l’acquisizione. Altrimenti caricare gli XLS originali con area e totale della ricerca FM attestato dall’amministratore. Un totale a zero richiede un esito esplicito della ricerca. Usare il dettaglio provinciale per l’intera regione quando l’export regionale è limitato.
+2. Verificare la copertura nazionale. Il worker usa i totali delle ricerche, gli ID univoci e le province attese. Confronta anche il totale regionale attendibile con l’unione delle province quando ricorre al ripiego. Il report riporta origini, tentativi, errori, byte, conteggi e SHA-256. Per riprendere una run interrotta il worker ricontrolla gli originali già acquisiti e riparte dalle aree mancanti. Se i totali sono cambiati tra due acquisizioni, creare un nuovo snapshot coerente.
+3. Esaminare aggiunte, modifiche e impianti assenti nel report. Attivare esplicitamente la revisione verificata. Per ripristinarne una precedente, riaprire lo snapshot corrispondente e attivarlo dopo il confronto. Gli import ripetuti con gli stessi dati riutilizzano la revisione e le varianti immutate degli impianti.
+
+Compose avvia `agcom`, che elabora solo richieste accodate dal pannello. L’immagine dedicata include Chromium headless e avvia il browser con sandbox. Il profilo seccomp proviene da Playwright v1.64.1 e mantiene la licenza a fianco del file. Su un checkout nativo usare `requirements-agcom.txt` oltre alle dipendenze del server, installare Chromium e le sue dipendenze con `python -m playwright install --with-deps chromium --only-shell`, poi avviare `python manage.py agcom_fm --watch`. Il lock richiede che i worker condividano lo stesso volume di stato su un singolo server. [Profilo seccomp Playwright](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json)
+
+Gli originali accettati e gli export browser respinti che rientrano nel limite di dimensione sono archiviati per SHA-256 in `$RADIONOVELLI_BUILD_ROOT/server/agcom/originals`. Il database conserva area, data, nome e provenienza. Il pannello consente di scaricare i file verificati come allegati. I comandi `backup.sh` e `restore.sh` includono l’archivio e i checksum. Il proxy accetta richieste di upload fino a 17 MiB e il pannello accetta un XLS fino a 16 MiB.
+
+### Collaudo del portale
+
+Il 3 dicembre 2026 la navigazione Playwright ha ricevuto HTTP 403 prima dei filtri sia dal checkout Ubuntu sia dalla VPS Radio4G. Il replay locale dimostra navigazione, filtro FM, esito vuoto e download dei byte originali con fixture sintetiche. Restano da verificare i selettori reali, il formato reale e se per la copertura nazionale bastino 20 export. La pipeline accetta al momento solo XLS BIFF con ID impianto, tipo FM, sigla provinciale e frequenza in MHz riconosciuti. La guida pubblica descrive la ricerca regionale con provincia opzionale e l’export delle righe selezionate. [Guida ufficiale AGCOM](https://www.agcom.it/sites/default/files/media/allegato/2024/guida_0.pdf)
+
+Su uno staging autorizzato che raggiunge il portale:
+
+1. Eseguire `docker compose run --rm agcom python manage.py agcom_fm --probe` per ispezionare i controlli del modulo. Ispezionare nel DOM anche lo stato dopo la ricerca, il contatore, la selezione di tutte le pagine e il controllo di export. Salvare un campione originale e confrontare formato, intestazioni e valori con il parser prima di attivare il crawler.
+2. Preparare un file JSON con `selectors` (`types`, `fm`, `region`, `province`, `search`, `busy`, `total`, `empty`, `limit`, `error`, `select_all`, `export`), `regions` (codice ISTAT → valore del filtro), `provinces` (codice ISTAT → sigla → valore del filtro), `province_all` (valore dell’opzione senza filtro provinciale), `total_pattern` (regex con il gruppo `count`) e `force_provincial` (elenco di regioni da acquisire per provincia). L’adattatore attuale usa controlli HTML `select` e checkbox. Aggiornare l’adattatore se il DOM effettivo ha controlli differenti. Confrontare l’inventario provinciale del portale con quello ISTAT prima di consentire acquisizioni. [Assetti territoriali ISTAT](https://www.istat.it/classificazione/codici-dei-comuni-delle-province-e-delle-regioni/)
+3. Impostare `RADIO_AGCOM_PROFILE` nel solo staging. Eseguire `docker compose run --rm agcom python manage.py agcom_fm --verify-region 12 --output /var/lib/radio4g/server/agcom/prova-lazio` su una regione con più province e pagine, cambiando se necessario il codice e scegliendo una directory nuova. Gli originali e i conteggi della prova permettono di confrontare l’export regionale con l’unione provinciale. Qualificare uno snapshot nazionale completo nello staging prima di abilitare la configurazione in produzione.
+
 ## Esplora Web e Radio Browser
 
 Il servizio Compose `directory` accoda l'Italia al primo avvio. Il worker

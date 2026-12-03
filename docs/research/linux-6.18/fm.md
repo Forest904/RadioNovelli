@@ -1,5 +1,9 @@
 # FM e RDS
 
+## Fonte FM AGCOM lato server
+
+La pipeline Django conserva gli export e prepara revisioni AGCOM indipendenti. Il replay Playwright usa dati sintetici. Il portale ha risposto HTTP 403 da Ubuntu e dalla VPS Radio4G il 3 dicembre 2026. La prossima verifica è il confronto fra export regionale e provinciali originali da uno staging autorizzato che raggiunga il portale. [Collaudo del Catasto FM](../../../server/README.md#catasto-fm-agcom)
+
 ## Riscontro utente con connected-11, 3 dicembre 2026
 
 L'utente conferma che Virgin rimane nel catalogo. Dopo un aggiornamento

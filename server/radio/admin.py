@@ -15,8 +15,9 @@ from django.utils.html import format_html
 from django_otp.admin import OTPAdminSite
 from PIL import Image
 
+from .agcom.admin import AgcomAdmin
 from .catalog import activate, prepare, review
-from .models import Artifact, Device, DirectoryStation, Publication, Station, Stream
+from .models import AgcomRun, Artifact, Device, DirectoryStation, Publication, Station, Stream
 
 site = OTPAdminSite(name="radio_admin")
 
@@ -259,3 +260,6 @@ class DirectoryStationAdmin(admin.ModelAdmin):
                     stream.save(update_fields=["directory_approved_url"])
                 prepared += 1
         self.message_user(request, f"Bozze Web preparate: {prepared}. Rivedi il catalogo Esplora.")
+
+
+site.register(AgcomRun, AgcomAdmin)

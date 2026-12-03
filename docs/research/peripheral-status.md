@@ -1,5 +1,9 @@
 # Stato delle periferiche
 
+## Fonte dati FM AGCOM
+
+Import, revisioni e ripristino degli XLS verificati su PostgreSQL con dati sintetici. Il replay Chromium ha scaricato gli XLS di prova. Il portale pubblico ha restituito HTTP 403 da Ubuntu e dalla VPS. Restano da verificare export reali, copertura e paginazione. La ricezione FM continua a essere misurata sul tuner. [Fonte FM AGCOM](linux-6.18/fm.md#fonte-fm-agcom-lato-server)
+
 ## FM e RDS con connected-11, 3 dicembre 2026
 
 L'utente conferma Virgin ancora nel catalogo. Dopo una scansione silenziosa
