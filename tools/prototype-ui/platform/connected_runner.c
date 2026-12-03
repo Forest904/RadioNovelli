@@ -1,12 +1,14 @@
 #define _GNU_SOURCE
 #include "platform/connected_runner.h"
 #include "services/web_directory_client.h"
+#include "services/support_report.h"
 #include "platform/persist_file.h"
 #include "platform/persistent_state.h"
 #include "platform/thread_reap.h"
 #include "platform/child_reap.h"
 #include <fcntl.h>
 #include <cJSON.h>
+#include <openssl/sha.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -397,7 +399,107 @@ void connected_update_snapshot(connected_runner_t *r,update_status_t *out)
     out->checking=r->update.checking || (r->online && r->pending && !r->update.check_failed);
     strcpy(out->available,r->release.version);
     out->staged=r->release.sha256[0] && !strcmp(r->staged_hash,r->release.sha256);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    out->support_available=r->configured && r->support_started && r->support_id[0];
+    strcpy(out->support_id,r->support_id);
+    out->support_enabled=r->support_until>now.tv_sec;
+    out->support_sent=r->support_sent;
     pthread_mutex_unlock(&r->lock);
+}
+void connected_support_enable(void *context,bool enabled)
+{
+    connected_runner_t *r=context;
+    if(!r->support_started) return;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    pthread_mutex_lock(&r->lock);
+    if(!atomic_load(&r->closing)) {
+        r->support_until=enabled?now.tv_sec+1800:0;
+        if(enabled) r->support_sent=false;
+        ++r->support_generation;
+        atomic_store(&r->support_cancel,true);
+        pthread_cond_signal(&r->support_changed);
+    }
+    pthread_mutex_unlock(&r->lock);
+}
+
+static char *pending_support(const connected_config_t *cfg,const atomic_bool *cancel,unsigned *delay)
+{
+    connected_reply_t reply={0};
+    char *body=NULL;
+    if(connected_support_exchange(cfg,NULL,cancel,&reply) && reply.status==200 && reply.data) {
+        cJSON *offer=cJSON_ParseWithLengthOpts((const char *)reply.data,reply.size+1,NULL,true);
+        const char *id=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(offer,"request"));
+        if(id && strlen(id)==32 && strspn(id,"0123456789abcdef")==32 &&
+           cJSON_GetArraySize(offer)==1 && !atomic_load(cancel))
+            body=support_report_collect(id);
+        cJSON_Delete(offer);
+    }
+    if(reply.retry_after>*delay) *delay=reply.retry_after;
+    connected_reply_close(&reply);
+    return body;
+}
+
+static void *support_work(void *context)
+{
+    connected_runner_t *r=context;
+    connected_config_t cfg;
+    if(!connected_config_read(DIRECTORY "/connected.json",&cfg)) return NULL;
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    if(!SHA256((const unsigned char *)cfg.token,strlen(cfg.token),hash)) {
+        explicit_bzero(&cfg,sizeof(cfg));
+        return NULL;
+    }
+    char *body=NULL;
+    uint64_t generation=0;
+    time_t next=0;
+    pthread_mutex_lock(&r->lock);
+    snprintf(r->support_id,sizeof(r->support_id),"%02x%02x%02x%02x",hash[0],hash[1],hash[2],hash[3]);
+    explicit_bzero(hash,sizeof(hash));
+    while(!atomic_load(&r->closing)) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC,&now);
+        if(generation!=r->support_generation || r->support_until-now.tv_sec<=12) {
+            free(body);
+            body=NULL;
+            generation=r->support_generation;
+            next=0;
+        }
+        if(!r->online || r->support_until-now.tv_sec<=12) {
+            pthread_cond_wait(&r->support_changed,&r->lock);
+            continue;
+        }
+        if(now.tv_sec<next) {
+            struct timespec due={.tv_sec=next<r->support_until?next:r->support_until};
+            pthread_cond_timedwait(&r->support_changed,&r->lock,&due);
+            continue;
+        }
+        atomic_store(&r->support_cancel,false);
+        pthread_mutex_unlock(&r->lock);
+        unsigned delay=20;
+        if(!body) body=pending_support(&cfg,&r->support_cancel,&delay);
+        bool uploaded=false;
+        if(body && !atomic_load(&r->support_cancel)) {
+            connected_reply_t reply={0};
+            bool done=connected_support_exchange(&cfg,body,&r->support_cancel,&reply);
+            uploaded=done && reply.status==204;
+            if(uploaded || (done && (reply.status==400 || reply.status==404 || reply.status==409 || reply.status==413))) {
+                free(body);
+                body=NULL;
+            }
+            if(reply.retry_after>delay) delay=reply.retry_after;
+            connected_reply_close(&reply);
+        }
+        pthread_mutex_lock(&r->lock);
+        if(generation==r->support_generation && uploaded) r->support_sent=true;
+        clock_gettime(CLOCK_MONOTONIC,&now);
+        next=now.tv_sec+delay;
+    }
+    pthread_mutex_unlock(&r->lock);
+    free(body);
+    explicit_bzero(&cfg,sizeof(cfg));
+    return NULL;
 }
 static void cancel_youtube_locked(connected_runner_t *r,youtube_search_state_t state)
 {
@@ -483,6 +585,7 @@ bool connected_runner_start(connected_runner_t *r)
     memset(r,0,sizeof(*r)); atomic_init(&r->closing,false);
     atomic_init(&r->cancel_music,false);
     atomic_init(&r->cancel_youtube,false);
+    atomic_init(&r->support_cancel,true);
     if(pthread_mutex_init(&r->lock,NULL)) return false;
     pthread_condattr_t attr;
     if(pthread_condattr_init(&attr)) goto fail_mutex;
@@ -496,6 +599,14 @@ bool connected_runner_start(connected_runner_t *r)
         if(!pthread_create(&r->youtube_thread,NULL,youtube_work,r)) r->youtube_started=true;
         else pthread_cond_destroy(&r->youtube_changed);
     }
+    if(!pthread_condattr_init(&attr)) {
+        rc=pthread_condattr_setclock(&attr,CLOCK_MONOTONIC);
+        if(!rc && !pthread_cond_init(&r->support_changed,&attr)) {
+            if(!pthread_create(&r->support_thread,NULL,support_work,r)) r->support_started=true;
+            else pthread_cond_destroy(&r->support_changed);
+        }
+        pthread_condattr_destroy(&attr);
+    }
     return true;
 fail_mutex:
     pthread_mutex_destroy(&r->lock); return false;
@@ -507,6 +618,10 @@ void connected_runner_network(connected_runner_t *r,bool online)
     if(r->online!=online) {
         r->online=online; if(online) r->pending=true;
         if(!online && r->youtube_started) cancel_youtube_locked(r,YOUTUBE_OFFLINE);
+        if(r->support_started) {
+            if(!online) atomic_store(&r->support_cancel,true);
+            pthread_cond_signal(&r->support_changed);
+        }
         pthread_cond_signal(&r->changed);
     }
     pthread_mutex_unlock(&r->lock);
@@ -523,11 +638,20 @@ bool connected_runner_close(connected_runner_t *r)
     if(!r->started) return true;
     connected_music_cancel(r);
     pthread_mutex_lock(&r->lock); atomic_store(&r->closing,true);
+    if(r->support_started) {
+        atomic_store(&r->support_cancel,true);
+        pthread_cond_signal(&r->support_changed);
+    }
     if(r->youtube_started) {
         cancel_youtube_locked(r,YOUTUBE_IDLE);
         pthread_cond_signal(&r->youtube_changed);
     }
     pthread_cond_signal(&r->changed); pthread_mutex_unlock(&r->lock);
+    if(r->support_started) {
+        if(!radio_thread_reap(r->support_thread,7000)) return false;
+        pthread_cond_destroy(&r->support_changed);
+        r->support_started=false;
+    }
     if(r->youtube_started) {
         if(!radio_thread_reap(r->youtube_thread,7000)) return false;
         pthread_cond_destroy(&r->youtube_changed);

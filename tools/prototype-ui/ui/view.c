@@ -26,7 +26,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
        BT_REMOVE, BT_REMOVE_YES, BT_REMOVE_NO, BT_ABORT, BT_ROW_BASE,
        DISPLAY_TIMEOUT_NEXT=BT_ROW_BASE+BT_MAX_DEVICES, TIME_EDIT, TIME_REFRESH, TIME_ATTEST, TIME_NETWORK, TIME_ZONE_NEXT, CELL_PAGE, CELL_ON, CELL_DATA, CELL_OFF_ACTION, CELL_WIFI_ACTION, CELL_APN_EDIT, CELL_PIN_EDIT, CELL_ABORT, EQ_AUTO, EQ_SPEAKER, EQ_BT, EQ_RESET, EQ_WIRED_PROFILE };
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
-enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK, OPEN_YOUTUBE };
+enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK, OPEN_YOUTUBE, SUPPORT_TOGGLE };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
 enum { UPDATES_DETAIL=10 };
 static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
@@ -515,6 +515,10 @@ static void on_action(lv_event_t *event)
                 strcpy(v->artist_card,v->music_result);
                 open_youtube(v,v->music_query);
             }
+            break;
+        case SUPPORT_TOGGLE:
+            if(v->support_enable && v->update.support_available)
+                v->support_enable(v->connected_context,!v->update.support_enabled);
             break;
         case RELEASE_CHECK: case RELEASE_DOWNLOAD: case RELEASE_INSTALL:
             if(v->update_request) (void)v->update_request(v->connected_context,
@@ -1188,6 +1192,15 @@ static void update_settings(radio_view_t *v,lv_obj_t *body)
             false,u->staged?RELEASE_INSTALL:RELEASE_DOWNLOAD);
         if(!idle || u->check_failed || (!u->online && !u->staged))
             lv_obj_add_state(apply,LV_STATE_DISABLED);
+    }
+    if(u->support_available && v->support_enable) {
+        btn(body,u->support_enabled?"Disattiva assistenza":"Consenti assistenza per 30 min",
+            0,326,400,44,false,SUPPORT_TOGGLE);
+        char assistance[112];
+        snprintf(assistance,sizeof(assistance),"%s · ID %s",
+            u->support_enabled?(u->support_sent?"Report tecnico inviato":"In attesa di richieste"):
+            "Invio di eventi tecnici su richiesta",u->support_id);
+        ui_text(body,assistance,420,336,550,&radio_font_18,UI_MUTED);
     }
 }
 static void settings(radio_view_t *v, lv_obj_t *body)

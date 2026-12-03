@@ -32,6 +32,7 @@ static const unsigned char youtube_url[]={
 };
 static void browser_notice(const char *stage,int error)
 {
+    fprintf(stderr,"BROWSER_SEARCH_%s errno=%d\n",stage,error);
     int fd=open("/dev/console",O_WRONLY|O_CLOEXEC);
     if(fd>=0) { dprintf(fd,"BROWSER_SEARCH_%s errno=%d\n",stage,error); close(fd); }
 }
@@ -202,7 +203,11 @@ int connected_browser_launch(bool youtube)
         connected_reply_close(&reply);
     }
     explicit_bzero(&cfg,sizeof(cfg));
-    if(youtube && !prepared) return 125;
+    if(youtube && !prepared) {
+        browser_notice(configured?"PREPARE_FAILED":"CONFIG_UNAVAILABLE",0);
+        return 125;
+    }
+    if(youtube) browser_notice("PREPARED",0);
     pid_t child=fork();
     if(child<0) return 125;
     if(child==0) {
@@ -210,10 +215,13 @@ int connected_browser_launch(bool youtube)
         const char *launcher=youtube && diagnostics && !strcmp(diagnostics,"1")?
             "/usr/bin/radio4g-browser-launch-diag":"/usr/bin/radio4g-browser-launch";
         execl(launcher,launcher,(char *)NULL);
+        if(youtube) browser_notice("EXEC_FAILED",errno);
         _exit(125);
     }
     int status;
     while(waitpid(child,&status,0)<0) if(errno!=EINTR) return 125;
+    if(youtube) fprintf(stderr,"BROWSER_LAUNCH_EXIT exit=%d signal=%d\n",
+        WIFEXITED(status)?WEXITSTATUS(status):-1,WIFSIGNALED(status)?WTERMSIG(status):0);
     if(overlay_dir[0]) {
         umount2(CONTROL_DIR,MNT_DETACH);
         umount2(overlay_dir,MNT_DETACH);

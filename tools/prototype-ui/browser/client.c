@@ -63,7 +63,7 @@ static bool start(browser_client_t *c,bool youtube)
 #if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
     bool diagnostics=getenv("RADIO_BROWSER_DIAGNOSTICS") &&
         !strcmp(getenv("RADIO_BROWSER_DIAGNOSTICS"),"1");
-    if(!diagnostics)
+    if(!diagnostics && !youtube)
 #else
 #if !defined(RADIO_UI_LINUX) || defined(RADIO_BROWSER_TESTING)
     if(!getenv("RADIO_BROWSER_TEST_DIAGNOSTICS"))

@@ -83,6 +83,16 @@ class Device(models.Model):
     )  # Legacy aggregate, retained for schema compatibility.
 
 
+class SupportReport(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    device = models.ForeignKey(Device, on_delete=models.CASCADE)
+    operator = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    received_at = models.DateTimeField(null=True)
+    report = models.JSONField(null=True)
+
+
 class Metric(models.Model):
     day = models.DateField()
     name = models.CharField(max_length=32)

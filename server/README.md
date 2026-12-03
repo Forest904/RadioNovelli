@@ -310,6 +310,20 @@ Il workflow manuale di promozione usa lo stesso artifact ID di GitHub Actions in
 
 ## Pubblicazione e staging
 
+Per una sessione di assistenza, la radio abilita per 30 minuti **Consenti
+assistenza** in Impostazioni → Aggiornamenti. In **Dispositivi** cercare
+l'ID breve mostrato sul pannello, selezionare la radio e usare **Richiedi
+report tecnico**. La richiesta è valida per 15 minuti. Il report compare in
+**Support reports** nel pannello con TOTP. Contiene eventi tecnici numerici
+selezionati dai log in RAM e un sommario del kernel. Il comando
+`purge_diagnostics` rimuove i report sette giorni dopo la scadenza.
+
+Durante l'assistenza, la radio interroga circa ogni 20 secondi
+`/api/v1/support/report` sul proprio server HTTPS con il bearer del
+dispositivo. La richiesta identifica un report e il POST riceve al massimo
+48 KiB. Un reinvio identico è idempotente. Il client raccoglie soltanto
+fonti predefinite, senza esecuzione di comandi o percorsi scelti dal server.
+
 In **Stazioni** aprire **Rivedi catalogo FM** o **Rivedi catalogo Web**. L'anteprima confronta lo snapshot preparato con l'ultimo pubblicato e segnala alias condivisi, loghi assenti e stream irraggiungibili con data del controllo. La conferma pubblica quei byte anche se una bozza viene modificata nel frattempo. Una pubblicazione concorrente richiede una nuova revisione. In **Publications** selezionare una revisione e usare **Riattiva la revisione catalogo selezionata** per pubblicare di nuovo lo stesso hash. La revisione riporta autore e data. Per il primo caricamento italiano usare `python manage.py import_stations staging/stations-it.json`. Il file riporta le fonti delle emittenti per nomi, frequenze e link. I casi di omonimia, PI e loghi nei test sono sintetici.
 
 La migrazione 0005 segnala eventuali duplicati modello/versione da risolvere prima del vincolo di unicità. In sync, una release fuori rollout lascia disponibile quella precedente compatibile. La ripubblicazione dello stesso manifesto mantiene il rollout corrente. I nuovi bundle risiedono in `$RADIONOVELLI_BUILD_ROOT/server/bundles/`. Per spostare anche un bundle storico usare gli stessi tre file firmati con publish_release. Gli artefatti storici in PostgreSQL restano leggibili nel frattempo.

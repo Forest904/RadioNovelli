@@ -16,4 +16,5 @@ urlpatterns = [
     path("youtube/player/", views.youtube_player_page),
     path("api/v1/youtube/search", views.youtube),
     path("api/v1/diagnostics", views.diagnostics),
+    path("api/v1/support/report", views.support_report),
 ]

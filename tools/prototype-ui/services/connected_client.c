@@ -159,3 +159,11 @@ youtube_search_result_t connected_youtube_search(const connected_config_t *cfg,c
     free(body);
     return result;
 }
+
+bool connected_support_exchange(const connected_config_t *cfg,const char *body,
+                                const atomic_bool *cancel,connected_reply_t *reply)
+{
+    connected_request_t request={.bearer=cfg->token,.post=body,.post_size=body?strlen(body):0,
+        .content_type=body?"application/json":NULL,.limit=1024,.timeout_ms=6000,.cancel=cancel};
+    return send_request(cfg,"/api/v1/support/report",&request,reply);
+}

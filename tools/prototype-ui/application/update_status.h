@@ -8,7 +8,9 @@ typedef enum {
 
 typedef struct {
     char previous[80], available[80], notice[96];
+    char support_id[9];
     bool configured, online, checking, checked, check_failed, busy, staged;
+    bool support_available,support_enabled,support_sent;
 } update_status_t;
 
 #endif

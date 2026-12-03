@@ -17,7 +17,8 @@ from PIL import Image
 
 from .agcom.admin import AgcomAdmin
 from .catalog import activate, prepare, review
-from .models import AgcomRun, Artifact, Device, DirectoryStation, Publication, Station, Stream
+from .models import AgcomRun, Artifact, Device, DirectoryStation, Publication, Station, Stream, SupportReport
+from .support import request_report
 
 site = OTPAdminSite(name="radio_admin")
 
@@ -157,7 +158,41 @@ class PublicationAdmin(admin.ModelAdmin):
 
 site.register(Station, StationAdmin)
 site.register(Publication, PublicationAdmin)
-site.register(Device)
+@admin.action(description="Richiedi report tecnico", permissions=["change"])
+def enqueue_support(modeladmin, request, queryset):
+    device = queryset.filter(enabled=True).first() if queryset.count() == 1 else None
+    if not request.user.is_superuser or not device:
+        raise PermissionDenied
+    if request_report(device, request.user.get_username()):
+        modeladmin.message_user(request, "Richiesta valida per 15 minuti.")
+    else:
+        modeladmin.message_user(request, "Esiste già una richiesta attiva.", messages.WARNING)
+
+
+class DeviceAdmin(admin.ModelAdmin):
+    actions = [enqueue_support]
+    search_fields = ("^digest",)
+
+
+class SupportReportAdmin(admin.ModelAdmin):
+    list_display = ("id", "device", "operator", "requested_at", "expires_at", "received_at")
+    readonly_fields = ("id", "device", "operator", "requested_at", "expires_at", "received_at", "report")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
+site.register(Device, DeviceAdmin)
+site.register(SupportReport, SupportReportAdmin)
 
 
 class DirectoryReviewForm(forms.ModelForm):

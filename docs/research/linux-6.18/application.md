@@ -291,6 +291,23 @@ target. R07 resta aperto per il manifesto storico mancante. Il prossimo
 test discriminante sulla radio è la stessa clip con e senza screencast,
 seguita da un confronto end-to-end con l'iframe su rete stabile.
 
+### Assistenza remota per il collaudo YouTube
+
+La candidata `connected-13` chiede un consenso di 30 minuti da
+Impostazioni → Aggiornamenti. Annotare l'ID breve della radio, riprodurre
+il problema YouTube e richiedere il report dalla scheda Dispositivi del
+portale mentre la radio è accesa e connessa. Per diagnosticare l'avvio,
+correlare `BROWSER_RUNTIME_STATE`, `BROWSER_SEARCH_PREPARED`,
+`BROWSER_YOUTUBE_NAVIGATE`, `BROWSER_YOUTUBE_DOCUMENT_READY` e
+`BROWSER_EXIT`. Per `BROWSER_YOUTUBE_NAVIGATION_FAILED` i codici di
+causa 1, 2 e 3 indicano rispettivamente TLS, DNS e altro errore di rete.
+
+Il report include eventi selezionati dai log in RAM della UI corrente e
+precedente, del runtime Browser e dell'avvio Bluetooth, più un riepilogo
+del kernel. L'app deve essere viva e raggiungere il portale. Per guasti
+prima dell'avvio dell'app o della rete serve la console di recupero.
+[Operazioni sul portale](../../../server/README.md#pubblicazione-e-staging).
+
 ### Client connesso: stato live del 29 novembre 2026
 
 Sulla radio verificata via COM8, `/run/radio4g-app-root` indica

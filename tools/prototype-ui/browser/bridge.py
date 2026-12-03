@@ -166,10 +166,17 @@ class YoutubePage:
         self.deadline = 0
 
     def start(self):
+        print('BROWSER_YOUTUBE_RUNTIME_ENABLE', file=sys.stderr, flush=True)
         self.call('Runtime.enable')
         self.call('Runtime.addBinding', {'name': 'radioYoutubeEvent'})
-        if self.call('Page.navigate', {'url': self.url}).get('errorText'):
+        print('BROWSER_YOUTUBE_NAVIGATE', file=sys.stderr, flush=True)
+        error = self.call('Page.navigate', {'url': self.url}).get('errorText')
+        if error:
+            category = 1 if error.startswith(('net::ERR_CERT_', 'net::ERR_SSL_')) else (
+                2 if error == 'net::ERR_NAME_NOT_RESOLVED' else 3)
+            print('BROWSER_YOUTUBE_NAVIGATION_FAILED reason_code=%d' % category, file=sys.stderr, flush=True)
             raise ProtocolError('YouTube page unavailable')
+        print('BROWSER_YOUTUBE_NAVIGATION_ACCEPTED', file=sys.stderr, flush=True)
         self.deadline = time.monotonic() + 20
 
     def evaluate(self, expression):
@@ -182,6 +189,7 @@ class YoutubePage:
 
     def health(self):
         if not self.ready and time.monotonic() > self.deadline:
+            print('BROWSER_YOUTUBE_DOCUMENT_TIMEOUT', file=sys.stderr, flush=True)
             raise ProtocolError('YouTube page unavailable')
 
     def event(self, method, params):
@@ -199,6 +207,7 @@ class YoutubePage:
         elif method == 'Page.domContentEventFired' and not self.ready:
             if self.evaluate('typeof window.radioYoutubePage?.show === "function"'):
                 self.ready = True
+                print('BROWSER_YOUTUBE_DOCUMENT_READY', file=sys.stderr, flush=True)
                 self.send(b'R', b'1')
         elif method == 'Runtime.bindingCalled' and self.attempt and self.context is not None:
             self.player_event(params)
@@ -773,6 +782,11 @@ def main():
             reason = {'UI unavailable': 'ui_write_deadline', 'Invalid JPEG': 'jpeg_header',
                 'Invalid JPEG dimensions': 'jpeg_dimensions', 'Frame exceeds limit': 'frame_limit',
                 'Pagina terminata. Chiudi e riapri Browser.': 'renderer_crash'}.get(str(exc), 'protocol')
+            if args.youtube_page:
+                phases = {'startup': 1, 'health': 2, 'command': 3, 'events': 4, 'frame': 5}
+                print('BROWSER_YOUTUBE_FAILURE phase_code=%d reason_code=%d code=%d' %
+                      (phases.get(phase, 0), 1 if isinstance(exc,ReplyTimeout) else 2,
+                       browser.last_error_code if browser else 0),file=sys.stderr,flush=True)
             print('BROWSER_BRIDGE_FAILURE type=%s phase=%s reason=%s transport=%s method=%s code=%d events=%d responses=%d' %
                 (type(exc).__name__, phase, reason, browser.failure_kind or 'none' if browser else 'none',
                  browser.last_method if browser else 'none', browser.last_error_code if browser else 0,

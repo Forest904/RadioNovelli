@@ -1052,6 +1052,7 @@ int main(int argc, char **argv)
     if(persistent && !probing) (void)connected_runner_start(&connected);
     if(connected.started) {
         view.connected_context=&connected;
+        view.support_enable=connected_support_enable;
         view.update_request=connected_update_request;
         if(fm_real) {
             view.directory_play=web_audio_directory_station;

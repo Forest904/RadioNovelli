@@ -26,6 +26,7 @@ from .catalog import encode
 from .models import Artifact, Device, Metric, Publication, Recording
 from .music import audio_slot, extract, match
 from .observability import log
+from .support import exchange
 
 
 def limited(view):
@@ -294,6 +295,14 @@ def diagnostics(request):
             entry, _ = Metric.objects.get_or_create(day=today, name=key)
             Metric.objects.filter(pk=entry.pk).update(count=F("count") + n)
     return HttpResponse(status=204)
+
+
+@csrf_exempt
+@limited
+def support_report(request):
+    response = exchange(request)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @require_GET

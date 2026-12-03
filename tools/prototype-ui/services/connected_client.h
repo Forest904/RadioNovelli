@@ -32,6 +32,7 @@ bool connected_release_offer(const connected_config_t *,const connected_offer_t 
                              const atomic_bool *,connected_release_t *);
 bool connected_post(const connected_config_t *,const char *path,const char *type,
                     const void *,size_t,const atomic_bool *,connected_reply_t *);
+bool connected_support_exchange(const connected_config_t *,const char *,const atomic_bool *,connected_reply_t *);
 youtube_search_result_t connected_youtube_search(const connected_config_t *,const char *,
                                                   const atomic_bool *);
 #endif

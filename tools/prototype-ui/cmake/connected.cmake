@@ -44,6 +44,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/catalog-fold.inc"
   COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/compile-catalog-fold.py" "${CMAKE_CURRENT_BINARY_DIR}/catalog-fold.inc"
   DEPENDS compile-catalog-fold.py)
 add_library(radio_connected STATIC services/connected_http.c services/connected_release.c services/connected_client.c
+  services/support_report.c
   services/web_directory_client.c
   services/connected_catalog.c services/connected_names.c "${CMAKE_CURRENT_BINARY_DIR}/catalog-fold.inc")
 target_include_directories(radio_connected PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

@@ -102,6 +102,7 @@ typedef struct {
     const uint8_t *(*station_art)(void *,const char *,const fm_rds_t *,size_t *,unsigned *,unsigned *);
     lv_image_dsc_t station_image;
     void *connected_context;
+    void (*support_enable)(void *,bool);
     bool (*update_request)(void *,update_action_t,const char *);
     const char *app_version;
     update_status_t update;
