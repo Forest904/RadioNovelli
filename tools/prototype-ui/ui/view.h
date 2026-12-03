@@ -12,6 +12,7 @@
 #include "core/cellular.h"
 #include "core/bluetooth.h"
 #include "services/web_catalog.h"
+#include "services/web_directory.h"
 #include "services/sd_catalog_snapshot.h"
 #include "core/media_commands.h"
 #include "core/media_snapshots.h"
@@ -128,6 +129,15 @@ typedef struct {
     bool web_real;
     unsigned output_state;
     bool web_roma;
+    bool directory_open, directory_filters, directory_busy;
+    unsigned directory_selected, directory_filter;
+    bool directory_values;
+    web_directory_query_t directory_query;
+    web_directory_page_t directory_page;
+    char directory_playing[257];
+    bool (*directory_request)(void *,const web_directory_query_t *);
+    void (*directory_play)(void *,const web_directory_station_t *);
+    void *directory_audio;
     unsigned web_page[2];
     int32_t web_scroll[2];
     lv_obj_t *web_list;

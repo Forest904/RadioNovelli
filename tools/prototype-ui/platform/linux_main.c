@@ -1049,7 +1049,14 @@ int main(int argc, char **argv)
     ui_page_t music_page=view.page;
     radio_source_t music_source=player.source;
     if(persistent && !probing) (void)connected_runner_start(&connected);
-    if(connected.started) { view.connected_context=&connected; view.update_request=connected_update_request; }
+    if(connected.started) {
+        view.connected_context=&connected;
+        view.update_request=connected_update_request;
+        if(fm_real) {
+            view.directory_play=web_audio_directory_station;
+            view.directory_audio=&web_audio;
+        }
+    }
     bool brightness_started=app_runner_start(&brightness_runner,brightness_dispatch,&display_policy);
     if(brightness_started) display_policy.brightness_runner=&brightness_runner;
     else { atomic_store(&backlight_failed,true); stopping=1; }
@@ -1111,6 +1118,21 @@ int main(int argc, char **argv)
             }
             update_status_t update={0};
             connected_update_snapshot(&connected,&update);
+            if(update.configured && !view.directory_request) {
+                view.directory_request=connected_directory_request;
+                view.dirty=true;
+            }
+            web_directory_page_t *directory_page=&view.directory_page;
+            if(connected_directory_take(&connected,directory_page)) {
+                lv_image_cache_drop(&view.station_image);
+                view.directory_busy=false;
+                view.directory_selected=0;
+                for(unsigned i=0;i<directory_page->count;++i)
+                    if(!strcmp(directory_page->query.logo_station,directory_page->stations[i].id)) {
+                        view.directory_selected=i; break;
+                    }
+                view.dirty=true;
+            }
             if(memcmp(&view.update,&update,sizeof(update))) {
                 view.update=update;
                 if(view.page==PAGE_DETAIL) view.dirty=true;

@@ -4,18 +4,25 @@
 #include <string.h>
 static bool launch(web_audio_t *a)
 {
-    const web_station_t *s=&a->catalog->stations[a->item];
-    fprintf(stderr,"WEB_START id=%s format=probe output=internal\n",s->id);
-    return web_linux_start(&a->web,s->url);
+    const web_station_t *s=a->item==WEB_DIRECTORY_ITEM?NULL:&a->catalog->stations[a->item];
+    const char *id=s?s->id:a->directory_station.id;
+    const char *url=s?s->url:a->directory_station.url;
+    fprintf(stderr,"WEB_START id=%s format=probe output=internal\n",id);
+    return web_linux_start(&a->web,url);
+}
+void web_audio_directory_station(void *context,const web_directory_station_t *station)
+{
+    web_audio_t *a=context;
+    a->directory_station=*station;
 }
 static bool start(void *context,radio_source_t source,unsigned item,uint32_t request,uint32_t now)
 {
     web_audio_t *a=context;
     if(a->selected) return false;
     if(source!=RADIO_WEB) return a->fm.start(a->fm.context,source,item,request,now);
-    if(!a->catalog || item>=a->catalog->count) return false;
-    const web_station_t *s=&a->catalog->stations[item];
-    if(strncmp(s->url,"http://",7) && strncmp(s->url,"https://",8)) return false;
+    if(item!=WEB_DIRECTORY_ITEM && (!a->catalog || item>=a->catalog->count)) return false;
+    const char *url=item==WEB_DIRECTORY_ITEM?a->directory_station.url:a->catalog->stations[item].url;
+    if(strncmp(url,"http://",7) && strncmp(url,"https://",8)) return false;
     if(a->scan && !a->scan->running && a->scan->failed &&
        !atomic_load(&a->scan->released)) return false;
     a->selected=true; a->stopping=false; a->reported=false;

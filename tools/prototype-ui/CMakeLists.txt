@@ -142,7 +142,12 @@ target_include_directories(radio_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(radio_web PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_library(radio_mock services/mock_audio.c services/mock_catalog.c)
 target_link_libraries(radio_mock PUBLIC radio_core)
-add_library(radio_view ui/view.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/embed-web-ca.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/country-flags.bin
+    ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c radio_flag_data
+  DEPENDS ui/assets/country-flags.bin embed-web-ca.py)
+add_library(radio_view ui/country_flag.c ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c ui/view.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
   browser/view.c
   "${RADIO_DEPS_DIR}/radio_font_18.c"
   "${RADIO_DEPS_DIR}/radio_font_21.c"

@@ -1,5 +1,13 @@
 # Stato delle periferiche
 
+## FM e RDS con connected-11, 3 dicembre 2026
+
+L'utente conferma Virgin ancora nel catalogo. Dopo una scansione silenziosa
+in un altro luogo, quattro stazioni hanno mostrato il nome in ascolto e
+circa quindici sono rimaste senza nome dopo circa 30 secondi ciascuna.
+Resta da attribuire la mancata lettura per frequenza.
+[Riscontro e prova discriminante](linux-6.18/fm.md#riscontro-utente-con-connected-11-3-dicembre-2026).
+
 ## Aggiornamento remoto del 2 dicembre 2026
 
 Installazione da Diagnostica via Wi-Fi HTTPS firmato e rollback manuale

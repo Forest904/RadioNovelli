@@ -5,6 +5,7 @@
 #include "application/update_status.h"
 #include <sys/types.h>
 #include "services/music_clip.h"
+#include "services/web_directory.h"
 typedef struct {
     pthread_t thread;
     pthread_mutex_t lock;
@@ -24,6 +25,10 @@ typedef struct {
     atomic_bool cancel_music;
     char music_result[512],music_query[256];
     bool youtube_pending;
+    bool directory_pending, directory_ready;
+    unsigned directory_generation;
+    web_directory_query_t directory_query;
+    web_directory_page_t directory_page;
     char player_url[128];
 } connected_runner_t;
 bool connected_runner_start(connected_runner_t *);
@@ -35,6 +40,8 @@ int connected_install_staged(const char *hash);
 bool connected_music_request(void *,radio_source_t);
 void connected_music_cancel(connected_runner_t *);
 bool connected_music_snapshot(connected_runner_t *,char result[512],char query[256]);
+bool connected_directory_request(void *, const web_directory_query_t *);
+bool connected_directory_take(connected_runner_t *, web_directory_page_t *);
 bool connected_youtube_request(void *);
 bool connected_youtube_take(connected_runner_t *,char url[128]);
 connected_catalog_t *connected_runner_take(connected_runner_t *);

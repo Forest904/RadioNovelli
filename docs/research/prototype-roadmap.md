@@ -1,5 +1,24 @@
 # Roadmap del prodotto Radio4G
 
+## Esplora Web del 3 dicembre 2026
+
+Il server f48abbb è attivo sulla VPS. Il primo import Radio Browser ha
+registrato 1.817 candidate italiane, ancora da approvare per la
+pubblicazione. Gli endpoint Esplora espongono le otto stazioni già
+pubblicate. Il sync di connected-11 ha restituito gli stessi byte prima e
+dopo il deploy. Backup della VPS con ripristino PostgreSQL in un database
+separato e verifica dell'archivio di stato riusciti prima della migrazione.
+[CI e deploy](https://github.com/Forest904/RadioNovelli/actions/runs/46998337878).
+
+Il client Esplora è preparato offline per il futuro bundle cumulativo.
+Verificati collegamento HTTP a PostgreSQL di staging, filtri combinati,
+conteggi e logo su host e su ARM in QEMU. Due build ARM hanno prodotto
+lo stesso ELF (SHA-256 `f05e5547…`). Suite host 102/102. Il simulatore ha verificato
+filtri durante la riproduzione e Stop. La cache delle pagine resta in RAM
+durante la sessione. Restano da qualificare la fluidità delle nuove
+candidate e l'interazione sulla radio quando sarà preparato il bundle.
+[Catalogo e procedura editoriale](../../server/README.md#esplora-web-e-radio-browser).
+
 ## Servizi connessi: collaudo live del 29 novembre 2026
 
 Ricerca YouTube tramite la pagina leggera dello staging, primo risultato nel

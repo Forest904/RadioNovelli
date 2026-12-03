@@ -1,5 +1,19 @@
 # FM e RDS
 
+## Riscontro utente con connected-11, 3 dicembre 2026
+
+L'utente conferma che Virgin rimane nel catalogo. Dopo un aggiornamento
+silenzioso da Impostazioni in un altro luogo, l'elenco aveva leggermente
+meno stazioni. Durante l'ascolto, quattro stazioni hanno mostrato il nome
+dopo pochi secondi, tra cui GLOBO e VINTAGE. Circa quindici altre frequenze
+sono rimaste senza nome dopo circa 30 secondi di ascolto ciascuna. Le card
+non mostravano loghi, coerentemente con lo snapshot editoriale FM vuoto
+documentato sulla VPS. Il riscontro visivo non include frequenze e log RDS
+per tutte le voci né una rilettura seriale del file. Per distinguere
+ricezione e validazione del nome, confrontare nello stesso luogo una
+frequenza con PS e alcune senza, acquisendo PI, esito di GetProgramName,
+stabilità del PS e corrispondenza con il titolo a display.
+
 ## Collaudo sulla nuova radio, 30 novembre 2026
 
 Con antenna estesa, 98,7 MHz a Roma e stata riconosciuta dall'utente come

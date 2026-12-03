@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/connected_runner.h"
+#include "services/web_directory_client.h"
 #include "platform/persist_file.h"
 #include "platform/persistent_state.h"
 #include "platform/thread_reap.h"
@@ -139,6 +140,13 @@ static bool save(connected_catalog_t *c,const char *path)
     } else unlink(tmp);
     return radio_persist_end() && ok;
 }
+static bool directory_same_page(const web_directory_query_t *a,const web_directory_query_t *b)
+{
+    if(a->popular!=b->popular || strcmp(a->cursor,b->cursor)) return false;
+    for(unsigned i=0;i<WEB_FILTER_COUNT;++i)
+        if(strcmp(a->filter[i],b->filter[i])) return false;
+    return true;
+}
 static void *work(void *context)
 {
     connected_runner_t *r=context;
@@ -166,11 +174,43 @@ static void *work(void *context)
     time_t next=0,retry_floor=0,diagnostic_due=0;
     unsigned observed_generation=0;
     time_t clip_deadline=0;
+    web_directory_page_t *directory_cache=calloc(4,sizeof(*directory_cache));
+    unsigned directory_cache_next=0;
     pthread_mutex_lock(&r->lock);
     while(!atomic_load(&r->closing)) {
         struct timespec now; clock_gettime(CLOCK_MONOTONIC,&now);
         time_t due=r->pending?retry_floor:next;
         bool diagnostics=cfg.diagnostics && (r->errors || r->catalog_failures);
+        if(r->directory_pending && !r->update_queued && !r->recognizing) {
+            web_directory_page_t page={.query=r->directory_query};
+            unsigned generation=r->directory_generation;
+            bool online=r->online;
+            r->directory_pending=false;
+            pthread_mutex_unlock(&r->lock);
+            bool fetched=online && web_directory_fetch(&cfg,&r->closing,&page);
+            if(fetched && page.status==WEB_DIRECTORY_READY && directory_cache) {
+                unsigned index=directory_cache_next++%4;
+                for(unsigned i=0;i<4;++i)
+                    if(directory_cache[i].status==WEB_DIRECTORY_READY &&
+                       directory_same_page(&directory_cache[i].query,&page.query)) { index=i; break; }
+                directory_cache[index]=page;
+            }
+            if(!fetched) {
+                web_directory_query_t query=page.query;
+                page=(web_directory_page_t){.query=query,.status=WEB_DIRECTORY_UNAVAILABLE};
+                for(unsigned i=0;directory_cache && i<4;++i)
+                    if(directory_cache[i].status==WEB_DIRECTORY_READY &&
+                       directory_same_page(&directory_cache[i].query,&query)) {
+                        page=directory_cache[i]; page.query=query; page.status=WEB_DIRECTORY_UNAVAILABLE; break;
+                    }
+            }
+            pthread_mutex_lock(&r->lock);
+            if(generation==r->directory_generation) {
+                r->directory_page=page;
+                r->directory_ready=true;
+            }
+            continue;
+        }
         if(r->youtube_pending) {
             r->youtube_pending=false;
             unsigned generation=r->music_generation;
@@ -334,6 +374,7 @@ static void *work(void *context)
         r->update.check_failed=!ok;
     }
     pthread_mutex_unlock(&r->lock);
+    free(directory_cache);
     explicit_bzero(&cfg,sizeof(cfg)); return NULL;
 }
 void connected_runner_error(connected_runner_t *r)
@@ -467,4 +508,32 @@ bool connected_youtube_take(connected_runner_t *r,char url[128])
     pthread_mutex_lock(&r->lock);
     strcpy(url,r->player_url); r->player_url[0]=0;
     pthread_mutex_unlock(&r->lock); return url[0]!=0;
+}
+
+bool connected_directory_request(void *context,const web_directory_query_t *query)
+{
+    connected_runner_t *r=context;
+    pthread_mutex_lock(&r->lock);
+    bool accepted=r->configured && !atomic_load(&r->closing);
+    if(accepted) {
+        ++r->directory_generation;
+        r->directory_query=*query;
+        r->directory_pending=true;
+        r->directory_ready=false;
+        pthread_cond_signal(&r->changed);
+    }
+    pthread_mutex_unlock(&r->lock);
+    return accepted;
+}
+
+bool connected_directory_take(connected_runner_t *r,web_directory_page_t *page)
+{
+    pthread_mutex_lock(&r->lock);
+    bool available=r->directory_ready;
+    if(available) {
+        *page=r->directory_page;
+        r->directory_ready=false;
+    }
+    pthread_mutex_unlock(&r->lock);
+    return available;
 }

@@ -421,6 +421,18 @@ static void drag(simulator_t *sim,int x,int from,int to)
     }
     pointer_event(sim,SDL_MOUSEBUTTONUP,x,to); pump(sim,80);
 }
+static bool directory_fixture_request(void *context,const web_directory_query_t *query)
+{
+    radio_view_t *view=context;
+    view->directory_page.query=*query;
+    return false;
+}
+static void directory_fixture_play(void *context,const web_directory_station_t *station)
+{
+    web_directory_station_t *chosen=context;
+    *chosen=*station;
+}
+
 static int self_test(simulator_t *s, const char *directory)
 {
     unsigned checks=0;
@@ -983,6 +995,32 @@ static int self_test(simulator_t *s, const char *directory)
     before=s->mock.starts; click(s,710,414); CHECK(s->mock.starts==before+1);
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-aac-available"));
     s->view.web=&s->web; s->view.web_real=false;
+    player_stop(&s->player,lv_tick_get()); pump(s,180);
+    s->view.directory_open=true;
+    s->view.directory_request=directory_fixture_request;
+    s->view.directory_play=directory_fixture_play;
+    s->view.directory_audio=&s->view.directory_page.stations[0];
+    s->view.connected_context=&s->view;
+    s->view.directory_page=(web_directory_page_t){
+        .status=WEB_DIRECTORY_READY,.total=1,.count=1,
+        .stations={{.id="fixture",.name="Radio Jazz",.country="IT",.url="https://example.net/live"}},
+        .facet_count={1},.facets={{{.value="IT",.count=1}}},
+    };
+    s->view.dirty=true; pump(s,40);
+    CHECK(labels_fit(s->view.screen) && capture(s,directory,"web-directory"));
+    click(s,218,180); CHECK(s->view.directory_filters);
+    click(s,150,219); CHECK(s->view.directory_values);
+    click(s,180,242); CHECK(!s->view.directory_values);
+    CHECK(!strcmp(s->view.directory_query.filter[WEB_FILTER_COUNTRY],"IT"));
+    click(s,218,180); CHECK(!s->view.directory_filters);
+    before=s->mock.starts;
+    click(s,710,414); CHECK(s->mock.starts==before+1 && s->player.item==WEB_DIRECTORY_ITEM);
+    pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
+    click(s,218,180); CHECK(s->view.directory_filters && s->player.status==PLAYER_PLAYING);
+    click(s,890,414); pump(s,170); CHECK(s->player.status==PLAYER_STOPPED);
+    click(s,218,180); CHECK(!s->view.directory_filters);
+    click(s,710,414); pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
+    s->view.connected_context=NULL;
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;
     SDL_PushEvent(&close);

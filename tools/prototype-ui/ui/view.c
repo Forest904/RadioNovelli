@@ -1,4 +1,5 @@
 #include "ui/view.h"
+#include "ui/country_flag.h"
 #include "ui/theme.h"
 #include "ui/camera_view.h"
 #include "ui/microphone_view.h"
@@ -56,6 +57,33 @@ static app_snapshot_t browser_operation(void *context,uint32_t now_ms)
     radio_view_t *v=context;
     return app_runtime_browser_snapshot(v->application,now_ms).operation;
 }
+enum {
+    DIRECTORY_OPEN=18000, DIRECTORY_FILTERS, DIRECTORY_CLEAR, DIRECTORY_FIRST,
+    DIRECTORY_NEXT, DIRECTORY_PLAY, DIRECTORY_SORT, DIRECTORY_FIELD_BASE=18020,
+    DIRECTORY_ROW_BASE=18040, DIRECTORY_VALUE_BASE=18070, DIRECTORY_EDIT=18100
+};
+static const char *const directory_labels[WEB_FILTER_COUNT]={
+    "Cerca per nome","Paese (codice ISO)","Regione","Città","Genere",
+    "Lingua","Codec","Bitrate minimo","Bitrate massimo"
+};
+static void directory_submit(radio_view_t *v)
+{
+    v->directory_busy=v->directory_request(v->connected_context,&v->directory_query);
+    v->dirty=true;
+}
+static void directory_filter_result(void *context,const char *value)
+{
+    radio_view_t *v=context;
+    unsigned field=v->directory_filter;
+    snprintf(v->directory_query.filter[field],sizeof(v->directory_query.filter[field]),
+             "%s",!strcmp(value,"-")?"":value);
+    if(field==WEB_FILTER_COUNTRY) v->directory_query.filter[WEB_FILTER_REGION][0]=0;
+    if(field==WEB_FILTER_COUNTRY || field==WEB_FILTER_REGION)
+        v->directory_query.filter[WEB_FILTER_CITY][0]=0;
+    v->directory_query.cursor[0]=0;
+    v->directory_query.logo_station[0]=0;
+    directory_submit(v);
+}
 static bool view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now)
 {
     bool accepted=app_runtime_play(v->application,source,item,now,(app_play_guard_t){
@@ -87,6 +115,7 @@ static const char *item_name(const radio_view_t *v, radio_source_t source, unsig
         snprintf(cd_name,sizeof(cd_name),"Traccia %u",v->cd_status.tracks[index]);
         return cd_name;
     }
+    if(source==RADIO_WEB && index==WEB_DIRECTORY_ITEM) return v->directory_playing;
     if(source==RADIO_WEB && v->web && index<v->web->count) return v->web->stations[index].name;
     const radio_item_t *item=radio_catalog_item(v->catalog,source,index);
     return item ? item->title : "Elemento non disponibile";
@@ -154,7 +183,29 @@ static void on_action(lv_event_t *event)
     lv_obj_t *target = lv_event_get_target_obj(event);
     radio_view_t *v = lv_obj_get_user_data(lv_obj_get_screen(target));
     intptr_t action = (intptr_t)lv_event_get_user_data(event);
-    if(action>=BT_ROW_BASE && action<BT_ROW_BASE+BT_MAX_DEVICES && v->bluetooth_available) {
+    if(action>=DIRECTORY_FIELD_BASE && action<DIRECTORY_FIELD_BASE+WEB_FILTER_COUNT) {
+        v->directory_filter=(unsigned)(action-DIRECTORY_FIELD_BASE);
+        if(v->directory_filter>=WEB_FILTER_COUNTRY && v->directory_filter<=WEB_FILTER_CODEC)
+            v->directory_values=true;
+        else ui_form_open(&v->form,FORM_NAME,directory_labels[v->directory_filter],directory_filter_result,v);
+    } else if(action>=DIRECTORY_VALUE_BASE && action<DIRECTORY_VALUE_BASE+WEB_DIRECTORY_VALUES) {
+        unsigned index=(unsigned)(action-DIRECTORY_VALUE_BASE);
+        unsigned facet=v->directory_filter-WEB_FILTER_COUNTRY;
+        if(v->directory_values && facet<WEB_DIRECTORY_FACETS &&
+           index<v->directory_page.facet_count[facet]) {
+            directory_filter_result(v,v->directory_page.facets[facet][index].value);
+            v->directory_values=false;
+        }
+    } else if(action>=DIRECTORY_ROW_BASE && action<DIRECTORY_ROW_BASE+WEB_DIRECTORY_PAGE) {
+        v->directory_selected=(unsigned)(action-DIRECTORY_ROW_BASE);
+        if(v->directory_selected<v->directory_page.count) {
+            const char *id=v->directory_page.stations[v->directory_selected].id;
+            if(strcmp(v->directory_query.logo_station,id)) {
+                strcpy(v->directory_query.logo_station,id);
+                directory_submit(v);
+            }
+        }
+    } else if(action>=BT_ROW_BASE && action<BT_ROW_BASE+BT_MAX_DEVICES && v->bluetooth_available) {
         unsigned i=(unsigned)(action-BT_ROW_BASE);
         if(bt_find(&v->bluetooth,v->bluetooth_rows[i])>=0 && !v->bluetooth.busy) {
             snprintf(v->bluetooth_selected,sizeof(v->bluetooth_selected),"%s",v->bluetooth_rows[i]);
@@ -271,6 +322,50 @@ static void on_action(lv_event_t *event)
                     (void)app_runtime_media_after_stop(v->application,v->cd.context,
                         v->cd.command,cmd,lv_tick_get());
                 else (void)app_runtime_media(v->application,v->cd.context,v->cd.command,cmd);
+            }
+            break;
+        case DIRECTORY_OPEN:
+            v->directory_open=!v->directory_open;
+            if(v->directory_open) directory_submit(v);
+            break;
+        case DIRECTORY_EDIT:
+            ui_form_open(&v->form,FORM_NAME,directory_labels[v->directory_filter],directory_filter_result,v);
+            break;
+        case DIRECTORY_FILTERS:
+            if(v->directory_values) v->directory_values=false;
+            else v->directory_filters=!v->directory_filters;
+            break;
+        case DIRECTORY_SORT:
+            v->directory_query.popular=!v->directory_query.popular;
+            v->directory_query.cursor[0]=0;
+            v->directory_query.logo_station[0]=0;
+            directory_submit(v);
+            break;
+        case DIRECTORY_CLEAR:
+            v->directory_query=(web_directory_query_t){0};
+            v->directory_values=false;
+            directory_submit(v);
+            break;
+        case DIRECTORY_FIRST:
+            v->directory_query.cursor[0]=0;
+            v->directory_query.logo_station[0]=0;
+            directory_submit(v);
+            break;
+        case DIRECTORY_NEXT:
+            if(!v->directory_busy && v->directory_page.cursor[0]) {
+                strcpy(v->directory_query.cursor,v->directory_page.cursor);
+                v->directory_query.logo_station[0]=0;
+                directory_submit(v);
+            }
+            break;
+        case DIRECTORY_PLAY:
+            if(v->directory_play && !v->directory_busy &&
+               v->directory_selected<v->directory_page.count &&
+               !v->player->owned && !v->player->queued && v->player->status==PLAYER_STOPPED) {
+                const web_directory_station_t *station=&v->directory_page.stations[v->directory_selected];
+                v->directory_play(v->directory_audio,station);
+                if(view_play(v,RADIO_WEB,WEB_DIRECTORY_ITEM,lv_tick_get()))
+                    strcpy(v->directory_playing,station->name);
             }
             break;
         case WEB_ITALIA: case WEB_ROMA:
@@ -667,6 +762,96 @@ static void audio_settings(radio_view_t *v,lv_obj_t *body)
     }
     ui_text(body,status,0,336,470,&radio_font_18,UI_MUTED);
 }
+static void directory_row_flag(lv_obj_t *row,const char *country)
+{
+    const lv_image_dsc_t *flag=ui_country_flag(country);
+    if(!flag) return;
+    lv_obj_t *image=lv_image_create(row);
+    lv_image_set_src(image,flag);
+    lv_obj_align(image,LV_ALIGN_LEFT_MID,8,0);
+    lv_obj_remove_flag(image,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *label=lv_obj_get_child(row,0);
+    lv_obj_set_width(label,lv_pct(80));
+}
+static void directory_page(radio_view_t *v,lv_obj_t *body)
+{
+    btn(body,"Catalogo",808,0,160,48,false,DIRECTORY_OPEN);
+    btn(body,"Cerca",0,58,140,44,false,DIRECTORY_FIELD_BASE+WEB_FILTER_NAME);
+    btn(body,"Filtri",156,58,140,44,v->directory_filters,DIRECTORY_FILTERS);
+    btn(body,v->directory_query.popular?"Popolarità":"Nome",312,58,160,44,false,DIRECTORY_SORT);
+    btn(body,"Azzera filtri",488,58,170,44,false,DIRECTORY_CLEAR);
+    const web_directory_page_t *page=&v->directory_page;
+    if(v->directory_filters && v->directory_values) {
+        unsigned facet=v->directory_filter-WEB_FILTER_COUNTRY;
+        ui_text(body,directory_labels[v->directory_filter],0,110,760,&radio_font_18,UI_INK);
+        lv_obj_t *list=ui_panel(body,0,140,568,154,UI_PAPER);
+        lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(list,LV_DIR_VER);
+        for(unsigned i=0;i<page->facet_count[facet];++i) {
+            char label[128];
+            snprintf(label,sizeof(label),"%s (%u)",page->facets[facet][i].value,page->facets[facet][i].count);
+            lv_obj_t *row=ui_button(list,label,0,(int)i*48,546,44,false,on_action,DIRECTORY_VALUE_BASE+i);
+            lv_label_set_long_mode(lv_obj_get_child(row,0),LV_LABEL_LONG_DOT);
+            if(facet==0) directory_row_flag(row,page->facets[facet][i].value);
+        }
+        btn(body,"Inserisci valore",0,310,250,48,false,DIRECTORY_EDIT);
+        btn(body,"Stop",788,310,180,48,false,STOP);
+        return;
+    }
+    if(v->directory_filters) {
+        for(unsigned i=1;i<WEB_FILTER_COUNT;++i) {
+            char label[144];
+            snprintf(label,sizeof(label),"%s%s%s",directory_labels[i],
+                     v->directory_query.filter[i][0]?" · ":"",v->directory_query.filter[i]);
+            lv_obj_t *button=ui_button(body,label,(int)((i-1)%3)*324,116+(int)((i-1)/3)*55,
+                                      312,46,false,on_action,DIRECTORY_FIELD_BASE+i);
+            lv_label_set_long_mode(lv_obj_get_child(button,0),LV_LABEL_LONG_DOT);
+        }
+        btn(body,"Stop",788,310,180,48,false,STOP);
+        return;
+    }
+    char summary[160];
+    if(v->directory_busy) strcpy(summary,"Ricerca in corso…");
+    else if(page->status==WEB_DIRECTORY_PENDING) strcpy(summary,"Catalogo in aggiornamento");
+    else if(page->status==WEB_DIRECTORY_REFRESH) strcpy(summary,"Catalogo aggiornato. Torna alla prima pagina.");
+    else if(page->status!=WEB_DIRECTORY_READY)
+        strcpy(summary,page->count?"Ultima pagina disponibile":"Catalogo temporaneamente indisponibile");
+    else snprintf(summary,sizeof(summary),"%u emittenti%s%s",page->total,
+                  page->query.filter[0][0]?" · ":"",page->query.filter[0]);
+    ui_text(body,summary,0,110,976,&radio_font_18,UI_MUTED);
+    lv_obj_t *list=ui_panel(body,0,140,568,154,UI_PAPER);
+    lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(list,LV_DIR_VER);
+    for(unsigned i=0;i<page->count;++i) {
+        char label[268];
+        snprintf(label,sizeof(label),"%s  %s",page->stations[i].country,page->stations[i].name);
+        lv_obj_t *row=ui_button(list,label,0,(int)i*48,546,44,v->directory_selected==i,
+                                on_action,DIRECTORY_ROW_BASE+i);
+        lv_label_set_long_mode(lv_obj_get_child(row,0),LV_LABEL_LONG_DOT);
+        directory_row_flag(row,page->stations[i].country);
+    }
+    btn(body,"Prima pagina",0,310,176,48,false,DIRECTORY_FIRST);
+    lv_obj_t *next=ui_button(body,"Successive",392,310,176,48,false,on_action,DIRECTORY_NEXT);
+    if(!page->cursor[0] || v->directory_busy) lv_obj_add_state(next,LV_STATE_DISABLED);
+    if(v->directory_selected<page->count) {
+        const web_directory_station_t *station=&page->stations[v->directory_selected];
+        ui_text(body,station->name,596,150,360,&radio_font_28,UI_INK);
+        if(page->logo_size && !strcmp(station->id,page->logo_station)) {
+            v->station_image=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RAW_ALPHA,
+                .w=page->logo_width,.h=page->logo_height},.data_size=page->logo_size,.data=page->logo};
+            lv_obj_t *img=lv_image_create(body);
+            lv_image_set_src(img,&v->station_image);
+            lv_image_set_pivot(img,0,0);
+            unsigned side=page->logo_width>page->logo_height?page->logo_width:page->logo_height;
+            lv_image_set_scale(img,256*64/side); lv_obj_set_pos(img,596,222);
+        }
+    }
+    lv_obj_t *play=ui_button(body,"Ascolta",596,310,172,48,false,on_action,DIRECTORY_PLAY);
+    if(v->directory_selected>=page->count || v->player->owned || v->player->queued ||
+       v->player->status!=PLAYER_STOPPED || v->directory_busy || !v->directory_play)
+        lv_obj_add_state(play,LV_STATE_DISABLED);
+    btn(body,"Stop",788,310,180,48,false,STOP);
+}
 static void source_page(radio_view_t *v, lv_obj_t *body)
 {
     bool radio=v->page==PAGE_RADIO;
@@ -677,7 +862,9 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             (int)(i-begin)*152,0,140,48,source==(radio_source_t)i,TAB_BASE+i);
     player_t *p=v->player;
     if(source==RADIO_WEB && v->web) {
+        if(v->directory_open && v->directory_request) { directory_page(v,body); return; }
         web_catalog_t *c=v->web;
+        if(v->directory_request) btn(body,"Esplora",456,0,160,48,false,DIRECTORY_OPEN);
         btn(body,"Italia",632,0,160,48,!v->web_roma,WEB_ITALIA);
         btn(body,"Roma",808,0,160,48,v->web_roma,WEB_ROMA);
         unsigned count=web_catalog_count(c,v->web_roma);

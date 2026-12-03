@@ -1,5 +1,6 @@
 #include "services/connected_catalog.h"
 #include "services/music_clip.h"
+#include "services/web_directory_client.h"
 #include <cJSON.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,8 +45,25 @@ static int capture_fixture(const char *input,const char *output)
     CHECK(fwrite(wav,1,MUSIC_WAV_BYTES,f)==MUSIC_WAV_BYTES && fclose(f)==0);
     free(wav); return 0;
 }
+static int directory_fixture(const char *profile,const char *name)
+{
+    connected_config_t config;
+    CHECK(connected_config_read(profile,&config));
+    web_directory_page_t page={0};
+    strcpy(page.query.filter[WEB_FILTER_COUNTRY],"IT");
+    strcpy(page.query.filter[WEB_FILTER_REGION],"Lazio");
+    strcpy(page.query.filter[WEB_FILTER_GENRE],"jazz");
+    CHECK(web_directory_fetch(&config,NULL,&page));
+    CHECK(page.status==WEB_DIRECTORY_READY && page.count==1 && page.total==1);
+    CHECK(!strcmp(page.stations[0].name,name));
+    CHECK(page.facet_count[0]==1 && !strcmp(page.facets[0][0].value,"IT"));
+    CHECK(page.logo_size && page.logo_width==32 && page.logo_height==32);
+    puts("Web directory HTTP, combined filters, facets and logo passed");
+    return 0;
+}
 int main(int argc,char **argv)
 {
+    if(argc==4 && !strcmp(argv[1],"--directory-fixture")) return directory_fixture(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"--capture-fixture")) return capture_fixture(argv[2],argv[3]);
     CHECK(argc==5);
     connected_config_t config; CHECK(connected_config_read(argv[1],&config));
