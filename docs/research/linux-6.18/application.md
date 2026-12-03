@@ -108,6 +108,31 @@ Sul pannello, Impostazioni → Aggiornamenti mostra `connected-11`
 come attuale e `connected-10` come precedente. Il controllo manuale
 ha mostrato «Nessun aggiornamento disponibile».
 
+Il 3 dicembre 2026 la VPS ha pubblicato `connected-12` dal commit
+`1fa87ce`, come aggiornamento app-only da `connected-11`, rollout 1%
+per la coorte 0. La pagina HTTPS del player YouTube è stata verificata
+prima dell'offerta. Riletti via HTTPS il manifesto Ed25519 e tutti i
+9.338.520 byte dell'ELF, SHA-256
+`f4262c4186a08187a759543869177b630412e79ad643219a66a57b4610dac754`.
+Verificati offerta dalla versione compatibile, esclusione della coorte 1
+e assenza di una nuova offerta per `connected-12`.
+
+Evidenze offline in `r07-connected-12` e `r06-connected-12` sotto la
+build root. Superati 103 test host, due build ARM concordi, QEMU,
+sanitizer e 60 controlli R06. La parte di R07 dedicata al payload
+integrato resta aperta per il manifesto storico mancante. L'OTA
+distribuisce il solo ELF della UI. Il test sul pannello deve ancora
+confermare installazione, fluidità YouTube e ritorno all'ascolto radio.
+
+Nel primo riscontro utente, dopo l'installazione di `connected-12` l'UI
+era inizialmente poco responsiva. Dopo spegnimento e riaccensione
+l'utente conferma versione, touch e ascolto FM. La ricerca YouTube si
+apre subito e FM si ferma all'invio, seguito da «Player non disponibile.
+Riprova». Nella finestra dei due POST di ricerca risulta HTTP 200
+(327–364 ms), senza richieste a `/youtube/player/` registrate nello
+stesso intervallo. Il prossimo discriminante è la traccia locale del
+Browser e il montaggio effettivo del runtime, prima di riprovare il video.
+
 [Cataloghi della VPS](../../../server/README.md#cataloghi-sync-e-release)
 
 Arresto e provisioning in `serial-internet-update-eUPszqQe/readable.log`

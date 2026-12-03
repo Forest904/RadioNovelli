@@ -9,6 +9,12 @@ KMS sulla radio, accelerazione hardware e confronto Cerca → riproduzione
 stabile restano aperti. Il collaudo del 29 novembre resta l'ultima prova
 live dell'iframe.
 [Percorso e misure](linux-6.18/application.md#youtube-con-audio-separato-dal-preavvio-e-frame-rgb565).
+Il suo aggiornamento app-only `connected-12` è in offerta pilota dalla
+VPS per `connected-11`, coorte 0. Dopo riaccensione l'utente conferma
+`connected-12`, touch, FM e passaggio audio al tocco su Cerca. Il player
+risulta indisponibile. Il prossimo controllo serve a localizzare l'errore
+di avvio Chromium.
+[Offerta OTA](linux-6.18/application.md#aggiornamento-ota-dal-dominio-definitivo).
 
 ## Scatto, galleria e captive portal implementati offline
 
