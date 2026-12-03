@@ -152,9 +152,11 @@ Verificare l'assenza di brevi aperture udibili durante Play e commutazione.
 
 ### Equalizzazione statica dell'app
 
-La pagina **Uscite ed Equalizzazione** conserva cinque guadagni per profilo
-(speaker, cablato, Bluetooth), da −6 a +6 dB, a 80, 250, 1000, 4000 e
-10000 Hz. FFmpeg 8.0.3 applica i filtri stereo a un'ottava nel worker.
+La pagina **Equalizzatore** del candidato con i preferiti conserva cinque
+guadagni per profilo (speaker, cablato, Bluetooth), da −6 a +6 dB, a 80, 250,
+1000, 4000 e 10000 Hz. I preset salvano le tre curve insieme. L'uscita
+resta selezionabile dalla pagina **Uscite audio**.
+[Preferiti ed Equalizzatore](application.md#preferiti-ed-equalizzatore). FFmpeg 8.0.3 applica i filtri stereo a un'ottava nel worker.
 La curva piatta lascia intatti i campioni. Per una curva con boost il
 pre-guadagno fisso sottrae la somma dei guadagni positivi prima dei filtri.
 Le preferenze EQ usano un record separato dal record U27 storico.

@@ -1,6 +1,7 @@
 #ifndef RADIO_PERSISTENT_STATE_H
 #define RADIO_PERSISTENT_STATE_H
 #include <stdbool.h>
+#include <stddef.h>
 #include "core/equalizer.h"
 #include <stdint.h>
 #include "platform/persist_transaction.h"
@@ -24,6 +25,11 @@ typedef enum {
     PERSIST_READ_CORRUPT, PERSIST_READ_FUTURE, PERSIST_READ_FOREIGN,
     PERSIST_READ_IO
 } persist_read_status_t;
+/* The caller owns record names, payload validation and the storage lease. */
+persist_read_status_t persist_record_read(const char *directory,const char *name,
+                                           unsigned char *body,size_t size);
+bool persist_record_write(const char *directory,const char *name,
+                          const unsigned char *body,size_t size,bool backup_old);
 void radio_preferences_default(radio_preferences_t *value);
 persist_read_status_t radio_preferences_load_status(const char *directory,radio_preferences_t *value);
 bool radio_preferences_load(const char *directory, radio_preferences_t *value);

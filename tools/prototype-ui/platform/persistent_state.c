@@ -65,7 +65,7 @@ static bool directory_ok(const char *directory,bool create)
     return !lstat(directory,&st) && S_ISDIR(st.st_mode) && st.st_uid==geteuid() &&
         !(st.st_mode&077);
 }
-static persist_read_status_t read_record(const char *directory,const char *name,unsigned char *body,size_t size)
+persist_read_status_t persist_record_read(const char *directory,const char *name,unsigned char *body,size_t size)
 {
     if(!directory_ok(directory,false)) {
         struct stat check;
@@ -91,16 +91,20 @@ static persist_read_status_t read_record(const char *directory,const char *name,
     close(fd);
     close(dir); return result;
 }
-static bool write_record(const char *directory,const char *name,const unsigned char *body,size_t size,bool backup_old)
+bool persist_record_write(const char *directory,const char *name,const unsigned char *body,size_t size,bool backup_old)
 {
     if(!directory_ok(directory,true)) return false;
     int dir=open(directory,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
     if(dir<0) return false;
-    unsigned char previous[sizeof(radio_wifi_secret_t)];
     struct stat old;
     bool existed=fstatat(dir,name,&old,AT_SYMLINK_NOFOLLOW)==0;
-    if(existed && (old.st_size!=(off_t)(16+size) ||
-       read_record(directory,name,previous,size)!=PERSIST_READ_VALID)) { close(dir); return false; }
+    if(existed) {
+        unsigned char *previous=malloc(size);
+        bool valid=previous && old.st_size==(off_t)(16+size) &&
+            persist_record_read(directory,name,previous,size)==PERSIST_READ_VALID;
+        free(previous);
+        if(!valid) { close(dir); return false; }
+    }
     char temp[48]; snprintf(temp,sizeof(temp),".%s.%ld.tmp",name,(long)getpid());
     int fd=openat(dir,temp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
     unsigned char header[16]={0}; memcpy(header,"R4G27V1\0",8);
@@ -147,7 +151,7 @@ persist_read_status_t radio_preferences_load_status(const char *directory,radio_
     static const char *names[]={"preferences.v1","preferences.v1.previous"};
     persist_read_status_t primary=PERSIST_READ_MISSING;
     for(unsigned generation=0;generation<2;++generation) {
-        persist_read_status_t status=read_record(directory,names[generation],data,sizeof(data));
+        persist_read_status_t status=persist_record_read(directory,names[generation],data,sizeof(data));
         if(!generation) primary=status;
         if(status==PERSIST_READ_FUTURE || status==PERSIST_READ_FOREIGN || status==PERSIST_READ_IO)
             return status;
@@ -157,10 +161,10 @@ persist_read_status_t radio_preferences_load_status(const char *directory,radio_
         for(unsigned i=0;i<9;++i) *fields[i]=get32(data+i*4);
         if(preferences_valid(&copy)) {
             eq_preferences_t eq={0};
-            persist_read_status_t eq_status=read_record(directory,"equalizer.v1",(unsigned char *)&eq,sizeof(eq));
+            persist_read_status_t eq_status=persist_record_read(directory,"equalizer.v1",(unsigned char *)&eq,sizeof(eq));
             if(eq_status==PERSIST_READ_VALID && eq_valid(&eq)) copy.eq=eq;
             else if(eq_status==PERSIST_READ_CORRUPT || eq_status==PERSIST_READ_VALID) {
-                if(read_record(directory,"equalizer.v1.previous",(unsigned char *)&eq,sizeof(eq))==PERSIST_READ_VALID &&
+                if(persist_record_read(directory,"equalizer.v1.previous",(unsigned char *)&eq,sizeof(eq))==PERSIST_READ_VALID &&
                    eq_valid(&eq)) copy.eq=eq;
             }
             *v=copy;
@@ -182,11 +186,11 @@ bool radio_preferences_save(const char *directory,const radio_preferences_t *v)
         v->timezone,v->last_fm_khz,v->page,v->radio_tab,v->music_tab,v->focus_fm};
     for(unsigned i=0;i<9;++i) put32(data+i*4,fields[i]);
     eq_preferences_t old={0};
-    persist_read_status_t status=read_record(directory,"equalizer.v1",(unsigned char *)&old,sizeof(old));
+    persist_read_status_t status=persist_record_read(directory,"equalizer.v1",(unsigned char *)&old,sizeof(old));
     if(status!=PERSIST_READ_MISSING && (status!=PERSIST_READ_VALID || !eq_valid(&old))) return false;
-    if(!write_record(directory,"preferences.v1",data,sizeof(data),true)) return false;
+    if(!persist_record_write(directory,"preferences.v1",data,sizeof(data),true)) return false;
     return !memcmp(&old,&v->eq,sizeof(old)) ||
-        write_record(directory,"equalizer.v1",(const unsigned char *)&v->eq,sizeof(v->eq),true);
+        persist_record_write(directory,"equalizer.v1",(const unsigned char *)&v->eq,sizeof(v->eq),true);
 }
 static bool network_valid(const radio_wifi_network_t *v)
 {
@@ -210,7 +214,7 @@ persist_read_status_t radio_wifi_secret_load_status(const char *directory,radio_
 {
     radio_wifi_secret_t copy={0};
     /* A forgotten network must never reappear from a stale backup. */
-    persist_read_status_t status=read_record(directory,"wifi.v1",(unsigned char *)&copy,sizeof(copy));
+    persist_read_status_t status=persist_record_read(directory,"wifi.v1",(unsigned char *)&copy,sizeof(copy));
     if(status!=PERSIST_READ_VALID) return status;
     if(!secret_valid(&copy)) return PERSIST_READ_CORRUPT;
     *v=copy; return PERSIST_READ_VALID;
@@ -219,7 +223,7 @@ bool radio_wifi_secret_load(const char *directory,radio_wifi_secret_t *v)
 { return radio_wifi_secret_load_status(directory,v)==PERSIST_READ_VALID; }
 bool radio_wifi_secret_save(const char *directory,const radio_wifi_secret_t *v)
 {
-    return secret_valid(v) && write_record(directory,"wifi.v1",(const unsigned char *)v,sizeof(*v),false);
+    return secret_valid(v) && persist_record_write(directory,"wifi.v1",(const unsigned char *)v,sizeof(*v),false);
 }
 bool radio_wifi_secret_put(radio_wifi_secret_t *v,const char *hex,const char *password)
 {

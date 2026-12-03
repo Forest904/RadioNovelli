@@ -1,6 +1,7 @@
 #include "ui/view.h"
 #include "ui/country_flag.h"
 #include "ui/theme.h"
+#include "ui/personal.h"
 #include "ui/camera_view.h"
 #include "ui/microphone_view.h"
 #include "core/fm_request.h"
@@ -28,9 +29,10 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK, OPEN_YOUTUBE, SUPPORT_TOGGLE };
 _Static_assert(CD_PAUSE>=WEB_ROW_BASE+WEB_PAGE_SIZE,"CD/Web actions overlap");
-enum { UPDATES_DETAIL=10 };
-static const char *const sections[] = {"Display", "Data e ora", "Uscite ed Equalizzazione", "Wi-Fi", "Bluetooth", "Diagnostica"};
-static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Uscita e cinque bande", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
+enum { UPDATES_DETAIL=10, EQUALIZER_DETAIL=11 };
+enum { OPEN_EQUALIZER=18200, EQ_VIEW_SPEAKER, EQ_VIEW_WIRED, EQ_VIEW_BLUETOOTH };
+static const char *const sections[] = {"Display", "Data e ora", "Uscite audio", "Wi-Fi", "Bluetooth", "Diagnostica"};
+static const char *const values[] = {"Luminosità e timeout", "Impostazione manuale", "Speaker, cuffie e Bluetooth", "Non connesso", "Nessuna cuffia connessa", "Stato del sistema"};
 
 static const char *diagnostic_player_error(player_error_t error)
 {
@@ -272,7 +274,11 @@ static void on_action(lv_event_t *event)
         view_play(v, source, item, lv_tick_get());
     } else if(action >= TAB_BASE && action < TAB_BASE+RADIO_SOURCE_COUNT) {
         radio_source_t source = (radio_source_t)(action-TAB_BASE);
-        if(source <= RADIO_WEB) { v->radio_tab=source; v->page=PAGE_RADIO; }
+        if(source <= RADIO_WEB) {
+            v->radio_tab=source; v->page=PAGE_RADIO;
+            v->favorites_open=v->favorites_edit=false;
+            v->favorite_notice=NULL;
+        }
         else { v->music_tab=source; v->page=PAGE_MUSIC;
             if(source==RADIO_SD && v->sd.scan && v->sd_status.state==SD_IDLE)
                 (void)app_runtime_signal(v->application,v->sd.context,v->sd.scan,false);
@@ -281,6 +287,13 @@ static void on_action(lv_event_t *event)
         }
     } else switch(action) {
         case OPEN_UPDATES: v->detail=UPDATES_DETAIL; v->page=PAGE_DETAIL; break;
+        case OPEN_EQUALIZER:
+            v->detail=EQUALIZER_DETAIL; v->page=PAGE_DETAIL;
+            v->presets_edit=false; v->preset_notice=NULL; v->preset_scroll=0;
+            break;
+        case EQ_VIEW_SPEAKER: case EQ_VIEW_WIRED: case EQ_VIEW_BLUETOOTH:
+            v->eq_profile=(eq_output_t)(action-EQ_VIEW_SPEAKER);
+            break;
         case CELL_PAGE: v->detail=8; v->page=PAGE_DETAIL; break;
         case CELL_APN_EDIT: ui_form_open(&v->form,FORM_APN,"APN dati mobili",cellular_apn_result,v); break;
         case CELL_PIN_EDIT: ui_form_open(&v->form,FORM_PIN,"PIN SIM - un solo tentativo",cellular_pin_result,v); break;
@@ -413,7 +426,6 @@ static void on_action(lv_event_t *event)
             if(action==EQ_AUTO || action==EQ_SPEAKER) v->eq.route=action==EQ_AUTO?3:0;
             v->manual_jack=action==EQ_WIRED_PROFILE && !v->jack_detect;
             if(v->jack_change) v->jack_change(v->manual_jack);
-            v->eq_profile=action==EQ_WIRED_PROFILE?EQ_WIRED:action==EQ_BT?EQ_BLUETOOTH:EQ_INTERNAL;
             if(v->eq_change) v->eq_change(v->eq);
             break;
         case EQ_RESET:
@@ -744,8 +756,6 @@ static void eq_slider_event(lv_event_t *event)
 }
 static void audio_settings(radio_view_t *v,lv_obj_t *body)
 {
-    static const char *const names[]={"80 Hz","250 Hz","1 kHz","4 kHz","10 kHz"};
-    ui_text(body,"Uscita audio",0,52,465,&radio_font_21,UI_INK);
     bool external=v->eq.route==3;
     bool wired=v->sensed_jack || v->manual_jack;
     bool tuner=v->player->status==PLAYER_PLAYING &&
@@ -767,26 +777,38 @@ static void audio_settings(radio_view_t *v,lv_obj_t *body)
         v->output_state==AUDIO_OUTPUT_JACK?"In uso: cuffie jack":
         v->output_state==AUDIO_OUTPUT_INTERNAL?"In uso: speaker interni":"";
     ui_text(body,active,0,305,465,&radio_font_18,UI_INK);
-    ui_text(body,v->eq_profile==EQ_BLUETOOTH?"Equalizzazione Bluetooth":
-            v->eq_profile==EQ_WIRED?"Profilo cuffie cablate":"Equalizzazione speaker",
-            500,52,465,&radio_font_21,UI_INK);
+}
+static void equalizer_settings(radio_view_t *v,lv_obj_t *body)
+{
+    static const char *const names[]={"80 Hz","250 Hz","1 kHz","4 kHz","10 kHz"};
+    static const char *const profiles[]={"Speaker","Cuffie cablate","Bluetooth"};
+    ui_text(body,"Equalizzatore",0,8,485,&radio_font_28,UI_INK);
+    const char *saved=v->save_state==UI_SAVE_UNCONFIRMED?"Salvataggio curve non confermato":
+        v->save_state==UI_SAVE_RUNNING || v->save_state==UI_SAVE_DIRTY?"Salvataggio curve in corso…":"";
+    if(*saved) ui_text(body,saved,516,13,454,&radio_font_18,UI_MUTED);
+    for(unsigned i=0;i<EQ_OUTPUT_COUNT;++i) {
+        lv_obj_t *profile=ui_button(body,profiles[i],(int)i*162,50,154,44,
+            v->eq_profile==(eq_output_t)i,on_action,EQ_VIEW_SPEAKER+i);
+        lv_obj_set_style_text_font(lv_obj_get_child(profile,0),&radio_font_18,0);
+    }
     for(unsigned i=0;i<EQ_BANDS;++i) {
-        int x=505+(int)i*92;
-        ui_text(body,names[i],x,98,90,&radio_font_18,UI_INK);
+        int x=8+(int)i*96;
+        ui_text(body,names[i],x,104,90,&radio_font_18,UI_INK);
         int gain=v->eq.curve[v->eq_profile].db[i];
-        lv_obj_t *slider=radio_slider(body,145,12,gain+6,eq_slider_event,v);
-        lv_obj_set_pos(slider,x+23,144);
-        lv_obj_set_size(slider,15,130);
+        lv_obj_t *slider=radio_slider(body,140,12,gain+6,eq_slider_event,v);
+        lv_obj_set_pos(slider,x+23,140);
+        lv_obj_set_size(slider,20,115);
         v->eq_sliders[i]=slider;
-        v->eq_labels[i]=ui_text(body,"",x,298,90,&radio_font_18,UI_INK);
+        v->eq_labels[i]=ui_text(body,"",x,264,90,&radio_font_18,UI_INK);
         lv_label_set_text_fmt(v->eq_labels[i],"%d dB",gain);
     }
-    btn(body,"Azzera",505,319,190,44,false,EQ_RESET);
+    btn(body,"Azzera",0,288,190,42,false,EQ_RESET);
+    personal_presets_render(v,body);
     const char *status="FM/DAB: scegli la curva prima di Play";
     if(v->player->status==PLAYER_PLAYING) {
         switch(v->player->source) {
         case RADIO_FM: case RADIO_DAB:
-            status=v->tuner_pcm_active?"FM/DAB: percorso PCM di collaudo":"FM/DAB: percorso analogico diretto";
+            status=v->tuner_pcm_active?"FM/DAB: percorso PCM di collaudo":"FM/DAB: curva al prossimo Play";
             break;
         case RADIO_SD: status="microSD: uscita automatica"; break;
         case RADIO_BROWSER: status="Browser: uscita automatica, EQ escluso"; break;
@@ -895,8 +917,10 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         btn(body,i==RADIO_CD?"CD/DVD":radio_source_name((radio_source_t)i),
             (int)(i-begin)*152,0,140,48,source==(radio_source_t)i,TAB_BASE+i);
     player_t *p=v->player;
+    if(radio && v->favorites_open) { personal_favorites_render(v,body); return; }
     if(source==RADIO_WEB && v->web) {
         if(v->directory_open && v->directory_request) { directory_page(v,body); return; }
+        personal_favorite_controls(v,body);
         web_catalog_t *c=v->web;
         if(v->directory_request) btn(body,"Esplora",456,0,160,48,false,DIRECTORY_OPEN);
         btn(body,"Italia",632,0,160,48,!v->web_roma,WEB_ITALIA);
@@ -943,11 +967,10 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
             "Scorri l'elenco per esplorare.",596,202,368,&radio_font_18,UI_MUTED);
         if(v->web_real) {
             bool supported=selected && (!strncmp(selected->url,"http://",7) || !strncmp(selected->url,"https://",8));
-            ui_text(body,"MP3 / AAC / HLS - HTTP(S)\nSpeaker interni",596,250,368,&radio_font_18,UI_INK);
             lv_obj_t *play=ui_button(body,"Ascolta",596,310,172,48,false,on_action,WEB_PLAY);
             if(!supported) lv_obj_add_state(play,LV_STATE_DISABLED);
             btn(body,"Stop",788,310,172,48,false,STOP);
-        } else ui_text(body,"Ascolto Web non ancora disponibile.\nStream non verificati sulla radio.",596,254,368,&radio_font_18,UI_INK);
+        } else ui_text(body,"Ascolto Web non disponibile",596,320,368,&radio_font_18,UI_INK);
         return;
     }
     if(source==RADIO_SD && v->sd_catalog) {
@@ -1063,6 +1086,7 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         return;
     }
     if(radio) {
+        personal_favorite_controls(v,body);
         if(source==RADIO_DAB && v->fm_real) {
             v->dab_revision=v->application->dab_revision;
             app_scan_snapshot_t scan=app_runtime_scan_snapshot(v->application);
@@ -1205,6 +1229,10 @@ static void update_settings(radio_view_t *v,lv_obj_t *body)
 }
 static void settings(radio_view_t *v, lv_obj_t *body)
 {
+    if(v->page==PAGE_DETAIL && v->detail==EQUALIZER_DETAIL) {
+        equalizer_settings(v,body);
+        return;
+    }
     if(v->page==PAGE_DETAIL && v->detail==UPDATES_DETAIL) {
         update_settings(v,body);
         return;
@@ -1362,6 +1390,8 @@ static void settings(radio_view_t *v, lv_obj_t *body)
         if(youtube) btn(v->settings_list,"Cerca su YouTube",0,600,960,52,v->settings_focus==10,OPEN_YOUTUBE);
         btn(v->settings_list,"Browser - Internet e ricerca",0,youtube?660:600,960,52,
             v->settings_focus==(youtube?11u:10u),DETAIL_BASE+9);
+        btn(v->settings_list,"Equalizzatore",0,youtube?720:660,960,52,
+            v->settings_focus==(youtube?12u:11u),OPEN_EQUALIZER);
         if(v->settings_focus>=6) lv_obj_scroll_to_y(v->settings_list,(v->settings_focus-5)*60,LV_ANIM_OFF);
     } else {
         ui_text(body,sections[v->detail],0,8,976,&radio_font_28,UI_INK);
@@ -1497,6 +1527,10 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         lv_obj_scroll_by(v->cd_list,0,-value*54,LV_ANIM_ON);
         return;
     }
+    if(v->page==PAGE_RADIO && v->favorite_list) {
+        lv_obj_scroll_by(v->favorite_list,0,-value*52,LV_ANIM_ON);
+        return;
+    }
     if(v->page==PAGE_RADIO && v->radio_tab==RADIO_WEB && v->web) {
         if(v->web_list) lv_obj_scroll_by(v->web_list,0,-value*60,LV_ANIM_ON);
         return;
@@ -1510,7 +1544,7 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
         focus=&v->focus[source];
         count=v->catalog->sources[source].count;
         if(v->page==PAGE_MUSIC && source!=RADIO_CD && count>3) count=3;
-    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=v->browser.youtube_search.submit?12:11; }
+    } else if(v->page==PAGE_SETTINGS) { focus=&v->settings_focus; count=v->browser.youtube_search.submit?13:12; }
     if(!focus || !count) return;
     int64_t next=(int64_t)*focus+value;
     *focus=(unsigned)(next<0?0:next>=count?count-1:next);
@@ -1639,7 +1673,8 @@ void radio_view_refresh(radio_view_t *v)
     }
     /* Preserve the pointer target and scroll animation across async updates.
      * Power transitions remain immediate; ordinary revisions render on release. */
-    if(v->controls->power==CONTROL_AWAKE && (v->bluetooth_available || v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list || v->settings_list || v->camera_scroll)) {
+    if(v->controls->power==CONTROL_AWAKE && (v->bluetooth_available || v->carousel.track || v->wifi_list || v->web_list || v->cd_list || v->sd_list || v->settings_list || v->camera_scroll || v->favorite_list || v->preset_list ||
+        (v->page==PAGE_DETAIL && v->detail==EQUALIZER_DETAIL))) {
         lv_indev_t *input=NULL;
         while((input=lv_indev_get_next(input))) {
             if(lv_indev_get_type(input)==LV_INDEV_TYPE_POINTER &&
@@ -1651,6 +1686,8 @@ void radio_view_refresh(radio_view_t *v)
         if(v->cd_list && lv_obj_is_scrolling(v->cd_list)) return;
         if(v->sd_list && lv_obj_is_scrolling(v->sd_list)) return;
         if(v->settings_list && lv_obj_is_scrolling(v->settings_list)) return;
+        if(v->favorite_list && lv_obj_is_scrolling(v->favorite_list)) return;
+        if(v->preset_list && lv_obj_is_scrolling(v->preset_list)) return;
         if(v->camera_scroll && lv_obj_is_scrolling(v->camera_scroll)) return;
         if(!v->dirty && v->carousel.track && lv_obj_is_scrolling(v->carousel.track)) return;
     }
@@ -1661,6 +1698,10 @@ void radio_view_refresh(radio_view_t *v)
        v->player->status==PLAYER_PLAYING && fm_frequency_valid(v->player->fm_frequency))
         v->fm_draft=v->player->fm_frequency;
     v->carousel.track=NULL;
+    if(v->favorite_list) v->favorite_scroll=lv_obj_get_scroll_y(v->favorite_list);
+    if(v->preset_list) v->preset_scroll=lv_obj_get_scroll_y(v->preset_list);
+    v->favorite_list=NULL;
+    v->preset_list=NULL;
     if(v->web_list) v->web_scroll[v->web_roma]=lv_obj_get_scroll_y(v->web_list);
     v->web_list=NULL;
     if(v->cd_list) v->cd_scroll=lv_obj_get_scroll_y(v->cd_list);
@@ -1683,8 +1724,10 @@ void radio_view_refresh(radio_view_t *v)
     lv_image_cache_drop(&v->station_image);
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
-    const char *title=v->page==PAGE_HOME?"Radio4G":v->page==PAGE_RADIO?"Radio":
-                      v->page==PAGE_MUSIC?"Musica":"Impostazioni";
+    static const char *const favorite_titles[]={"Preferiti FM","Preferiti DAB","Preferiti Web"};
+    const char *title=v->page==PAGE_HOME?"Radio4G":v->page==PAGE_RADIO?
+        (v->favorites_open?favorite_titles[v->radio_tab]:"Radio"):
+        v->page==PAGE_MUSIC?"Musica":"Impostazioni";
     ui_text(v->screen,title,(v->page==PAGE_DETAIL || v->page>=PAGE_CAMERA)?88:24,17,420,&radio_font_28,UI_INK);
     if(v->page==PAGE_DETAIL || v->page>=PAGE_CAMERA) btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
 #ifdef RADIO_UI_LINUX

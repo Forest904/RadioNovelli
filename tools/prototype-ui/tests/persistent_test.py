@@ -63,9 +63,19 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(os.readlink(self.app / 'previous'), 'releases/old')
         self.assertEqual((self.app / 'current/radio4g-ui').read_bytes(), b'new executable')
         self.assertIn('remount,ro', (self.root / 'mounts').read_text())
+        personal = self.root / 'persist/radio4g-data/v1'
+        personal.mkdir(parents=True)
+        records = {'favorites.v1': b'saved stations', 'eq-presets.v1': b'saved curves'}
+        for name, body in records.items():
+            (personal / name).write_bytes(body)
         result = self.run_service('rollback')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+        result = self.run_service('update', self.new, self.sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(os.readlink(self.app / 'current'), f'releases/{self.sha}')
+        for name, body in records.items():
+            self.assertEqual((personal / name).read_bytes(), body)
 
     def test_uncertain_reconnect_refuses_all_unmounts(self):
         helper=self.root/'bin/radio4g-bluetooth'

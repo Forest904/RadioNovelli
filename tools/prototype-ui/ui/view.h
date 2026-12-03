@@ -2,6 +2,7 @@
 #define RADIO_VIEW_H
 #include "application/update_status.h"
 #include "core/equalizer.h"
+#include "core/personal.h"
 #include "core/player.h"
 #include "core/catalog.h"
 #include "core/controls.h"
@@ -64,6 +65,14 @@ typedef struct {
     fm_rds_t fm_rds_rendered;
     const radio_reception_t *reception;
     radio_reception_t reception_rendered;
+    personal_t personal;
+    const uint8_t (*dab_favorite_keys)[DAB_FINGERPRINT_SIZE];
+    unsigned dab_favorite_count;
+    unsigned favorite_selection, preset_selection;
+    int32_t favorite_scroll, preset_scroll;
+    lv_obj_t *favorite_list, *preset_list;
+    bool personal_persistent, favorites_open, favorites_edit, presets_edit;
+    const char *favorite_notice, *preset_notice;
     eq_preferences_t eq;
     eq_output_t eq_profile;
     bool tuner_pcm_active,manual_jack,bt_ready,sensed_jack,jack_detect;

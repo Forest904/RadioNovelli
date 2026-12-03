@@ -529,6 +529,12 @@ rollback dei dati verificati; aggiornamento catalogo non cancella preferiti o
 URL locali e mantiene l'ultima copia valida senza rete. Il trasporto remoto
 si completa con S01/S02.
 
+L'incremento [Preferiti ed Equalizzatore](linux-6.18/application.md#preferiti-ed-equalizzatore)
+implementa le liste FM/DAB/Web e aggiunge i preset delle curve EQ. La coda
+musicale e l'editor Web restano aperti in F07. La chiusura dei preferiti
+richiede il collaudo con stazioni ricevute sulla radio, incluso un servizio
+DAB identificato e udibile.
+
 ### F08 - Sveglie, multilingua e temi
 
 Seconda priorita: sveglie affidabili, localizzazione e temi coerenti.

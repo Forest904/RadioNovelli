@@ -59,4 +59,9 @@ for name in pcm-equalizer tuner-pcm; do
     "${sources[@]}" "$source_dir/services/pcm_equalizer.c" \
     -L"$media/lib" -lavfilter -lswresample -lavutil -lm -o "$output/$name-arm"
 done
+arm-linux-gnueabihf-gcc "${common[@]}" -I"$identity" \
+  "$source_dir/tests/personal_test.c" "$source_dir/platform/personal_store.c" \
+  "$source_dir/platform/persistent_state.c" "$source_dir/core/personal.c" \
+  "$source_dir/core/form.c" "$source_dir/core/cellular.c" "$source_dir/core/time_policy.c" \
+  "$source_dir/application/radio_favorites.c" -Wl,--wrap=fsync,--wrap=write -o "$output/personal-arm"
 sha256sum "$output"/* > "$output/SHA256SUMS"

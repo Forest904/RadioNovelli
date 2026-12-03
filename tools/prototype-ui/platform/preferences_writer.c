@@ -9,23 +9,33 @@ static void *commit(void *context)
     preferences_writer_t *w=context;
     w->success=false;
     if(radio_persist_begin()) {
-        w->success=radio_preferences_save("/persist/radio4g-data/v1",&w->snapshot);
+        const char *directory="/persist/radio4g-data/v1";
+        w->success=w->save?w->save(directory,w->context):
+            radio_preferences_save(directory,&w->snapshot);
         radio_persist_published(w->success);
         bool ended=radio_persist_end();
         w->success=w->success && ended && persist_result_success(radio_persist_last_result());
     }
-    fprintf(stderr,"U27_PREFERENCES_SAVE committed=%u\n",w->success);
+    fprintf(stderr,"%s committed=%u\n",w->save?"PERSONAL_SAVE":"U27_PREFERENCES_SAVE",w->success);
     atomic_store(&w->done,true);
     return NULL;
 }
 void preferences_writer_init(preferences_writer_t *w)
 { memset(w,0,sizeof(*w)); atomic_init(&w->done,false); }
+bool preferences_writer_start_job(preferences_writer_t *w,
+    bool (*save)(const char *directory,const void *context),const void *context)
+{
+    if(w->running || w->blocked) return false;
+    w->save=save; w->context=context; w->success=false;
+    atomic_store(&w->done,false);
+    if(pthread_create(&w->thread,NULL,commit,w)) { w->blocked=true; return false; }
+    w->running=true; return true;
+}
 bool preferences_writer_start(preferences_writer_t *w,const radio_preferences_t *value)
 {
     if(w->running || w->blocked) return false;
-    w->snapshot=*value; w->success=false; atomic_store(&w->done,false);
-    if(pthread_create(&w->thread,NULL,commit,w)) { w->blocked=true; return false; }
-    w->running=true; return true;
+    w->snapshot=*value;
+    return preferences_writer_start_job(w,NULL,NULL);
 }
 bool preferences_writer_close(preferences_writer_t *w)
 {

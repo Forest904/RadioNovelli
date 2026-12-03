@@ -103,12 +103,12 @@ if(NOT RADIO_UI_LINUX)
   target_link_libraries(lvgl PUBLIC SDL2-static)
 endif()
 
-add_library(radio_core core/player.c core/resources.c core/input.c core/controls.c core/form.c core/cellular.c core/wifi.c core/time_policy.c core/system_contract.c)
+add_library(radio_core core/personal.c core/player.c core/resources.c core/input.c core/controls.c core/form.c core/cellular.c core/wifi.c core/time_policy.c core/system_contract.c)
 add_library(radio_time_linux platform/time_status.c)
 target_include_directories(radio_time_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(radio_time_linux PUBLIC radio_core pthread)
 target_compile_options(radio_time_linux PRIVATE -Wall -Wextra -Wpedantic -Werror)
-add_library(radio_application application/coordinator.c application/diagnostics.c application/runtime.c application/browser_port.c application/lifecycle.c)
+add_library(radio_application application/radio_favorites.c application/coordinator.c application/diagnostics.c application/runtime.c application/browser_port.c application/lifecycle.c)
 target_include_directories(radio_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(radio_application PUBLIC radio_core)
 target_compile_options(radio_application PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -164,7 +164,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/country-flags.bin
     ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c radio_flag_data
   DEPENDS ui/assets/country-flags.bin embed-web-ca.py)
-add_library(radio_view ui/country_flag.c ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c ui/view.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
+add_library(radio_view ui/country_flag.c ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c ui/view.c ui/personal.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
   browser/view.c
   "${RADIO_DEPS_DIR}/radio_font_18.c"
   "${RADIO_DEPS_DIR}/radio_font_21.c"
@@ -221,7 +221,7 @@ if(RADIO_UI_LINUX)
             ${CMAKE_CURRENT_BINARY_DIR}/local_video_assets.h
     DEPENDS cmake/embed-local-video.py browser/video_player.py platform/video_controls.lua platform/dvd_title.py
     VERBATIM)
-  add_executable(${RADIO_APP} local_video_assets.h platform/linux_main.c platform/local_video.c platform/jack_input.c platform/backlight.c platform/fm_catalog_runner.c platform/preferences_runner.c platform/capture_runner.c platform/shutdown_runner.c platform/shutdown_worker.c platform/bluetooth_runner.c platform/time_runner.c platform/network_runner.c platform/cellular_linux.c platform/dab_catalog.c platform/linux_display.c platform/linux_touch.c platform/linux_controls.c platform/linux_wifi.c platform/wifi_profiles.c platform/bounded_command.c platform/child_reap.c)
+  add_executable(${RADIO_APP} local_video_assets.h platform/linux_main.c platform/local_video.c platform/jack_input.c platform/backlight.c platform/fm_catalog_runner.c platform/preferences_runner.c platform/personal_runner.c platform/personal_store.c platform/capture_runner.c platform/shutdown_runner.c platform/shutdown_worker.c platform/bluetooth_runner.c platform/time_runner.c platform/network_runner.c platform/cellular_linux.c platform/dab_catalog.c platform/linux_display.c platform/linux_touch.c platform/linux_controls.c platform/linux_wifi.c platform/wifi_profiles.c platform/bounded_command.c platform/child_reap.c)
   target_link_options(${RADIO_APP} PRIVATE -static)
   target_link_libraries(${RADIO_APP} PRIVATE radio_fm_linux radio_time_linux)
   target_include_directories(${RADIO_APP} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
@@ -305,7 +305,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
   target_link_options(capture-archive-test PRIVATE -Wl,--wrap=mic_snapshot,--wrap=mic_command)
   target_compile_options(capture-archive-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
   add_test(NAME capture-archive-contract COMMAND capture-archive-test)
-  add_executable(preferences-runner-test tests/preferences_runner_test.c platform/preferences_runner.c)
+  add_executable(preferences-runner-test tests/preferences_runner_test.c platform/preferences_runner.c platform/personal_runner.c)
   target_link_libraries(preferences-runner-test PRIVATE radio_view radio_application radio_mock radio_browser_session)
   target_compile_options(preferences-runner-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
   add_test(NAME preferences-runner-contract COMMAND preferences-runner-test)
@@ -373,6 +373,12 @@ target_include_directories(persistent-state-test PRIVATE ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(persistent-state-test PRIVATE pthread)
 target_compile_options(persistent-state-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 add_test(NAME persistent-state-contract COMMAND persistent-state-test)
+add_executable(personal-test tests/personal_test.c platform/personal_store.c platform/persistent_state.c)
+target_link_libraries(personal-test PRIVATE radio_application pthread)
+target_link_options(personal-test PRIVATE -Wl,--wrap=fsync,--wrap=write)
+target_compile_options(personal-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+add_test(NAME personal-radio-eq-contract COMMAND personal-test)
+
 add_executable(preferences-writer-test tests/preferences_writer_test.c platform/preferences_writer.c)
 target_include_directories(preferences-writer-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(preferences-writer-test PRIVATE pthread)

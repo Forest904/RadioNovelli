@@ -27,6 +27,14 @@ e fixture. Il profilo 854×480 ha prodotto circa 15 fps applicativi sul
 PC con due core e 2 GiB. Fluidità e continuità con YouTube sulla radio
 restano da collaudare. [Correttivo e misure](linux-6.18/application.md#correttivo-youtube-connected-14).
 
+## Preferiti radio e preset Equalizzatore
+
+Implementati offline in un candidato app-only. Il simulatore ha verificato
+le liste distinte per sorgente, l'indisponibilità DAB/Web e il richiamo EQ.
+Il contratto ARM/QEMU ha verificato identità, dati legacy e recupero della
+copia precedente. Ascolto ed eMMC restano da qualificare sulla radio.
+[Comportamento e gate](linux-6.18/application.md#preferiti-ed-equalizzatore).
+
 ## Scatto, galleria e captive portal implementati offline
 
 La candidata `camera-portal-1` include diretta durante il salvataggio, swipe

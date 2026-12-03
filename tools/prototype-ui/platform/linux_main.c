@@ -35,6 +35,7 @@
 #include "platform/jack_input.h"
 #include "platform/tuner_pcm.h"
 #include "platform/preferences_runner.h"
+#include "platform/personal_runner.h"
 #include "platform/capture_runner.h"
 #include "platform/shutdown_runner.h"
 #include "platform/shutdown_worker.h"
@@ -375,6 +376,7 @@ typedef struct {
     network_gate_t *network_gate;
     cellular_linux_t *cellular;
     preferences_runner_t *preferences_runner;
+    personal_runner_t *personal_runner;
     web_catalog_t *web;
     mic_service_t *microphone;
     camera_client_t *camera;
@@ -445,12 +447,13 @@ static bool linux_shutdown_phase(void *context,shutdown_phase_t phase)
     case SHUTDOWN_STORAGE: {
     fm_catalog_runner_close_writer(&fm_runner,&application);
     preferences_runner_drain(&preferences_runner,&application);
-    /* Only the final preferences transaction may acquire p10 now. */
+    personal_runner_drain(s->personal_runner,&application);
+    /* Only final transactions using the preferences lease may acquire p10 now. */
     if(persistent && !probing)
         preferences_runner_final(&preferences_runner,&application,
             preferences_runner_snapshot(&view,&controls),tick());
     storage_failed=!app_runtime_storage_confirmed(&application,
-        preferences_runner_blocked(&preferences_runner));
+        preferences_runner_blocked(&preferences_runner) || s->personal_runner->writer.blocked);
     printf("UI_STORAGE_CLEANUP confirmed=%u\n",!storage_failed);
         return !storage_failed;
     }
@@ -913,6 +916,8 @@ int main(int argc, char **argv)
     bool scanning=persistent && fm_real && !probing;
     fm_catalog_runner_init(&fm_runner,scanning,&catalog);
     uint64_t dab_published_revision=0;
+    uint64_t dab_favorite_generation=UINT64_MAX;
+    uint8_t dab_favorite_keys[DAB_SERVICES_MAX][DAB_FINGERPRINT_SIZE]={0};
     audio_port_t port=fm_real?linux_audio_port(&real_audio):mock_audio_port(&mock);
     tuner_pcm_t tuner_pcm={0};
     if(fm_real) tuner_pcm_bind(&tuner_pcm,&real_audio.fm);
@@ -996,8 +1001,9 @@ int main(int argc, char **argv)
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
             view.timezone=preferences.timezone;
             if(preferences.last_fm_khz) view.fm_draft=preferences.last_fm_khz;
-            if(preferences.radio_tab<RADIO_SOURCE_COUNT) view.radio_tab=preferences.radio_tab;
-            if(preferences.music_tab<RADIO_SOURCE_COUNT) view.music_tab=preferences.music_tab;
+            if(preferences.radio_tab<=RADIO_WEB) view.radio_tab=preferences.radio_tab;
+            if(preferences.music_tab==RADIO_CD || preferences.music_tab==RADIO_SD)
+                view.music_tab=preferences.music_tab;
             view.focus[RADIO_FM]=preferences.focus_fm;
             view.page=PAGE_HOME; /* Restored focus never starts playback. */
             view.resume_page=(ui_page_t)preferences.page;
@@ -1084,6 +1090,10 @@ int main(int argc, char **argv)
     uint64_t network_result_id=0;
     preferences_runner_t preferences_runner;
     preferences_runner_init(&preferences_runner,preferences);
+    static personal_runner_t personal_runner;
+    view.personal_persistent=persistent && !probing;
+    personal_runner_init(&personal_runner,&view.personal,view.personal_persistent);
+    view.dab_favorite_keys=(const uint8_t (*)[DAB_FINGERPRINT_SIZE])dab_favorite_keys;
     jack_input_t jack;
     jack_input_open(&jack,fm_real && !probing);
     while(!stopping && !touch.failed && (probing || !keys.failed) && (persistent || tick()-start<seconds*1000)) {
@@ -1313,6 +1323,13 @@ int main(int argc, char **argv)
                 view.focus[RADIO_DAB]=0;
                 view.dirty=true;
             }
+            if(dab_favorite_generation!=fm_runner.dab_cache.generation) {
+                dab_favorite_generation=fm_runner.dab_cache.generation;
+                view.dab_favorite_count=fm_runner.dab_cache.count;
+                for(unsigned i=0;i<view.dab_favorite_count;++i)
+                    memcpy(dab_favorite_keys[i],fm_runner.dab_cache.entries[i].service_hash,DAB_FINGERPRINT_SIZE);
+                view.dirty=true;
+            }
             bool dab_blocked=!application.dab_verified ||
                 dab_published_revision!=fm_runner.dab_revision;
             if(view.dab_legacy_unverified!=dab_blocked) {
@@ -1335,11 +1352,15 @@ int main(int argc, char **argv)
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
         if(persistent && !probing) {
             radio_preferences_t current=preferences_runner_snapshot(&view,&controls);
+            bool cache_pending=fm_catalog_runner_cache_pending(&fm_runner);
             ui_save_state_t save_state=preferences_runner_step(&preferences_runner,
-                &application,current,fm_catalog_runner_cache_pending(&fm_runner),tick());
+                &application,current,cache_pending || view.personal.busy,tick());
+            if(!preferences_runner.writer.running &&
+               personal_runner_step(&personal_runner,&application))
+                view.dirty=true;
             if(view.save_state!=save_state) {
                 view.save_state=save_state;
-                if(view.page==PAGE_DETAIL && view.detail==0) view.dirty=true;
+                if(view.page==PAGE_DETAIL) view.dirty=true;
             }
         }
         if(!probing && view.fm_rds) {
@@ -1397,7 +1418,7 @@ int main(int argc, char **argv)
         .sd_gate=&sd_gate,.cd_audio=&cd_audio,.network_runner=&network_runner,
         .network_gate=&network_gate,.cellular=&cellular,
         .connected=&connected,.connected_catalog=connected_catalog,
-        .preferences_runner=&preferences_runner,.web=&web,
+        .preferences_runner=&preferences_runner,.personal_runner=&personal_runner,.web=&web,
         .microphone=microphone,.camera=camera,.probing=probing,.fm_real=fm_real,
         .persistent=persistent,.brightness_started=brightness_started,
         .time_started=time_started,.network_started=network_started

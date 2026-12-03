@@ -1100,8 +1100,40 @@ fallimenti storici riportati sotto.
 
 Il catalogo Web iniziale contiene 1617 voci Italia e 2 nella selezione Roma,
 non esaustiva; nessun editor URL nella radio Web (il Browser ha la propria
-barra). Multilingua, temi, cataloghi aggiornabili e preferiti/preset/coda
-sono obiettivi di prodotto, non funzionalita gia qualificate.
+barra). La coda musicale, l'editor Web, il multilingua e i temi restano
+nella roadmap.
+
+## Preferiti ed Equalizzatore
+
+L'incremento app-only aggiunge una lista ordinabile di 32 preferiti per
+scheda Radio. Si salva una stazione selezionata o quella in ascolto.
+FM richiama la frequenza senza ricerca. DAB risolve l'impronta del servizio
+sul database del tuner verificato per la sessione e ricontrolla l'identità
+prima di Play. La cache DAB con impronta consente il salvataggio anche a
+freddo. La lista diagnostica storica con soli indici è consultabile.
+Web risolve l'ID nel catalogo presente sulla radio e usa l'URL corrente.
+Un ID assente mantiene la voce indisponibile fino al suo ritorno. La
+Directory online ha un percorso separato.
+
+**Impostazioni → Equalizzatore** modifica le curve e salva fino a 12 preset
+con nome, ciascuno con le cinque bande di speaker, cuffie cablate e
+Bluetooth. Il richiamo mantiene uscita e volume e applica le curve secondo
+il [percorso PCM e analogico esistente](audio.md#equalizzazione-statica-dellapp).
+**Uscite audio** gestisce l'instradamento.
+
+I file `favorites.v1` ed `eq-presets.v1` risiedono in
+`/persist/radio4g-data/v1`. Riutilizzano la transazione p10 delle preferenze,
+con copia `.previous` e conferma dopo la rimonta in sola lettura. Una
+lettura dalla copia precedente consente il richiamo e blocca le modifiche
+fino al recupero del record. Il formato di `equalizer.v1` resta compatibile
+con l'ELF precedente. Il ritorno all'app precedente conserva i nuovi file.
+
+Il simulatore 1024×600 ha verificato navigazione, salvataggio senza Play,
+richiamo FM e reazione all'indisponibilità DAB e Web. Il contratto ARM sotto
+QEMU ha verificato riapertura, scritture tramite i formati legacy, errori
+ENOSPC e di sincronizzazione. Restano da verificare installazione e rollback
+sull'unità, persistenza dopo riavvio e ascolto con FM, Web e un servizio DAB
+ricevuto, identificato e udibile.
 
 ## Matrice audio
 

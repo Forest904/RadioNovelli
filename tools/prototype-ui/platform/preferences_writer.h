@@ -8,9 +8,13 @@ typedef struct {
     atomic_bool done;
     bool running, blocked, success;
     radio_preferences_t snapshot;
+    bool (*save)(const char *directory,const void *context);
+    const void *context;
 } preferences_writer_t;
 void preferences_writer_init(preferences_writer_t *writer);
 bool preferences_writer_start(preferences_writer_t *writer,const radio_preferences_t *value);
+bool preferences_writer_start_job(preferences_writer_t *writer,
+    bool (*save)(const char *directory,const void *context),const void *context);
 bool preferences_writer_poll(preferences_writer_t *writer);
 bool preferences_writer_close(preferences_writer_t *writer);
 #endif
