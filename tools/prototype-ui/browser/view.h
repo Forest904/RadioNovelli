@@ -23,8 +23,10 @@ typedef struct {
     bool youtube_mode,youtube_online,youtube_autosubmit;
     bool youtube_visible,youtube_waiting,youtube_suspended,youtube_rewarm;
     bool youtube_audio_intent;
+    bool youtube_audio_reported,youtube_document_reported;
     bool youtube_warm_reported,youtube_resolved,youtube_submit_frame,youtube_play_frame;
     uint32_t youtube_activity,youtube_started_at,youtube_attempt;
+    uint32_t youtube_frames,youtube_last_frame,youtube_frame_gap,youtube_frame_sample;
     youtube_player_state_t youtube_state;
     char youtube_query[YOUTUBE_QUERY_BYTES];
     lv_obj_t *go_button,*youtube_title;

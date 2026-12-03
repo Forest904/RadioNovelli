@@ -3,6 +3,8 @@
 #include "services/connected_client.h"
 #include <cJSON.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +21,8 @@ static const char *const numeric_fields[]={
     "elapsed_us","attempt","state","generation","safe","failed","confirmed","status","code",
     "phase_code","reason_code","method_code","transport_code","count","width","height","bytes",
     "frames","drops","decode_drops","bridge_drops","interval_ms","send_ms","decode_ms",
-    "memory","available","mounted","oom","tainted","ready","buffer","dropped","time","result"
+    "memory","available","mounted","oom","tainted","ready","buffer","dropped","time","result",
+    "position_ms","duration_ms","loaded_permille","gap_ms","stage_code"
 };
 static bool number(const char *text,size_t size)
 {
@@ -68,6 +71,52 @@ bool support_report_event(const char *line,char result[201])
     }
     result[used]='\0';
     return true;
+}
+
+static pthread_mutex_t youtube_mutex=PTHREAD_MUTEX_INITIALIZER;
+static const char *const youtube_samples[]={
+    "YOUTUBE_MEDIA ", "YOUTUBE_FRAMES ", "YOUTUBE_IFRAME_ERROR ",
+    "YOUTUBE_PCM_FIRST ", "YOUTUBE_PCM_GAP "
+};
+static char youtube_latest[sizeof(youtube_samples)/sizeof(*youtube_samples)][201];
+static char youtube_timeline[16][201];
+static unsigned youtube_next;
+
+void support_report_remember(const char *format,...)
+{
+    char line[201],event[201];
+    va_list args;
+    va_start(args,format);
+    int size=vsnprintf(line,sizeof(line),format,args);
+    va_end(args);
+    if(size<0 || size>=(int)sizeof(line) || strncmp(line,"YOUTUBE_",8) ||
+       !support_report_event(line,event)) return;
+    pthread_mutex_lock(&youtube_mutex);
+    size_t i=0;
+    while(i<sizeof(youtube_samples)/sizeof(*youtube_samples) &&
+          strncmp(line,youtube_samples[i],strlen(youtube_samples[i]))) ++i;
+    if(i<sizeof(youtube_samples)/sizeof(*youtube_samples)) strcpy(youtube_latest[i],event);
+    else {
+        strcpy(youtube_timeline[youtube_next],event);
+        youtube_next=(youtube_next+1)%16;
+    }
+    pthread_mutex_unlock(&youtube_mutex);
+}
+
+static void append_retained(cJSON *events,const char *event)
+{
+    if(!event[0]) return;
+    if(cJSON_GetArraySize(events)>=EVENT_LIMIT) cJSON_DeleteItemFromArray(events,0);
+    cJSON_AddItemToArray(events,cJSON_CreateString(event));
+}
+
+static void append_youtube(cJSON *events)
+{
+    pthread_mutex_lock(&youtube_mutex);
+    for(unsigned i=0;i<16;++i) append_retained(events,youtube_timeline[(youtube_next+i)%16]);
+    for(size_t i=0;i<sizeof(youtube_latest)/sizeof(*youtube_latest);++i)
+        append_retained(events,youtube_latest[i]);
+    pthread_mutex_unlock(&youtube_mutex);
 }
 
 static cJSON *file_events(const char *path)
@@ -161,6 +210,7 @@ char *support_report_collect(const char *request)
     }
     for(size_t i=0;i<sizeof(keys)/sizeof(*keys);++i) {
         cJSON *events=file_events(paths[i]);
+        if(!i) append_youtube(events);
         if(!strcmp(keys[i],"browser_runtime")) browser_runtime_state(events);
         cJSON_AddItemToObject(sources,keys[i],events);
     }

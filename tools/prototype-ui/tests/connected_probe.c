@@ -63,6 +63,16 @@ static int directory_fixture(const char *profile,const char *name)
 }
 int main(int argc,char **argv)
 {
+    if(argc==4 && !strcmp(argv[1],"--youtube-fixture")) {
+        connected_config_t cfg;
+        CHECK(connected_config_read(argv[2],&cfg));
+        youtube_search_result_t result=connected_youtube_search(&cfg,"musica",NULL);
+        CHECK(result.state==YOUTUBE_FOUND && !strcmp(result.video_id,argv[3]));
+        CHECK(connected_youtube_search(&cfg,"empty",NULL).state==YOUTUBE_EMPTY);
+        CHECK(connected_youtube_search(&cfg,"quota",NULL).state==YOUTUBE_LIMITED);
+        puts("YouTube search HTTPS: match, empty and quota passed");
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[1],"--directory-fixture")) return directory_fixture(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"--capture-fixture")) return capture_fixture(argv[2],argv[3]);
     CHECK(argc==5);

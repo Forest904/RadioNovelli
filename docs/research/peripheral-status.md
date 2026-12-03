@@ -20,6 +20,13 @@ Consegna dei report remoti verificata. Fluidità e gestione di
 pausa/ripresa restano aperte.
 [Offerta OTA e assistenza](linux-6.18/application.md#assistenza-remota-per-il-collaudo-youtube).
 
+L'OTA app-only `connected-14` è in offerta pilota da `connected-13`,
+coorte 0. Recupero della navigazione tardiva, report del player e ciclo
+Play/pausa/ripresa/Stop verificati offline con Django/PostgreSQL locale
+e fixture. Il profilo 854×480 ha prodotto circa 15 fps applicativi sul
+PC con due core e 2 GiB. Fluidità e continuità con YouTube sulla radio
+restano da collaudare. [Correttivo e misure](linux-6.18/application.md#correttivo-youtube-connected-14).
+
 ## Scatto, galleria e captive portal implementati offline
 
 La candidata `camera-portal-1` include diretta durante il salvataggio, swipe

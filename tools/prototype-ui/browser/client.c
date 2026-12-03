@@ -3,6 +3,7 @@
 #include "browser/jpeg.h"
 #ifdef RADIO_BROWSER_RGB565
 #include "browser/frame_decode.h"
+#include "services/support_report.h"
 #endif
 #include <errno.h>
 #include <fcntl.h>
@@ -208,12 +209,27 @@ static bool youtube_frame(browser_client_t *c)
 }
 #endif
 
-static void packet(browser_client_t *c)
+static void packet(browser_client_t *c,uint32_t now)
 {
+    (void)now;
 #ifdef RADIO_BROWSER_RGB565
     if(c->header[0]=='Y') {
         if(!youtube_frame(c)) { c->failed=true; notice(c,"Frame YouTube non valido"); }
         else (void)browser_client_send(c,"{\"command\":\"frame_ready\"}\n");
+        return;
+    }
+    if(c->header[0]=='G' && c->length==17) {
+        unsigned kind=c->payload[0],attempt=read_le32(c->payload+1);
+        unsigned first=read_le32(c->payload+5),second=read_le32(c->payload+9);
+        unsigned third=read_le32(c->payload+13);
+        if(attempt && attempt==c->youtube_attempt) {
+            if(kind==1 && first<=65535 && !second && !third)
+                support_report_remember("YOUTUBE_IFRAME_ERROR attempt=%u code=%u monotonic_ms=%u",
+                                        attempt,first,now);
+            else if(kind==2 && third<=1000)
+                support_report_remember("YOUTUBE_MEDIA attempt=%u position_ms=%u duration_ms=%u loaded_permille=%u monotonic_ms=%u",
+                                        attempt,first,second,third,now);
+        }
         return;
     }
 #endif
@@ -237,6 +253,11 @@ static void packet(browser_client_t *c)
     } else if(c->header[0]=='M' && c->length==5 && c->payload[0]<=YOUTUBE_PLAYER_ERROR) {
         c->youtube_state=(youtube_player_state_t)c->payload[0];
         c->youtube_attempt=read_le32(c->payload+1);
+#ifdef RADIO_BROWSER_RGB565
+        if(c->youtube_attempt)
+            support_report_remember("YOUTUBE_TRANSITION attempt=%u state=%u monotonic_ms=%u",
+                                    c->youtube_attempt,(unsigned)c->youtube_state,now);
+#endif
         ++c->revision;
     } else if(c->header[0]=='V' && c->length==1 && (c->payload[0]=='0' || c->payload[0]=='1')) {
         c->video_active=c->payload[0]=='1';
@@ -276,7 +297,7 @@ void browser_client_poll(browser_client_t *c,uint32_t now)
         } else {
             c->used+=(size_t)bytes;
             if(c->used==c->length) {
-                packet(c); free(c->payload); c->payload=NULL;
+                packet(c,now); free(c->payload); c->payload=NULL;
                 c->used=c->length=c->header_used=0;
                 if(c->failed || c->header[0]=='F' || c->header[0]=='Y') break;
             }

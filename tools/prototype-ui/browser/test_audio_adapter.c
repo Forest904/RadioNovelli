@@ -26,8 +26,9 @@ int __wrap_fstat(int fd,struct stat *status)
     return result;
 }
 void web_linux_init(web_linux_t *w) { memset(w,0,sizeof(*w)); w->raw_fd=-1; }
-bool web_linux_start_pcm(web_linux_t *w,int fd)
-{ owned=dup(fd); assert(owned>=0); w->running=true; w->safe=false; atomic_store(&w->phase,WEB_CONNECTED); return true; }
+bool web_linux_start_pcm(web_linux_t *w,int fd,bool youtube)
+{ owned=dup(fd); assert(owned>=0); w->running=true; w->safe=false; w->youtube_pcm=youtube;
+  atomic_store(&w->phase,WEB_CONNECTED); return true; }
 bool web_linux_start(web_linux_t *w,const char *url)
 { assert(!strcmp(url,"http://fixture.invalid/live")); ++web_starts;
   w->running=true; w->safe=false; atomic_store(&w->phase,WEB_LISTENING); return true; }
@@ -56,6 +57,7 @@ int main(void)
     assert(stale>=0 && write(stale,"old!",4)==4);
     assert(port.stop(port.context,21));
     assert(port.start(port.context,RADIO_BROWSER,YOUTUBE_AUDIO_ITEM,22,0));
+    assert(a.pcm.youtube_pcm);
     char pcm[4];
     assert(read(owned,pcm,sizeof(pcm))<0);
     assert(write(stale,"new!",4)==4 && read(owned,pcm,sizeof(pcm))==4 && !memcmp(pcm,"new!",4));
@@ -68,6 +70,7 @@ int main(void)
     for(unsigned cycle=0;cycle<2;++cycle) {
         fail_release=cycle==1;
         assert(port.start(port.context,RADIO_BROWSER,0,3,0));
+        assert(!a.pcm.youtube_pcm);
         assert(!port.start(port.context,RADIO_FM,0,4,0));
         atomic_store(&a.pcm.phase,WEB_FAILED);
         assert(!port.poll(port.context,0,&result));

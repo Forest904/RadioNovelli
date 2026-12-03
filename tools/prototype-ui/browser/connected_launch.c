@@ -149,7 +149,8 @@ static bool attach(const connected_config_t *cfg,const char *cookie)
     if(youtube) {
         ok=ok && quoted && dprintf(fd,"\nYOUTUBE_PAGE = %s + '/youtube/player/'\n",quoted)>0;
         const char *capture=getenv("RADIO_YOUTUBE_CAPTURE");
-        if(capture && (!strcmp(capture,"854x480") || !strcmp(capture,"640x360")))
+        if(capture && (!strcmp(capture,"1024x480") || !strcmp(capture,"854x480") ||
+                       !strcmp(capture,"640x360")))
             ok=ok && dprintf(fd,"YOUTUBE_CAPTURE = '%s'\n",capture)>0;
         const char *interval=getenv("RADIO_YOUTUBE_FRAME_MS");
         if(interval && strspn(interval,"0123456789")==strlen(interval) && strlen(interval)<=3) {

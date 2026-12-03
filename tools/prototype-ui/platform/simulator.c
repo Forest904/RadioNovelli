@@ -5,6 +5,8 @@
 #include "services/mock_catalog.h"
 #include "services/mock_bluetooth.h"
 #include "services/sd_catalog.h"
+#include "services/connected_client.h"
+#include "services/support_report.h"
 #include "platform/bluetooth_worker.h"
 #include "camera/client.h"
 #include "ui/view.h"
@@ -1434,7 +1436,13 @@ static int youtube_test(simulator_t *s)
     lv_textarea_set_text(view->address,"musica");
     click(s,910,180);
     YOUTUBE_CHECK(fixture.searches==1 && view->youtube_waiting && !view->observed.active);
-    fixture.result=(youtube_search_result_t){.state=YOUTUBE_FOUND,.video_id="dQw4w9WgXcQ"};
+    const char *profile=getenv("RADIO_YOUTUBE_TEST_CONFIG");
+    if(profile) {
+        connected_config_t cfg;
+        YOUTUBE_CHECK(connected_config_read(profile,&cfg));
+        fixture.result=connected_youtube_search(&cfg,"musica",NULL);
+        YOUTUBE_CHECK(fixture.result.state==YOUTUBE_FOUND);
+    } else fixture.result=(youtube_search_result_t){.state=YOUTUBE_FOUND,.video_id="dQw4w9WgXcQ"};
     pump(s,100);
     YOUTUBE_CHECK(view->youtube_resolved && !view->youtube_visible);
     s->view.browser_resources_safe=true;
@@ -1446,6 +1454,56 @@ static int youtube_test(simulator_t *s)
     started=SDL_GetTicks();
     while(!view->youtube_play_frame && SDL_GetTicks()-started<5000) pump(s,25);
     YOUTUBE_CHECK(view->youtube_play_frame);
+    if(getenv("RADIO_YOUTUBE_TEST_VIDEO")) {
+        uint32_t intervals[350]={0};
+        unsigned previous_count=view->youtube_frames, samples=0;
+        uint32_t began=SDL_GetTicks(),last=began;
+        while(view->youtube_state!=YOUTUBE_PLAYER_ENDED && SDL_GetTicks()-began<24000) {
+            pump(s,5);
+            if(view->youtube_frames!=previous_count && samples<sizeof(intervals)/sizeof(*intervals)) {
+                previous_count=view->youtube_frames;
+                uint32_t now=SDL_GetTicks();
+                unsigned at=samples++;
+                while(at && intervals[at-1]>now-last) {
+                    intervals[at]=intervals[at-1];
+                    --at;
+                }
+                intervals[at]=now-last;
+                last=now;
+            }
+        }
+        YOUTUBE_CHECK(samples && view->youtube_state==YOUTUBE_PLAYER_ENDED);
+        printf("YOUTUBE_VIDEO_SIM width=%u frames=%u elapsed_ms=%u p95_ms=%u max_gap_ms=%u\n",
+               view->frame.header.w,view->youtube_frames,SDL_GetTicks()-began,
+               intervals[(samples*95+99)/100-1],view->youtube_frame_gap);
+        browser_view_stop(view,lv_tick_get());
+        while(s->view.page==PAGE_BROWSER && SDL_GetTicks()-began<30000) pump(s,25);
+        YOUTUBE_CHECK(s->view.page==PAGE_SETTINGS && !s->player.owned && !view->root);
+        view->youtube_search=(youtube_search_port_t){0};
+        return 0;
+    }
+    if(profile) {
+        click(s,174,180);
+        started=SDL_GetTicks();
+        while(view->youtube_state!=YOUTUBE_PLAYER_PAUSED && SDL_GetTicks()-started<5000) pump(s,25);
+        YOUTUBE_CHECK(view->youtube_state==YOUTUBE_PLAYER_PAUSED);
+        click(s,174,180);
+        started=SDL_GetTicks();
+        while(view->youtube_state!=YOUTUBE_PLAYER_PLAYING && SDL_GetTicks()-started<5000) pump(s,25);
+        YOUTUBE_CHECK(view->youtube_state==YOUTUBE_PLAYER_PLAYING);
+        pump(s,2100);
+        click(s,174,180);
+        started=SDL_GetTicks();
+        while(view->youtube_state!=YOUTUBE_PLAYER_ERROR && SDL_GetTicks()-started<5000) pump(s,25);
+        YOUTUBE_CHECK(view->youtube_state==YOUTUBE_PLAYER_ERROR);
+        char *report=support_report_collect("0123456789abcdef0123456789abcdef");
+        bool retained=report && strstr(report,"YOUTUBE_IFRAME_ERROR attempt=1 code=5") &&
+            strstr(report,"YOUTUBE_TRANSITION attempt=1 state=6") &&
+            strstr(report,"YOUTUBE_TRANSITION attempt=1 state=5") &&
+            strstr(report,"YOUTUBE_FRAMES attempt=1") && strstr(report,"YOUTUBE_MEDIA attempt=1");
+        free(report);
+        YOUTUBE_CHECK(retained);
+    }
     click(s,48,32);
     YOUTUBE_CHECK(!view->youtube_visible && !strcmp(lv_textarea_get_text(view->address),"musica"));
     YOUTUBE_CHECK(view->observed.process_id==pid && s->player.owned);

@@ -23,7 +23,7 @@ static bool start(void *context,radio_source_t source,unsigned item,uint32_t req
     bool prepared=item==YOUTUBE_AUDIO_ITEM;
     int fd=prepared?browser_pcm_open_prepared():browser_pcm_create(&a->path);
     if(fd<0) return false;
-    bool okay=(!prepared || clear_pcm(fd)) && web_linux_start_pcm(&a->pcm,fd);
+    bool okay=(!prepared || clear_pcm(fd)) && web_linux_start_pcm(&a->pcm,fd,prepared);
     close(fd); return okay;
 }
 static bool stop(void *context,uint32_t request)

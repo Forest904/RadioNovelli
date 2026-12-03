@@ -1,5 +1,6 @@
 #include "browser/view.h"
 #include "core/wifi.h"
+#include "services/support_report.h"
 #include "ui/theme.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,11 +8,24 @@
 
 enum { BACK=1,PREVIOUS,RELOAD,GO,KEYBOARD,OUTPUT,YOUTUBE,STOP };
 
-static void youtube_timing(browser_view_t *v,const char *stage)
+enum youtube_stage { SUBMIT=1, RESULT, DOCUMENT, AUDIO_READY, IFRAME, TOUCH, FIRST_FRAME,
+                     FIRST_PLAYING_FRAME, SEARCH_FAILED };
+static void youtube_timing(browser_view_t *v,enum youtube_stage stage)
 {
+    static const char *const names[]={NULL,"submit","result","document_ready","audio_ready",
+        "iframe_request","player_touch","first_player_frame","first_playing_refresh","search_failed"};
     uint32_t now=lv_tick_get();
     printf("YOUTUBE_TIMING attempt=%u stage=%s monotonic_ms=%u elapsed_ms=%u\n",v->youtube_attempt,
-           stage,now,now-v->youtube_started_at);
+           names[stage],now,now-v->youtube_started_at);
+    support_report_remember("YOUTUBE_TIMING attempt=%u stage_code=%u monotonic_ms=%u elapsed_ms=%u",
+                            v->youtube_attempt,(unsigned)stage,now,now-v->youtube_started_at);
+}
+
+static void youtube_frame_sample(browser_view_t *v,uint32_t now)
+{
+    v->youtube_frame_sample=now;
+    support_report_remember("YOUTUBE_FRAMES attempt=%u monotonic_ms=%u frames=%u gap_ms=%u",
+                            v->youtube_attempt,now,v->youtube_frames,v->youtube_frame_gap);
 }
 
 static void frame_presented(lv_event_t *e)
@@ -26,11 +40,21 @@ static void frame_presented(lv_event_t *e)
     v->frame_ack_pending=false;
     if(v->youtube_visible && !v->youtube_submit_frame) {
         v->youtube_submit_frame=true;
-        youtube_timing(v,"first_player_frame");
+        youtube_timing(v,FIRST_FRAME);
     }
-    if(v->youtube_visible && v->youtube_state==YOUTUBE_PLAYER_PLAYING && !v->youtube_play_frame) {
-        v->youtube_play_frame=true;
-        youtube_timing(v,"first_playing_refresh");
+    if(v->youtube_visible && v->youtube_state==YOUTUBE_PLAYER_PLAYING) {
+        uint32_t now=lv_tick_get();
+        if(v->youtube_last_frame) {
+            uint32_t gap=now-v->youtube_last_frame;
+            if(gap>v->youtube_frame_gap) v->youtube_frame_gap=gap;
+        }
+        v->youtube_last_frame=now;
+        ++v->youtube_frames;
+        if(!v->youtube_play_frame) {
+            v->youtube_play_frame=true;
+            youtube_timing(v,FIRST_PLAYING_FRAME);
+        }
+        if(v->youtube_frames==1 || now-v->youtube_frame_sample>=2000) youtube_frame_sample(v,now);
     }
 }
 
@@ -78,11 +102,14 @@ static void youtube_submit(browser_view_t *v)
         app_runtime_stop(v->application,v->youtube_started_at);
     }
     lv_label_set_text(v->status,v->youtube_waiting?"Ricerca YouTube…":"Connessione Internet assente.");
-    youtube_timing(v,"submit");
+    v->youtube_audio_reported=false;
+    v->youtube_document_reported=false;
+    youtube_timing(v,SUBMIT);
 }
 
 static void youtube_player_view(browser_view_t *v,bool visible)
 {
+    if(!visible && v->youtube_visible && v->youtube_frames) youtube_frame_sample(v,lv_tick_get());
     v->youtube_visible=visible;
     lv_obj_add_flag(v->image,LV_OBJ_FLAG_HIDDEN);
     keyboard(v,false);
@@ -211,7 +238,7 @@ static void page_touch(lv_event_t *e)
     }
     char command[100];
     snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",x,y);
-    if(v->youtube_mode && !v->youtube_play_frame) youtube_timing(v,"player_touch");
+    if(v->youtube_mode && !v->youtube_play_frame) youtube_timing(v,TOUCH);
     app_runtime_browser_command(v->application,command);
 }
 
@@ -408,10 +435,18 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool
             (unsigned long long)v->observed.generation,now,now-v->opened_at);
     }
     if(v->youtube_waiting) {
+        if(v->observed.youtube_ready && !v->youtube_document_reported) {
+            v->youtube_document_reported=true;
+            youtube_timing(v,DOCUMENT);
+        }
+        if(audio_safe && !v->youtube_audio_reported) {
+            v->youtube_audio_reported=true;
+            youtube_timing(v,AUDIO_READY);
+        }
         youtube_search_result_t result=v->youtube_search.snapshot(v->youtube_search.context);
         if(result.state==YOUTUBE_FOUND && !v->youtube_resolved) {
             v->youtube_resolved=true;
-            youtube_timing(v,"result");
+            youtube_timing(v,RESULT);
             lv_label_set_text(v->status,"Preparazione del player…");
         }
         if(result.state==YOUTUBE_FOUND && v->observed.youtube_ready && audio_safe && !v->youtube_suspended) {
@@ -421,9 +456,10 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool
             if(app_runtime_browser_command(v->application,command)) {
                 v->youtube_waiting=false;
                 v->youtube_submit_frame=v->youtube_play_frame=false;
+                v->youtube_frames=v->youtube_last_frame=v->youtube_frame_gap=0;
                 v->youtube_state=YOUTUBE_PLAYER_LOADING;
                 youtube_player_view(v,true);
-                youtube_timing(v,"iframe_request");
+                youtube_timing(v,IFRAME);
                 lv_label_set_text(v->status,"Caricamento video…");
             }
         } else if(result.state>=YOUTUBE_EMPTY && result.state<=YOUTUBE_UNAVAILABLE) {
@@ -434,7 +470,7 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool
             v->youtube_waiting=false;
             v->youtube_activity=now;
             lv_label_set_text(v->status,errors[result.state-YOUTUBE_EMPTY]);
-            youtube_timing(v,"search_failed");
+            youtube_timing(v,SEARCH_FAILED);
         }
     }
     if(v->youtube_visible && v->observed.youtube_attempt==v->youtube_attempt &&
@@ -443,6 +479,7 @@ static void youtube_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool
             "Tocca Play nel player.", "", "In pausa", "Buffering…", "Video terminato",
             "Video non disponibile."};
         v->youtube_state=v->observed.youtube_state;
+        if(v->youtube_state!=YOUTUBE_PLAYER_PLAYING) v->youtube_last_frame=0;
         lv_label_set_text(v->status,notices[v->youtube_state]);
         printf("YOUTUBE_PLAYER attempt=%u state=%d monotonic_ms=%u elapsed_ms=%u\n",v->youtube_attempt,
             v->youtube_state,now,now-v->youtube_started_at);

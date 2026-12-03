@@ -162,22 +162,27 @@ class YoutubePage:
         self.ready = False
         self.attempt = 0
         self.capture_since = 0
-        self.started = 0
         self.deadline = 0
+        self.document_event = False
+        self.next_document_check = 0
 
     def start(self):
         print('BROWSER_YOUTUBE_RUNTIME_ENABLE', file=sys.stderr, flush=True)
         self.call('Runtime.enable')
         self.call('Runtime.addBinding', {'name': 'radioYoutubeEvent'})
         print('BROWSER_YOUTUBE_NAVIGATE', file=sys.stderr, flush=True)
-        error = self.call('Page.navigate', {'url': self.url}).get('errorText')
+        self.deadline = time.monotonic() + 20
+        try:
+            error = self.call('Page.navigate', {'url': self.url}).get('errorText')
+        except ReplyTimeout:
+            print('BROWSER_YOUTUBE_NAVIGATION_PENDING', file=sys.stderr, flush=True)
+            return
         if error:
             category = 1 if error.startswith(('net::ERR_CERT_', 'net::ERR_SSL_')) else (
                 2 if error == 'net::ERR_NAME_NOT_RESOLVED' else 3)
             print('BROWSER_YOUTUBE_NAVIGATION_FAILED reason_code=%d' % category, file=sys.stderr, flush=True)
             raise ProtocolError('YouTube page unavailable')
         print('BROWSER_YOUTUBE_NAVIGATION_ACCEPTED', file=sys.stderr, flush=True)
-        self.deadline = time.monotonic() + 20
 
     def evaluate(self, expression):
         source = f'location.href === {json.dumps(self.url)} && ({expression})'
@@ -188,9 +193,22 @@ class YoutubePage:
         self.send(b'M', struct.pack('<BI', code, self.attempt))
 
     def health(self):
-        if not self.ready and time.monotonic() > self.deadline:
+        if self.ready:
+            return
+        now = time.monotonic()
+        if now >= self.deadline:
             print('BROWSER_YOUTUBE_DOCUMENT_TIMEOUT', file=sys.stderr, flush=True)
             raise ProtocolError('YouTube page unavailable')
+        if self.document_event and now >= self.next_document_check:
+            self.next_document_check = now + .25
+            try:
+                ready = self.evaluate('typeof window.radioYoutubePage?.show === "function"')
+            except ReplyTimeout:
+                return
+            if ready and time.monotonic() < self.deadline:
+                self.ready = True
+                print('BROWSER_YOUTUBE_DOCUMENT_READY', file=sys.stderr, flush=True)
+                self.send(b'R', b'1')
 
     def event(self, method, params):
         if method == 'Runtime.executionContextsCleared':
@@ -202,13 +220,13 @@ class YoutubePage:
                 self.context = context['id']
         elif method == 'Page.frameNavigated':
             frame = params.get('frame', {})
-            if not frame.get('parentId') and self.ready and frame.get('url') != self.url:
-                raise ProtocolError('YouTube page unavailable')
+            if not frame.get('parentId'):
+                if frame.get('unreachableUrl') == self.url or (self.ready and frame.get('url') != self.url):
+                    raise ProtocolError('YouTube page unavailable')
+                if frame.get('url') == self.url:
+                    self.document_event = True
         elif method == 'Page.domContentEventFired' and not self.ready:
-            if self.evaluate('typeof window.radioYoutubePage?.show === "function"'):
-                self.ready = True
-                print('BROWSER_YOUTUBE_DOCUMENT_READY', file=sys.stderr, flush=True)
-                self.send(b'R', b'1')
+            self.document_event = True
         elif method == 'Runtime.bindingCalled' and self.attempt and self.context is not None:
             self.player_event(params)
 
@@ -225,6 +243,17 @@ class YoutubePage:
                 type(values[0]) is int and values[0] == self.attempt and
                 isinstance(values[1], str) and values[1] in self.states):
             self.state(self.states[values[1]])
+        elif (isinstance(values, list) and len(values) in (3, 5) and
+              type(values[0]) is int and values[0] == self.attempt):
+            if len(values) == 3 and values[1] == 'error_code' and type(values[2]) is int and 0 <= values[2] <= 65535:
+                self.telemetry(1, values[2], 0, 0)
+            elif (len(values) == 5 and values[1] == 'media' and
+                  all(type(value) is int and 0 <= value <= 0xffffffff for value in values[2:]) and
+                  values[4] <= 1000):
+                self.telemetry(2, *values[2:])
+
+    def telemetry(self, kind, first, second, third):
+        self.send(b'G', struct.pack('<BIIII', kind, self.attempt, first, second, third))
 
     def show(self, command):
         video, attempt = command.get('video'), command.get('attempt')
@@ -233,8 +262,7 @@ class YoutubePage:
                 type(attempt) is not int or not 1 <= attempt <= 0xffffffff):
             return
         self.attempt = attempt
-        self.started = time.monotonic()
-        if not self.evaluate(f'window.radioYoutubePage.show({json.dumps(video)}, {attempt})'):
+        if not self.evaluate(f'window.radioYoutubePage.show({json.dumps(video)}, {attempt}, true)'):
             raise ProtocolError('YouTube page unavailable')
         self.state(1)
         self.capture_since = time.time()
@@ -257,19 +285,6 @@ class YoutubePage:
         timestamp = params.get('metadata', {}).get('timestamp', 0)
         return self.attempt and timestamp >= self.capture_since
 
-    def metrics(self):
-        if not self.attempt:
-            return
-        value = self.evaluate('window.radioYoutubePage.metrics()')
-        if isinstance(value, dict):
-            fields = ('position', 'duration', 'loaded')
-            metrics = {key: round(value[key], 3) for key in fields
-                       if type(value.get(key)) in (int, float) and math.isfinite(value[key])}
-            print('YOUTUBE_MEDIA attempt=%d elapsed_ms=%d %s' %
-                  (self.attempt, (time.monotonic()-self.started)*1000, json.dumps(metrics, sort_keys=True)),
-                  file=sys.stderr, flush=True)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable', required=True)
@@ -279,7 +294,7 @@ def main():
                         help='Use a nested Wayland compositor with the local YouTube fixture')
     captures = ('1024x480', '854x480', '640x360')
     parser.add_argument('--youtube-capture', choices=captures, default=getattr(
-        cdp, 'YOUTUBE_CAPTURE', os.environ.get('RADIO_YOUTUBE_CAPTURE', '1024x480')))
+        cdp, 'YOUTUBE_CAPTURE', os.environ.get('RADIO_YOUTUBE_CAPTURE', '854x480')))
     parser.add_argument('--youtube-frame-ms', type=int,
                         default=getattr(cdp, 'YOUTUBE_FRAME_MS', int(os.environ.get('RADIO_YOUTUBE_FRAME_MS', '50'))))
     args = parser.parse_args()
@@ -440,7 +455,6 @@ def main():
         frame_sent_at = 0
         next_health = time.monotonic() + 10
         health_failed = False
-        youtube_metrics_due = time.monotonic()+2
         slow_notice = False
         scrollbar_down = False
         cast = {'format': 'jpeg', 'quality': quality, 'maxWidth': width, 'maxHeight': initial_height,
@@ -467,12 +481,6 @@ def main():
                 raise ProtocolError('Browser terminato')
             if youtube:
                 youtube.health()
-                if browser.diagnostics and time.monotonic() >= youtube_metrics_due:
-                    youtube_metrics_due = time.monotonic()+2
-                    try:
-                        youtube.metrics()
-                    except ReplyTimeout:
-                        pass
             if not youtube and not (player and player.active) and not health_failed and os.environ.get('RADIO_BROWSER_TEST_DIAGNOSTICS') == '1' and time.monotonic() >= next_health:
                 # Missing frames may simply mean a static page. Separate
                 # browser-pipe health from renderer execution without reading

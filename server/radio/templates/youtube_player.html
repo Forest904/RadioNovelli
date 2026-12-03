@@ -11,15 +11,30 @@ iframe { width: min(854px, 100vw); height: min(480px, 100vh); border: 0; display
 <script>
 (() => {
     let active = null;
-    function report(entry, state) {
+    function report(entry, ...values) {
         if (entry === active && typeof window.radioYoutubeEvent === "function") {
-            window.radioYoutubeEvent(JSON.stringify([entry.attempt, state]));
+            window.radioYoutubeEvent(JSON.stringify([entry.attempt, ...values]));
+        }
+    }
+    function metrics() {
+        const player = active?.player;
+        if (!player) return null;
+        return {position: player.getCurrentTime?.(), duration: player.getDuration?.(),
+                loaded: player.getVideoLoadedFraction?.()};
+    }
+    function sample(entry) {
+        const media = metrics();
+        if (!media) return;
+        const values = [media.position, media.duration, media.loaded];
+        if (values.every(value => Number.isFinite(value) && value >= 0) && values[2] <= 1) {
+            report(entry, "media", ...values.map(value => Math.round(value * 1000)));
         }
     }
     function clear() {
         const entry = active;
         active = null;
         if (entry) {
+            clearInterval(entry.timer);
             try { entry.player?.destroy(); }
             finally { entry.iframe.remove(); }
         }
@@ -35,12 +50,15 @@ iframe { width: min(854px, 100vw); height: min(480px, 100vh); border: 0; display
                 const state = {0: "ended", 1: "playing", 2: "paused", 3: "buffering", 5: "ready"}[data];
                 if (state) report(entry, state);
             },
-            onError: () => report(entry, "error")
+            onError: ({data}) => {
+                if (entry.telemetry && Number.isInteger(data)) report(entry, "error_code", data);
+                report(entry, "error");
+            }
         }});
     }
     window.onYouTubeIframeAPIReady = bind;
     window.radioYoutubePage = Object.freeze({
-        show(id, attempt) {
+        show(id, attempt, telemetry = false) {
             if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id) ||
                 !Number.isSafeInteger(attempt) || attempt < 1) return false;
             clear();
@@ -52,18 +70,14 @@ iframe { width: min(854px, 100vw); height: min(480px, 100vh); border: 0; display
             iframe.allowFullscreen = true;
             iframe.referrerPolicy = "strict-origin-when-cross-origin";
             iframe.src = url.href;
-            active = {iframe, attempt, player: null};
+            const entry = {iframe, attempt, player: null, telemetry: telemetry === true};
+            active = entry;
+            if (entry.telemetry) entry.timer = setInterval(() => sample(entry), 2000);
             document.body.append(iframe);
             bind();
             return true;
         },
-        clear,
-        metrics() {
-            const player = active?.player;
-            if (!player) return null;
-            return {position: player.getCurrentTime?.(), duration: player.getDuration?.(),
-                    loaded: player.getVideoLoadedFraction?.()};
-        }
+        clear, metrics
     });
 })();
 </script>

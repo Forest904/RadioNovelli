@@ -87,7 +87,7 @@ int main(int argc,char **argv)
     fail_write=!strcmp(mode,"pcm-error"); fail_cleanup=!strcmp(mode,"cleanup-error");
     web_linux_t w; web_linux_init(&w);
     if(raw_case) { expect_silence=true; atomic_store(&w.muted,true); }
-    assert(raw_case?web_linux_start_pcm(&w,raw_pipe[0]):web_linux_start(&w,argv[1]));
+    assert(raw_case?web_linux_start_pcm(&w,raw_pipe[0],true):web_linux_start(&w,argv[1]));
     uint32_t start=clock_ms(),cancel_at=0;
     bool cancelled=false,heard=false,buffered=false;
     bool lost=false,returned=false,saw_bt_error=false;

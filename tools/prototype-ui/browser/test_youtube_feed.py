@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -21,10 +22,18 @@ FAKE_API = b'''
 window.YT = {Player: class {
     constructor(frame, {events}) {
         this.frame = frame;
+        this.clicks = 0;
         this.listener = (event) => {
+            if (event.source === frame.contentWindow && event.data === 'fixture_video_ended')
+                events.onStateChange({data: 0});
             if (event.source === frame.contentWindow && event.data === 'fixture_playing') {
-                events.onStateChange({data: 3});
-                setTimeout(() => events.onStateChange({data: 1}), 100);
+                this.clicks++;
+                if (this.clicks === 2) events.onStateChange({data: 2});
+                else if (this.clicks === 4) events.onError({data: 5});
+                else {
+                    events.onStateChange({data: 3});
+                    setTimeout(() => events.onStateChange({data: 1}), 100);
+                }
             }
         };
         window.addEventListener('message', this.listener);
@@ -33,6 +42,9 @@ window.YT = {Player: class {
             setTimeout(() => events.onAutoplayBlocked(), 120);
         }, {once: true});
     }
+    getCurrentTime() { return 1.25; }
+    getDuration() { return 19; }
+    getVideoLoadedFraction() { return .75; }
     destroy() {
         window.removeEventListener('message', this.listener);
         this.frame.remove();
@@ -52,6 +64,17 @@ play.onclick = () => {
 </script>
 '''
 
+VIDEO_IFRAME = b'''
+<body style="margin:0;background:#000">
+<video id="clip" src="/clip.mp4" style="width:100%;height:100%;object-fit:contain" preload="auto"></video>
+<button id="play" style="position:absolute;left:30px;top:30px;width:200px;height:80px">Play</button>
+<script>
+play.onclick = () => { clip.play(); play.hidden = true; };
+clip.addEventListener('playing', () => parent.postMessage('fixture_playing', '*'), {once:true});
+clip.addEventListener('ended', () => parent.postMessage('fixture_video_ended', '*'));
+</script>
+'''
+
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -62,7 +85,16 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path == '/iframe_api':
             content, content_type = FAKE_API, 'text/javascript'
         elif self.path.startswith('/embed/'):
-            content, content_type = FAKE_IFRAME, 'text/html'
+            content = VIDEO_IFRAME if self.server.clip else FAKE_IFRAME
+            content_type = 'text/html'
+        elif self.path == '/clip.mp4' and self.server.clip:
+            with self.server.clip.open('rb') as clip:
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Content-Length', str(self.server.clip.stat().st_size))
+                self.end_headers()
+                shutil.copyfileobj(clip, self.wfile)
+            return
         else:
             self.send_error(404)
             return
@@ -141,21 +173,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable', required=True)
     parser.add_argument('--simulator')
+    parser.add_argument('--clip', type=Path, help='Run the 19 s clip through both simulator capture sizes')
     parser.add_argument('--wayland', action='store_true', help='Use the Wayland compositor from the environment')
     args = parser.parse_args()
+    if args.clip and (not args.simulator or args.wayland):
+        parser.error('--clip requires a simulator with JPEG capture')
     with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as runtime:
+        server.clip = args.clip
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
             url = f'http://127.0.0.1:{server.server_port}/youtube/player/'
-            if args.wayland:
+            if args.clip:
+                for capture in ('1024x480', '854x480'):
+                    env = dict(os.environ, SDL_VIDEODRIVER='dummy', RADIO_BROWSER_EXECUTABLE=args.executable,
+                               RADIO_BROWSER_RUNTIME=runtime, RADIO_YOUTUBE_TEST_PAGE=url,
+                               RADIO_YOUTUBE_TEST_VIDEO='1', RADIO_YOUTUBE_CAPTURE=capture)
+                    subprocess.run([args.simulator, '--youtube-test'], env=env, check=True, timeout=40)
+            elif args.wayland:
                 exercise_bridge(args.executable, url, runtime, '1024x480', wayland=True)
                 print('YOUTUBE_WAYLAND PASS warm shell, simulated Play, two clears, no screencast')
             else:
                 for capture in ('1024x480','854x480','640x360'):
                     exercise_bridge(args.executable, url, runtime, capture)
                 print('YOUTUBE_BRIDGE PASS warm shell, simulated Play, frames, two clears and cleanup')
-            if args.simulator:
+            if args.simulator and not args.clip:
                 # The host simulator deliberately SIGKILLs a worker. The target
                 # instead drops the whole private tmpfs on supervisor exit.
                 with tempfile.TemporaryDirectory() as simulator_runtime:

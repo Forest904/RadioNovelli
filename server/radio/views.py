@@ -241,7 +241,9 @@ def youtube_result(request):
                 os.getenv("RADIO_YOUTUBE_SEARCHES_PER_UTC_DAY", "100")
             ):
                 log.info("youtube_budget=exhausted")
-                raise ValueError("Quota")
+                if browser:
+                    raise ValueError("Quota")
+                return HttpResponse(status=429)
             budget.count += 1
             budget.save(update_fields=["count"])
         url = resolve(q.strip())

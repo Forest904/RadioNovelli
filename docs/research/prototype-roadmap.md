@@ -479,6 +479,11 @@ Cerca → riproduzione stabile su più tentativi. Verificare pausa,
 ripresa, Stop e Indietro durante il collaudo.
 [Evidenze del 3 dicembre](linux-6.18/application.md#assistenza-remota-per-il-collaudo-youtube).
 
+La pilota `connected-14` ha superato la prova offline di navigazione
+tardiva e il ciclo del player con server locale. Il profilo 854×480 e il
+report con codice iframe, andamento del media, PCM e refresh sono pronti
+per la prova sulla radio. [Correttivo e gate live](linux-6.18/application.md#correttivo-youtube-connected-14).
+
 **Dal riconoscimento brani.** Mostrare una scheda con titolo, artista
 e gli altri metadati disponibili. Il pulsante «Cerca su YouTube»
 riusa l'apertura nativa già collegata alla barra di ascolto. Per

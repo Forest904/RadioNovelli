@@ -4,6 +4,7 @@
 #include "platform/local_output.h"
 #include "platform/web_linux.h"
 #include "services/music_clip.h"
+#include "services/support_report.h"
 #include "platform/web_pcm.h"
 #include "platform/bt_output.h"
 #include "platform/board_port.h"
@@ -98,6 +99,7 @@ static void *run(void *context)
     } else if(!spawn_decoder(w->url,&fd,&child)) goto cleanup;
     const bool raw=connected;
     uint32_t raw_clock=ms();
+    uint32_t pcm_gap_start=0,pcm_gaps=0;
     uint64_t raw_credit=0; /* Frame-milliseconds; at most 100 ms of lead. */
     while(!atomic_load(&w->cancel)) {
         char address[18];
@@ -218,6 +220,12 @@ static void *run(void *context)
                 fprintf(stderr,"WEB_VOLUME percent=%u muted=%u\n",volume,muted);
             }
             if(!count) {
+                if(w->youtube_pcm && total && !pcm_gap_start) {
+                    pcm_gap_start=ms();
+                    ++pcm_gaps;
+                    support_report_remember("YOUTUBE_PCM_GAP monotonic_ms=%u count=%u state=1",
+                                            pcm_gap_start,pcm_gaps);
+                }
                 if(!bt_mode && (!gpio(BOARD_AMP_UNMUTE,0) || !web_pcm_reset())) goto cleanup;
                 playing=false; phase(w,WEB_BUFFERING);
             } else {
@@ -240,7 +248,18 @@ static void *run(void *context)
                 }
                 if(n<0 || (unsigned)n>frames) goto cleanup;
                 if(n) {
-                    if(raw && !total) printf("BROWSER_PCM_FIRST_WRITE monotonic_ms=%u frames=%d\n",ms(),n);
+                    if(raw && !total) {
+                        uint32_t now=ms();
+                        printf("BROWSER_PCM_FIRST_WRITE monotonic_ms=%u frames=%d\n",now,n);
+                        if(w->youtube_pcm)
+                            support_report_remember("YOUTUBE_PCM_FIRST monotonic_ms=%u frames=%d",now,n);
+                    }
+                    if(pcm_gap_start) {
+                        uint32_t now=ms();
+                        support_report_remember("YOUTUBE_PCM_GAP monotonic_ms=%u count=%u state=0 gap_ms=%u",
+                                                now,pcm_gaps,now-pcm_gap_start);
+                        pcm_gap_start=0;
+                    }
                     if(!raw) music_clip_feed(RADIO_WEB,buffer+head*2,(unsigned)n,rate);
                     if(!raw) filtered-=(unsigned)n;
                     head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; total+=(unsigned)n;
@@ -288,7 +307,7 @@ void web_linux_init(web_linux_t *w)
 bool web_linux_start(web_linux_t *w,const char *url)
 {
     if(w->running || !url || strlen(url)>=sizeof(w->url) || (strncmp(url,"http://",7) && strncmp(url,"https://",8))) return false;
-    strcpy(w->url,url); w->safe=false; w->failed=false;
+    strcpy(w->url,url); w->safe=false; w->failed=false; w->youtube_pcm=false;
     atomic_store(&w->cancel,false); atomic_store(&w->done,false); atomic_store(&w->phase,WEB_CONNECTING); atomic_store(&w->error,0);
     if(pthread_create(&w->thread,NULL,run,w)) return false;
     w->running=true; return true;
@@ -301,12 +320,12 @@ bool web_linux_poll(web_linux_t *w)
     w->running=false; return true;
 }
 
-bool web_linux_start_pcm(web_linux_t *w,int fd)
+bool web_linux_start_pcm(web_linux_t *w,int fd,bool youtube)
 {
     if(w->running || fd<0) return false;
     w->raw_fd=fcntl(fd,F_DUPFD_CLOEXEC,3);
     if(w->raw_fd<0) return false;
-    w->safe=false; w->failed=false;
+    w->safe=false; w->failed=false; w->youtube_pcm=youtube;
     atomic_store(&w->cancel,false); atomic_store(&w->done,false);
     atomic_store(&w->phase,WEB_CONNECTING); atomic_store(&w->error,0);
     if(pthread_create(&w->thread,NULL,run,w)) {

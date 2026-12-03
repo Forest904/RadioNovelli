@@ -356,6 +356,50 @@ dell'iframe. Confrontare sulla stessa clip avanzamento e buffer
 del media, continuità PCM e cadenza dei frame presentati. Verificare
 separatamente pausa/ripresa nel player, Stop e Indietro dell'app.
 
+### Correttivo YouTube connected-14
+
+Il bridge tratta una risposta DevTools tardiva a `Page.navigate` come
+navigazione pendente. Entro 20 s dall'invio verifica URL e interfaccia del
+documento principale. La pagina mantiene il contratto di `connected-13`
+e invia campioni numerici solo quando il nuovo bridge li richiede. Il
+report con consenso include transizioni, errore iframe, posizione,
+refresh e vuoti PCM conservati in RAM anche dopo lo scorrimento dei log.
+Il client nativo distingue inoltre la quota giornaliera esaurita con HTTP 429.
+
+Su Ubuntu, con Chromium software, due core fisici, 2 GiB e simulatore
+RGB565, una clip sintetica H.264/AAC da 19 s a 15 fps ha prodotto 283
+refresh a 1024×480 e 284 a 854×480. P95 73 ms in entrambe le configurazioni.
+Il profilo a 854×480 riduce il riquadro a parità di altezza ed è il default
+del candidato. Il decoder JPEG ARM e il client HTTPS hanno funzionato
+con QEMU Cortex-A9. Chromium ARM ha mostrato la versione 155, poi il
+sandbox ha impedito l'avvio del renderer sotto QEMU. Le misure del video
+si riferiscono a Chromium host e all'uscita SDL.
+
+Lo staging temporaneo ha usato il vero Django con PostgreSQL e HTTPS
+locale, risposte Google e iframe simulati. Verificati ricerca, recupero
+della navigazione da 2,4 s, Play, buffering/ripresa, pausa, errore iframe
+con codice, Indietro, Stop e cleanup. Uno Stop durante la navigazione
+pendente ha chiuso Chromium prima della conferma del documento.
+Verificati anche risposta vuota,
+quota e transazione OTA con rifiuto dell'ELF alterato. Suite app host
+104/104, suite Django 26 passati e un test facoltativo saltato, due build
+ARM identiche, contratti ARM/QEMU superati e 60/60 controlli R06
+eseguibili senza il payload integrato. R07 resta aperto per il
+manifesto storico mancante. Log in
+`$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/youtube-connected14.5VUhRX/`.
+
+ELF ARM SHA-256
+`9dd2831c56a91b20a8310ff9b1a2306992ec42b264fc70c5a4e83f52da7f779f`.
+Offerta app-only firmata per `connected-13`, coorte 0. Verificati
+manifesto, download e SHA-256 dal dominio HTTPS, oltre alle esclusioni
+per altra versione e altra coorte. La VPS serve la pagina aggiornata
+dall'immagine `radio4g-server:connected-14-web`; il deploy GitHub
+successivo deve includere le modifiche server di questo correttivo.
+Il prossimo test discriminante è riprodurre lo stesso video pubblico
+dall'inizio alla fine sulla radio, verificando pausa/ripresa e catturando
+un report con consenso in caso di buffering o schermata nera. Cadenza
+fisica del pannello, timing ALSA e continuità con YouTube reale restano aperti.
+
 ### Client connesso: stato live del 29 novembre 2026
 
 Sulla radio verificata via COM8, `/run/radio4g-app-root` indica

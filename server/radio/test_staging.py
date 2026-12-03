@@ -107,7 +107,7 @@ class Staging(TestCase):
             patch.dict("os.environ", RADIO_YOUTUBE_SEARCHES_PER_UTC_DAY="1"),
             patch("radio.views.resolve", return_value=None) as upstream,
         ):
-            for status in [204, 503]:
+            for status in [204, 429]:
                 self.assertEqual(
                     self.client.post(
                         "/api/v1/youtube/search", {"query": "demo"}, "application/json"
