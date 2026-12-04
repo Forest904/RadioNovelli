@@ -15,13 +15,14 @@ fetch() {
 }
 fetch wpa_supplicant-2.12.tar.gz https://w1.fi/releases/wpa_supplicant-2.12.tar.gz 08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6
 fetch openssl-3.5.8.tar.gz https://github.com/openssl/openssl/releases/download/openssl-3.5.8/openssl-3.5.8.tar.gz a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2
-if [[ ! -f "$PREFIX/lib/libssl.a" ]]; then
+if [[ ! -f "$PREFIX/lib/libssl.a" ]] ||
+   ! arm-linux-gnueabihf-nm -A "$PREFIX/lib/libcrypto.a" 2>/dev/null | grep 'threads_pthread.o:.* T CRYPTO_THREAD_lock_new$' >/dev/null; then
   tar -xf "$CACHE/openssl-3.5.8.tar.gz" -C "$ROOT"
   (
     cd "$ROOT/openssl-3.5.8"
     ./Configure linux-armv4 --cross-compile-prefix=arm-linux-gnueabihf- \
-      --prefix="$PREFIX" --libdir=lib no-shared no-tests no-module \
-      -static -ffile-prefix-map="$ROOT"=/radio4g/wifi
+      --prefix="$PREFIX" --libdir=lib threads no-shared no-tests no-module \
+      -ffile-prefix-map="$ROOT"=/radio4g/wifi
     make -j"${JOBS:-8}"
     make install_sw
   )

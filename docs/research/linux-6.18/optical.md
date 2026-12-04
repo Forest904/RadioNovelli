@@ -19,6 +19,22 @@ su J8 durante la presa e verificare lo stesso Pioneer su un banco
 indipendente.
 [Slot e geometria](application.md#migrazione-p10-da-25-gib-sulla-radio).
 
+### Nuova prova prima della release OTA
+
+L'utente ha riferito una nuova espulsione del DVD commerciale in meno
+di un secondo. La seriale ha osservato due transitori durante i refresh
+che sono tornati a sense `02/3A/00`, senza evento `CD_DVD_PROBE` o Eject
+dell'app nella finestra. Per il CD il TOC è stato rilevato con 10 tracce,
+ma l'utente ha segnalato un errore in riproduzione e mancata espulsione
+in questa sessione. L'app era nello stato di rilascio non confermato.
+La chiusura del servizio è stata interrotta. Da console sono stati
+rilasciati Browser e Camera e smontati microSD, p4 e p10 prima
+di `System halted`, con `tainted=0`.
+
+Il kernel espone capacità di lettura DVD per il Pioneer DVR-K06 Q609.
+Resta da provare lo stesso disco sullo stesso lettore collegato al PC.
+L'utente ha chiesto di riprendere lo sviluppo offline dopo POR.
+
 ## Correttivo DVD offline del 3 dicembre 2026
 
 Quando il drive conferma la presenza del DVD, un errore del runtime o

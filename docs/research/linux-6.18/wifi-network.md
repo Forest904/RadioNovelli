@@ -1,5 +1,18 @@
 # Wi-Fi e rete
 
+## Riassociazione e trasferimento LAN del 4 dicembre 2026
+
+Dopo una perdita di collegamento con l'hotspot di banco, `wlan0`
+risultava down e WPA in scansione con il precedente indirizzo ancora
+assegnato. Durante la riassociazione richiesta dalla seriale,
+`wlcore` ha registrato un watchdog, una WARNING e il recupero
+dell'hardware con firmware `8.9.1.0.3`. L'associazione si è completata
+e WPA ha riportato `COMPLETED`. Dallo stesso hotspot la radio ha
+scaricato via HTTP l'ELF diagnostico in RAM e ne ha verificato lo SHA-256.
+Alla verifica successiva `tainted=512`. La causa del watchdog e
+l'origine dell'abort della UI restano aperte.
+[Diagnostica app e cattura seriale](application.md#trasferimento-lan-della-diagnostica-prima-del-por).
+
 ## Accesso alle reti con captive portal
 
 La candidata `camera-portal-1` distingue connessione Wi-Fi locale e accesso a

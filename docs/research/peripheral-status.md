@@ -1,5 +1,14 @@
 # Stato delle periferiche
 
+## Stabilità app e OTA del 4 dicembre 2026
+
+Crash dell'app riprodotto dopo POR con kernel `tainted=0`.
+Tre avvii consecutivi riusciti e abort al quarto confermano
+l'intermittenza. La traccia rileva corruzione durante allocazioni OpenSSL;
+la libreria ARM usa lock inattivi. Ricostruita sul PC una libreria con
+pthread effettivi. Confronto live, installazione e nuovo OTA restano aperti.
+[Prove e prossimo test](linux-6.18/application.md#crash-intermittente-e-ricostruzione-openssl-con-pthread).
+
 ## YouTube con ricerca nativa
 
 `youtube-fast-2` prepara Chromium mentre la sorgente corrente suona,
@@ -386,12 +395,12 @@ del reconnect durante shutdown. FM/DAB->BT non qualificati da queste prove.
 
 | Periferica | Risultato live | Limite residuo |
 | --- | --- | --- |
-| Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27 | R7 Personal/Enterprise/Open/OWE/legacy costruita e verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](linux-6.18/wifi-network.md#candidata-r7-costruita-offline) |
+| Wi-Fi WL1837 | SDIO/wl18xx, WPA2/DHCP/DNS/IP/HTTP; UI U13; salvataggio e autoconnect U27. Il 4 dicembre, recupero dopo il watchdog Wi-Fi e download LAN della diagnostica in RAM con SHA-256 verificato. [Prova LAN](linux-6.18/wifi-network.md#riassociazione-e-trasferimento-lan-del-4-dicembre-2026) | Causa del watchdog aperta. R7 Personal/Enterprise/Open/OWE/legacy verificata offline; nuovi metodi, RF/throughput e POR da collaudare. Captive portal esclusi. [Bundle e gate](linux-6.18/wifi-network.md#candidata-r7-costruita-offline) |
 | Bluetooth/BLE | UART3 PIO RTS/CTS 3 Mbit/s, HCI BR/EDR+LE; ram13q A2DP stereo, reconnect, Wi-Fi simultaneo e regressione FM | Solo A2DP Source/Beats Fit Pro; altri profili e RF non qualificati |
 | Pairing UI U21 | Discovery, pairing, link, disconnessione/reconnect, perdita, Dimentica e nuova associazione | Cancel/rifiuto durante Pair, secondo bond e helper indisponibile; POR/bond qualificati separatamente in U27 |
 | microSD J7 | ExFAT RO, 54 file, WAV/MP3 udibili; R07: seek, Stop, rimozione/reinserimento riferiti dall'utente, preferenze rilette dopo POR | Vecchio item=3 zero-frame non identificato; formato MP3 non attribuito nel log selezionato. Diagnosi prima di L04, app/decoder in F02 |
-| Indice/WAV/MP3 U18-U20 | Reader enumerato, indice live da 63 file. Su `local-video-1` MP4 1080p visibile e sincronizzato, Stop confermato | Circa 8 fps stimati sul pannello e un MKV in errore. MP4 e MKV H.264/AAC sintetici passano ARM/QEMU con nuova diagnostica offline. Rimozione video e vecchio zero-frame audio aperti. [MicroSD](linux-6.18/microsd.md#prova-video-al-banco-del-4-dicembre-2026) |
-| Lettore J8 | Sul Pioneer DVR-K06 Q609, CD-DA a 10 tracce con Play, controlli ed Espelli confermati su `local-video-1`. DVD-Video sintetico passato in ARM/QEMU | DVD commerciale respinto tre volte. SCSI indicava supporto assente e il probe DVD-Video non è partito. Confronto con un DVD noto leggibile ancora da fare. [Lettore ottico](linux-6.18/optical.md#prova-dvd-al-banco-del-4-dicembre-2026) |
+| Indice/WAV/MP3 U18-U20 | Reader enumerato, indice live da 63 file. Su `local-video-1` MP4 1080p visibile e sincronizzato, Stop confermato | Sui file originali da SD circa 8 fps H.264 e 6 fps HEVC nella sola decodifica. Correzione dello stato di avvio verificata offline. Rimozione video e vecchio zero-frame audio aperti. [MicroSD](linux-6.18/microsd.md#prova-video-al-banco-del-4-dicembre-2026) |
+| Lettore J8 | Sul Pioneer DVR-K06 Q609, CD-DA a 10 tracce con Play, controlli ed Espelli confermati nella prima sessione `local-video-1`. DVD-Video sintetico passato in ARM/QEMU | DVD commerciale respinto prima del probe. Nella nuova prova il TOC del CD è stato letto, con Play ed Espelli in errore riferiti dall'utente. Da confrontare lo stesso DVD sul Pioneer collegato al PC. [Lettore ottico](linux-6.18/optical.md#prova-dvd-al-banco-del-4-dicembre-2026) |
 | Camera OV5640 | Golden VGA 640x480; candidato Browser/MMC: dieci cicli anteprima/scatto/Galleria/rientro su due boot, record 5..14; riletti dopo POR, 14 record zero corrotti. [Collaudo accettato il 24 novembre](linux-6.18/camera.md#collaudo-live-del-24-novembre-2026): anteprima fluida, tre scene e una prova barre, 24 record zero corrotti | Causa storica SCCB 3503/CSI e Runtime PM non dimostrata risolta in generale; ritorno alla diretta lento (9,41 s dalla prima richiesta di scatto); altre varianti/risoluzioni non qualificate |
 | p4 dati | Foto/WAV con SHA e riapertura dopo POR; backup esterno 4 novembre di 77 file, poi delta verificato di 10 file | Non e una prova di resistenza a perdita alimentazione durante commit; quote/fault fisici aperti |
 | p10 spazio | Pulizia di 28 versioni, backup verificato, migrazione a 2,5 GiB. Liberi 471466 KiB. Entrambi gli slot avviati con p4/p10 RO. Preferiti, FM e Stop confermati sul rollback | Arresto del rollback da console dopo un errore in chiusura app. Restano aperti gli esiti video. La selezione salvata è quella della vecchia geometria. [Migrazione e stato al banco](linux-6.18/application.md#migrazione-p10-da-25-gib-sulla-radio) |

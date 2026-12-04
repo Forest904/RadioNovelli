@@ -483,6 +483,113 @@ persistente restano il confronto dei supporti e la verifica dell'arresto.
 [Prove microSD](microsd.md#prova-video-al-banco-del-4-dicembre-2026) e
 [DVD](optical.md#prova-dvd-al-banco-del-4-dicembre-2026).
 
+Il seguito per l'OTA resta sulla sola app. La misura in decodifica
+del film H.264 originale ha raggiunto al massimo 10,01 fps nelle
+varianti provate, sotto la soglia per il rilascio. Il DVD continua
+a essere espulso prima del probe e il confronto su PC resta aperto.
+La modifica offline corregge lo stato di avvio del player SD ed è
+stata verificata con una build ARM, contratti host e mpv ARM/QEMU.
+Dopo l'arresto manuale e il POR richiesto, lo slot temporaneo
+`local-video-1` ha raggiunto `UI_READY` con p4/p10 in sola lettura.
+La UI è poi terminata con codice 134 e messaggio
+`free(): unaligned chunk detected in tcache 2` dopo la connessione
+Wi-Fi e `UI_TIME_NETWORK started=1`. Il log identifica la sequenza
+temporale. La causa della corruzione di memoria resta aperta.
+Linux è rimasto raggiungibile da seriale con p4/p10 in sola lettura
+e `tainted=0`. Il crash della baseline è un ulteriore blocco per l'OTA.
+
+### Diagnosi di stabilità per il prossimo OTA
+
+L'ELF installato ha completato la raccolta NTP in un processo isolato
+con `/dev/rtc0` sostituito da `/dev/null` nel suo namespace. Ha quindi
+restituito il previsto errore RTC senza cambiare l'ora di sistema.
+Il test isolato non ha riprodotto l'abort della UI. Il codice ora
+sincronizza l'accesso al messaggio di errore condiviso tra lettori e
+worker, rende atomici fuso e validità RTC e impedisce il doppio avvio
+del worker NTP. Il contratto host include due produttori concorrenti
+di messaggi e la lettura delle copie pubblicate. La build ARM e i
+contratti host di orologio e update sono riusciti. Il server ha superato
+il test locale di offerta firmata, compatibilità, rollout e integrità.
+
+### Trasferimento LAN della diagnostica prima del POR
+
+Ripresa della stessa sessione Plink: Linux risponde, il gestore
+riporta `UI cleanup failed: 134` e la UI è assente. La verifica
+seriale ha confermato il CID `150100384753443452137d1358903400`,
+lo slot attivo `p4-aa3e6c84d2ac3793` e p4/p10 in sola lettura
+prima e dopo il trasferimento. Durante la riassociazione precedente
+il driver Wi-Fi ha registrato un watchdog e completato il recupero.
+Il valore di `tainted` alla ripresa è 512, successivo allo 0
+rilevato dopo l'abort della UI.
+[Traccia Wi-Fi](wifi-network.md#riassociazione-e-trasferimento-lan-del-4-dicembre-2026).
+
+Scaricati via hotspot 9.366.560 byte dell'ELF strumentato in
+`/run/radio4g-diag-d368bbc1c05f0279` sul rootfs in RAM. SHA-256
+verificato sul PC e riletto sulla radio:
+`7d9fc6d89f18f0a2df4a4910fb205e7b85141992c8eb9be3eda5009a85220f4e`.
+La prima esecuzione in RAM, con privilegi di mount e regolazione
+dell'ora limitati, è rimasta attiva ma ha perso la rete. Questo
+risultato ha richiesto una riprova dopo POR.
+
+### Crash intermittente e ricostruzione OpenSSL con pthread
+
+Il 4 dicembre la UI diagnostica ha completato l'arresto con codice 0,
+cleanup confermato e rilascio del runtime Browser. p4/p10 smontate e
+`System halted` acquisito prima del POR richiesto dall'utente.
+La cattura Plink ha interrotto l'autoboot. Il boot temporaneo con
+`radio4g_path=/bundles/p4-aa3e6c84d2ac3793/boot` e
+`run bootcmd_radio4g` ha raggiunto Linux con CID atteso, p4/p10 RO
+e `tainted=0`. La selezione salvata punta ancora allo slot della
+geometria precedente `p4-bb4720d565220646`.
+
+L'ELF installato `7732ffcb8ca8ade2a50e0412c256fc4098628a027ac4b52b7dac85d8b49eb024`
+ha riprodotto il codice 134 con
+`malloc(): unaligned tcache chunk detected` dopo Wi-Fi e avvio NTP.
+La sua ricostruzione dai file oggetto conservati ha dato lo stesso
+SHA-256 prima dell'aggiunta della cattura dei segnali. L'originale
+strumentato ha anche terminato con codice 139. In una serie successiva
+tre avvii hanno completato NTP e arresto con codice 0; il quarto ha
+prodotto l'abort 134, sempre con `tainted=0`.
+Gli indirizzi catturati indicano `__libc_malloc`, `CRYPTO_malloc`,
+`CRYPTO_zalloc` e gestione delle cache/metodi OpenSSL. Individuano
+il rilevamento della corruzione; la scrittura responsabile resta da provare.
+
+Nella libreria ARM installata, `CRYPTO_THREAD_lock_new` è definita
+da `libcrypto-lib-threads_none.o`. I worker HTTPS concorrenti
+dell'app possono quindi usare OpenSSL senza sincronizzazione interna.
+Il builder Wi-Fi introdotto da `75e08fc` il 16 ottobre passa
+`-static` a Configure: nella ricostruzione OpenSSL 3.5.8 questa
+opzione disabilita i thread anche con `threads` esplicito.
+Il client HTTPS connesso compare in `0bc95a1` del 29 novembre.
+Queste date delimitano l'introduzione del rischio; il primo crash
+causato da questa configurazione richiede ancora attribuzione.
+
+Il builder ora richiede `threads no-shared`, omette `-static`
+da Configure e rifiuta il riuso della libreria se il simbolo del lock
+non proviene da `threads_pthread.o`. La libreria ricostruita sul PC
+definisce effettivamente il simbolo in quel modulo. Le librerie
+`.a` restano disponibili per il link statico dell'app.
+Il programma CLI OpenSSL prodotto da questa configurazione e gli helper
+Wi-Fi richiedono ancora verifica del link e del runtime.
+
+Il disco del PC si è esaurito durante l'estrazione. La compilazione
+OpenSSL riuscita, inclusi i temporanei del compilatore, è sotto
+`/dev/shm/radio-threaded-build.oWNbtyCR/firmware/ui-prototype/wifi-r7/`;
+il percorso è anche in `/dev/shm/radio-threaded-build-path`.
+La libreria canonica sotto il build root conserva ancora i lock inattivi.
+La prima app di prova chiamata `radio4g-threaded` è stata collegata
+prima della verifica definitiva e usa ancora quella configurazione:
+serve un nuovo link alle librerie pthread appena costruite.
+
+Prossimo test discriminante: collegare lo stesso codice dell'originale
+alle nuove librerie, verificare i simboli nell'ELF e confrontare avvii
+ripetuti con Wi-Fi, HTTPS e NTP, arresto ordinato e prova prolungata.
+La variante con correzioni dell'orologio ha completato NTP e cleanup;
+anche una variante con il vecchio orologio e altri oggetti aggiornati
+ha superato una prova. Il rapporto causale con la correzione
+dell'orologio resta aperto. Installazione persistente, gate del nuovo
+payload e OTA sono in attesa di questo confronto.
+
 Catture ed evidenze locali in
 `RADIONOVELLI_BUILD_ROOT/serial-storage25-20261204.FX82bv/`.
 La stessa directory contiene il rescue aggiornato con le correzioni

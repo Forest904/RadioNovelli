@@ -131,14 +131,16 @@ static void *worker(void *context)
         }
         pthread_mutex_unlock(&s->catalog->lock);
     }
-    bool video_ready=false, runtime_missing=false;
+    bool video_ready=false, video_loaded=false, video_configured=false, runtime_missing=false;
     char event_line[1024]; size_t event_length=0;
     uint64_t seek=0;
     if(track_count) order(playlist,track_count,pos,status.shuffle);
     if(status.shuffle) pos=0;
     bool failed=false,cleanup_ok=true,opened=false,powered=false,paused=false,finished=false,unmuted=false;
     int file=-1,pipe_fd=-1,control=-1; pid_t child=0;
-    uint64_t played=0; uint32_t progress=ms(),last_disc_check=ms();
+    uint64_t played=0; uint32_t progress=ms(),video_began=0,last_disc_check=ms();
+    const uint32_t idle_limit=dvd?45000u:15000u;
+    const uint32_t video_start_limit=dvd?45000u:30000u;
     /* Limit queued video audio to 48 ms before the hardware PCM FIFO. */
     /* Audio from removable media can pause briefly while the filesystem reads.
      * Keep a second of decoded PCM ahead of the sink. Video stays low latency. */
@@ -158,6 +160,8 @@ restart:
     if(pipe_fd>=0) close(pipe_fd);
     pipe_fd=-1;
     if(file>=0) { close(file); if(!dvd) sd_catalog_release(s->catalog); file=-1; }
+    video_ready=video_loaded=video_configured=false;
+    event_length=0;
     head=count=filtered=0; used=0; eof=false; buffered=false; played=seek;
     if(dvd && (atomic_load(s->disc_generation)&0xffffffu)!=s->generation) { failed=true; goto done; }
     file=dvd?open("/dev/sr0",O_RDONLY|O_CLOEXEC|O_NONBLOCK):sd_catalog_open(s->catalog,sequence[playlist[pos]],&generation);
@@ -175,7 +179,9 @@ restart:
     pthread_mutex_lock(&s->lock);
     s->snapshot.item=sequence[playlist[pos]]; s->snapshot.video=video; s->snapshot.elapsed=(unsigned)(seek/48000); s->snapshot.duration=0; ++s->snapshot.revision;
     pthread_mutex_unlock(&s->lock);
-    progress=ms(); fprintf(stderr,"SD_PLAY item=%u seek_frames=%llu\n",playlist[pos],(unsigned long long)seek);
+    progress=video_began=ms();
+    fprintf(stderr,"SD_PLAY item=%u video=%u dvd=%u seek_frames=%llu ms=%u\n",
+            sequence[playlist[pos]],video,dvd,(unsigned long long)seek,progress);
     while(!atomic_load(&s->cancel)) {
         if(dvd && ms()-last_disc_check>=1000) {
             last_disc_check=ms();
@@ -194,8 +200,17 @@ restart:
                     continue;
                 }
                 event_line[event_length]=0; event_length=0;
-                if(!video_ready && strstr(event_line,"\"file-loaded\"")) {
+                if(!video_configured && strstr(event_line,"\"video-reconfig\"")) {
+                    video_configured=true;
+                    progress=ms();
+                    fprintf(stderr,"LOCAL_VIDEO_START phase=configured elapsed_ms=%u\n",progress-video_began);
+                } else if(!video_loaded && strstr(event_line,"\"file-loaded\"")) {
+                    video_loaded=true;
+                    progress=ms();
+                    fprintf(stderr,"LOCAL_VIDEO_START phase=loaded elapsed_ms=%u\n",progress-video_began);
+                } else if(video_loaded && !video_ready && strstr(event_line,"\"playback-restart\"")) {
                     video_ready=true;
+                    fprintf(stderr,"LOCAL_VIDEO_START phase=playing elapsed_ms=%u\n",ms()-video_began);
                     pthread_mutex_lock(&s->lock);
                     s->snapshot.playing=true; s->started=true; ++s->snapshot.revision;
                     pthread_mutex_unlock(&s->lock);
@@ -277,7 +292,7 @@ restart:
                 pid_t ended=waitpid(child,&code,WNOHANG);
                 if(ended==child) {
                     child=0;
-                    if(used || !WIFEXITED(code) || WEXITSTATUS(code)!=0) {
+                    if(used || !video_ready || !WIFEXITED(code) || WEXITSTATUS(code)!=0) {
                         runtime_missing=!video_ready && WIFEXITED(code) &&
                             WEXITSTATUS(code)==LOCAL_VIDEO_RUNTIME_MISSING;
                         fprintf(stderr,"LOCAL_VIDEO_FAIL phase=player_exit dvd=%u ready=%u wait_status=%d\n",
@@ -366,7 +381,7 @@ restart:
                 filtered-=(unsigned)n;
                 head=(head+(unsigned)n)%capacity; count-=(unsigned)n; played+=(unsigned)n;
                 pthread_mutex_lock(&s->lock);
-                if(!s->snapshot.playing) { s->snapshot.playing=true; s->started=true; ++s->snapshot.revision; }
+                if(!video && !s->snapshot.playing) { s->snapshot.playing=true; s->started=true; ++s->snapshot.revision; }
                 if(s->snapshot.elapsed!=played/48000) { s->snapshot.elapsed=(unsigned)(played/48000); ++s->snapshot.revision; }
                 pthread_mutex_unlock(&s->lock);
             }
@@ -378,9 +393,11 @@ restart:
             if(pos+1<track_count) { ++pos; goto restart; }
             finished=true; break;
         }
-        if((!video || !video_ready) && ms()-progress>(dvd?45000u:15000u)) {
-            fprintf(stderr,"SD_PROGRESS_TIMEOUT video=%u ready=%u elapsed_ms=%u count=%u eof=%u\n",
-                    video,video_ready,ms()-progress,count,eof);
+        uint32_t now=ms();
+        if((!video || !video_ready) &&
+           (now-progress>idle_limit || (video && now-video_began>video_start_limit))) {
+            fprintf(stderr,"SD_PROGRESS_TIMEOUT video=%u ready=%u loaded=%u configured=%u idle_ms=%u total_ms=%u count=%u eof=%u\n",
+                    video,video_ready,video_loaded,video_configured,now-progress,now-video_began,count,eof);
             failed=true; break;
         }
         sleep_ms(2);

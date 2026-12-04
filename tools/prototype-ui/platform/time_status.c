@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <sys/socket.h>
 #include <stdio.h>
@@ -20,11 +21,24 @@ static atomic_bool manual_valid;
 static atomic_bool manual_attested;
 static atomic_bool network_valid;
 static atomic_int network_state;
+static pthread_mutex_t error_lock=PTHREAD_MUTEX_INITIALIZER;
 static char last_error[128];
-static bool boot_rtc_checked, boot_rtc_valid;
-static unsigned selected_timezone;
-void time_set_timezone(unsigned zone) { if(zone<=1) selected_timezone=zone; }
-unsigned time_get_timezone(void) { return selected_timezone; }
+static pthread_once_t boot_rtc_once=PTHREAD_ONCE_INIT;
+static atomic_bool boot_rtc_valid;
+static atomic_uint selected_timezone;
+void time_set_timezone(unsigned zone) { if(zone<=1) atomic_store(&selected_timezone,zone); }
+unsigned time_get_timezone(void) { return atomic_load(&selected_timezone); }
+
+static void set_time_error(const char *format, ...)
+{
+    va_list args;
+    va_start(args,format);
+    pthread_mutex_lock(&error_lock);
+    if(format) vsnprintf(last_error,sizeof(last_error),format,args);
+    else last_error[0]=0;
+    pthread_mutex_unlock(&error_lock);
+    va_end(args);
+}
 static const char *marker_origin(void)
 {
     long long wall,mono; char boot[80],source[40],current[80];
@@ -64,17 +78,15 @@ static void format_italy(time_t value,char *out,size_t size)
 }
 static void boot_status(void)
 {
-    if(boot_rtc_checked) return;
-    boot_rtc_checked=true;
     FILE *f=fopen("/sys/class/rtc/rtc0/hctosys","r");
     int value=0;
     if(f) { boot_rtc_valid=fscanf(f,"%d",&value)==1 && value==1; fclose(f); }
 }
 void time_status_read(time_status_t *s)
 {
-    boot_status(); memset(s,0,sizeof(*s));
+    pthread_once(&boot_rtc_once,boot_status); memset(s,0,sizeof(*s));
     time_t now=time(NULL); format_utc(now,s->os,sizeof(s->os));
-    if(selected_timezone) format_utc(now,s->local,sizeof(s->local));
+    if(time_get_timezone()) format_utc(now,s->local,sizeof(s->local));
     else format_italy(now,s->local,sizeof(s->local));
     const char *marked=marker_origin();
     int nstate=atomic_load(&network_state);
@@ -103,7 +115,11 @@ void time_status_read(time_status_t *s)
         }
         close(fd);
     } else snprintf(s->rtc,sizeof(s->rtc),"Non disponibile (%d)",errno);
-    if(nstate!=1) snprintf(s->error,sizeof(s->error),"%s",last_error);
+    if(nstate!=1) {
+        pthread_mutex_lock(&error_lock);
+        snprintf(s->error,sizeof(s->error),"%s",last_error);
+        pthread_mutex_unlock(&error_lock);
+    }
     /* U15 still requires an independently checked, per-boot time attestation. */
     if(marked) snprintf(s->validity,sizeof(s->validity),"Ora attestata per HTTPS (max 24 h dal controllo)");
     s->trusted=marked!=NULL;
@@ -115,28 +131,28 @@ static bool time_set_epoch(long long epoch,time_status_t *s)
     struct rtc_time rtc={.tm_year=utc.tm_year,.tm_mon=utc.tm_mon,.tm_mday=utc.tm_mday,
         .tm_hour=utc.tm_hour,.tm_min=utc.tm_min,.tm_sec=0};
     int fd=open("/dev/rtc0",O_RDWR|O_CLOEXEC);
-    if(fd<0) { snprintf(last_error,sizeof(last_error),"RTC non disponibile (%d); ora Linux invariata.",errno); time_status_read(s); return false; }
+    if(fd<0) { set_time_error("RTC non disponibile (%d); ora Linux invariata.",errno); time_status_read(s); return false; }
     if(ioctl(fd,RTC_SET_TIME,&rtc)<0) {
-        snprintf(last_error,sizeof(last_error),"Scrittura RTC fallita (%d); ora Linux invariata.",errno);
+        set_time_error("Scrittura RTC fallita (%d); ora Linux invariata.",errno);
         close(fd); time_status_read(s); return false;
     }
     struct rtc_time check;
     if(ioctl(fd,RTC_RD_TIME,&check)<0 || check.tm_year!=rtc.tm_year || check.tm_mon!=rtc.tm_mon ||
        check.tm_mday!=rtc.tm_mday || check.tm_hour!=rtc.tm_hour || check.tm_min!=rtc.tm_min) {
-        snprintf(last_error,sizeof(last_error),"Rilettura RTC fallita o diversa; ora Linux invariata.");
+        set_time_error("Rilettura RTC fallita o diversa; ora Linux invariata.");
         close(fd); time_status_read(s); return false;
     }
     close(fd);
     if(unlink("/run/radio4g-time-trust") && errno!=ENOENT) {
-        snprintf(last_error,sizeof(last_error),"RTC scritto, marker HTTPS precedente non rimosso.");
+        set_time_error("RTC scritto, marker HTTPS precedente non rimosso.");
         time_status_read(s); return false;
     }
     struct timespec ts={.tv_sec=seconds};
     if(clock_settime(CLOCK_REALTIME,&ts)<0) {
-        snprintf(last_error,sizeof(last_error),"RTC scritto, ma ora Linux non aggiornata (%d).",errno);
+        set_time_error("RTC scritto, ma ora Linux non aggiornata (%d).",errno);
         time_status_read(s); return false;
     }
-    manual_valid=true; atomic_store(&network_valid,false); manual_attested=false; last_error[0]=0;
+    manual_valid=true; atomic_store(&network_valid,false); manual_attested=false; set_time_error(NULL);
     time_status_read(s);
     printf("UI_TIME_SET source=manual rtc_write_read=ok os_set=ok https_trusted=0\n");
     return true;
@@ -146,7 +162,7 @@ bool time_set_manual(const char *input,time_status_t *s)
     if(time_network_state()==1 || time_network_state()==2) { time_status_read(s); return false; }
     long long epoch;
     if(!time_parse_utc(input,&epoch)) {
-        snprintf(last_error,sizeof(last_error),"Data/ora UTC non valida. Usa AAAA-MM-GG HH:MM.");
+        set_time_error("Data/ora UTC non valida. Usa AAAA-MM-GG HH:MM.");
         time_status_read(s); return false;
     }
     return time_set_epoch(epoch,s);
@@ -155,8 +171,8 @@ bool time_set_local(const char *input,time_status_t *s)
 {
     if(time_network_state()==1 || time_network_state()==2) { time_status_read(s); return false; }
     long long epoch;
-    if(!(selected_timezone?time_parse_utc(input,&epoch):time_parse_italy(input,&epoch))) {
-        snprintf(last_error,sizeof(last_error),"Ora locale non valida o ambigua nel cambio d'ora.");
+    if(!(time_get_timezone()?time_parse_utc(input,&epoch):time_parse_italy(input,&epoch))) {
+        set_time_error("Ora locale non valida o ambigua nel cambio d'ora.");
         time_status_read(s); return false;
     }
     return time_set_epoch(epoch,s);
@@ -180,7 +196,7 @@ void time_manual_attested(bool success)
 {
     if(time_network_state()==1 || time_network_state()==2) return;
     manual_attested=success;
-    snprintf(last_error,sizeof(last_error),"%s",success?"":"Attestazione fallita: rileggi RTC e ora Linux.");
+    set_time_error("%s",success?"":"Attestazione fallita: rileggi RTC e ora Linux.");
 }
 static bool ntp_sample(const char *host,long long *epoch)
 {
@@ -216,14 +232,14 @@ static void *network_worker(void *unused)
     long long samples[3]; unsigned count=0;
     for(unsigned i=0;i<3;i++) if(ntp_sample(hosts[i],&samples[count])) count++;
     if(count<2) {
-        snprintf(last_error,sizeof(last_error),"Rete assente o meno di due risposte NTP valide.");
+        set_time_error("Rete assente o meno di due risposte NTP valide.");
         atomic_store(&network_state,-1); return NULL;
     }
     long long chosen=0; bool agree=false;
     for(unsigned i=0;i<count;i++) for(unsigned j=i+1;j<count;j++)
         if(llabs(samples[i]-samples[j])<=2) { chosen=(samples[i]+samples[j])/2; agree=true; }
     if(!agree) {
-        snprintf(last_error,sizeof(last_error),"Server NTP discordi; ora invariata.");
+        set_time_error("Server NTP discordi; ora invariata.");
         atomic_store(&network_state,-1); return NULL;
     }
     time_t seconds=(time_t)chosen; struct tm utc; gmtime_r(&seconds,&utc);
@@ -231,7 +247,7 @@ static void *network_worker(void *unused)
         .tm_hour=utc.tm_hour,.tm_min=utc.tm_min,.tm_sec=utc.tm_sec};
     int fd=open("/dev/rtc0",O_RDWR|O_CLOEXEC);
     if(fd<0 || ioctl(fd,RTC_SET_TIME,&rtc)<0) {
-        snprintf(last_error,sizeof(last_error),"Rete valida, scrittura RTC fallita; ora Linux invariata.");
+        set_time_error("Rete valida, scrittura RTC fallita; ora Linux invariata.");
         if(fd>=0) close(fd);
         atomic_store(&network_state,-1); return NULL;
     }
@@ -241,28 +257,31 @@ static void *network_worker(void *unused)
         readback.tm_hour==rtc.tm_hour && readback.tm_min==rtc.tm_min;
     close(fd);
     if(!rtc_ok) {
-        snprintf(last_error,sizeof(last_error),"Rilettura RTC fallita; ora Linux invariata.");
+        set_time_error("Rilettura RTC fallita; ora Linux invariata.");
         atomic_store(&network_state,-1); return NULL;
     }
     if(unlink("/run/radio4g-time-trust") && errno!=ENOENT) {
-        snprintf(last_error,sizeof(last_error),"RTC scritto, marker HTTPS precedente non rimosso.");
+        set_time_error("RTC scritto, marker HTTPS precedente non rimosso.");
         atomic_store(&network_state,-1); return NULL;
     }
     struct timespec ts={.tv_sec=seconds};
     if(clock_settime(CLOCK_REALTIME,&ts)) {
-        snprintf(last_error,sizeof(last_error),"RTC scritto, ora Linux non aggiornata.");
+        set_time_error("RTC scritto, ora Linux non aggiornata.");
         atomic_store(&network_state,-1); return NULL;
     }
-    atomic_store(&network_valid,true); manual_valid=false; manual_attested=false; last_error[0]=0;
+    atomic_store(&network_valid,true); manual_valid=false; manual_attested=false; set_time_error(NULL);
     atomic_store(&network_state,2); return NULL;
 }
 bool time_network_start(void)
 {
-    if(atomic_load(&network_state)==1 || atomic_load(&network_state)==2) return false;
-    atomic_store(&network_state,1); last_error[0]=0;
+    int state=atomic_load(&network_state);
+    do {
+        if(state==1 || state==2) return false;
+    } while(!atomic_compare_exchange_weak(&network_state,&state,1));
+    set_time_error(NULL);
     pthread_t worker;
     if(pthread_create(&worker,NULL,network_worker,NULL)) {
-        snprintf(last_error,sizeof(last_error),"Avvio sincronizzazione fallito.");
+        set_time_error("Avvio sincronizzazione fallito.");
         atomic_store(&network_state,-1); return false;
     }
     pthread_detach(worker); return true;
@@ -270,6 +289,7 @@ bool time_network_start(void)
 int time_network_state(void) { return atomic_load(&network_state); }
 void time_network_finished(bool attested)
 {
-    manual_attested=attested; atomic_store(&network_state,0);
-    if(!attested) snprintf(last_error,sizeof(last_error),"Ora aggiornata; attestazione HTTPS fallita.");
+    manual_attested=attested;
+    if(!attested) set_time_error("Ora aggiornata; attestazione HTTPS fallita.");
+    atomic_store(&network_state,0);
 }

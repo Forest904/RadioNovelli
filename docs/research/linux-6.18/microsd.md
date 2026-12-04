@@ -28,6 +28,36 @@ un H.264 720p e riprovare il MKV esatto, correlando l'avvio con i
 contatori di mpv.
 [Slot e geometria](application.md#migrazione-p10-da-25-gib-sulla-radio).
 
+### Misura della decodifica prima della release OTA
+
+Sullo stesso slot, mpv ARM ha decodificato i primi 120 frame dei file
+originali da microSD in sola lettura, con uscita video `null`, audio
+disabilitato e sincronizzazione in tempo reale disattivata. Il tempo
+include l'apertura del file. I valori misurano il percorso fino al
+decoder e non sono frame presentati sul pannello.
+
+| Sorgente | Thread automatici | 2 thread | 4 thread |
+| --- | ---: | ---: | ---: |
+| `Half Baked 1998.mkv`, HEVC 1920×1040 | 5,91 fps | 6,15 fps | 6,27 fps |
+| `Dumb and Dumber.mp4`, H.264 1920×1080 | 8,08 fps | 8,25 fps | 8,13 fps |
+
+Sul film H.264 il profilo `fast` a due thread ha ottenuto 7,98 fps
+con filtro predefinito, 8,10 fps con `nonref` e 10,01 fps disattivando
+il filtro su tutti i frame. Quest'ultimo profilo resta sotto la soglia
+di 21,6 fps. La clip H.264 720p sintetica letta da RAM ha raggiunto
+11,74 fps con thread automatici. I dispositivi V4L2 enumerati dal boot
+corrente espongono solo cattura.
+
+La modifica offline distingue `file-loaded` dalla prima notifica
+`playback-restart`. L'avvio si considera completato alla seconda.
+Il timeout di inattività si rinnova alle tappe di apertura e
+configurazione video, con un limite complessivo di 30 secondi su SD.
+Chiudere dopo la sola apertura viene classificato come errore di
+riproduzione. Il nuovo ELF non è ancora stato collaudato sul pannello.
+
+Evidenze seriali sotto `RADIONOVELLI_BUILD_ROOT/serial-storage25-20261204.FX82bv/linux/`,
+con marker `VIDEO_DECODE_BENCH` e `BENCH_FAST_DONE`.
+
 ## Correttivo video offline del 3 dicembre 2026
 
 Il candidato `local-video-1` abbina l'app corrente al runtime ARM con mpv.

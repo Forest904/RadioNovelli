@@ -1,6 +1,18 @@
 #include "platform/time_status.h"
 #include <assert.h>
+#include <pthread.h>
 #include <string.h>
+
+static const char manual_error[]="Data/ora UTC non valida. Usa AAAA-MM-GG HH:MM.";
+static const char network_error[]="Ora aggiornata; attestazione HTTPS fallita.";
+
+static void *network_error_writer(void *unused)
+{
+    (void)unused;
+    for(unsigned i=0;i<1000;++i) time_network_finished(false);
+    return NULL;
+}
+
 int main(void)
 {
     time_auto_t automatic={0};
@@ -32,5 +44,12 @@ int main(void)
     assert(!time_set_manual("2026-02-30 00:00",&status));
     assert(strstr(status.error,"non valida"));
     assert(!status.trusted);
+    pthread_t writer;
+    assert(!pthread_create(&writer,NULL,network_error_writer,NULL));
+    for(unsigned i=0;i<1000;++i) {
+        assert(!time_set_manual("invalid",&status));
+        assert(!strcmp(status.error,manual_error) || !strcmp(status.error,network_error));
+    }
+    assert(!pthread_join(writer,NULL));
     return 0;
 }

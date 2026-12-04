@@ -54,12 +54,19 @@ def playback(runtime, media, script, expected, audio=False, controls=False):
                         for command in (["script-message", "controls", "on"], ["seek", 0.5, "absolute"],
                                         ["set_property", "pause", False]):
                             parent.sendall((json.dumps({"command": command}) + "\n").encode())
+                        for line in events:
+                            if json.loads(line).get("event") == "playback-restart":
+                                break
+                        else:
+                            raise AssertionError("Missing playback-restart")
                 code = proc.wait(timeout=25)
                 assert (code == 0) == expected, (media.name, code)
                 log.seek(0)
                 diagnostics = log.read()
                 if expected:
                     assert b"LOCAL_VIDEO_STREAM format=" in diagnostics, diagnostics
+                if media.name == "hevc.mkv":
+                    assert b"codec=hevc size=1920x1040" in diagnostics, diagnostics
                 if media.name == "broken.mkv":
                     assert b"LOCAL_VIDEO_END reason=error" in diagnostics, diagnostics
                 if audio:
@@ -175,18 +182,22 @@ def main():
         sound = ["-f", "lavfi", "-i", "sine=frequency=440"]
         fixture(root / "clip.mp4", *image, *sound, "-c:v", "libx264", "-c:a", "aac")
         fixture(root / "clip.mkv", "-i", str(root / "clip.mp4"), "-c", "copy")
+        fixture(root / "hevc.mkv", "-f", "lavfi", "-i", "testsrc2=size=1920x1040:rate=24000/1001",
+                *sound, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params",
+                "pools=2:frame-threads=1:log-level=error", "-c:a", "aac")
         fixture(root / "silent.mpg", *image, "-c:v", "mpeg2video", "-r", "25")
         fixture(root / "audio.mp4", *sound, "-c:a", "aac")
         (root / "broken.mkv").write_bytes(b"broken")
         playback(args.runtime, root / "clip.mp4", script, True, audio=True, controls=True)
         playback(args.runtime, root / "clip.mkv", script, True, audio=True)
+        playback(args.runtime, root / "hevc.mkv", script, True, audio=True)
         playback(args.runtime, root / "silent.mpg", script, True)
         playback(args.runtime, root / "audio.mp4", script, False)
         playback(args.runtime, root / "broken.mkv", script, False)
         fullscreen_test(args.runtime, root / "clip.mp4", root / "controls.png")
         if args.author_root:
             dvd_test(args.runtime, root, args.author_root)
-    print("ARM_MPV_PASS H.264/AAC MP4 and MKV, MPEG-2, IPC, PCM, diagnostics and invalid input")
+    print("ARM_MPV_PASS H.264/AAC MP4 and MKV, HEVC/AAC MKV, MPEG-2, IPC, PCM and diagnostics")
 
 
 if __name__ == "__main__":

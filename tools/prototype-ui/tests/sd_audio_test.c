@@ -95,6 +95,9 @@ int main(int argc,char **argv)
         usleep(12000);
         static const char tail[]="loaded\"}\n";
         if(write(197,tail,sizeof(tail)-1)!=(ssize_t)sizeof(tail)-1) return 2;
+        if(getenv("RADIO_TEST_VIDEO_LOADED_ONLY")) return 0;
+        static const char ready[]="{\"event\":\"playback-restart\"}\n";
+        if(write(197,ready,sizeof(ready)-1)!=(ssize_t)sizeof(ready)-1) return 2;
         char command[256];
         ssize_t bytes;
         while((bytes=read(197,command,sizeof(command)))>0) {
@@ -278,6 +281,12 @@ int main(int argc,char **argv)
     wait_status(&player,PLAYER_ERROR,3000);
     assert(sd_audio_snapshot(&sd).video_error==SD_VIDEO_ERROR_PLAYBACK && !atomic_load(&catalog.leases));
     assert(!unsetenv("RADIO_TEST_VIDEO_EXIT"));
+    assert(!setenv("RADIO_TEST_VIDEO_LOADED_ONLY","1",1));
+    assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
+    uint32_t loaded_at=tick();
+    while(player.status==PLAYER_STARTING && tick()-loaded_at<3000) pump(&player,5);
+    assert(player.status==PLAYER_ERROR && !player.owned && !atomic_load(&catalog.leases));
+    assert(!unsetenv("RADIO_TEST_VIDEO_LOADED_ONLY"));
     assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
     wait_status(&player,PLAYER_PLAYING,3000);
     assert(sd_audio_snapshot(&sd).video && sd_audio_snapshot(&sd).video_error==SD_VIDEO_ERROR_NONE &&
