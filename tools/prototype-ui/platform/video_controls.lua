@@ -1,5 +1,6 @@
 local visible = false
 local overlay = mp.create_osd_overlay("ass-events")
+local log = require("mp.msg")
 
 local function label(x, y, text)
     return string.format("{\\an5\\pos(%d,%d)\\fs30\\bord4}%s", x, y, text)
@@ -40,6 +41,30 @@ mp.register_script_message("seek-percent", function(value)
     end
 end)
 mp.add_periodic_timer(0.5, draw)
+local function video_progress()
+    if not mp.get_property_number("vid") then return end
+    log.info(string.format("LOCAL_VIDEO_PROGRESS position=%.2f vo_dropped=%d decoder_dropped=%d",
+        mp.get_property_number("time-pos", -1), mp.get_property_number("frame-drop-count", -1),
+        mp.get_property_number("decoder-frame-drop-count", -1)))
+end
+
+local progress_timer = mp.add_periodic_timer(10, video_progress)
+progress_timer:stop()
 mp.register_event("file-loaded", function()
-    if not mp.get_property_number("vid") then mp.commandv("quit", 2) end
+    if not mp.get_property_number("vid") then
+        log.info("LOCAL_VIDEO_STREAM no_video=1")
+        mp.commandv("quit", 2)
+        return
+    end
+    log.info(string.format("LOCAL_VIDEO_STREAM format=%s codec=%s size=%dx%d fps=%.3f hwdec=%s",
+        mp.get_property("file-format", "unknown"), mp.get_property("video-format", "unknown"),
+        mp.get_property_number("width", 0), mp.get_property_number("height", 0),
+        mp.get_property_number("container-fps", 0), mp.get_property("hwdec-current", "unknown")))
+    progress_timer:resume()
+end)
+mp.register_event("end-file", function(event)
+    progress_timer:stop()
+    video_progress()
+    log.info(string.format("LOCAL_VIDEO_END reason=%s error=%s", event.reason or "unknown",
+        event.error or "none"))
 end)

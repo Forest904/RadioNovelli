@@ -4,6 +4,7 @@
 #include "platform/local_output.h"
 #include "platform/fm_mixer.h"
 #include "platform/cd_audio.h"
+#include "platform/local_video.h"
 #include "services/music_clip.h"
 #include "platform/thread_reap.h"
 #include "platform/board_port.h"
@@ -31,13 +32,16 @@ static void publish(cd_audio_t *c,cd_state_t state)
 {
     pthread_mutex_lock(&c->lock);
     c->snapshot.state=state;
-    if(state==CD_READING || state==CD_ABSENT || state==CD_EJECTING) c->snapshot.disc_generation=atomic_fetch_add(&c->disc_generation,1)+1;
+    if(state==CD_READING || state==CD_ABSENT || state==CD_EJECTING) {
+        c->snapshot.disc_generation=atomic_fetch_add(&c->disc_generation,1)+1;
+        c->snapshot.dvd_title=0;
+    }
     if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR || state==CD_WAITING) { c->snapshot.count=0; c->snapshot.track=0;
         c->snapshot.elapsed=0; c->snapshot.duration=0; }
     c->snapshot.repeat=c->repeat; c->snapshot.shuffle=c->shuffle;
     ++c->snapshot.revision;
     pthread_mutex_unlock(&c->lock);
-    fprintf(stderr,"CD_STATE state=%u\n",state);
+    fprintf(stderr,"CD_STATE state=%u ms=%u\n",state,ticks());
 }
 static bool pin(board_control_t p,unsigned value)
 {
@@ -123,13 +127,16 @@ static bool open_drive(cd_audio_t *c)
        board_read(BOARD_DVD_POWER,&level) && level==0) {
         /* This drive has accepted media and returned CD-DA with DVD_EN low. */
         c->fd=open("/dev/sr0",O_RDONLY|O_NONBLOCK|O_CLOEXEC);
-        if(c->fd<0) return false;
+        if(c->fd<0) {
+            fprintf(stderr,"CD_OPEN phase=device ok=0 errno=%d ms=%u\n",errno,ticks());
+            return false;
+        }
         c->identified_while_not_ready=false;
         fprintf(stderr,"CD_DRIVE_OPEN ms=%u pioneer_q609=1 dvd_en=0\n",ticks());
         return true;
     }
     if(!pin(BOARD_DVD_POWER,1)) {
-        fprintf(stderr,"CD_OPEN phase=power ok=0\n"); errno=EIO; return false;
+        fprintf(stderr,"CD_OPEN phase=power ok=0 ms=%u\n",ticks()); errno=EIO; return false;
     }
     /* Match optical-probe.sh: the bridge can enumerate before J8 is enabled.
      * Leave the drive alone for five seconds on acquisition, once per fd. */
@@ -154,7 +161,7 @@ static bool open_drive(cd_audio_t *c)
         if(ticks()-began>=10000) break;
         sleep_ms(100);
     } while(true);
-    fprintf(stderr,"CD_OPEN phase=device ok=0 errno=%d\n",errno);
+    fprintf(stderr,"CD_OPEN phase=device ok=0 errno=%d ms=%u\n",errno,ticks());
     return false;
 }
 /* sr can report TRAY_OPEN for several SCSI conditions. Sample the
@@ -234,28 +241,25 @@ static void request_metadata(cd_audio_t *c,const cd_snapshot_t *disc)
 static unsigned dvd_main_title(cd_audio_t *c,unsigned generation)
 {
     posix_spawn_file_actions_t actions;
-    if(posix_spawn_file_actions_init(&actions)) return 0;
+    if(posix_spawn_file_actions_init(&actions)) return LOCAL_VIDEO_SETUP_FAILED;
     char *args[]={"radio4g-ui","--local-video","198","0","-1",NULL};
     pid_t child;
     bool ok=!posix_spawn_file_actions_adddup2(&actions,c->fd,198) &&
         !posix_spawn(&child,"/proc/self/exe",&actions,NULL,args,environ);
     posix_spawn_file_actions_destroy(&actions);
-    if(!ok) return 0;
+    if(!ok) return LOCAL_VIDEO_SETUP_FAILED;
     uint32_t began=ticks();
     while(!atomic_load(&c->cancel) && !atomic_load(&c->done) && atomic_load(&c->probe_generation)==generation && ticks()-began<45000) {
         int status; pid_t rc=waitpid(child,&status,WNOHANG);
         if(rc==child) {
-            if(!WIFEXITED(status)) return 0;
-            unsigned code=(unsigned)WEXITSTATUS(status);
-            if(code==200) return code; /* Runtime dependency unavailable. */
-            return code>100 && code<=199?code-100:0;
+            return WIFEXITED(status)?(unsigned)WEXITSTATUS(status):LOCAL_VIDEO_SETUP_FAILED;
         }
-        if(rc<0 && errno!=EINTR) return 0;
+        if(rc<0 && errno!=EINTR) return LOCAL_VIDEO_SETUP_FAILED;
         sleep_ms(10);
     }
     kill(child,SIGKILL);
     while(waitpid(child,NULL,0)<0 && errno==EINTR) {}
-    return 0;
+    return LOCAL_VIDEO_SETUP_FAILED;
 }
 static bool toc(cd_audio_t *c,bool *media_wait,unsigned generation)
 {
@@ -263,7 +267,7 @@ static bool toc(cd_audio_t *c,bool *media_wait,unsigned generation)
     publish(c,CD_READING);
     /* Keep the powered drive and descriptor across absent-media polls. A
      * slot-loading drive must have time to accept media between refreshes. */
-    if(!open_drive(c)) { publish(c,CD_ERROR); return false; }
+    if(!open_drive(c)) { publish(c,CD_DRIVE_ERROR); return false; }
     int status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     uint32_t ready_at=ticks();
     if(status==CDS_DRIVE_NOT_READY && !c->identified_while_not_ready &&
@@ -306,24 +310,45 @@ static bool toc(cd_audio_t *c,bool *media_wait,unsigned generation)
         return false;
     }
     if(disc==CDS_DATA_1 || disc==CDS_DATA_2 || disc==CDS_XA_2_1 || disc==CDS_XA_2_2) {
+        fprintf(stderr,"CD_DVD_PROBE phase=start ms=%u type=%d generation=%u\n",ticks(),disc,generation);
         publish(c,CD_DVD_OPENING);
-        unsigned title=dvd_main_title(c,generation);
-        if(atomic_load(&c->probe_generation)!=generation) {
-            publish(c,CD_DVD_CANCELLED); return false;
-        }
+        unsigned result=dvd_main_title(c,generation);
+        if(atomic_load(&c->probe_generation)!=generation || atomic_load(&c->cancel) || atomic_load(&c->done))
+            goto dvd_cancelled;
         int presence=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
+        int error=presence<0?errno:0;
+        fprintf(stderr,"CD_DVD_PROBE phase=end ms=%u result=%u status=%d errno=%d generation=%u\n",
+                ticks(),result,presence,error,generation);
         if(presence==CDS_TRAY_OPEN || presence==CDS_NO_DISC) {
             if(media_wait) *media_wait=true;
             publish(c,CD_ABSENT); return false;
         }
-        if(title==200) { publish(c,CD_DVD_RUNTIME_ERROR); return false; }
-        if(title) {
+        if(presence==CDS_DRIVE_NOT_READY) {
+            if(media_wait) *media_wait=true;
+            publish(c,CD_WAITING); return false;
+        }
+        if(presence!=CDS_DISC_OK) { publish(c,CD_DRIVE_ERROR); return false; }
+        if(atomic_load(&c->probe_generation)!=generation || atomic_load(&c->cancel) || atomic_load(&c->done))
+            goto dvd_cancelled;
+        if(result>100 && result<=199) {
             pthread_mutex_lock(&c->lock);
-            c->snapshot.dvd_title=title; c->snapshot.state=CD_DVD_READY;
+            c->snapshot.dvd_title=result-100; c->snapshot.state=CD_DVD_READY;
             ++c->snapshot.revision;
             pthread_mutex_unlock(&c->lock);
             return true;
         }
+        if(media_wait) *media_wait=true;
+        publish(c,result==LOCAL_VIDEO_RUNTIME_MISSING?CD_DVD_RUNTIME_ERROR:CD_DVD_READ_ERROR);
+        return false;
+dvd_cancelled:
+        /* A pending Eject takes the current descriptor after the probe exits. */
+        pthread_mutex_lock(&c->lock);
+        if(media_wait && c->command_pending && c->command==CD_CMD_EJECT &&
+           !atomic_load(&c->cancel) && !atomic_load(&c->done)) *media_wait=true;
+        pthread_mutex_unlock(&c->lock);
+        fprintf(stderr,"CD_DVD_PROBE phase=cancel ms=%u generation=%u\n",ticks(),generation);
+        publish(c,CD_DVD_CANCELLED);
+        return false;
     }
     if(disc!=CDS_AUDIO) {
         if(disc>=0 && media_wait) *media_wait=true;
@@ -483,7 +508,8 @@ static void *worker(void *arg)
             bool media_wait=false;
             if(!toc(c,&media_wait,generation) && !media_wait) {
                 if(c->fd>=0) { close(c->fd); c->fd=-1; }
-                (void)pin(BOARD_DVD_POWER,0);
+                bool released=pin(BOARD_DVD_POWER,0);
+                fprintf(stderr,"CD_POWER_RELEASE ms=%u readback_ok=%u\n",ticks(),released);
             }
         } else if(has && command==CD_CMD_EJECT) {
             publish(c,CD_EJECTING);

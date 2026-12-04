@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle a verified app-only update, its read-only runtime and local test media."""
+"""Bundle a gated app, its read-only runtime and local test media."""
 import argparse
 import hashlib
 import json
@@ -15,8 +15,7 @@ APP = Path(__file__).resolve().parents[2] / "prototype-ui"
 CSS_RUNTIME = "dfa64c76c92e55cbf0aee1927eec7234d9740578ec307bea73da9b9f0b3129a0"
 
 
-def css_system(temp, binary):
-    baseline = APP.parents[1] / "firmware/ui-prototype/lte-20261123-final/persistent-system/delivery"
+def css_system(temp, binary, baseline):
     manifest = baseline / "release-manifest.json"
     if digest(manifest) != "89e638c6dccadfa87cbe0d108402fc43d85c3eb4121e09e1b5fcfdf6f380ce4c":
         raise ValueError("unexpected predecessor manifest")
@@ -86,7 +85,10 @@ def main():
     parser.add_argument("author_root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--css", action="store_true", help="build the development system with DVD CSS")
+    parser.add_argument("--baseline", type=Path, help="override the LTE predecessor delivery for --css")
     args = parser.parse_args()
+    if args.baseline and not args.css:
+        parser.error("--baseline requires --css")
     gate, runtime, output = (p.resolve() for p in (args.gate, args.runtime, args.output))
     work = Path(os.environ["RADIONOVELLI_BUILD_ROOT"]).resolve()
     if work not in output.parents or output.exists():
@@ -94,13 +96,21 @@ def main():
     if digest(runtime) != (CSS_RUNTIME if args.css else RUNTIME_SHA256):
         parser.error("different ARM player runtime")
     report = json.loads((gate / "report.json").read_text())
-    manifest = json.loads((gate / "app-update/manifest.json").read_text())
-    app_archive = gate / "app-update.tar.gz"
-    archive_checksum = (gate / "app-update.sha256").read_text().split()[0]
-    if (archive_checksum != digest(app_archive) or report["status"] != "PASS" or report["failures"] or
-            manifest["gate_report_sha256"] != digest(gate / "report.json") or
-            manifest["app_sha256"] != digest(gate / "arm-a/radio4g-ui")):
-        parser.error("mismatched R07 gate or app-only candidate")
+    binary = gate / "arm-a/radio4g-ui"
+    checksum = digest(binary)
+    if (report["status"] != "PASS" or report["failures"] or
+            checksum != report["hashes"].get("arm-a/radio4g-ui") or
+            checksum != report["hashes"].get("arm-b/radio4g-ui") or
+            checksum != digest(gate / "arm-b/radio4g-ui")):
+        parser.error("mismatched R07 gate or ARM builds")
+    if not args.css:
+        manifest = json.loads((gate / "app-update/manifest.json").read_text())
+        app_archive = gate / "app-update.tar.gz"
+        archive_checksum = (gate / "app-update.sha256").read_text().split()[0]
+        if (archive_checksum != digest(app_archive) or
+                manifest["gate_report_sha256"] != digest(gate / "report.json") or
+                manifest["app_sha256"] != checksum):
+            parser.error("mismatched app-only candidate")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         temp = Path(tmp)
         subprocess.run(["unsquashfs", "-no-progress", "-processors", "4", "-d",
@@ -133,18 +143,18 @@ def main():
             "Verificare anche con un film lungo, un CD con CD-TEXT e un CD senza titoli.\n"
             "Le prove sul display, sul drive e sugli speaker della radio sono aperte.\n",
             encoding="utf-8")
-        files = {"app-update.tar.gz": app_archive, "browser/runtime.squashfs": runtime,
+        files = {"browser/runtime.squashfs": runtime,
                  "prove/test-microSD.mp4": clip, "prove/film.iso": temp / "film.iso",
                  "report-r07.json": gate / "report.json", "prove/controlli-video.png": controls,
                  "LEGGIMI.txt": notes}
         if args.css:
-            components, release = css_system(temp, gate / "arm-a/radio4g-ui")
+            baseline = args.baseline or APP.parents[1] / "firmware/ui-prototype/lte-20261123-final/persistent-system/delivery"
+            components, release = css_system(temp, binary, baseline.resolve())
             components["browser/runtime.squashfs"] = runtime
             release["components"] = {name: {"bytes": path.stat().st_size, "sha256": digest(path)}
                                      for name, path in components.items()}
             store = runpy.run_path(str(APP / "persistent/releases/manager.py"))["Store"]
             store.validate_manifest(None, release, release)
-            del files["app-update.tar.gz"]
             files.update(components)
             files["release-manifest.json"] = temp / "release-manifest.json"
             files["release-manifest.json"].write_text(json.dumps(release, indent=2) + "\n")
@@ -156,6 +166,8 @@ def main():
                 "Per il collaudo fisico: CD con e senza CD-TEXT, DVD-Video con e senza CSS, "
                 "pausa, seek, Stop, espulsione durante l'apertura e reinserimento.\n",
                 encoding="utf-8")
+        else:
+            files["app-update.tar.gz"] = app_archive
         expected = {name: digest(path) for name, path in files.items()}
         archive = temp / "candidate.zip"
         with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_STORED) as bundle:

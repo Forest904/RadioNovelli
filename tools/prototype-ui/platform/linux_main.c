@@ -11,6 +11,7 @@
 #include "platform/web_audio.h"
 #include "platform/cd_audio.h"
 #include "platform/sd_audio.h"
+#include "platform/local_video.h"
 #include "services/web_decode.h"
 #include "services/sd_decode.h"
 #include "platform/fm_scan.h"
@@ -815,9 +816,7 @@ int main(int argc, char **argv)
         return bounded_command((unsigned)seconds,&argv[3]);
     }
     if(argc==5 && !strcmp(argv[1],"--local-video")) {
-        extern int local_video_exec(int,const char *,int);
-        int result=local_video_exec(atoi(argv[2]),argv[3],atoi(argv[4]));
-        return atoi(argv[4])==-1 && result!=200?0:result;
+        return local_video_exec(atoi(argv[2]),argv[3],atoi(argv[4]));
     }
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
@@ -1242,7 +1241,8 @@ int main(int argc, char **argv)
            cd_visible,
            view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING ||
            view.cd_status.state==CD_DVD_READY || view.cd_status.state==CD_READY ||
-           view.cd_status.state==CD_ERROR,tick(),cd_refresh_at)) {
+           view.cd_status.state==CD_ERROR || view.cd_status.state==CD_DVD_RUNTIME_ERROR ||
+           view.cd_status.state==CD_DVD_READ_ERROR,tick(),cd_refresh_at)) {
             cd_command_t command=view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING?
                 CD_CMD_REFRESH:CD_CMD_CHECK_DISC;
             if(app_runtime_media(&application,&cd_audio,cd_view_command,command))

@@ -1,5 +1,49 @@
 # microSD
 
+## Prova video al banco del 4 dicembre 2026
+
+Con `local-video-1` la scheda exFAT è stata montata in sola lettura
+anche a livello di block device e l'indice ha trovato 63 elementi.
+Al primo tentativo sulla clip l'app ha registrato `SD_PROGRESS_TIMEOUT`
+dopo 15 secondi, `ready=0`, senza PCM in coda, e ha rilasciato le
+risorse. Al secondo tentativo sulla stessa voce era visibile mpv
+con uscita DRM, lo stato è passato a riproduzione e il rilascio
+successivo ha restituito `SD_AUDIO_CLEANUP safe=1 failed=0 end=0`.
+Dal pannello l'utente ha riferito «Errore riproduzione video» per
+`Half Baked 1998.mkv` e circa 8 fps per il film MP4 *Dumb and Dumber*,
+con immagine nitida, audio sincronizzato e Stop con ritorno all'elenco.
+Gli 8 fps sono una stima visiva. La lettura delle intestazioni in RO
+ha identificato HEVC Main 1920×1040 nel MKV e H.264 1920×1080 nel
+MP4, entrambi a 24000/1001 fps. Il log del bundle registra un timeout
+a 15 s prima di `file-loaded`, senza identificare il punto interno al
+decoder.
+
+Il candidato diagnostico registra nel log RAM formato, codec,
+dimensioni, fps nominali, decoder hardware, posizione, frame scartati
+e ragione di chiusura. ARM/QEMU ha riprodotto H.264/AAC in MP4 e MKV
+sintetici e registrato l'errore per un MKV corrotto. Una clip sintetica
+HEVC/AAC 1920×1040 è arrivata a EOF con le uscite simulate. La build
+diagnostica ARM è riuscita. Sul pannello, confrontare l'MP4 provato con
+un H.264 720p e riprovare il MKV esatto, correlando l'avvio con i
+contatori di mpv.
+[Slot e geometria](application.md#migrazione-p10-da-25-gib-sulla-radio).
+
+## Correttivo video offline del 3 dicembre 2026
+
+Il candidato `local-video-1` abbina l'app corrente al runtime ARM con mpv.
+Il worker distingue «Player video non disponibile» da «Errore riproduzione
+video». L'elenco della scheda e la selezione dei brani restano accessibili.
+Con l'ELF ARM in QEMU e il runtime assente, il figlio ha restituito
+`LOCAL_VIDEO_FAIL phase=runtime` e codice 200.
+
+Il simulatore ha verificato il messaggio e l'accesso all'elenco. Il runtime
+ARM in QEMU ha riprodotto H.264/AAC e MPEG-2, con controlli IPC, seek e PCM,
+e ha rifiutato il file corrotto. Il contratto host ha verificato la
+distinzione tra gli errori, il rilascio del lease e la rimozione durante
+la riproduzione. Sul pannello restano da verificare sincronismo, controlli,
+rimozione, reinserimento e ritorno a FM.
+[Candidato e gate](application.md#correttivo-video-locale-del-3-dicembre-2026).
+
 ## Nuova app, 1 dicembre 2026
 
 Con ELF `8a2e84b7...` la scansione exFAT RO ha contato 63 elementi:

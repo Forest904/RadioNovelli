@@ -87,7 +87,7 @@ class Store:
             raise ValueError('Store must be new')
         if not isinstance(identity, dict) or set(identity) != {'cid', 'p4_uuid', 'p10_uuid'}:
             raise ValueError('Explicit device identity required')
-        if layout not in ('legacy-350m', 'proposed-1gib', 'proposed-2gib') or reserve < 16 * 1024**2:
+        if layout not in ('legacy-350m', 'proposed-1gib', 'proposed-2gib', 'proposed-2p5gib') or reserve < 16 * 1024**2:
             raise ValueError('Invalid layout or reserve')
         self.root.mkdir(parents=True)
         for name in ('objects', 'releases', 'trash'):

@@ -998,7 +998,11 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
         lv_obj_update_layout(v->sd_list);
         lv_obj_scroll_to_y(v->sd_list,v->sd_scroll,LV_ANIM_OFF);
         sd_fill(v); lv_obj_add_event_cb(v->sd_list,sd_scroll_event,LV_EVENT_SCROLL,v);
-        ui_text(body,play->failed?"Errore file / supporto":"Speaker interni",580,56,380,&radio_font_18,play->failed?UI_INK:UI_MUTED);
+        bool failed=p->source==RADIO_SD && play->failed;
+        const char *play_status=!failed?"Speaker interni":
+            play->video_error==SD_VIDEO_ERROR_RUNTIME?"Player video non disponibile":
+            play->video_error==SD_VIDEO_ERROR_PLAYBACK?"Errore riproduzione video":"Errore file / supporto";
+        ui_text(body,play_status,580,56,380,&radio_font_18,failed?UI_INK:UI_MUTED);
         char position[96]; snprintf(position,sizeof(position),"%u:%02u / %u:%02u",play->elapsed/60,play->elapsed%60,play->duration/60,play->duration%60);
         ui_text(body,position,580,88,380,&radio_font_21,UI_INK);
         bool playing=p->source==RADIO_SD && (p->status==PLAYER_PLAYING || p->status==PLAYER_STARTING);
@@ -1018,17 +1022,25 @@ static void source_page(radio_view_t *v, lv_obj_t *body)
     }
     if(source==RADIO_CD && v->cd.command) {
         cd_snapshot_t *s=&v->cd_status;
-        if(s->state==CD_DVD_OPENING || s->state==CD_DVD_CANCELLED || s->state==CD_DVD_RUNTIME_ERROR) {
+        if(s->state==CD_DVD_OPENING || s->state==CD_DVD_CANCELLED ||
+           s->state==CD_DVD_RUNTIME_ERROR || s->state==CD_DVD_READ_ERROR || s->state==CD_DRIVE_ERROR) {
             bool opening=s->state==CD_DVD_OPENING;
-            ui_text(body,opening?"Apertura DVD...":s->state==CD_DVD_RUNTIME_ERROR?
-                    "Runtime DVD incompleto":"Apertura DVD annullata",0,56,540,&radio_font_21,UI_INK);
+            const char *message=opening?"Apertura DVD...":
+                s->state==CD_DVD_RUNTIME_ERROR?"Player DVD non disponibile":
+                s->state==CD_DVD_READ_ERROR?"DVD illeggibile o non supportato":
+                s->state==CD_DRIVE_ERROR?"Lettore CD/DVD non disponibile":"Apertura DVD annullata";
+            ui_text(body,message,0,56,540,&radio_font_21,UI_INK);
             btn(body,opening?"Stop":"Rileggi disco",0,130,224,52,false,opening?STOP:DVD_RETRY);
-            btn(body,"Espelli",248,130,160,52,false,CD_EJECT);
+            if(s->state!=CD_DRIVE_ERROR) btn(body,"Espelli",248,130,160,52,false,CD_EJECT);
             return;
         }
         if(s->state==CD_DVD_READY) {
             bool opening=p->source==RADIO_CD && p->status==PLAYER_STARTING;
-            ui_text(body,opening?"Apertura DVD...":v->sd_play.failed?"Errore riproduzione DVD":"DVD-Video",0,56,540,&radio_font_21,UI_INK);
+            bool failed=p->source==RADIO_CD && v->sd_play.failed;
+            const char *message=opening?"Apertura DVD...":
+                !failed?"DVD-Video":v->sd_play.video_error==SD_VIDEO_ERROR_RUNTIME?
+                "Player DVD non disponibile":"Errore riproduzione DVD";
+            ui_text(body,message,0,56,540,&radio_font_21,UI_INK);
             btn(body,opening?"Stop":"Riproduci film",0,130,224,52,false,opening?STOP:DVD_PLAY);
             btn(body,"Espelli",248,130,160,52,false,CD_EJECT);
             return;
@@ -1830,7 +1842,9 @@ void radio_view_refresh(radio_view_t *v)
             if(v->sd_play.paused) status="Pausa microSD";
             else if(p->status==PLAYER_PLAYING) status="In ascolto microSD";
             else if(p->status==PLAYER_STARTING) status="Lettura microSD...";
-            else if(p->status==PLAYER_ERROR) status="Errore file / microSD";
+            else if(p->status==PLAYER_ERROR) status=v->sd_play.video_error==SD_VIDEO_ERROR_RUNTIME?
+                "Player video non disponibile":v->sd_play.video_error==SD_VIDEO_ERROR_PLAYBACK?
+                "Errore riproduzione video":"Errore file / microSD";
         }
         if(p->source==RADIO_FM && p->status==PLAYER_STARTING) status="Sintonia / ricerca...";
         snprintf(now,sizeof(now),"%s · %s   |   %s",radio_source_name(p->source),name,

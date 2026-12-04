@@ -759,4 +759,21 @@ produzione riproducibile. [Report e hash](../../docs/research/linux-6.18/applica
 [piano live separato](../ram-test-6.18/corrective-r07/pending-live.txt).
 Nessun accesso hardware; i gate R07 live restano aperti.
 
-Per il candidato DVD CSS di sviluppo, eseguire in WSL `bash browser/build-dvd-css-runtime.sh INPUTS BASELINE OUTPUT` dalla directory dell'app. INPUTS contiene libdvdcss-1.6.0.tar.xz, la firma .asc e release-key.gpg. Servono Meson, Ninja, il cross-compiler arm-linux-gnueabihf e squashfs-tools. Dopo R07 e package-app-update.py, il packager system-contract/package-local-video.py accetta `GATE RUNTIME AUTHOR_ROOT OUTPUT.zip --css` e verifica il caricamento ARM della libreria nei due percorsi DVD.
+## Candidato video locale con CSS
+
+Su Ubuntu 24.04, eseguire `bash browser/build-dvd-css-runtime.sh INPUTS
+BASELINE OUTPUT` dalla directory dell'app per ricostruire il runtime.
+INPUTS contiene libdvdcss-1.6.0.tar.xz, la firma .asc e release-key.gpg.
+Servono Meson, Ninja, il compilatore ARM e squashfs-tools.
+
+Dopo il PASS R07, dalla radice del repository eseguire
+
+```sh
+python3 tools/ram-test-6.18/system-contract/package-local-video.py \
+  GATE RUNTIME AUTHOR_ROOT OUTPUT.zip --css --baseline LTE_DELIVERY
+```
+
+`LTE_DELIVERY` è la consegna verificata del predecessore LTE.
+`OUTPUT.zip` va sotto `RADIONOVELLI_BUILD_ROOT`. Il packager CSS verifica
+i due ELF del gate, il caricamento di libdvdcss nel probe e nel player ARM
+e abbina initramfs e runtime. [Candidato e vincoli di spazio](../../docs/research/linux-6.18/application.md#correttivo-video-locale-del-3-dicembre-2026).

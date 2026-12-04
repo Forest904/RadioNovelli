@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "platform/cd_audio.h"
+#include "platform/local_video.h"
 #include "platform/web_audio.h"
 #include "platform/board_port.h"
 #include "platform/web_pcm.h"
@@ -13,8 +14,10 @@
 #include <scsi/sg.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 struct pcm { int unused; };
@@ -28,7 +31,7 @@ static struct mixer_ctl controls[]={
     {"Left SPK Mixer Left DAC Switch",1,{0,0}}, {"Right SPK Mixer Right DAC Switch",1,{0,0}}
 };
 static unsigned pins[BOARD_CONTROL_COUNT], writes, pcm_opens, pcm_closes;
-static bool disc_present;
+static atomic_bool disc_present, data_disc, drive_missing;
 static atomic_bool absent_during_identification;
 static atomic_bool tray_open;
 static atomic_uint tur_samples;
@@ -151,6 +154,7 @@ int __wrap_open(const char *path,int flags,...)
     assert(!strcmp(path,"/dev/sr0") && (flags&O_NONBLOCK));
     if(pioneer_fixture) assert(!dvd_enabled_at && !pins[BOARD_DVD_POWER]);
     else assert(pins[BOARD_DVD_POWER] && now_ms()-dvd_enabled_at>=5000);
+    if(atomic_load(&drive_missing)) { errno=ENOENT; return -1; }
     atomic_fetch_add(&drive_opens,1);
     int pipefd[2]; assert(pipe(pipefd)==0);
     assert(dup2(pipefd[0],42)==42); close(pipefd[0]); close(pipefd[1]);
@@ -169,7 +173,7 @@ int __wrap_ioctl(int fd,unsigned long request,...)
             return CDS_AUDIO;
         }
         if(atomic_exchange(&absent_during_identification,false)) return CDS_NO_DISC;
-        return disc_present?CDS_AUDIO:CDS_NO_INFO;
+        return disc_present?(atomic_load(&data_disc)?CDS_DATA_1:CDS_AUDIO):CDS_NO_INFO;
     }
     void *arg=va_arg(args,void *); va_end(args);
     if(request==SG_IO) {
@@ -252,11 +256,18 @@ static void wait_player(player_t *player,player_status_t state)
 int main(int argc,char **argv)
 {
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
+    if(argc==5 && !strcmp(argv[1],"--local-video")) {
+        assert(!strcmp(argv[4],"-1") && fcntl(atoi(argv[2]),F_GETFD)>=0);
+        const char *result=getenv("RADIO_TEST_DVD_RESULT");
+        assert(result);
+        if(!strcmp(result,"slow")) sleep(20);
+        return atoi(result);
+    }
     assert(argc==2);
     pins[BOARD_AMP_FAULT]=1;
     fm_scan_t scan={0}; atomic_init(&scan.released,true); atomic_init(&scan.cancel,false);
-    cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,(audio_port_t){
-        .start=upstream_start,.stop=upstream_stop,.poll=upstream_poll},&scan);
+    audio_port_t upstream={.start=upstream_start,.stop=upstream_stop,.poll=upstream_poll};
+    cd_audio_t cd; audio_port_t port=cd_audio_port(&cd,upstream,&scan);
     if(!strcmp(argv[1],"--pioneer-low")) {
         pioneer_fixture=true;
         send_command(&cd,CD_CMD_REFRESH);
@@ -267,6 +278,54 @@ int main(int argc,char **argv)
         assert(cd_audio_snapshot(&cd).count==2);
         assert(atomic_load(&drive_opens)==1 && !dvd_enabled_at);
         assert(cd_audio_close(&cd));
+        return 0;
+    }
+    if(!strcmp(argv[1],"--dvd-errors")) {
+        pioneer_fixture=true;
+        atomic_store(&drive_missing,true);
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_DRIVE_ERROR);
+        assert(!atomic_load(&drive_opens) && !atomic_load(&ejects));
+        assert(cd_audio_close(&cd));
+
+        pioneer_fixture=false;
+        atomic_store(&drive_missing,false);
+        disc_present=true;
+        atomic_store(&data_disc,true);
+        (void)cd_audio_port(&cd,upstream,&scan);
+        char runtime_missing[8];
+        snprintf(runtime_missing,sizeof(runtime_missing),"%d",LOCAL_VIDEO_RUNTIME_MISSING);
+        assert(!setenv("RADIO_TEST_DVD_RESULT",runtime_missing,1));
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_DVD_RUNTIME_ERROR);
+        assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==1 && !atomic_load(&ejects));
+        assert(!setenv("RADIO_TEST_DVD_RESULT","0",1));
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_DVD_READ_ERROR);
+        assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==1 && !atomic_load(&ejects));
+        disc_present=false;
+        send_command(&cd,CD_CMD_CHECK_DISC);
+        wait_state(&cd,CD_ABSENT);
+        assert(pins[BOARD_DVD_POWER] && !cd_audio_snapshot(&cd).dvd_title);
+
+        disc_present=true;
+        assert(!setenv("RADIO_TEST_DVD_RESULT","102",1));
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_DVD_READY);
+        assert(cd_audio_snapshot(&cd).dvd_title==2);
+        assert(!setenv("RADIO_TEST_DVD_RESULT","slow",1));
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_DVD_OPENING);
+        send_command(&cd,CD_CMD_EJECT);
+        wait_state(&cd,CD_ABSENT);
+        assert(pins[BOARD_DVD_POWER] && atomic_load(&drive_opens)==1 && atomic_load(&ejects)==1);
+        send_command(&cd,CD_CMD_REFRESH);
+        wait_state(&cd,CD_DVD_OPENING);
+        atomic_fetch_add(&cd.probe_generation,1);
+        wait_state(&cd,CD_DVD_CANCELLED);
+        assert(!cd_audio_snapshot(&cd).dvd_title && atomic_load(&ejects)==1);
+        assert(cd_audio_close(&cd));
+        assert(!pins[BOARD_DVD_POWER] && waitpid(-1,NULL,WNOHANG)==-1 && errno==ECHILD);
         return 0;
     }
     scan.running=true;

@@ -576,6 +576,7 @@ if(EXISTS "${RADIO_TINYALSA_ROOT}/include/tinyalsa/mixer.h")
   target_link_libraries(cd-audio-test PRIVATE m radio_core radio_web_decode radio_connected pthread)
   target_link_options(cd-audio-test PRIVATE -Wl,--wrap=open,--wrap=ioctl,--wrap=fopen)
   add_test(NAME cd-pioneer-low COMMAND cd-audio-test --pioneer-low)
+  add_test(NAME cd-dvd-errors COMMAND cd-audio-test --dvd-errors)
   target_compile_options(cd-audio-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
   add_test(NAME cd-audio-contract COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/r06/audio_transport_test.py $<TARGET_FILE:cd-audio-test>)

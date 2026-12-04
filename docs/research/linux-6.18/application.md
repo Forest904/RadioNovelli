@@ -214,6 +214,282 @@ la presenza di questo componente sul sistema attivo. Prima del collaudo
 confrontare il runtime montato con quello del candidato.
 [MicroSD](microsd.md) e [lettore ottico](optical.md).
 
+### Correttivo video locale del 3 dicembre 2026
+
+Il candidato di sviluppo `local-video-1` ha slot `p4-bcb3580829ac8f35`
+e predecessore LTE `p4-bb4720d565220646`. Il pacchetto sotto
+`RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/radio4g-local-video-1.zip`
+pesa 328.905.540 byte e ha SHA-256
+`f0caa5958131a90d639b48ec69d577d10c397e38ab6c85999e9143a2336b77c5`.
+Il manifesto abbina app, boot e runtime in sola lettura
+`dfa64c76c92e55cbf0aee1927eec7234d9740578ec307bea73da9b9f0b3129a0`.
+
+Gate R06/R07 PASS, 106 test host e due ELF ARM identici. Verificati
+hash dell'archivio, compatibilità del predecessore e riferimenti
+dell'initramfs. L'app ARM ha segnalato il runtime assente in QEMU.
+Il Chromium ARM del runtime candidato ha aperto una pagina locale in
+QEMU headless, in un namespace senza accesso alla rete. Restano aperti
+KMS e riproduzione sul pannello.
+
+Il runtime pesa 278.904.832 byte (266 MiB). La misura di p10 del
+30 novembre aveva rilevato 235,6 MiB liberi. Il successivo
+[audit al banco](#audit-p10-e-p4-del-4-dicembre-2026) ha misurato
+147,5 MiB liberi. La [pulizia](#pulizia-p10-del-4-dicembre-2026) ha
+portato lo spazio disponibile a 331,4 MiB.
+Il collaudo del 3 dicembre è offline.
+[MicroSD](microsd.md#correttivo-video-offline-del-3-dicembre-2026) e
+[lettore ottico](optical.md#correttivo-dvd-offline-del-3-dicembre-2026).
+
+### Spazio p10, verifica al banco
+
+Riprendere con la seriale collegata e la cattura attiva. Iniziare con
+l'[audit in sola lettura](../../../tools/prototype-ui/persistent/releases/audit-disk.sh)
+e verificare CID, geometria e UUID di p4 e p10, mount, boot salvato in
+U-Boot e rescue RAM indipendente da p10. Rilevare lo spazio utilizzabile
+sulle due partizioni. Per il video calcolare l'ingombro dei componenti
+da aggiungere dal manifesto, dei temporanei e della riserva di
+transazione, considerando i componenti condivisi per hash.
+
+1. **Pulizia delle vecchie app.** Inventariare `app/releases/<sha256>`
+   nel percorso indicato da `/run/radio4g-app-root`. Risolvere `current`
+   e `previous`, verificare l'ELF in esecuzione e i riferimenti dei
+   bundle di boot e recupero. Preparare un elenco esplicito delle sole
+   release obsolete senza riferimenti, con dimensioni e spazio
+   recuperabile, tenendo conto dei file condivisi. Con approvazione
+   eseguire la pulizia sotto lock, verificare gli hash dei riferimenti
+   conservati, sincronizzare, riportare p10 in RO e misurare di nuovo.
+   Il gestore release host riguarda il proprio store. Per le directory
+   app installate fa fede l'inventario sul target.
+2. **Espansione di p10 a carico di p4.** Valutarla se dopo la pulizia
+   manca spazio per lo staging o per il margine di aggiornamento.
+   Dimensionare p4 in base a dati presenti, metadati ext4 e spazio
+   futuro per foto e WAV. Acquisire backup esterni verificati della
+   tabella MBR/EBR, delle aree di avvio, dei dati di p4 e di p10.
+   Provare il ripristino su immagine e il rescue RAM prima di approvare
+   una geometria. Il [resize storico a 2 GiB](#spazio-p10-e-gestore-delle-release-preparazione-offline)
+   ha spostato l'inizio di p4 e l'ha ricreata. Valutare sulla geometria
+   rilevata se occorra ripetere lo spostamento e la ricreazione con
+   ripristino dei dati. La migrazione richiede una procedura verificata,
+   bundle e rollback compatibili con la nuova geometria, approvazione
+   esplicita e rescue RAM con p4/p10 smontate. Preservare bootloader e p6,
+   poi verificare tabella, UUID, hash dei dati ripristinati e boot/rollback.
+
+### Audit p10 e p4 del 4 dicembre 2026
+
+Seriale J62 a 115200 8N1 aperta prima dell'accensione. Autoboot
+interrotto. U-Boot indicava ancora `/bundles/p4-bb4720d565220646/boot`
+e nessun `bootcmd_rescue`. Il percorso di rollback documentato
+`p4-e49c0872ee18733a` era presente e ne sono stati calcolati gli hash.
+Kernel, initramfs e DTB del rescue nativo sono entrati via YMODEM in RAM,
+con CRC `b1bc4719`, `dbba2ee6`, `c310b81b`. Il rescue è partito
+con i soli bootargs temporanei della console e con l'eMMC smontata.
+
+CID e UUID concordano con il target. I sette settori MBR/EBR letti
+corrispondono a `fdisk -l` e alle partizioni dati in sysfs. `p10`
+parte da LBA 3272704 e misura 4194304 settori. `p4` parte da LBA
+7475200 e misura 7405568 settori. Il settore logico è 512 byte.
+Il kernel ha confermato entrambi i mount `ro,norecovery`, poi
+`session_write_kbytes=0` su p4 e p10, boot0/boot1 in `force_ro=1`,
+smontaggio completo, `tainted=0` e `System halted`.
+
+| Volume | Dimensione partizione | Spazio usato da ext4 | Spazio disponibile da `df -k` |
+| --- | ---: | ---: | ---: |
+| p10 | 2048 MiB | 1760114 KiB | 150992 KiB (147,5 MiB) |
+| p4 | 3616 MiB | 42300 KiB | 3328048 KiB (3250,0 MiB) |
+
+Su p4 Camera occupa 30052 KiB e Microfono 11308 KiB. Sullo slot
+salvato `current` è `favorites-eq-1` (`4309d39b…`) e `previous`
+è `connected-14` (`9dd2831c…`), con hash verificati. L'inventario
+ha confrontato i 28 link `current` e `previous` dei 14 bundle, gli
+inode e i link dei file. Le 28 directory app da esaminare per la pulizia
+occupano 188335 KiB (183,9 MiB), di cui 146022 KiB nello slot salvato.
+Il totale teorico dopo pulizia è 339327 KiB (331,4 MiB). L'elenco
+contiene percorsi e hash completi e va ricontrollato prima di ogni
+rimozione. I tre runtime Browser più grandi hanno dimensione
+identica e SHA-256 diversi. Il runtime dello slot salvato ha nove
+hard link. Questi file restano fuori dalla stima di pulizia app.
+
+Per `local-video-1` kernel e DTB coincidono con lo slot salvato.
+Il fabbisogno per lo staging è stimato in 432,6–437,7 MiB, a seconda
+del riuso effettivo, con 128 MiB di riserva e 1 MiB di margine
+transazionale. L'archivio di ingresso resterebbe fuori da p10.
+I 331,4 MiB stimati dopo la pulizia lasciano un deficit di 101,2–106,3 MiB.
+Con un ulteriore bundle di sistema di dimensione comparabile, l'obiettivo
+sale a 741,3–746,3 MiB utilizzabili prima dello staging.
+
+Prima ipotesi da simulare dopo la pulizia, **p10 a 2,5 GiB e p4 a
+3104 MiB grezzi**. Su un'immagine verificare almeno 746,3 MiB utilizzabili
+su p10 e lo spazio residuo su p4 dopo il ripristino dei dati, con la
+riserva effettiva di ext4. Confrontare con 3 GiB per p10 e 2592 MiB
+grezzi per p4 se serve più margine. Entrambe le ipotesi richiedono
+lo spostamento dell'inizio di p4 e l'adeguamento del contenitore p3.
+Backup completi, prova di ripristino e verifica dei bundle compatibili
+con la nuova geometria restano da eseguire.
+
+Cattura, settori e lista `old-app-review.tsv` sotto
+`RADIONOVELLI_BUILD_ROOT/serial-p10-audit-20261204.ucQ1Vc/`.
+SHA-256 del manifesto `SHA256SUMS`
+`3f399743bfb80299bcc889b7eedf851bfb70d441de011332030b286baee0c003`.
+
+### Pulizia p10 del 4 dicembre 2026
+
+Dopo POR e stop dell'autoboot, U-Boot ha caricato in RAM kernel,
+initramfs e DTB dallo slot salvato `p4-bb4720d565220646`. I CRC
+`50d436c2`, `70b8a139` e `aa56399d` coincidevano con la consegna LTE.
+Il boot temporaneo senza UUID ha lasciato l'app spenta e l'eMMC smontata.
+Sotto lock di manutenzione, il controllo in sola lettura ha verificato
+geometria, UUID, link, inode e hash dei binari. La pulizia ha poi
+rimosso esattamente le 28 directory dell'inventario approvato. Lo spazio
+libero è passato da 150992 a 339327 KiB, con **188335 KiB (183,9 MiB)**
+recuperati.
+
+Gli hash dei 28 riferimenti app e dei sei file di boot dello slot salvato
+e di quello di rollback coincidono con l'audit. p10 è tornata RO.
+La tabella MBR/EBR riletta ha lo stesso SHA-256 dell'audit, UUID
+concordanti, p4 e p10 smontate, `tainted=0` e `System halted`.
+
+Su immagini locali, `sfdisk --verify` ha accettato p10 da 2560 MiB e
+p4 da 3104 MiB. La prova ext4 ha conservato un file su p10 dopo la
+crescita e ha ricreato p4 con l'UUID atteso. L'incremento netto
+sull'immagine è 478,3 MiB. Applicato alla misura live dopo pulizia,
+proietta circa 809,7 MiB liberi rispetto ai 746,3 MiB di budget.
+
+La migrazione sul target resta sospesa. Nell'initramfs LTE
+`radio4g-boot` rifiuta la nuova geometria prima del mount di p10.
+Anche i profili di Camera, Microfono, UI e recovery fanno riferimento
+alla geometria da 2 GiB. Servono boot, rollback e ripristino di p10
+verificati per la geometria da 2,5 GiB. L'utente ha autorizzato la
+perdita delle foto e dei WAV di collaudo di p4 durante la futura
+migrazione. In questa sessione p4 è rimasta smontata.
+
+Cattura, script con elenco fisso e prove su immagine sotto
+`RADIONOVELLI_BUILD_ROOT/serial-p10-cleanup-20261204.6UsF6e/`.
+SHA-256 del manifesto `SHA256SUMS`
+`56c128ac5a466b418af81cff79a16d903a1aec649462ccf9a8d45998c41c4aa9`.
+
+### Coppia di avvio e recupero per p10 da 2,5 GiB
+
+Pronta offline la consegna
+`RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/storage25-delivery-20261204/`.
+Il manifesto SHA-256 di consegna è
+`feed252fba37526f71ca4928e9c64ded426c35102d85487df9933031fecae6c3`.
+`p4-aa3e6c84d2ac3793` contiene `local-video-1` con il runtime video.
+`p4-26e9cafa59fd5836` è il rollback di sistema con `favorites-eq-1`
+ricompilata dai sorgenti archiviati e con il runtime Browser LTE.
+Entrambi usano il profilo `proposed-2p5gib` e hanno superato R06/R07.
+Le prove hanno esercitato il rifiuto della geometria vecchia o mista,
+lo staging dei due slot su fixture con ritorno RO e il rifiuto per
+spazio insufficiente. Il minimo prima dello staging è 797633 KiB
+disponibili su p10, inclusi il prossimo bundle e la riserva.
+
+Il rescue è caricabile via seriale con dimensioni, indirizzi e CRC in
+`rescue/manifest.json`. Usa gli strumenti ext4 ARM statici e una LAN
+di banco con HTTPS e certificato client. Le prove ARM/QEMU hanno
+verificato trasferimento, hash, rifiuto del client senza certificato,
+backup a segmenti, crescita e ripristino di un'immagine p10, ricreazione
+di p4 e rilegatura delle cache FM/DAB alla nuova geometria conservando
+le voci. Il player ARM ha riprodotto H.264/AAC e il titolo atteso di
+un DVD PAL sintetico con verifica del caricamento di libdvdcss.
+
+Sul PC, dalla radice del repository, usare la consegna verificata
+e una directory privata nuova per i certificati. Sostituire
+`IP_PC` con l'indirizzo della rete autorizzata.
+
+```sh
+tool=tools/ram-test-6.18/system-contract/storage25_lan.py
+python3 "$tool" credentials "$PKI" "$IP_PC"
+python3 "$tool" serve --bind "$IP_PC" --backup "$BACKUP" \
+  --artifacts "$DELIVERY/lan-artifacts.json" --cert "$PKI/server.pem" \
+  --key "$PKI/server.key" --ca "$PKI/ca.pem"
+```
+
+Il PC deve disporre di almeno 2 GiB più 128 MiB liberi per il backup.
+Caricare il rescue da PC via YMODEM, fermare l'autoboot e controllare i
+tre CRC prima del boot temporaneo con `rdinit=/init` e console
+`ttymxc3,115200n8`. Nel rescue predisporre in RAM `/run/wpa.conf`
+privato e `/run/storage25-net/` con `ca.pem`, `client.pem`,
+`client.key` e `origin` contenente `https://IP_PC:9443`. Verificare
+l'ora del kernel per TLS e correggerla in RAM se serve. Dopo
+`storage25-wifi`, eseguire `storage25-maintenance probe` e
+`storage25-maintenance backup` con eMMC smontata. Conservare la ricevuta
+e richiedere `STORAGE25_BACKUP_VERIFIED` prima di passare alle scritture.
+
+Le fasi successive sono `storage25-maintenance reshape discard-test-media`
+e `storage25-maintenance stage`. Per recuperare la geometria precedente
+dal rescue utilizzare la stessa ricevuta e
+`storage25-maintenance restore restore-original-p10`. Al termine
+dello staging, dopo lo smontaggio e il rilascio del Wi-Fi, eseguire da
+U-Boot il ciclo temporaneo video, rollback, video. Verificare p4/p10
+in RO, preferiti, play/Stop da microSD e dal lettore, FM e arresto.
+L'eventuale selezione persistente richiede i risultati live e
+approvazione esplicita. Le prove sulla radio sono registrate
+[nella sessione di migrazione](#migrazione-p10-da-25-gib-sulla-radio).
+
+### Migrazione p10 da 2,5 GiB sulla radio
+
+Sessione del 4 dicembre 2026 via J62. L'initramfs del rescue è stato
+caricato via YMODEM, con CRC `f92b9585`. Kernel e DTB sono stati
+letti dallo slot LTE e verificati con CRC `50d436c2` e `aa56399d`.
+Il profilo Wi-Fi e i certificati client sono stati caricati in RAM.
+L'hotspot di banco ha consentito HTTPS autenticato in entrambe le
+direzioni. Prima delle scritture il PC ha salvato i sette settori
+MBR/EBR e tutti i 2 GiB di p10 smontata. Lo SHA-256 integrale
+`05320350a98318d701433e0633c902e208e1999c52a9b6237c43246366c03721`
+coincide fra radio e PC. Sull'immagine ricostruita sono riusciti
+controllo ext4, lettura dei file di boot LTE, crescita e ripristino
+con lo stesso hash.
+
+La tabella riletta riporta p10 da 5242880 settori e p4 da 6356992
+settori con inizio a 8523776. p10 è cresciuta a 2621440 blocchi da
+1 KiB e ha superato `e2fsck`. p4 è stata ricreata con il suo UUID
+e le directory di Camera e Microfono. Foto e WAV di prova sono stati
+rimossi come autorizzato. Il file storico `.storage-check-20261019`
+è stato copiato e riletto con lo stesso hash.
+
+Il rescue ha richiesto il riconoscimento delle sottodirectory Camera
+e del file storico, l'uso esplicito di `/usr/bin/mke2fs` dopo la
+crescita di p10 e l'estrazione con `gzip -dc` e `tar -xf -`.
+Il primo staging si è fermato prima della pubblicazione. Al secondo
+tentativo sono stati verificati e pubblicati gli slot
+`p4-aa3e6c84d2ac3793` e `p4-26e9cafa59fd5836`. Lo spazio
+utilizzabile su p10 è passato da 820952 KiB prima dello staging a
+471466 KiB dopo. Il rescue ha riportato p10 RO, smontato entrambe le
+partizioni e rilasciato il Wi-Fi con `tainted=0`. Il riavvio
+da Linux è terminato con `System halted`, in attesa di POR.
+La selezione salvata in U-Boot punta ancora al vecchio slot da 2 GiB.
+Dopo POR, `run bootcmd_radio4g` ha letto per entrambi gli slot il
+kernel in meno di un secondo e l'initramfs in circa 94 secondi.
+Lo slot video ha raggiunto `Starting kernel`; un nuovo POR è arrivato
+prima della verifica dell'app. Il rollback è arrivato a `UI_READY` con
+`favorites-eq-1`, SHA-256 dell'eseguibile conforme al manifesto, p10 e
+p4 in sola lettura, Browser montato e `tainted=0`. L'utente ha
+confermato Preferiti, FM e Stop. La seriale ha registrato FM a
+101,9 MHz, rilascio del tuner e ritorno di p10 in sola lettura.
+Durante la chiusura `favorites-eq-1` è terminata con `double free`
+(codice 134) dopo la fase audio worker. Il servizio ha trattenuto
+il lock e interrotto l'arresto. Dalla console sono stati verificati
+il rilascio di Browser, Camera e audio, poi smontati entrambi i
+volumi e raggiunto `System halted` con `tainted=0`.
+Il POR successivo ha portato `local-video-1` a `UI_READY` con hash
+dell'eseguibile conforme al manifesto, p10 e p4 in sola lettura,
+runtime video montato e `tainted=0`.
+Il CD audio ha superato Play, Stop ed Espelli. Su microSD, l'MP4
+1080p è partito con audio sincronizzato e circa 8 fps stimati sul
+pannello. Il MKV HEVC ha mostrato «Errore riproduzione video».
+Il Pioneer ha respinto il DVD commerciale prima del probe DVD-Video.
+Le prove sulla radio si riferiscono a `local-video-1`. La build
+diagnostica è stata verificata offline. Prima della selezione di avvio
+persistente restano il confronto dei supporti e la verifica dell'arresto.
+[Prove microSD](microsd.md#prova-video-al-banco-del-4-dicembre-2026) e
+[DVD](optical.md#prova-dvd-al-banco-del-4-dicembre-2026).
+
+Catture ed evidenze locali in
+`RADIONOVELLI_BUILD_ROOT/serial-storage25-20261204.FX82bv/`.
+La stessa directory contiene il rescue aggiornato con le correzioni
+della sessione, con CRC dell'initramfs `67e2a647` e relativo
+`rescue/manifest.json`. La copia p10 e il file storico p4 sono
+conservati nella sottodirectory privata.
+
 ### Ricerca YouTube nativa e preavvio del player
 
 Il candidato separa la ricerca LVGL dal player Chromium. Da Impostazioni →

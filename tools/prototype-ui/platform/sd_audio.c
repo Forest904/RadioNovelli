@@ -4,6 +4,7 @@
 #include "platform/local_output.h"
 #include "platform/bt_output.h"
 #include "platform/sd_audio.h"
+#include "platform/local_video.h"
 #include "platform/thread_reap.h"
 #include "platform/web_pcm.h"
 #include "services/music_clip.h"
@@ -72,7 +73,13 @@ static bool decoder(int file,bool video,unsigned dvd,uint64_t offset_frames,int 
     *control=ipc[0];
     if(!ok) { close(pipes[0]); return false; }
     *pipe_fd=pipes[0];
-    if(fcntl(*pipe_fd,F_SETFL,O_NONBLOCK)) { close(*pipe_fd); (void)reap(*child); *child=0; return false; }
+    if(fcntl(*pipe_fd,F_SETFL,O_NONBLOCK)) {
+        close(*pipe_fd);
+        *pipe_fd=-1;
+        (void)reap(*child);
+        *child=0;
+        return false;
+    }
     return true;
 }
 static bool close_video(pid_t child,int control,int pcm)
@@ -124,7 +131,7 @@ static void *worker(void *context)
         }
         pthread_mutex_unlock(&s->catalog->lock);
     }
-    bool video_ready=false;
+    bool video_ready=false, runtime_missing=false;
     char event_line[1024]; size_t event_length=0;
     uint64_t seek=0;
     if(track_count) order(playlist,track_count,pos,status.shuffle);
@@ -154,7 +161,17 @@ restart:
     head=count=filtered=0; used=0; eof=false; buffered=false; played=seek;
     if(dvd && (atomic_load(s->disc_generation)&0xffffffu)!=s->generation) { failed=true; goto done; }
     file=dvd?open("/dev/sr0",O_RDONLY|O_CLOEXEC|O_NONBLOCK):sd_catalog_open(s->catalog,sequence[playlist[pos]],&generation);
-    if(file<0 || (!dvd && generation!=s->generation) || !decoder(file,video,dvd,seek,&pipe_fd,&control,&child)) { failed=true; goto done; }
+    if(file<0 || (!dvd && generation!=s->generation)) {
+        if(video) fprintf(stderr,"LOCAL_VIDEO_FAIL phase=media_open dvd=%u errno=%d\n",
+                          dvd,file<0?errno:ESTALE);
+        failed=true;
+        goto done;
+    }
+    if(!decoder(file,video,dvd,seek,&pipe_fd,&control,&child)) {
+        if(video) fprintf(stderr,"LOCAL_VIDEO_FAIL phase=spawn dvd=%u\n",dvd);
+        failed=true;
+        goto done;
+    }
     pthread_mutex_lock(&s->lock);
     s->snapshot.item=sequence[playlist[pos]]; s->snapshot.video=video; s->snapshot.elapsed=(unsigned)(seek/48000); s->snapshot.duration=0; ++s->snapshot.revision;
     pthread_mutex_unlock(&s->lock);
@@ -260,7 +277,14 @@ restart:
                 pid_t ended=waitpid(child,&code,WNOHANG);
                 if(ended==child) {
                     child=0;
-                    if(used || !WIFEXITED(code) || WEXITSTATUS(code)!=0) { failed=true; break; }
+                    if(used || !WIFEXITED(code) || WEXITSTATUS(code)!=0) {
+                        runtime_missing=!video_ready && WIFEXITED(code) &&
+                            WEXITSTATUS(code)==LOCAL_VIDEO_RUNTIME_MISSING;
+                        fprintf(stderr,"LOCAL_VIDEO_FAIL phase=player_exit dvd=%u ready=%u wait_status=%d\n",
+                                dvd,video_ready,code);
+                        failed=true;
+                        break;
+                    }
                     eof=true;
                 } else if(ended<0 && errno!=EINTR) { failed=true; break; }
             } else if(errno!=EAGAIN && errno!=EINTR) { failed=true; break; }
@@ -373,7 +397,10 @@ done:
     if(file>=0) { close(file); if(!dvd) sd_catalog_release(s->catalog); }
     free(buffer);
     pthread_mutex_lock(&s->lock); s->snapshot.safe=cleanup_ok;
-    s->snapshot.video=false; s->snapshot.failed=failed && !atomic_load(&s->cancel); s->snapshot.playing=false; s->snapshot.paused=false; ++s->snapshot.revision;
+    s->snapshot.video=false; s->snapshot.failed=failed && !atomic_load(&s->cancel);
+    s->snapshot.video_error=video && s->snapshot.failed?
+        (runtime_missing?SD_VIDEO_ERROR_RUNTIME:SD_VIDEO_ERROR_PLAYBACK):SD_VIDEO_ERROR_NONE;
+    s->snapshot.playing=false; s->snapshot.paused=false; ++s->snapshot.revision;
     pthread_mutex_unlock(&s->lock);
     fprintf(stderr,"SD_AUDIO_CLEANUP safe=%u failed=%u end=%u\n",cleanup_ok,failed,finished);
     atomic_store(&s->done,true); return NULL;
@@ -396,7 +423,8 @@ static bool start(void *ctx,radio_source_t source,unsigned item,uint32_t request
     if(s->selected || !s->snapshot.safe || (!dvd && (item>=index.count || (index.state!=SD_READY && index.state!=SD_CANCELLED)))) return false;
     s->generation=dvd?disc_id:index.generation; s->dvd=dvd; s->selected=true; s->stopping=s->reported=false; s->request=request;
     pthread_mutex_lock(&s->lock); s->started=false; s->command_pending=false;
-    s->snapshot.item=item; s->snapshot.elapsed=s->snapshot.duration=0; s->snapshot.failed=false; ++s->snapshot.revision; pthread_mutex_unlock(&s->lock);
+    s->snapshot.item=item; s->snapshot.elapsed=s->snapshot.duration=0; s->snapshot.failed=false;
+    s->snapshot.video_error=SD_VIDEO_ERROR_NONE; ++s->snapshot.revision; pthread_mutex_unlock(&s->lock);
     if(s->scan && s->scan->running) { fm_scan_cancel(s->scan); s->deferred=true; return true; }
     if(s->scan && !atomic_load(&s->scan->released) && s->scan->failed) { s->selected=false; return false; }
     return launch(s);

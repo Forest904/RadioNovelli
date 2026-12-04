@@ -16,23 +16,31 @@ def fixture(output, *options):
                     "-t", "2", str(output)], check=True)
 
 
-def playback(runtime, media, expected, audio=False, controls=False):
-    with media.open("rb") as source, tempfile.TemporaryFile() as pcm, tempfile.NamedTemporaryFile(mode="w") as config:
+def playback(runtime, media, script, expected, audio=False, controls=False):
+    with (
+        media.open("rb") as source,
+        tempfile.TemporaryFile() as pcm,
+        tempfile.TemporaryFile() as log,
+        tempfile.NamedTemporaryFile(mode="w") as config,
+    ):
         config.write((APP / "browser/asound.conf").read_text().replace("/run/audio.pcm", f"/proc/self/fd/{pcm.fileno()}"))
         config.flush()
         parent, child = socket.socketpair()
         with parent, child:
             cmd = ["qemu-arm", "-L", str(runtime), str(runtime / "usr/bin/mpv"),
-                   "--no-config", "--no-terminal", "--no-ytdl", "--autoload-files=no",
+                   "--no-config", "--quiet", "--msg-level=all=no,transport=info",
+                   "--no-ytdl", "--autoload-files=no",
                    "--load-scripts=no", "--no-osc", "--vo=null", "--audio-device=alsa/radio",
                    "--audio-format=s16", "--audio-samplerate=48000", "--audio-channels=stereo",
                    "--alsa-buffer-time=10000", "--audio-fallback-to-null=no",
-                   f"--script={APP / 'platform/video_controls.lua'}",
+                   f"--script={script}",
                    f"--input-ipc-client=fd://{child.fileno()}"]
             if controls:
                 cmd.append("--pause")
             cmd += ["--", f"fd://{source.fileno()}"]
-            proc = subprocess.Popen(cmd, env=dict(os.environ, ALSA_CONFIG_PATH=config.name), pass_fds=(source.fileno(), pcm.fileno(), child.fileno()))
+            proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                    env=dict(os.environ, ALSA_CONFIG_PATH=config.name),
+                                    pass_fds=(source.fileno(), pcm.fileno(), child.fileno()))
             try:
                 child.close()
                 if controls:
@@ -48,6 +56,12 @@ def playback(runtime, media, expected, audio=False, controls=False):
                             parent.sendall((json.dumps({"command": command}) + "\n").encode())
                 code = proc.wait(timeout=25)
                 assert (code == 0) == expected, (media.name, code)
+                log.seek(0)
+                diagnostics = log.read()
+                if expected:
+                    assert b"LOCAL_VIDEO_STREAM format=" in diagnostics, diagnostics
+                if media.name == "broken.mkv":
+                    assert b"LOCAL_VIDEO_END reason=error" in diagnostics, diagnostics
                 if audio:
                     pcm.seek(0)
                     samples = pcm.read()
@@ -155,20 +169,24 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
+        script = root / "transport.lua"
+        script.write_bytes((APP / "platform/video_controls.lua").read_bytes())
         image = ["-f", "lavfi", "-i", "testsrc2=size=160x120:rate=10"]
         sound = ["-f", "lavfi", "-i", "sine=frequency=440"]
         fixture(root / "clip.mp4", *image, *sound, "-c:v", "libx264", "-c:a", "aac")
+        fixture(root / "clip.mkv", "-i", str(root / "clip.mp4"), "-c", "copy")
         fixture(root / "silent.mpg", *image, "-c:v", "mpeg2video", "-r", "25")
         fixture(root / "audio.mp4", *sound, "-c:a", "aac")
         (root / "broken.mkv").write_bytes(b"broken")
-        playback(args.runtime, root / "clip.mp4", True, audio=True, controls=True)
-        playback(args.runtime, root / "silent.mpg", True)
-        playback(args.runtime, root / "audio.mp4", False)
-        playback(args.runtime, root / "broken.mkv", False)
+        playback(args.runtime, root / "clip.mp4", script, True, audio=True, controls=True)
+        playback(args.runtime, root / "clip.mkv", script, True, audio=True)
+        playback(args.runtime, root / "silent.mpg", script, True)
+        playback(args.runtime, root / "audio.mp4", script, False)
+        playback(args.runtime, root / "broken.mkv", script, False)
         fullscreen_test(args.runtime, root / "clip.mp4", root / "controls.png")
         if args.author_root:
             dvd_test(args.runtime, root, args.author_root)
-    print("ARM_MPV_PASS H.264/AAC, MPEG-2, silence, IPC, PCM, audio-only and corrupt input")
+    print("ARM_MPV_PASS H.264/AAC MP4 and MKV, MPEG-2, IPC, PCM, diagnostics and invalid input")
 
 
 if __name__ == "__main__":

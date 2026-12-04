@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/eq_settings.h"
 #include "platform/sd_audio.h"
+#include "platform/local_video.h"
 #include "platform/web_audio.h"
 #include "platform/web_pcm.h"
 #include "platform/board_port.h"
@@ -87,6 +88,8 @@ int main(int argc,char **argv)
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
     if(argc==5 && !strcmp(argv[1],"--local-video")) {
         if(fcntl(atoi(argv[2]),F_GETFD)<0) return 2;
+        const char *video_exit=getenv("RADIO_TEST_VIDEO_EXIT");
+        if(video_exit) return atoi(video_exit);
         static const char prefix[]="{\"event\":\"file-";
         if(write(197,prefix,sizeof(prefix)-1)!=(ssize_t)sizeof(prefix)-1) return 2;
         usleep(12000);
@@ -264,9 +267,21 @@ int main(int argc,char **argv)
     assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick())); wait_status(&player,PLAYER_ERROR,3000);
     assert(!player.owned && sd_audio_close(&sd));
     catalog.items[0].kind=SD_VIDEO_FILE;
+    char exit_status[8];
+    snprintf(exit_status,sizeof(exit_status),"%d",LOCAL_VIDEO_RUNTIME_MISSING);
+    assert(!setenv("RADIO_TEST_VIDEO_EXIT",exit_status,1));
+    assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
+    wait_status(&player,PLAYER_ERROR,3000);
+    assert(sd_audio_snapshot(&sd).video_error==SD_VIDEO_ERROR_RUNTIME && !atomic_load(&catalog.leases));
+    assert(!setenv("RADIO_TEST_VIDEO_EXIT","2",1));
+    assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
+    wait_status(&player,PLAYER_ERROR,3000);
+    assert(sd_audio_snapshot(&sd).video_error==SD_VIDEO_ERROR_PLAYBACK && !atomic_load(&catalog.leases));
+    assert(!unsetenv("RADIO_TEST_VIDEO_EXIT"));
     assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
     wait_status(&player,PLAYER_PLAYING,3000);
-    assert(sd_audio_snapshot(&sd).video && atomic_load(&catalog.leases)==1);
+    assert(sd_audio_snapshot(&sd).video && sd_audio_snapshot(&sd).video_error==SD_VIDEO_ERROR_NONE &&
+           atomic_load(&catalog.leases)==1);
     assert(sd_audio_command(&sd,CD_CMD_PAUSE)); pump(&player,40); assert(sd_audio_snapshot(&sd).paused);
     player_stop(&player,tick()); wait_status(&player,PLAYER_STOPPED,3000);
     assert(!sd_audio_snapshot(&sd).video && !atomic_load(&catalog.leases));

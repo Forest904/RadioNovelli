@@ -1,5 +1,48 @@
 # Lettore ottico CD/DVD
 
+## Prova DVD al banco del 4 dicembre 2026
+
+Con `local-video-1` il Pioneer DVR-K06 Q609 era enumerato su
+`/dev/sr0` e il worker lo ha aperto con `DVD_EN=0`, come previsto
+per il Pioneer già enumerato. Durante i refresh sono stati registrati
+`CD_MEDIA_WAIT status=2 power_retained=1` e campioni SCSI `02/3A/00`
+(supporto assente). L'utente ha riferito tre espulsioni immediate
+con lo stesso DVD commerciale. La cattura non mostra un comando di
+espulsione dell'app prima del CD audio né l'avvio del probe DVD-Video.
+Con il CD, la seriale conferma TOC a 10 tracce, Play sulle tracce
+1 e 4 e `CD_EJECT ok=1` dopo il comando. L'utente conferma lettura,
+controlli ed espulsione su richiesta. Il campionamento non consente
+di allineare tutte e tre le prese del DVD a singole risposte SCSI.
+La prova successiva confronta un altro DVD-Video noto leggibile con
+il disco in prova. Se entrambi vengono respinti, misurare la tensione
+su J8 durante la presa e verificare lo stesso Pioneer su un banco
+indipendente.
+[Slot e geometria](application.md#migrazione-p10-da-25-gib-sulla-radio).
+
+## Correttivo DVD offline del 3 dicembre 2026
+
+Quando il drive conferma la presenza del DVD, un errore del runtime o
+della lettura del titolo conserva il descrittore e il livello di
+`DVD_EN`. La pagina offre Rileggi disco ed Espelli e continua a
+controllare la presenza del disco. Se l'apertura del drive fallisce,
+la pagina mostra «Lettore CD/DVD non disponibile». I log monotoni
+distinguono apertura, esito del probe, rilascio dell'alimentazione ed
+espulsione richiesta dall'app.
+
+Il contratto host ha verificato `/dev/sr0` assente, runtime mancante,
+DVD senza titolo leggibile, rimozione, riapertura, Stop e una sola
+espulsione su comando. QEMU ha selezionato e riprodotto il secondo titolo
+del DVD PAL sintetico in chiaro e verificato il caricamento di
+`libdvdcss` nel probe e nel player.
+[Candidato e gate](application.md#correttivo-video-locale-del-3-dicembre-2026).
+
+L'espulsione immediata del film commerciale resta aperta. Nel prossimo
+collaudo correlare inserimento fisico, enumerazione USB/SCSI, presenza
+di `/dev/sr0`, `DVD_EN` e `CD_EJECT_REQUEST` sulla stessa base
+temporale. Sullo stesso avvio confrontare CD audio, DVD-Video in chiaro
+e film commerciale. La cattura del 30 novembre qui sotto riguarda
+un CD audio.
+
 ## Tentativo sulla nuova radio, 30 novembre 2026
 
 Con connected-7, un CD audio inserito dalla pagina CD/DVD e stato espulso e la UI ha mostrato Errore lettura CD. Il log registra CD_OPEN phase=device ok=0 errno=2 dopo la abilitazione del drive; /dev/sr0 non era presente, pur essendo apparso il bridge Initio al boot. Nessun TOC o CD-TEXT. Inventario sysfs successivo: bridge 13fd:151f ancora presente su USB 2-1.1, ma nessun device SCSI ottico; solo il reader microSD compare in /sys/class/scsi_device. Prossimo discriminante: probe/alimentazione del Pioneer sullo stesso avvio, correlando /dev/sr0, DVD_EN, inserimento fisico e richieste SCSI. Cattura firmware/evidence/serial/media-audio-20261130-raw.log.

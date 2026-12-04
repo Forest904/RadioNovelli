@@ -1171,6 +1171,11 @@ static int cd_test(simulator_t *s,const char *directory)
     ++fixture.snapshot.revision; pump(s,200);
     if(s->mock.starts!=starts+1) return 2;
     fixture.snapshot.state=CD_ABSENT; fixture.snapshot.count=0; ++fixture.snapshot.revision; pump(s,100);
+    fixture.snapshot.state=CD_DVD_RUNTIME_ERROR; ++fixture.snapshot.revision; pump(s,100);
+    if(!find_label(s->view.screen,"Player DVD non disponibile") ||
+       !find_label(s->view.screen,"Espelli") || s->mock.starts!=starts+1) return 2;
+    click(s,120,235);
+    if(fixture.last!=CD_CMD_REFRESH) return 2;
     fixture.snapshot.state=CD_DVD_READY; fixture.snapshot.dvd_title=3; ++fixture.snapshot.revision; pump(s,400);
     if(s->mock.starts!=starts+2 || s->player.item!=cd_dvd_request(0,3)) { fprintf(stderr,"DVD insertion starts=%u baseline=%u item=%u\n",s->mock.starts,starts,s->player.item); return 2; }
     puts("CD_UI_TEST_PASS browsing, CD-TEXT, transport, autoplay once per CD/DVD insertion");
@@ -1237,6 +1242,12 @@ static int sd_test(simulator_t *s,const char *directory)
     click(s,512,438); pump(s,100); if(fixture.last!=CD_CMD_VIDEO_PERCENT_FIRST+50) return 2;
     click(s,130,540); pump(s,100); if(fixture.last!=CD_CMD_SEEK_BACK) return 2;
     click(s,900,540); pump(s,400); if(s->player.owned) return 2;
+    fixture.snapshot.video=false; fixture.snapshot.playing=false; fixture.snapshot.failed=true;
+    fixture.snapshot.video_error=SD_VIDEO_ERROR_RUNTIME; ++fixture.snapshot.revision;
+    s->mock.fail_next=true;
+    click(s,90,200); pump(s,400);
+    if(s->player.status!=PLAYER_ERROR || !find_label(s->view.screen,"Player video non disponibile") ||
+       !s->view.sd_list || !labels_fit(s->view.screen)) return 2;
     puts("SD_UI_PASS full Web/CD/FM configuration, 2048 virtual rows, browse preserves audio, dispatch, controls");
     return 0;
 }

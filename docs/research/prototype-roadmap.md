@@ -622,6 +622,15 @@ Il launcher corrente offre staging/scambio/rollback; il gestore release host
 non e qualificato nel boot ARM. Il trasporto remoto non deve aggirare
 identita, spazio, compatibilita dati o recupero.
 
+La pulizia live del 4 dicembre ha recuperato 183,9 MiB da 28 vecchie
+app. Nella stessa giornata, dopo il backup verificato sul PC, p10
+è stata ampliata a 2,5 GiB e i due slot sono stati pubblicati. Il
+rollback ha superato Preferiti, FM e Stop. L'arresto ha richiesto la
+console dopo un errore in chiusura app. Lo slot video è arrivato a
+`UI_READY` e restano aperti gli esiti dei supporti e la selezione di
+avvio.
+[Migrazione e stato al banco](linux-6.18/application.md#migrazione-p10-da-25-gib-sulla-radio).
+
 **Lavoro:** aggiornamento della sola app; disponibilita/versione visibile in
 Impostazioni e installazione scelta dall'utente. Download HTTPS, manifesto
 firmato, compatibilita con OS fisso e dati, controllo spazio, staging separato

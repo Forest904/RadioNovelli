@@ -99,7 +99,12 @@ def main():
     parser.add_argument("--strace", type=Path,
                         help="existing offline strace binary; defaults to the R06 tool cache")
     parser.add_argument("--app-version", help="app version advertised to server sync")
+    parser.add_argument("--migration-baseline", type=Path, help="pinned LTE delivery for the 2.5 GiB gate")
+    parser.add_argument("--migration-runtime", choices=("browser", "video"))
     args = parser.parse_args()
+    if bool(args.migration_baseline) != bool(args.migration_runtime):
+        parser.error("--migration-baseline and --migration-runtime are required together")
+    layout = "proposed-2p5gib" if args.migration_baseline else "proposed-2gib"
     build_root = os.environ.get("RADIONOVELLI_BUILD_ROOT")
     if not build_root:
         parser.error("RADIONOVELLI_BUILD_ROOT is required")
@@ -114,6 +119,7 @@ def main():
     report = {"schema": "radio4g-r07-offline-v1", "status": "OPEN",
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                   text=True).strip(),
+              "storage_layout": layout,
               "environment": {"platform": platform.platform(), "python": sys.version,
                               "build_root": str(base),
                               "ubuntu": version("lsb_release", "-ds"),
@@ -152,7 +158,9 @@ def main():
         host = output / "host"
         host_env = dict(env, RADIO_UI_BUILD_DIR=str(host))
         host_ok = command_step(report, "host-suite",
-                               ["bash", str(APP / "build.sh"), *app_version_args],
+                               ["bash", str(APP / "build.sh"), *app_version_args,
+                                *([f"-DRADIO_STORAGE_LAYOUT={layout}", "-DRADIO_DEVICE_CID=" + CID,
+                                   "-DRADIO_MEDIA_UUID=" + P4_UUID] if args.migration_baseline else [])],
                                output, 3600, host_env)
         arm_ok = {}
         for variant in ("a", "b"):
@@ -161,7 +169,7 @@ def main():
             arm_ok[variant] = command_step(report, "arm-" + variant,
                 ["bash", str(APP / "build-linux.sh"),
                  "-DRADIO_DEVICE_CID=" + CID, "-DRADIO_MEDIA_UUID=" + P4_UUID,
-                 "-DRADIO_STORAGE_LAYOUT=proposed-2gib", *app_version_args], output, 3600, arm_env)
+                 "-DRADIO_STORAGE_LAYOUT=" + layout, *app_version_args], output, 3600, arm_env)
             if arm_ok[variant]:
                 for name in ("radio4g-ui", "radio4g-camera", "radio4g-microphone",
                              "radio4g-recover"):
@@ -178,18 +186,26 @@ def main():
             equal = all((arm_a / name).is_file() and (arm_b / name).is_file() and
                         digest(arm_a / name) == digest(arm_b / name) for name in components)
             report["steps"]["arm-repro"] = {"exit": 0 if equal else "different"}
+            if args.migration_baseline:
+                migration = [sys.executable, str(APP / "persistent/releases/package_storage_25gib.py")]
+                package = migration + ["build", str(args.migration_baseline.resolve()),
+                                       args.migration_runtime, str(arm_a), str(arm_b)]
+                verify_payload = migration + ["verify"]
+                transactions = migration + ["test"]
+            else:
+                package = [sys.executable, str(APP / "browser/package-triage8.py"),
+                           "--build", str(arm_a), "--repro", str(arm_b), "--output"]
+                verify_payload = [sys.executable, str(APP / "browser/verify-triage8.py")]
+                transactions = [sys.executable, str(APP / "browser/test_triage8_bundle.py")]
             for variant in ("a", "b"):
                 command_step(report, "package-" + variant,
-                    [sys.executable, str(APP / "browser/package-triage8.py"),
-                     "--build", str(arm_a), "--repro", str(arm_b),
-                     "--output", str(output / ("payload-" + variant))], output, 1800, env)
+                    package + [str(output / ("payload-" + variant))], output, 1800, env)
             for variant in ("a", "b"):
                 payload = output / ("payload-" + variant)
                 if (payload / "payload.tar.gz").is_file():
                     report["hashes"][f"payload-{variant}/payload.tar.gz"] = digest(payload / "payload.tar.gz")
                     command_step(report, "verify-payload-" + variant,
-                        [sys.executable, str(APP / "browser/verify-triage8.py"),
-                         str(payload)], output, 300, env)
+                        verify_payload + [str(payload)], output, 300, env)
                 else:
                     required_step(report, "verify-payload-" + variant, "payload absent")
             left = report["hashes"].get("payload-a/payload.tar.gz")
@@ -197,8 +213,7 @@ def main():
             report["steps"]["payload-repro"] = {"exit": 0 if left and left == right else "different"}
             if left:
                 command_step(report, "bundle-transactions",
-                    [sys.executable, str(APP / "browser/test_triage8_bundle.py"),
-                     str(output / "payload-a")], output, 300, env)
+                    transactions + [str(output / "payload-a")], output, 300, env)
         else:
             for label in ("arm-repro", "package-a", "package-b", "payload-repro",
                           "verify-payload-a", "verify-payload-b", "bundle-transactions"):
