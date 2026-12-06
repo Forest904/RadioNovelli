@@ -12,6 +12,13 @@ batteria automatico attivato. Poweroff e suspend restano non qualificati.
 
 ## Stato corrente e prove di shutdown
 
+Il 6 dicembre, dopo l'OTA di `openssl-pthread-2`, l'arresto dal pannello
+ha confermato cleanup audio, controlli e Bluetooth, GPIO sicuri,
+`U24_STORAGE_UNMOUNTED` e `System halted` con `tainted=0`. Il POR successivo
+ha avviato la stessa app con p4/p10 RO. Il messaggio kernel continua a essere
+`Power off not available: System halted instead`: poweroff elettrico non
+qualificato. [Cattura e versione](application.md#ota-app-only-openssl-pthread-2-installazione-e-por).
+
 Sul boot temporaneo L01-L04 del 21 novembre 2026, Power breve ha portato
 `brightness` e `actual_brightness` da 10 a 0; l'utente vedeva ancora il
 display attenuato ma acceso. Il wake ha riportato entrambi a 10, con Home

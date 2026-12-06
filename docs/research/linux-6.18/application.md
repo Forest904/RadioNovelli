@@ -1,5 +1,18 @@
 # Sistema e applicazione Radio4G
 
+## Stato corrente della radio di sviluppo, 6 dicembre 2026
+
+Unica unità di sviluppo: CID `150100384753443452137d1358903400`,
+slot di boot salvato `p4-aa3e6c84d2ac3793`, p10 da 5242880 settori.
+App installata via OTA `openssl-pthread-2`, SHA-256
+`09ba3349a021fd004dbbd5bb720f1ce7c18549684114adf456bfdbe424320154`;
+`previous` conserva `openssl-pthread-1` (`53446e7c…`) per rollback manuale.
+Il boot dopo POR ha raggiunto `UI_READY`, Wi-Fi/NTP/HTTPS riusciti, p4/p10
+in sola lettura e `tainted=0`. FM udibile e Stop confermati dall'utente.
+L'offerta OTA resta pilota al 1% per coorte 0 e richiede come sorgente
+`openssl-pthread-1`. Il rollback dell'intero sistema è distinto da quello
+della sola app. [Prove, artefatti e arresto](#ota-app-only-openssl-pthread-2-installazione-e-por).
+
 ## Aggiornamento firmato dal pannello del 2 dicembre 2026
 
 Avvio normale sullo slot LTE `p4-bb4720d565220646`. L'app installata
@@ -590,12 +603,144 @@ ha superato una prova. Il rapporto causale con la correzione
 dell'orologio resta aperto. Installazione persistente, gate del nuovo
 payload e OTA sono in attesa di questo confronto.
 
+Chiusura della sessione del 4 dicembre: UI assente dopo l'abort della
+quarta ripetizione, processi Wi-Fi orfani terminati dopo verifica
+dell'identità e del parent, Bluetooth quiescente, Camera in stato
+sicuro e runtime Browser rilasciato. GPIO di amplificatore, tuner e
+lettore spenti, fault amplificatore alto e `tainted=0`.
+Sincronizzazione e smontaggio di p4/p10 completati, poi
+`System halted` acquisito. Plink chiuso e porta seriale rilasciata.
+La cattura finale è in `serial-storage25-20261204.FX82bv/close-final/`
+sotto il build root. Diagnostica, librerie OpenSSL pthread e oggetti
+ARM conservati dalla RAM del PC in
+`RADIONOVELLI_BUILD_ROOT/stability-20261204/`, con `SHA256SUMS`.
+La libreria pthread è costruita e verificata per simbolo; il confronto
+live dell'app collegata a quella libreria resta da eseguire.
+Al prossimo avvio intercettare U-Boot per la selezione temporanea dello
+slot compatibile con p10 da 2,5 GiB, come descritto sopra.
+
+### Confronto live del 6 dicembre: candidata OpenSSL pthread
+
+Sulla stessa unità (CID `150100384753443452137d1358903400`) è stato
+avviato temporaneamente `p4-aa3e6c84d2ac3793`; il percorso U-Boot salvato
+resta `p4-bb4720d565220646`, p4/p10 sono RO e non è stato usato `saveenv`.
+Il gate R07 finale di `openssl-pthread-1` è PASS, senza failure: due ELF ARM
+identici SHA-256 `53446e7cacc2488e525c79e340b63f1f4537b2333c916e0c53e70ed716433d4e`,
+payload riproducibili e R06 completo PASS. Report sotto
+`RADIONOVELLI_BUILD_ROOT/openssl-stability-20261206/r07-final/`.
+
+Nel confronto RAM l'ELF di controllo installato ha completato quattro cicli
+Wi-Fi/NTP/HTTPS/cleanup, poi è uscito con codice 139 al quinto avvio dopo
+circa due secondi. La candidata ha completato sette cicli con Wi-Fi, NTP,
+HTTPS, cleanup e `tainted=0`; nell'ottavo ha restituito codice 1 per un
+salvataggio preferenze non confermato (`U27_PREFERENCES_SAVE committed=0`,
+`UI_STORAGE_CLEANUP confirmed=0`). La variante con soli lock pthread ha
+mostrato lo stesso difetto al sesto ciclo dopo cinque successi. Il Wi-Fi e
+l'audio vengono rilasciati nei due casi, p10 torna RO e `tainted=0`.
+L'app di controllo lascia una directory Wi-Fi vuota in `/run` dopo il crash;
+è stata rimossa solo dopo verifica che non vi fossero processi proprietari.
+Il primo tentativo della candidata con tale directory presente non prova la
+rete; la serie valida è quella successiva alla rimozione.
+
+La candidata è stata poi avviata per 612 secondi in RAM senza crash e con
+`tainted=0`. L'utente conferma FM udibile e Stop efficace; la traccia registra
+sintonia 102,5 MHz e RDS `RTL102.5`. Il cleanup finale non è stato confermato
+per lo stesso salvataggio preferenze fallito.
+
+La diagnosi ha isolato il banco prova: la shell seriale PID 1 tratteneva
+aperti i descrittori 8 e 9 con lock esclusivi su
+`/run/radio4g-data.lock` e `/run/radio4g-media.lock`. Il lock dati rimaneva
+in `/proc/locks` con proprietario originario PID 504 anche dopo l'uscita
+di quel processo, perché il descrittore era ancora aperto nella shell.
+`radio_persist_begin()` restituiva false con `errno=11`. Dopo Stop della
+diagnostica e verifica di p4/p10 RO, i due descrittori sono stati chiusi:
+il lock dati è scomparso. Senza quel lock esterno la candidata ha salvato
+profilo Wi-Fi e cambio di volume (`committed=1`), riportato p10 RO e
+completato il cleanup con tutte le fasi confermate. Otto ulteriori cicli
+su otto hanno avuto Wi-Fi, NTP, HTTPS, codice 0, cleanup e `tainted=0`.
+
+Revisione generale dei lock, senza modifiche al codice: i writer preferenze
+e cache trattano un `radio_persist_begin()` fallito come blocco definitivo
+del writer; il salvataggio profilo Wi-Fi segnala il fallimento ma non blocca
+lo shutdown. `radio_media_begin()` usa lo stesso schema non bloccante per p4,
+con impatto potenziale su Camera e Microfono. I `trylock` per snapshot
+CD/SD evitano blocchi del passo UI; il Bluetooth rifiuta una richiesta
+quando il mutex è occupato. Il caso live è attribuito ai descrittori del
+banco prova, non dimostra un difetto in questi altri percorsi. Un futuro
+test discriminante deve distinguere contesa temporanea, lock esterno e
+commit incerto senza riprovare alla cieca una transazione pubblicata.
+
+L'app `openssl-pthread-1` è stata installata nello slot attivo
+`p4-aa3e6c84d2ac3793`: `current=53446e7c...`, `previous=7732ffcb...`,
+entrambi verificati con `SHA256SUMS`. Dopo l'installazione il gestore ha
+avviato la nuova UI, Wi-Fi/NTP/HTTPS sono riusciti, p10 è RO e `tainted=0`.
+I log selezionati sono conservati in
+`RADIONOVELLI_BUILD_ROOT/openssl-stability-20261206/openssl-proof.tar.gz`
+con SHA-256 `202c403d03ab93f2cf7b250c97f02a8d390fc8813e6d8508827c9b500bcea25a`.
+Prima del cambio, il boot U-Boot salvato puntava a
+`p4-bb4720d565220646`, incompatibile con la nuova geometria.
+L'artefatto OTA e il manifesto di questa prima release sono conservati
+sotto `openssl-stability-20261206/ota-openssl-pthread-1/`; non furono
+firmati né pubblicati perché la stessa release era già installata.
+
+Dopo autorizzazione esplicita, l'app è stata fermata con
+`U24_STORAGE_UNMOUNTED` e `System halted`; al POR U-Boot ha confermato il
+vecchio `radio4g_path` e ha letto i tre file del nuovo slot. Registrato il
+valore precedente, è stato eseguito un solo `saveenv` con
+`radio4g_path=/bundles/p4-aa3e6c84d2ac3793/boot`, concluso da
+`Writing to MMC(1)... done`.
+
+Secondo POR completato: U-Boot ha riletto
+`radio4g_path=/bundles/p4-aa3e6c84d2ac3793/boot` dall'ambiente salvato.
+`run bootcmd_radio4g` ha caricato kernel, initramfs e DTB del percorso
+salvato; Linux ha verificato l'ELF e raggiunto `UI_READY` con app
+`openssl-pthread-1` SHA-256
+`53446e7cacc2488e525c79e340b63f1f4537b2333c916e0c53e70ed716433d4e`.
+CID e p10 da 5242880 settori concordano, p4/p10 sono RO e `tainted=0`.
+La RTC ha segnalato perdita di alimentazione; successivamente Wi-Fi, NTP
+e attestazione HTTPS sono riusciti (`rtc_os_match=1`, `https_trusted=1`)
+e p10 è tornata RO. Il boot persistente compatibile con p10 da 2,5 GiB
+è dunque verificato su questa unità. La vecchia variabile U-Boot è nella
+cattura seriale precedente; il rollback di sistema disponibile è
+`p4-26e9cafa59fd5836`, distinto dal rollback della sola app.
+
 Catture ed evidenze locali in
 `RADIONOVELLI_BUILD_ROOT/serial-storage25-20261204.FX82bv/`.
 La stessa directory contiene il rescue aggiornato con le correzioni
 della sessione, con CRC dell'initramfs `67e2a647` e relativo
 `rescue/manifest.json`. La copia p10 e il file storico p4 sono
 conservati nella sottodirectory privata.
+
+### OTA app-only `openssl-pthread-2`: installazione e POR
+
+Il 6 dicembre il correttivo app-only `openssl-pthread-2` ha aggiunto una
+breve attesa limitata per il mutex e il lock dati occupati, prima di ogni
+remount o transazione. Se il lock resta occupato, il salvataggio fallisce
+senza iniziare il commit. Test host di contesa temporanea e timeout superati.
+Il gate R07 definitivo è PASS con 107/107 test host, due ELF ARM identici,
+payload e R06 superati. Il primo tentativo del gate era aperto soltanto
+perché `qemu-arm` mancava da `PATH`; ripetuto con il tool disponibile.
+ELF SHA-256 `09ba3349a021fd004dbbd5bb720f1ce7c18549684114adf456bfdbe424320154`.
+In RAM sulla radio, volume salvato (`committed=1`), Wi-Fi/NTP/HTTPS riusciti
+e cleanup confermato per audio, controlli e Bluetooth; p10 RO, `tainted=0`.
+La versione installata `openssl-pthread-1` è stata riavviata prima dell'OTA.
+
+Manifesto e firma Ed25519 verificati con la chiave pubblica configurata
+sulla radio; manifesto e ELF riletti via HTTPS con hash identici.
+Pubblicazione iniziale a rollout zero, poi offerta pilota 1% per coorte 0
+e sola versione sorgente `openssl-pthread-1`. L'utente conferma download,
+installazione OTA, FM udibile e Stop funzionante. La seriale conferma
+`current=09ba3349…`, `previous=53446e7c…`, `UI_READY`, Wi-Fi/NTP/HTTPS,
+p4/p10 RO e `tainted=0`. Dopo Stop FM, mute e alimentazione amplificatore
+sono bassi, fault alto e alimentazione DAB bassa. Evidenze in
+`RADIONOVELLI_BUILD_ROOT/openssl-stability-20261206/r07-pthread-2-pass/`,
+`ota-openssl-pthread-2/` e `serial-pthread-2/`.
+Arresto da pannello con cleanup confermato, `U24_STORAGE_UNMOUNTED` e
+`System halted`; al POR successivo il boot salvato ha caricato Linux 6.18
+e `openssl-pthread-2` con lo stesso SHA-256. CID
+`150100384753443452137d1358903400`, p10 5242880 settori,
+`previous=53446e7c…`, `UI_READY`, Wi-Fi/NTP/HTTPS riusciti, p4/p10 RO e
+`tainted=0`. Cattura `serial-pthread-2-por/` nella stessa build root.
 
 ### Ricerca YouTube nativa e preavvio del player
 
@@ -1356,10 +1501,9 @@ R07/R06 PASS offline: 93/93 host, ARM/QEMU, sanitizer, riproducibilita e
 handoff 12/12. Misure DAB con console/tracce su tmpfs, poi copiate nel
 dossier: budget invariati, tentativi precedenti conservati.
 Payload SHA `f2a7d68c7ec5569fbd30e5ff91c56b002e5a371db1dbf3b863c9ec050ea390e7`.
-[Bundle](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/app-update.tar.gz),
-[checksum](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/SHA256SUMS),
-[report](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/report.json),
-[piano e raccolta log](../../../firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/LIVE-PLAN.txt).
+Artefatti storici fuori Git in
+`firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/`:
+`app-update.tar.gz`, `SHA256SUMS`, `report.json` e `LIVE-PLAN.txt`.
 
 Tracce `/run` volatili: ultimo scanner e otto sessioni scanner/player,
 da esportare prima di rotazione/halt con `saved=1,dropped=0`. Discriminante:
@@ -1385,9 +1529,9 @@ del DB zero live.
 Gate `r07-dab-app-20261104-01` PASS: 89/89 host, R06, otto ARM/QEMU,
 sanitizer, transazioni e doppia build/payload. Profilo `proposed-2gib`;
 precedente ELF `8807c065...` con `legacy-350m` non adatto all'unita.
-[Consegna](../../../firmware/ui-prototype/r07-dab-app-20261104-01-delivery/README.txt),
-[report](../../../firmware/ui-prototype/r07-dab-app-20261104-01-delivery/report.json),
-[identita/recupero](../../../firmware/ui-prototype/r07-dab-app-20261104-01-delivery/verification.json).
+Artefatti storici fuori Git in
+`firmware/ui-prototype/r07-dab-app-20261104-01-delivery/`:
+`README.txt`, `report.json` e `verification.json`.
 
 Preflight e trasferimento verificati, COM8 prima del POR, antenna estesa
 confermata. Scan 0..40 in 43,7 s e rilettura senza RF: zero servizi,
@@ -1442,10 +1586,9 @@ Audit DAB offline: 89/89 host, 61 risultati R06 senza failure, ARM/QEMU,
 sanitizer, confini, fault transazionali e riproducibilita PASS; TSan limitato
 da WSL, non contato PASS. Due ELF identici al candidato, replay di 4.291
 risposte e diagnostica r9 ricompilata identica. Questi risultati non provano
-ricezione. [Analisi e limiti](dab.md),
-[report R07](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/report.json),
-[report R06](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/gate/r06/report.json),
-[dossier non installabile](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/README.txt).
+ricezione. [Analisi e limiti](dab.md). Artefatti storici fuori Git in
+`firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/`:
+`gate/report.json`, `gate/r06/report.json` e `README.txt` (dossier non installabile).
 Quel gate precede la patch di isolamento corrente; nessun nuovo bundle
 installabile deriva da questa indagine.
 
@@ -1572,9 +1715,9 @@ App SHA `91a32e5027dd8ef10a757d0cdf54590c5cb368a8fb227f5cbec51bf15cbf73e5`;
 initramfs `66e39386b094fe5c65cf73c64319b921c9fef47e63ed932aa8e3e4aa7083ba51`.
 PASS offline: 89/89 host, R06, otto ARM/QEMU, sanitizer, transazioni,
 doppie build/payload e staging con fault; tentativi interrotti/OPEN esclusi.
-[Bundle/piano](../../../firmware/ui-prototype/r07-pending-20261104-01-delivery/bundle/README.txt),
-[report sistema](../../../firmware/ui-prototype/r07-pending-20261104-01-delivery/report.json),
-[report app](../../../firmware/ui-prototype/r07-pending-20261104-01-delivery/gate/report.json).
+Artefatti storici fuori Git in
+`firmware/ui-prototype/r07-pending-20261104-01-delivery/`:
+`bundle/README.txt`, `report.json` e `gate/report.json`.
 Nessun live al confezionamento; [collaudo successivo](#collaudo-live-del-4-novembre-2026-candidato-p4-6588a40f203526c6).
 
 ### Correttivo Browser/MMC del 3 novembre 2026, offline

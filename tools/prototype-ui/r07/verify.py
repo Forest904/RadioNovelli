@@ -99,6 +99,8 @@ def main():
     parser.add_argument("--strace", type=Path,
                         help="existing offline strace binary; defaults to the R06 tool cache")
     parser.add_argument("--app-version", help="app version advertised to server sync")
+    parser.add_argument("--wifi-prefix", type=Path,
+                        help="ARM Wi-Fi TLS prefix for both reproducible builds")
     parser.add_argument("--migration-baseline", type=Path, help="pinned LTE delivery for the 2.5 GiB gate")
     parser.add_argument("--migration-runtime", choices=("browser", "video"))
     args = parser.parse_args()
@@ -116,6 +118,8 @@ def main():
     env = os.environ.copy()
     app_version_args = ([f"-DRADIO_CONNECTED_VERSION={args.app_version}"]
                         if args.app_version is not None else [])
+    arm_tls_args = ([f"-DRADIO_WIFI_PREFIX={args.wifi_prefix.resolve()}"]
+                    if args.wifi_prefix is not None else [])
     report = {"schema": "radio4g-r07-offline-v1", "status": "OPEN",
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                   text=True).strip(),
@@ -153,6 +157,13 @@ def main():
     if not report["environment"]["ubuntu"].startswith("Ubuntu 24.04"):
         required_step(report, "ubuntu-24.04", "Ubuntu 24.04 environment not verified")
     try:
+        if args.wifi_prefix is not None:
+            for name in ("libssl.a", "libcrypto.a"):
+                archive = args.wifi_prefix.resolve() / "lib" / name
+                if archive.is_file():
+                    report["hashes"]["arm-tls/" + name] = digest(archive)
+                else:
+                    required_step(report, "arm-tls/" + name, "archive absent")
         command_step(report, "boundaries", [sys.executable,
                      str(APP / "r01/check-boundaries.py")], output, 120, env)
         host = output / "host"
@@ -169,8 +180,15 @@ def main():
             arm_ok[variant] = command_step(report, "arm-" + variant,
                 ["bash", str(APP / "build-linux.sh"),
                  "-DRADIO_DEVICE_CID=" + CID, "-DRADIO_MEDIA_UUID=" + P4_UUID,
-                 "-DRADIO_STORAGE_LAYOUT=" + layout, *app_version_args], output, 3600, arm_env)
+                 "-DRADIO_STORAGE_LAYOUT=" + layout, *app_version_args, *arm_tls_args],
+                output, 3600, arm_env)
             if arm_ok[variant]:
+                lock_check = "arm-" + variant + "-openssl-lock"
+                if command_step(report, lock_check,
+                    ["arm-linux-gnueabihf-objdump", "-d", "--disassemble=CRYPTO_THREAD_lock_new",
+                     str(arm / "radio4g-ui")], output, 60, arm_env):
+                    if "pthread_rwlock_init>" not in (output / (lock_check + ".log")).read_text():
+                        report["steps"][lock_check]["exit"] = "pthread-lock-missing"
                 for name in ("radio4g-ui", "radio4g-camera", "radio4g-microphone",
                              "radio4g-recover"):
                     path = arm / name

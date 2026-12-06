@@ -1,13 +1,29 @@
 # Stato delle periferiche
 
-## Stabilità app e OTA del 4 dicembre 2026
+## Stabilità app e OTA del 4–6 dicembre 2026
 
 Crash dell'app riprodotto dopo POR con kernel `tainted=0`.
 Tre avvii consecutivi riusciti e abort al quarto confermano
 l'intermittenza. La traccia rileva corruzione durante allocazioni OpenSSL;
 la libreria ARM usa lock inattivi. Ricostruita sul PC una libreria con
-pthread effettivi. Confronto live, installazione e nuovo OTA restano aperti.
-[Prove e prossimo test](linux-6.18/application.md#crash-intermittente-e-ricostruzione-openssl-con-pthread).
+pthread effettivi. Il 6 dicembre il controllo ha riprodotto il crash
+al quinto avvio (codice 139). La candidata `openssl-pthread-1` ha superato
+R07 e una prova RAM di 612 secondi senza crash; FM udibile e Stop efficace
+confermati dall'utente. Il salvataggio preferenze inizialmente falliva perché
+la shell seriale del banco tratteneva il lock dati. Rilasciato quel lock,
+profilo Wi-Fi e volume sono stati salvati, lo Stop ha confermato il cleanup
+e otto cicli su otto con Wi-Fi, NTP e HTTPS sono riusciti. La candidata è
+stata installata nello slot `p4-aa3e6c84d2ac3793`, con la precedente
+release conservata. Il boot persistente compatibile con p10 da 2,5 GiB è
+stato verificato dopo POR, con Wi-Fi/NTP/HTTPS riusciti e p4/p10 RO.
+Il correttivo `openssl-pthread-2` attende brevemente un lock dati occupato
+prima di iniziare la transazione. R07 PASS (107/107 test host, due build ARM
+identiche), prova RAM con volume salvato e cleanup riuscito. L'OTA firmato è
+stato installato dalla VPS; l'utente conferma FM e Stop. `current=09ba3349…`,
+`previous=53446e7c…`, Wi-Fi/NTP/HTTPS riusciti, p4/p10 RO e `tainted=0`.
+Arresto sicuro e successivo POR confermano la stessa release installata,
+Wi-Fi/NTP/HTTPS e partizioni RO.
+[Prove e recupero](linux-6.18/application.md#ota-app-only-openssl-pthread-2-installazione-e-por).
 
 ## YouTube con ricerca nativa
 
@@ -331,7 +347,7 @@ riaprire automaticamente il refactoring o la DAB.
 
 ## Sistema, display e controlli
 
-Geometria corrente: p10 2 GiB, p4 3616 MiB, UUID conservati; rescue RAM
+Geometria corrente: p10 2,5 GiB, p4 3616 MiB, UUID conservati; rescue RAM
 indipendente da p10 provato dopo resize. P6 non e il rescue della vecchia
 radio; v15 originale non e rollback presunto compatibile. Dati p4 precedenti
 al resize sacrificati con autorizzazione, non recuperabili dalla sola inversa.
@@ -341,7 +357,7 @@ al resize sacrificati con autorizzazione, non recuperabili dalla sola inversa.
 | --- | --- | --- |
 | Console J62/UART4 | U-Boot/Linux, `ttymxc3`, 115200 8N1 | Nessuno nel percorso provato |
 | Boot RAM | YMODEM, CRC, Linux/initramfs/DTB senza mount eMMC | Conservare il contratto RAM |
-| eMMC U26/U28a | Vecchia radio: update/rollback app; nuova radio: p10 2 GiB, p4 3616 MiB, boot ponte e dati di prova riletti dopo POR; recupero RAM provato dopo resize | P6 non contiene rescue Linux; v15 originale richiede geometria precedente |
+| eMMC U26/U28a | Vecchia radio: update/rollback app; nuova radio: p10 inizialmente 2 GiB, ora 2,5 GiB, p4 3616 MiB. Boot ponte e dati di prova riletti dopo POR; recupero RAM provato dopo resize | P6 non contiene rescue Linux; v15 originale richiede geometria precedente |
 | Dati U27 | Preferenze/reti/bond integri dopo POR; Wi-Fi IP/DNS e reconnect Beats, Home silenziosa; dati assenti/corrotti e rollback U25 | Password errata, Dimentica e fault eMMC non indotti live; Italia fissa v1 |
 | Display LVDS | 1024x600 RGB565 e barre stabili da POR | Altri profili non qualificati |
 | Backlight/U23 | Quattro livelli percepibili; timeout conserva FM, standby sicuro, primo touch consumato e wake senza autoplay | Zero resta acceso al minimo; Web/CD/BT non riascoltati su U23 |
@@ -403,7 +419,7 @@ del reconnect durante shutdown. FM/DAB->BT non qualificati da queste prove.
 | Lettore J8 | Sul Pioneer DVR-K06 Q609, CD-DA a 10 tracce con Play, controlli ed Espelli confermati nella prima sessione `local-video-1`. DVD-Video sintetico passato in ARM/QEMU | DVD commerciale respinto prima del probe. Nella nuova prova il TOC del CD è stato letto, con Play ed Espelli in errore riferiti dall'utente. Da confrontare lo stesso DVD sul Pioneer collegato al PC. [Lettore ottico](linux-6.18/optical.md#prova-dvd-al-banco-del-4-dicembre-2026) |
 | Camera OV5640 | Golden VGA 640x480; candidato Browser/MMC: dieci cicli anteprima/scatto/Galleria/rientro su due boot, record 5..14; riletti dopo POR, 14 record zero corrotti. [Collaudo accettato il 24 novembre](linux-6.18/camera.md#collaudo-live-del-24-novembre-2026): anteprima fluida, tre scene e una prova barre, 24 record zero corrotti | Causa storica SCCB 3503/CSI e Runtime PM non dimostrata risolta in generale; ritorno alla diretta lento (9,41 s dalla prima richiesta di scatto); altre varianti/risoluzioni non qualificate |
 | p4 dati | Foto/WAV con SHA e riapertura dopo POR; backup esterno 4 novembre di 77 file, poi delta verificato di 10 file | Non e una prova di resistenza a perdita alimentazione durante commit; quote/fault fisici aperti |
-| p10 spazio | Pulizia di 28 versioni, backup verificato, migrazione a 2,5 GiB. Liberi 471466 KiB. Entrambi gli slot avviati con p4/p10 RO. Preferiti, FM e Stop confermati sul rollback | Arresto del rollback da console dopo un errore in chiusura app. Restano aperti gli esiti video. La selezione salvata è quella della vecchia geometria. [Migrazione e stato al banco](linux-6.18/application.md#migrazione-p10-da-25-gib-sulla-radio) |
+| p10 spazio | Pulizia di 28 versioni, backup verificato, migrazione a 2,5 GiB. Liberi 471466 KiB al preflight del 6 dicembre. Entrambi gli slot avviati con p4/p10 RO. Preferiti, FM e Stop confermati sul rollback; `openssl-pthread-2` installata via OTA sullo slot video | Esiti video ancora aperti. Il boot salvato ora punta allo slot da 2,5 GiB; il rollback della sola app è `openssl-pthread-1`, distinto da quello di sistema. [Migrazione e stato al banco](linux-6.18/application.md#migrazione-p10-da-25-gib-sulla-radio) |
 
 Riferimenti: [Wi-Fi](linux-6.18/wifi-network.md),
 [Bluetooth](linux-6.18/bluetooth.md), [storage/media](linux-6.18/storage.md),

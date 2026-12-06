@@ -51,8 +51,9 @@ WPA2/DHCP/DNS e NTP hanno prove live; i metodi Wi-Fi estesi restano verificati
 solo offline. L03/F04 governano uplink, reconnect e coesistenza; il server futuro
 non deve condizionare le funzioni locali o la connettivita della radio.
 
-R07 e in collaudo live: l'utente ha riferito connessione Wi-Fi automatica al
-primo boot, senza una nuova verifica R07 di IP, DNS, HTTP, reconnect o NTP.
+Sul boot salvato corrente, `openssl-pthread-2` ha ristabilito Wi-Fi con
+IP `10.0.0.8`, NTP e attestazione HTTPS dopo POR. La prova non estende la
+qualifica a tutte le reti, al reconnect sotto fault o ai metodi Wi-Fi estesi.
 [Roadmap](../prototype-roadmap.md) e
 [matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;

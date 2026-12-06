@@ -10,6 +10,9 @@ ha gate completo R07/R06 PASS e prova live conclusa con 0 servizi, Cancel
 sicuro e ritorno FM udibile; ricezione/audio DAB non qualificati.
 [Preflight e risultati](application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
 La precedente patch di isolamento UART/GPIO e nel tree; la causa live resta aperta.
+Sulla radio di sviluppo è ora installata via OTA `openssl-pthread-2` nello slot
+compatibile con p10 da 2,5 GiB; boot dopo POR e rollback app precedente sono
+documentati in [sistema e UI](application.md#stato-corrente-della-radio-di-sviluppo-6-dicembre-2026).
 
 - [Audio/codec MAX98089](audio.md)
 - [Amplificatore TPA3116D2](amplifier.md)

@@ -1,5 +1,16 @@
 # Roadmap del prodotto Radio4G
 
+## Stato della radio di sviluppo al 6 dicembre 2026
+
+La sola unità di sviluppo avvia lo slot compatibile con p10
+da 2,5 GiB. `openssl-pthread-2` è stata installata tramite OTA firmato da
+`openssl-pthread-1`: R07 PASS, salvataggio preferenze e cleanup verificati,
+FM e Stop confermati dall'utente, boot dopo POR con Wi-Fi/NTP/HTTPS riusciti.
+Il rollback manuale della sola app resta disponibile. Questo risultato
+chiude il collaudo dell'OTA app-only su questa unità;
+non qualifica DVD, DAB, LTE prolungato, video o altri gate di produzione.
+[Identità, prove e recupero](linux-6.18/application.md#stato-corrente-della-radio-di-sviluppo-6-dicembre-2026).
+
 ## Esplora Web del 3 dicembre 2026
 
 Il server f48abbb è attivo sulla VPS. Il primo import Radio Browser ha

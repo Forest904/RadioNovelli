@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/persistent_state.h"
 #include "platform/persist_file.h"
+#include "platform/persist_lock.h"
 #include "device_identity.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -256,11 +257,11 @@ bool radio_wifi_secret_forget(const char *directory)
 }
 bool radio_persist_begin(void)
 {
-    if(pthread_mutex_trylock(&commit_mutex)) return false;
+    if(!persist_lock_wait_mutex(&commit_mutex)) return false;
     if(commit_uncertain) { pthread_mutex_unlock(&commit_mutex); return false; }
     if(commit_lock>=0) { pthread_mutex_unlock(&commit_mutex); return false; }
     int fd=open("/run/radio4g-data.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
-    if(fd<0 || flock(fd,LOCK_EX|LOCK_NB)) { if(fd>=0) close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
+    if(fd<0 || !persist_lock_wait_file(fd)) { if(fd>=0) close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
     char source[80],mountpoint[80],kind[20],options[160];
     FILE *f=fopen("/proc/mounts","r"); bool found=false;
     if(!f) { flock(fd,LOCK_UN); close(fd); pthread_mutex_unlock(&commit_mutex); return false; }

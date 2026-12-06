@@ -1,9 +1,22 @@
 # Use the existing pinned HTTP and TLS toolchains for the application worker.
+set(radio_build_root "$ENV{RADIONOVELLI_BUILD_ROOT}")
+if(NOT radio_build_root)
+  set(radio_build_root "$ENV{HOME}/radionovelli-6.18")
+endif()
+set(RADIO_WIFI_PREFIX "${radio_build_root}/firmware/ui-prototype/wifi-r7/install"
+    CACHE PATH "Pinned static Wi-Fi TLS toolchain")
 if(CMAKE_CROSSCOMPILING)
-  set(OPENSSL_ROOT_DIR "$ENV{HOME}/radionovelli-6.18/firmware/ui-prototype/wifi-r7/install")
+  set(OPENSSL_ROOT_DIR "${RADIO_WIFI_PREFIX}")
   set(OPENSSL_INCLUDE_DIR "${OPENSSL_ROOT_DIR}/include")
   set(OPENSSL_SSL_LIBRARY "${OPENSSL_ROOT_DIR}/lib/libssl.a")
   set(OPENSSL_CRYPTO_LIBRARY "${OPENSSL_ROOT_DIR}/lib/libcrypto.a")
+  execute_process(COMMAND "${CMAKE_NM}" -A "${OPENSSL_CRYPTO_LIBRARY}"
+                  RESULT_VARIABLE radio_crypto_nm_result OUTPUT_VARIABLE radio_crypto_symbols
+                  ERROR_QUIET)
+  if(NOT radio_crypto_nm_result EQUAL 0 OR
+     NOT radio_crypto_symbols MATCHES "threads_pthread\\.o:[^\n]* T CRYPTO_THREAD_lock_new(\n|$)")
+    message(FATAL_ERROR "OpenSSL pthread locks required in ${OPENSSL_CRYPTO_LIBRARY}. Run wifi/build.sh or set RADIO_WIFI_PREFIX.")
+  endif()
 endif()
 find_package(OpenSSL REQUIRED)
 FetchContent_Declare(connected_json URL "${RADIO_DEPS_DIR}/cJSON-1.7.19.tar.gz"
