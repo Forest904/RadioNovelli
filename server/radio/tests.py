@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import random
 import sqlite3
 import struct
@@ -8,10 +9,13 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
 from .catalog import publish
-from .models import Device, Metric, Station
+from .models import Device, Metric, Publication, Station
 from .music import SCHEMA, extract, ingest, match
 
 
@@ -132,15 +136,45 @@ class Services(TestCase):
             401,
         )
 
+    def test_signed_companion_runtime(self):
+        key = Ed25519PrivateKey.generate()
+        bundle = b"app"
+        runtime = b"wayland-runtime"
+
+        def reference(content):
+            digest = hashlib.sha256(content).hexdigest()
+            return {"size": len(content), "sha256": digest, "url": "/artifacts/" + digest}
+
+        meta = {
+            "schema": 1, "kind": "app", "model": "Radio4G", "version": "connected-15",
+            "notes": "Wayland", "from_versions": ["openssl-pthread-2"],
+            "bundle": reference(bundle), "youtube_runtime": reference(runtime),
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            "os.environ", RADIO_RELEASE_PUBLIC_KEY=key.public_key().public_bytes_raw().hex(),
+        ):
+            app, manifest, signature, companion = (
+                Path(tmp) / name for name in ("app", "manifest", "signature", "runtime")
+            )
+            app.write_bytes(bundle)
+            manifest.write_bytes(json.dumps(meta).encode())
+            signature.write_bytes(key.sign(manifest.read_bytes()))
+            with self.assertRaises(CommandError):
+                call_command("publish_release", app, manifest, signature)
+            companion.write_bytes(b"damaged")
+            with self.assertRaises(CommandError):
+                call_command("publish_release", app, manifest, signature, youtube_runtime=companion)
+            self.assertFalse(Publication.objects.filter(version="connected-15").exists())
+            companion.write_bytes(runtime)
+            for _ in range(2):
+                call_command("publish_release", app, manifest, signature, youtube_runtime=companion)
+            publication = Publication.objects.get(version="connected-15")
+            self.assertEqual(publication.rollout_percent, 0)
+            response = self.client.get(meta["youtube_runtime"]["url"])
+            self.assertEqual(b"".join(response.streaming_content), runtime)
+            call_command("verify_release", manifest, signature)
+
     def test_signed_release_compatibility_rollout_and_tamper(self):
-        import json
-
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from django.core.management import call_command
-        from django.core.management.base import CommandError
-
-        from .models import Publication
-
         key = Ed25519PrivateKey.generate()
         bundle = b"app-only-test"
         digest = hashlib.sha256(bundle).hexdigest()

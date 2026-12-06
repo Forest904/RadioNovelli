@@ -12,6 +12,31 @@ from django.test import Client, override_settings
 from radio.models import Publication
 
 
+def verify_artifact(client, info, label):
+    response = client.get(info["url"])
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        if response.status_code != 200:
+            raise CommandError(f"{label} indisponibile")
+        if response.has_header("X-Accel-Redirect"):
+            if response["X-Accel-Redirect"] != "/_radio_bundles/" + info["sha256"]:
+                raise CommandError("Percorso accelerato errato")
+            with (settings.STATE / "bundles" / info["sha256"]).open("rb") as source:
+                size = os.fstat(source.fileno()).st_size
+                digest = hashlib.file_digest(source, "sha256")
+        else:
+            chunks = response.streaming_content if response.streaming else [response.content]
+            for chunk in chunks:
+                digest.update(chunk)
+                size += len(chunk)
+    finally:
+        if not response.closed:
+            response.close()
+    if digest.hexdigest() != info["sha256"] or size != info["size"]:
+        raise CommandError(f"{label} distribuito diverso dal candidato")
+
+
 class Command(BaseCommand):
     help = "Read back the signed manifest and bundle after environment promotion"
 
@@ -39,35 +64,7 @@ class Command(BaseCommand):
                 or base64.b64decode(envelope["signature"]) != sig
             ):
                 raise CommandError("Il manifesto distribuito differisce dal candidato")
-            info = expected["bundle"]
-            response = client.get(info["url"])
-            if response.status_code != 200:
-                raise CommandError("Bundle indisponibile")
-            digest = hashlib.sha256()
-            size = 0
-            try:
-                if response.has_header("X-Accel-Redirect"):
-                    if (
-                        response["X-Accel-Redirect"]
-                        != "/_radio_bundles/" + info["sha256"]
-                    ):
-                        raise CommandError("Percorso accelerato errato")
-                    with (settings.STATE / "bundles" / info["sha256"]).open(
-                        "rb"
-                    ) as source:
-                        size = os.fstat(source.fileno()).st_size
-                        digest = hashlib.file_digest(source, "sha256")
-                else:
-                    chunks = (
-                        response.streaming_content
-                        if response.streaming
-                        else [response.content]
-                    )
-                    for chunk in chunks:
-                        digest.update(chunk)
-                        size += len(chunk)
-            finally:
-                response.close()
-            if digest.hexdigest() != info["sha256"] or size != info["size"]:
-                raise CommandError("Bundle distribuito diverso dal candidato")
+            verify_artifact(client, expected["bundle"], "Bundle")
+            if "youtube_runtime" in expected:
+                verify_artifact(client, expected["youtube_runtime"], "Runtime YouTube")
         self.stdout.write("Manifesto firmato e bundle verificati")
