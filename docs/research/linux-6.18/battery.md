@@ -16,8 +16,19 @@ una percentuale. Nessuna calibrazione o politica batteria reale abilitata.
 LTC2944 a `0x64` nel progetto; batteria e cablaggi descritti dalle specifiche
 AD/BC in [hardware](../hardware-baseline.md#autorita-e-revisioni).
 Lo schema completo SoM e i parametri di calibrazione non sono disponibili.
-Sense resistor, scaling, capacita utilizzabile e relazione fra valore raw e
-stima di carica non sono qualificati.
+Lo schema indica R19 da 10 mΩ come shunt del gauge; valore montato,
+scaling live, capacità utilizzabile e relazione fra valore raw e stima di
+carica non sono qualificati.
+
+## Corrente a batteria dopo arresto · 7 dicembre 2026
+
+Arresto dal pannello con alimentatore collegato, poi distacco del cavo con
+batteria inserita. Circa 10 minuti dopo il distacco, a radio ancora arrestata,
+il multimetro ha indicato **−2 mV ai capi di R19**. Con la polarità indicata
+per la prova (rosso SENSE+, nero SENSE−) e i **10 mΩ nominali** del foglio 2,
+la lettura equivale a circa **200 mA di scarica**. Valore effettivo dello shunt
+montato e risoluzione del tester non annotati. È una lettura puntuale esterna
+al gauge. [Tensioni misurate nella stessa prova](power.md#stato-corrente-e-prove-di-shutdown).
 
 ## Stato live
 

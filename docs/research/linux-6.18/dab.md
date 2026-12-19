@@ -1414,6 +1414,27 @@ nomi resta storico e non puo essere usato per abilitare Play sulla nuova unita.
 Il prossimo discriminante riguarda ricezione/antenna/condizioni RF; il dato
 non giustifica la modifica del guard DAB nella sola app.
 
+## Misure elettriche al banco del 7 dicembre 2026
+
+Con FM in ascolto, 3V3_RTC_DAB dopo L87 e 3V3_DAB dopo Q74 misuravano
+entrambe 3,26 V stabili. Un punto verificato in continuità con l'uscita
+1V2_DAB di U70 misurava 1,20 V in FM, nel passaggio FM → DAB e per tutta
+la scansione, senza cali visibili al multimetro. La ricerca ha restituito
+zero servizi. La prova è stata fatta al chiuso senza ricevitore DAB di
+riferimento. Restano da confrontare le rail da 3,3 V durante la ricerca e
+la ricezione in un luogo con copertura confermata. La stabilità letta dal
+multimetro non esclude disturbi brevi o un difetto RF.
+
+## Servizi DAB e ritorno a FM segnalati dall'utente
+
+In una prova successiva alle misure del 7 dicembre, l'utente ha visto
+comparire servizi dopo la ricerca DAB. Tornando a FM, ha osservato un
+errore di sintonia. Numero di servizi, versione, testo dell'errore,
+ascolto DAB e seriale della transizione non sono disponibili.
+Conservare il catalogo. Il prossimo confronto è fra FM da avvio e FM
+sulla stessa frequenza dopo DAB e Stop esplicito, con traccia del
+rilascio del tuner e del primo errore FM.
+
 ## Percorso di regressione
 
 La golden DAB ascoltata e Radio1 su unita precedente, artefatto r9 e app

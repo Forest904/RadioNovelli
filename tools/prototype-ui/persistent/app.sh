@@ -106,6 +106,19 @@ start)
                 echo "U24_TAINTED $(cat /proc/sys/kernel/tainted)" >/dev/console 2>/dev/null || :
                 if "$0" shutdown; then
                     echo 'U24_SHUTDOWN storage unmounted; Linux halt requested. Remove power only after halt.' >/dev/console 2>/dev/null || :
+                    # The board's J43-48 to LTC2955 KILL path depends on the
+                    # fitted R381 and the SoM pin mapping. Keep this final
+                    # hardware action inactive until both are qualified.
+                    if [ -r /run/radio4g-kill-power-enable ] &&
+                       [ "$(cat /run/radio4g-kill-power-enable)" = 'armed-v1' ] &&
+                       [ -x /usr/bin/radio4g-kill-power ]; then
+                        echo 'U24_KILL_POWER request after storage unmounted' >/dev/console 2>/dev/null || :
+                        if ! /usr/bin/radio4g-kill-power --request; then
+                            echo 'U24_KILL_POWER request failed; physical off unqualified' >/dev/console 2>/dev/null || :
+                        fi
+                    else
+                        echo 'U24_KILL_POWER unavailable; physical off unqualified' >/dev/console 2>/dev/null || :
+                    fi
                     sleep 2
                     exec poweroff -f
                 fi
