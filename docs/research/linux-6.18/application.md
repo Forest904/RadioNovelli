@@ -126,9 +126,12 @@ L'OTA aggiorna l'ELF UI e usa gli helper già presenti nel sistema.
 Via seriale, l'unità CID `150100384753443452137c5b58fd3400` aveva
 `openssl-pthread-2` (`737279f2…`), p10 da 2,5 GiB, p4/p10 RO e
 `tainted=0`. La riconnessione Wi-Fi ha ripristinato la route.
-Il download e l'installazione dal pannello restano a scelta
-dell'utente, in **Impostazioni → Aggiornamenti → Verifica aggiornamenti**.
-La qualifica di installazione, avvio e rollback sulla radio resta aperta.
+L'utente ha scaricato e installato dal pannello via Wi-Fi. Il file
+scaricato aveva lo SHA-256 previsto. Dopo il ritorno alla Home, la
+seriale ha confermato `UI_READY`, il processo attivo dalla release
+`a2e19442…`, `previous=737279f2…`, Wi-Fi connesso, p4/p10 RO e
+`tainted=0`. Restano da provare FM/Stop, il rollback e l'avvio
+dopo un ciclo di alimentazione.
 Evidenze in `RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/ota-consolidation-2/`.
 
 ## Secondo consolidamento architetturale offline del 19 dicembre 2026
