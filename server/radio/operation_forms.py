@@ -10,8 +10,27 @@ from .models import DirectoryStation, Station, Stream
 from .roles import assigned_role
 
 
+class LogoField(forms.ImageField):
+    def clean(self, data, initial=None):
+        upload = super().clean(data, initial)
+        if upload:
+            try:
+                with Image.open(upload) as image:
+                    image.thumbnail((192, 192))
+                    out = BytesIO()
+                    image.convert("RGBA").save(out, "PNG")
+                    return out.getvalue()
+            except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                raise forms.ValidationError("Impossibile leggere l’immagine.") from exc
+        return None
+
+
+class LogoForm(forms.Form):
+    thumbnail = LogoField(label="File immagine")
+
+
 class StationForm(forms.ModelForm):
-    thumbnail = forms.ImageField(label="Logo", required=False)
+    thumbnail = LogoField(label="Logo", required=False)
 
     class Meta:
         model = Station
@@ -31,14 +50,10 @@ class StationForm(forms.ModelForm):
         }
 
     def clean_thumbnail(self):
-        upload = self.cleaned_data.get("thumbnail")
-        if upload:
-            with Image.open(upload) as image:
-                image.thumbnail((192, 192))
-                out = BytesIO()
-                image.convert("RGBA").save(out, "PNG")
-                self.instance.logo = out.getvalue()
-        return upload
+        logo = self.cleaned_data.get("thumbnail")
+        if logo:
+            self.instance.logo = logo
+        return logo
 
 
 class StreamFormSet(forms.BaseInlineFormSet):
@@ -68,7 +83,11 @@ class DirectoryReviewForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.initial["observed_url"] = self.instance.resolved_url or self.instance.url
+        current_url = self.instance.resolved_url or self.instance.url
+        self.initial["observed_url"] = current_url
+        self.initial["confirm_review"] = True
+        if not self.instance.review or self.instance.reviewed_url != current_url:
+            self.initial["review"] = "fluid"
 
     def clean(self):
         data = super().clean()

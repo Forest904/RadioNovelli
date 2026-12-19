@@ -16,6 +16,7 @@ class Station(models.Model):
     website = models.URLField(blank=True)
     aliases = models.JSONField(default=list, blank=True)
     frequencies_khz = models.JSONField(default=list, blank=True)
+    agcom_transmitters = models.JSONField(default=list, blank=True, editable=False)
     pi = models.CharField(max_length=4, blank=True)
     source = models.CharField(max_length=250)
     rights = models.CharField(max_length=250)

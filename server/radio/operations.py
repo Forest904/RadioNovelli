@@ -17,11 +17,14 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from django.views.decorators.debug import sensitive_post_parameters
 
 from .access import OPERATORS, confirm_operator_password, operation, password_pending
-from .catalog import catalog_lock, live_rows, update_catalog
+from .agcom.pipeline import read_export
+from .agcom.selection import station_fields, transmitter_reference
+from .agcom.workbook import InvalidExport
+from .catalog import catalog_lock, live_rows, update_catalog, update_web_logo
 from .catalog_payload import stream_url_valid
 from .devices import issue_device, release_offer
-from .models import Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
-from .operation_forms import AccountForm, DirectoryReviewForm, StationForm, StreamsForm
+from .models import AgcomExport, Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
+from .operation_forms import AccountForm, DirectoryReviewForm, LogoForm, StationForm, StreamsForm
 from .roles import STAFF_GROUP, assigned_role, role
 from .support import request_report
 
@@ -61,6 +64,39 @@ def stations(request):
                    create=reverse("ops_station_add"), filter_by="name__icontains")
 
 
+def logo_preview(station):
+    return base64.b64encode(station.logo).decode() if station and station.logo else ""
+
+
+@transaction.atomic
+def save_station_logo(station, logo):
+    station.logo = logo
+    station.save(update_fields=["logo"])
+    return update_web_logo(station)
+
+
+def agcom_station_input(request, station):
+    if not request.GET.get("agcom_export"):
+        return None, {}
+    export_id = request.GET["agcom_export"]
+    if not export_id.isascii() or not export_id.isdecimal() or len(export_id) > 18:
+        raise Http404
+    export = get_object_or_404(AgcomExport.objects.select_related("run"), pk=int(export_id))
+    plant_id = request.GET.get("impianto", "")
+    if not export.digest or export.digest != request.GET.get("export_sha256") or (station and station.kind != "fm"):
+        raise Http404
+    try:
+        plant = read_export(export).get(plant_id)
+    except InvalidExport as exc:
+        raise Http404 from exc
+    if plant is None:
+        raise Http404
+    initial = station_fields(export, plant) if station is None else {
+        "frequencies_khz": sorted({*station.frequencies_khz, plant["frequency_khz"]}),
+    }
+    return transmitter_reference(export, plant), initial
+
+
 @operation("staff", "admin")
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
@@ -77,11 +113,37 @@ def station(request, pk=None):
         item.delete()
         messages.success(request, "Stazione rimossa dal catalogo.")
         return redirect("ops_stations")
-    form = StationForm(data, request.FILES if data is not None else None, instance=item)
-    streams = StreamsForm(data, instance=item)
-    if data is not None and form.is_valid() and streams.is_valid():
+    supports_logo = bool(pk) and item.kind == "web"
+    logo_post = data is not None and data.get("action") == "logo"
+    if logo_post and not supports_logo:
+        raise Http404
+    logo_form = LogoForm(data, request.FILES) if logo_post else LogoForm()
+    if logo_post and logo_form.is_valid():
+        try:
+            online = save_station_logo(item, logo_form.cleaned_data["thumbnail"])
+        except ValidationError as exc:
+            logo_form.add_error(None, exc)
+            item.refresh_from_db(fields=["logo"])
+        else:
+            messages.success(request, "Logo aggiornato in Esplora." if online else "Logo salvato per la pubblicazione.")
+            return redirect(reverse("ops_station", args=[pk]) + "#logo-stazione")
+    changes = None if logo_post else data
+    transmitter, initial = agcom_station_input(request, item if pk else None)
+    if transmitter and data is None and not pk:
+        item.kind = "fm"
+    form = StationForm(changes, request.FILES if changes is not None else None, instance=item, initial=initial)
+    if supports_logo:
+        form.fields.pop("thumbnail")
+    streams = StreamsForm(changes, instance=item)
+    if changes is not None and form.is_valid() and streams.is_valid():
         try:
             with transaction.atomic():
+                if transmitter:
+                    if item.kind != "fm" or transmitter["frequency_khz"] not in item.frequencies_khz:
+                        raise ValidationError("Per usare questo impianto, mantieni il tipo FM e la frequenza proposta.")
+                    item.agcom_transmitters = [
+                        entry for entry in item.agcom_transmitters if entry["plant_id"] != transmitter["plant_id"]
+                    ] + [transmitter]
                 form.save()
                 streams.save()
                 update_catalog([item])
@@ -92,8 +154,9 @@ def station(request, pk=None):
             return redirect("ops_station", pk=item.pk)
     return render(request, "operations/edit.html", {
         "title": item.name if pk else "Nuova stazione", "form": form, "streams": streams,
-        "logo": base64.b64encode(item.logo).decode() if item.logo else "",
-        "back": reverse("ops_stations"), "delete": bool(pk),
+        "logo": logo_preview(item), "logo_form": logo_form if supports_logo else None,
+        "logo_name": item.name, "back": reverse("ops_stations"), "delete": bool(pk),
+        "transmitter": transmitter,
     })
 
 
@@ -143,18 +206,23 @@ def source_matches(item, public):
     return list(matches.values())
 
 
-def add_source(candidate, url, operator, matches):
-    if any(row["id"] != str(candidate.station_id) for row in matches):
-        raise ValidationError("Lo stream è già nel catalogo. Apri la stazione esistente prima di procedere.")
-    item = candidate.station
-    if item is None:
-        item = Station.objects.create(
+def source_station(candidate):
+    if candidate.station_id is None:
+        candidate.station = Station.objects.create(
             kind="web", name=candidate.name, country=candidate.country,
             region=candidate.region, website=candidate.metadata.get("homepage", ""),
             directory_only=True, source="Radio Browser", rights="Logo soggetto a revisione",
         )
-    if item.kind != "web":
-        raise ValidationError("Collega una stazione Web.")
+        candidate.save(update_fields=["station"])
+    if candidate.station.kind != "web":
+        raise ValidationError("La fonte è associata a una stazione FM.")
+    return candidate.station
+
+
+def add_source(candidate, url, operator, matches):
+    if any(row["id"] != str(candidate.station_id) for row in matches):
+        raise ValidationError("Lo stream è già nel catalogo. Apri la stazione esistente prima di procedere.")
+    item = source_station(candidate)
     codec, bitrate = candidate.metadata.get("codec"), candidate.metadata.get("bitrate")
     stream = item.streams.filter(url=url).order_by("priority", "pk").first()
     if not stream:
@@ -172,12 +240,11 @@ def add_source(candidate, url, operator, matches):
     stream.priority = 0
     stream.directory_approved_url = url
     stream.save(update_fields=["priority", "directory_approved_url"])
-    candidate.station = item
     candidate.review = "fluid"
     candidate.reviewed_url = url
     candidate.reviewed_by = operator
     candidate.reviewed_at = timezone.now()
-    candidate.save(update_fields=["station", "review", "reviewed_url", "reviewed_by", "reviewed_at"])
+    candidate.save(update_fields=["review", "reviewed_url", "reviewed_by", "reviewed_at"])
     update_catalog([item])
 
 
@@ -223,8 +290,31 @@ def source(request, pk):
         else:
             messages.success(request, "Stazione disponibile in Esplora e nel catalogo della radio.")
         return redirect(here)
-    form = DirectoryReviewForm(data, instance=item)
-    if data is not None and form.is_valid():
+    logo_station = item.station
+    if len(matches) == 1 and str(item.station_id) != matches[0]["id"]:
+        logo_station = Station.objects.filter(pk=matches[0]["id"], kind="web").first()
+    logo_allowed = len(matches) <= 1 and (
+        logo_station.kind == "web" if logo_station else not matches
+    )
+    logo_post = data is not None and data.get("action") == "logo"
+    if logo_post and not logo_allowed:
+        raise Http404
+    logo_form = LogoForm(data, request.FILES) if logo_post else LogoForm()
+    if logo_post and logo_form.is_valid():
+        try:
+            with transaction.atomic():
+                target = logo_station or source_station(item)
+                online = save_station_logo(target, logo_form.cleaned_data["thumbnail"])
+        except ValidationError as exc:
+            logo_form.add_error(None, exc)
+            if logo_station:
+                logo_station.refresh_from_db(fields=["logo"])
+        else:
+            messages.success(request, "Logo aggiornato in Esplora." if online else "Logo salvato per la pubblicazione.")
+            return redirect(here + "#logo-stazione")
+    review_post = data is not None and not logo_post
+    form = DirectoryReviewForm(data if review_post else None, instance=item)
+    if review_post and form.is_valid():
         if form.cleaned_data["confirm_review"]:
             item.reviewed_url = item.resolved_url or item.url
             item.reviewed_by = request.user.get_username()
@@ -234,6 +324,8 @@ def source(request, pk):
         return redirect(here)
     response = render(request, "operations/source.html", {
         "title": item.name, "form": form, "source": item, "back": back, "urls": urls, "here": here,
+        "logo_form": logo_form if logo_allowed else None, "logo": logo_preview(logo_station),
+        "logo_name": logo_station.name if logo_station else item.name,
         "observed": signing.dumps([str(item.pk), item.url, item.resolved_url], salt="directory-listen"),
         "matches": matches, "conflict": any(row["id"] != str(item.station_id) for row in matches),
     })
@@ -241,7 +333,7 @@ def source(request, pk):
     return response
 
 
-@operation("admin")
+@operation("staff", "admin")
 @require_GET
 def publications(request):
     return listing(request, "Release software", Publication.objects.filter(kind="release").order_by("-pk"),
@@ -255,10 +347,12 @@ class RolloutForm(forms.Form):
     active = forms.BooleanField(required=False)
 
 
-@operation("admin")
+@operation("staff", "admin")
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def publication(request, pk):
+    if request.method == "POST" and role(request.user) != "admin":
+        raise PermissionDenied
     rows = Publication.objects.select_for_update() if request.method == "POST" else Publication.objects
     item = get_object_or_404(rows, pk=pk, kind="release")
     if request.method == "POST":
@@ -353,7 +447,7 @@ class DeviceNameForm(forms.ModelForm):
         labels = {"name": "Nome del dispositivo"}
 
 
-@operation("admin")
+@operation("staff", "admin")
 @require_GET
 def devices(request):
     return listing(
@@ -365,7 +459,7 @@ def devices(request):
             ]),
             reverse("ops_device", args=[row.pk]),
         ),
-        create=reverse("ops_device_add"), filter_by=("name__icontains", "digest__startswith"),
+        create=reverse("ops_device_add") if role(request.user) == "admin" else None, filter_by=("name__icontains", "digest__startswith"),
     )
 
 
@@ -381,9 +475,11 @@ def device_add(request):
     return render(request, "operations/device_add.html", {"title": "Emetti token dispositivo", "form": form})
 
 
-@operation("admin")
+@operation("staff", "admin")
 @require_http_methods(["GET", "POST"])
 def device(request, pk):
+    if request.method == "POST" and role(request.user) != "admin":
+        raise PermissionDenied
     item = get_object_or_404(Device, pk=pk)
     action = request.POST.get("action")
     form = DeviceNameForm(request.POST if action == "rename" else None, instance=item)

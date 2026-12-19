@@ -13,19 +13,23 @@ from .geography import PROVINCES
 MAX_BYTES = 16 * 1024 * 1024
 MAX_COUNT = 65535
 
-# The public guide predates FM exports. Update the recognized headings from an
-# original sample; unknown workbook layouts must fail closed.
+# Keep the synthetic/older headings and the headings from the public FM XLS.
+# Unknown layouts must fail closed.
 HEADINGS = {
     "id": {"id impianto"},
     "type": {"tipo", "tipo impianto"},
     "province": {"prov", "provincia"},
-    "frequency": {"frequenza", "frequenza mhz", "frequenza (mhz)"},
+    "frequency": {"frequenza", "frequenza mhz", "frequenza (mhz)", "freq. centrale/portante"},
     "operator": {"operatore", "titolare"},
     "station": {"emittente", "denominazione emittente"},
     "site": {"sito", "ubicazione"},
     "municipality": {"comune"},
     "lat": {"lat", "latitudine"},
     "lon": {"long", "lon", "longitudine"},
+    "bouquet": {"bouquet"},
+    "altitude": {"altitudine"},
+    "erp_max_h": {"erp max h"},
+    "erp_max_v": {"erp max v"},
 }
 REQUIRED = {"id", "type", "province", "frequency"}
 FM_VALUES = {"fm", "radio analogico", "radio analogico (fm)", "radiofonico analogico"}

@@ -87,3 +87,29 @@ class DeviceStatusTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["device"].name, "Salotto")
         self.assertContains(response, response.context["token"])
+
+
+    def test_staff_reads_devices_and_releases_without_mutation_controls(self):
+        release = Publication.objects.create(
+            kind="release", model="Radio4G", version="connected-2", compatible_apps=["connected-1"],
+            rollout_percent=35, artifact=artifact(b"test release", "application/json"),
+        )
+        self.client.force_login(self.staff)
+        detail = reverse("ops_device", args=[self.device.pk])
+        release_detail = reverse("ops_publication", args=[release.pk])
+        upload = reverse("ops_device_add")
+        self.assertContains(self.client.get(reverse("ops_publications")), "connected-2")
+        self.assertContains(self.client.get(release_detail), "35%")
+        self.assertNotContains(self.client.get(release_detail), 'name="rollout_percent"')
+        self.assertEqual(self.client.post(release_detail, {"rollout_percent": 100}).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("ops_devices")), upload)
+        self.assertNotContains(self.client.get(detail), "Salva nome")
+        self.assertNotContains(self.client.get(detail), "Elimina dispositivo")
+        self.assertEqual(self.client.get(upload).status_code, 403)
+        self.assertEqual(self.client.post(upload, {"name": "Nascosto"}).status_code, 403)
+        self.assertEqual(self.client.post(detail, {"enabled": "0"}).status_code, 403)
+        self.assertEqual(self.client.post(detail, {"action": "delete"}).status_code, 403)
+        release.refresh_from_db()
+        self.device.refresh_from_db()
+        self.assertEqual(release.rollout_percent, 35)
+        self.assertTrue(self.device.enabled)

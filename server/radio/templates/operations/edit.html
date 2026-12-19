@@ -1,9 +1,17 @@
 {% extends "operations/base.html" %}
 {% block operation %}
 <p class="back"><a href="{{ back }}">Torna all’elenco</a></p>
+{% if logo_form %}{% include "operations/logo_upload.html" %}{% endif %}
+{% if transmitter %}
+<section class="ops-card">
+  <h2>Impianto AGCOM {{ transmitter.plant_id }}</h2>
+  <p>{{ transmitter.frequency_khz }} kHz · {{ transmitter.details.site }} ({{ transmitter.province }})</p>
+  <p>Verifica il nome editoriale. Il nome proposto proviene dall’emittente o dal bouquet AGCOM. Inserisci il PI e gli alias RDS solo se verificati.</p>
+</section>
+{% endif %}
 <form method="post" class="ops-card ops-form"{% if streams %} enctype="multipart/form-data"{% endif %}>
   {% csrf_token %}
-  {% if logo %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo della stazione">{% endif %}
+  {% if logo and not logo_form %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo della stazione">{% endif %}
   {{ form.as_p }}
   {% if streams %}
   <h2>Stream</h2>

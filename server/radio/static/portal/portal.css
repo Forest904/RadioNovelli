@@ -151,3 +151,18 @@ summary { cursor: pointer; width: fit-content; font-weight: 700; }
 .source-publications li + li { margin-top: .5rem; }
 .source-badge { border-radius: 999px; border-color: #9dc7b3; color: var(--accent); background: #e7f1e9; font-size: .875rem; }
 .source-badge:hover { border-color: var(--accent); background: #d7eadd; }
+
+.station-actions > a { flex-basis: 100%; text-align: right; font-size: .85rem; }
+.station-actions:has(> a) { flex-wrap: wrap; justify-content: flex-end; }
+#logo-stazione { scroll-margin-block: 1rem; }
+#logo-stazione img { object-fit: contain; }
+
+.agcom-steps, .agcom-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+.agcom-steps { padding: 0; list-style: none; }
+.agcom-steps li, .agcom-counts > div { background: var(--surface); padding: .6rem; border-radius: .5rem; border: 1px solid var(--line); }
+.agcom-steps [aria-current="step"] { background: #e7f1e9; color: var(--accent); border-color: var(--accent); font-weight: 750; }
+.agcom-counts dd { font-size: 1.25rem; font-weight: 700; }
+.agcom-guide { margin-block: .9rem; }
+.agcom-guide li + li { margin-top: .5rem; }
+#import-manuale, #confronto { scroll-margin-block: 1rem; }
+#confronto form { margin-top: .85rem; }

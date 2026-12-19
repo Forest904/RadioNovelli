@@ -1,51 +1,131 @@
 {% extends "operations/base.html" %}
+{% load tz %}
 {% block operation %}
-<p><a href="{% url 'ops_agcom' %}">Catasto FM AGCOM</a> · <a href="{% url 'ops_agcom_report' run.pk %}">Scarica report JSON</a></p>
-<p>{{ run.snapshot_date }} · {{ run.author }} · <strong>{{ run.get_status_display }}</strong>{% if run.revision_id %} · Revisione {{ run.revision_id }}{% if active.pk == run.revision_id %} (attiva){% endif %}{% endif %}</p>
-{% if run.error %}<p class="errornote">{{ run.error }}</p>{% endif %}
+<p class="back"><a href="{% url 'ops_agcom' %}">Torna al Catasto FM AGCOM</a></p>
+<p>Acquisizione del {{ run.snapshot_date|date:"d/m/Y" }} · {{ run.author }}</p>
+
+<ol class="agcom-steps" aria-label="Fasi di lavoro">
+  <li{% if phase == "acquire" %} aria-current="step"{% endif %}>Acquisisci</li>
+  <li{% if phase == "verify" %} aria-current="step"{% endif %}>Verifica</li>
+  <li{% if phase == "activate" %} aria-current="step"{% endif %}>Attiva</li>
+</ol>
+
+<section class="ops-card" aria-labelledby="agcom-status">
+  <h2 id="agcom-status">
+    {% if step == "active" %}Catasto in uso
+    {% elif step == "activate" %}Catasto verificato
+    {% elif step == "wait" %}{% if run.job == "crawl" %}Acquisizione{% else %}Verifica{% endif %} {% if run.status == "queued" %}in coda{% else %}in corso{% endif %}
+    {% elif step == "correct" %}Correggi gli export
+    {% elif step == "validate" %}Copertura completa
+    {% else %}Acquisisci gli export mancanti{% endif %}
+  </h2>
+  <p>{{ covered_count }} di {{ required_count }} aree richieste coperte.</p>
+  {% if run.error %}<p class="errornote">{{ run.error }}</p>{% endif %}
+  {% if missing_preview %}
+  <p>Aree mancanti{% if missing_count > 5 %} (prime {{ missing_preview|length }}){% endif %} · {{ missing_preview|join:", " }}.</p>
+  {% endif %}
+  {% if step == "active" %}
+  <p>Attivato il {{ active.activated_at|timezone:"Europe/Rome"|date:"d/m/Y H:i" }}{% if active.activated_by %} da {{ active.activated_by }}{% endif %}.</p>
+  {% elif step == "activate" %}
+  <p><a class="button primary" href="#confronto">Rivedi e attiva</a></p>
+  {% elif step == "wait" %}
+    {% if run.job == "crawl" and progress_area %}<p>Ultima area acquisita · {{ progress_area }}.</p>{% endif %}
+    {% if events %}<p>Ultimo aggiornamento del lavoro · {{ events.0.at|timezone:"Europe/Rome"|date:"d/m/Y H:i" }}.</p>{% endif %}
+    <p><a class="button primary" href="{% url 'ops_agcom_detail' run.pk %}">Aggiorna stato</a></p>
+  {% elif step == "crawl" or step == "validate" or step == "correct" %}
+  <div class="actions">
+    {% if step == "correct" %}
+    <a class="button primary" href="#import-manuale">Correggi un export</a>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      {% if step == "crawl" %}
+      <button class="primary" type="submit" name="action" value="crawl">{% if resume_crawl %}Riprendi acquisizione{% else %}Avvia acquisizione automatica{% endif %}</button>
+      {% elif can_verify %}
+      <button{% if step == "validate" %} class="primary"{% endif %} type="submit" name="action" value="validate">Verifica il catasto</button>
+      {% endif %}
+    </form>
+    {% if crawl_enabled and step != "crawl" %}
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit" name="action" value="crawl">Riprendi acquisizione automatica</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% if available_exports %}
+<section class="ops-card" id="impianti-acquisiti">
+  <h2>Impianti degli export caricati</h2>
+  <ul class="task-links">
+    {% for area, export in available_exports %}
+    <li><a href="{% url 'ops_agcom_export_plants' run.pk export.pk %}">{{ area }} · {{ export.expected_count }} impianti</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if editable %}
-<form method="post">
-  {% csrf_token %}
-  {% if crawl_enabled %}<button type="submit" name="action" value="crawl">{% if events %}Riprendi acquisizione{% else %}Avvia acquisizione{% endif %}</button>{% else %}<p>Acquisizione automatica in attesa di un profilo del portale verificato.</p>{% endif %}
-  <button type="submit" name="action" value="validate">Verifica completezza</button>
-</form>
-<h2>Import manuale</h2>
-<p>Carica gli export della data dello snapshot. Per una ricerca conclusa con zero risultati, registra il totale senza un file.</p>
-<form method="post" enctype="multipart/form-data">
-  {% csrf_token %}
-  {{ form.as_p }}
-  <button type="submit" name="action" value="upload">Salva export</button>
-</form>
+<details class="ops-card" id="import-manuale"{% if open_import %} open{% endif %}>
+  <summary>Carica un export XLS</summary>
+  <p>Usa un export acquisito il {{ run.snapshot_date|date:"d/m/Y" }}.</p>
+  {% include "agcom_guide.html" %}
+  <form method="post" enctype="multipart/form-data" class="ops-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button{% if step == "upload" %} class="primary"{% endif %} type="submit" name="action" value="upload">Salva export</button>
+  </form>
+</details>
 {% endif %}
-{% if run.revision_id %}
-<h2>Confronto con la revisione attiva</h2>
-<ul>{% for label, count, ids in diff %}<li>{{ label }} ({{ count }}){% if ids %} · {{ ids|join:', ' }}{% endif %}</li>{% endfor %}</ul>
-{% if active.pk != run.revision_id %}
-<form method="post">
-  {% csrf_token %}
-  <input type="hidden" name="base" value="{{ active.pk|default_if_none:'0'|default:'0' }}">
-  <button type="submit" name="action" value="activate">Attiva questa revisione</button>
-</form>
+
+{% if step == "activate" %}
+<section class="ops-card" id="confronto" aria-labelledby="agcom-compare">
+  <h2 id="agcom-compare">Confronto con il catasto in uso</h2>
+  {% if not active %}<p>Questa acquisizione diventerà il primo catasto attivo.</p>{% endif %}
+  <dl class="agcom-counts">
+    {% for label, count, ids in diff %}<div><dt>{{ label }}</dt><dd>{{ count }}</dd></div>{% endfor %}
+  </dl>
+  <details>
+    <summary>Dettaglio delle differenze</summary>
+    <ul>{% for label, count, ids in diff %}<li>{{ label }} · {{ count }}{% if ids %}<br>{{ ids|join:", " }}{% if count > 25 %} · primi 25 ID{% endif %}{% endif %}</li>{% endfor %}</ul>
+    <p>Il report JSON contiene l’elenco completo.</p>
+  </details>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="base" value="{{ active.pk|default:'0' }}">
+    <button class="primary" type="submit" name="action" value="activate">Attiva catasto</button>
+  </form>
+</section>
 {% endif %}
-<h2>Impianti della revisione ({{ plants.paginator.count }})</h2>
-<div class="table-scroll" tabindex="0"><table>
-<thead><tr><th>ID AGCOM</th><th>Provincia</th><th>Frequenza (kHz)</th><th>Titolare</th><th>Emittente</th><th>Sito</th></tr></thead>
-<tbody>{% for plant in plants %}<tr><td>{{ plant.plant_id }}</td><td>{{ plant.province }}</td><td>{{ plant.frequency_khz }}</td><td>{{ plant.details.operator }}</td><td>{{ plant.details.station }}</td><td>{{ plant.details.site }}</td></tr>{% endfor %}</tbody>
-</table></div>
-<p>{% if plants.has_previous %}<a href="?page={{ plants.previous_page_number }}">Pagina precedente</a>{% endif %}
-{% if plants.has_next %}<a href="?page={{ plants.next_page_number }}">Pagina successiva</a>{% endif %}</p>
+
+<details class="ops-card">
+  <summary>Copertura e file originali</summary>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Copertura e file originali"><table>
+    <thead><tr><th>Area</th><th>Impianti attesi</th><th>Fonte del conteggio</th><th>Originale</th></tr></thead>
+    <tbody>
+      {% for area, item, required in coverage %}
+      <tr><td>{{ area }}{% if not required %} (sostituita dal dettaglio provinciale){% endif %}</td>
+      {% if item %}<td>{{ item.expected_count }}</td><td>{% if item.origin == "manual" %}Attestato da {{ item.author }}{% else %}Portale AGCOM{% endif %}</td><td>{% if item.digest %}<a href="{% url 'ops_agcom_original' run.pk item.pk %}">{{ item.name }}</a>{% else %}Esito vuoto{% endif %}</td>
+      {% else %}<td colspan="3">Da acquisire</td>{% endif %}</tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% if plants %}
+<details class="ops-card"{% if request.GET.page %} open{% endif %}>
+  <summary>Impianti della revisione ({{ plants.paginator.count }})</summary>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Impianti della revisione"><table>
+    <thead><tr><th>ID AGCOM</th><th>Provincia</th><th>Frequenza (kHz)</th><th>Titolare</th><th>Emittente</th><th>Sito</th></tr></thead>
+    <tbody>
+      {% for plant in plants %}<tr><td>{{ plant.plant_id }}</td><td>{{ plant.province }}</td><td>{{ plant.frequency_khz }}</td><td>{{ plant.details.operator }}</td><td>{% firstof plant.details.station plant.details.bouquet "—" %}</td><td>{{ plant.details.site }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% include "operations/pagination.html" with page_obj=plants %}
+</details>
 {% endif %}
-<h2>Copertura</h2>
-<div class="table-scroll" tabindex="0"><table>
-<thead><tr><th>Area</th><th>Impianti attesi</th><th>Fonte del conteggio</th><th>Originale</th></tr></thead>
-<tbody>
-{% for area, item, required in coverage %}
-<tr><td>{{ area }}{% if not required %} (sostituito dal dettaglio provinciale){% endif %}</td>
-{% if item %}<td>{{ item.expected_count }}</td><td>{% if item.origin == 'manual' %}Attestato da {{ item.author }}{% else %}Portale AGCOM{% endif %}</td><td>{% if item.digest %}<a href="{% url 'ops_agcom_original' run.pk item.pk %}">{{ item.name }}</a>{% else %}Esito vuoto{% endif %}</td>{% else %}<td colspan="3">Da acquisire</td>{% endif %}</tr>
-{% endfor %}
-</tbody></table></div>
-{% if events %}
-<h2>Ultimi eventi</h2>
-<ul>{% for event in events %}<li>{{ event.at }} · {{ event.detail.event }} {{ event.detail.region }} {{ event.detail.province }} {{ event.detail.error }}</li>{% endfor %}</ul>
-{% endif %}
+<details class="ops-card">
+  <summary>Eventi e report tecnico</summary>
+  <p><a href="{% url 'ops_agcom_report' run.pk %}">Scarica report JSON</a></p>
+  <ul>{% for event in events %}<li>{{ event.at|timezone:"Europe/Rome"|date:"d/m/Y H:i" }} · {{ event.detail.event }} {{ event.detail.region }} {{ event.detail.province }} {{ event.detail.error }}</li>{% empty %}<li>Nessun evento registrato.</li>{% endfor %}</ul>
+</details>
 {% endblock %}

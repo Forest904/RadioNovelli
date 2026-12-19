@@ -1,9 +1,12 @@
+from io import BytesIO
 from uuid import uuid4
 
 from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from .access import confirm_operator_password
 from .catalog import live_rows, update_catalog
@@ -159,3 +162,67 @@ class LiveCatalogTests(TestCase):
         self.source.refresh_from_db()
         self.assertEqual(self.source.station_id, station.pk)
         self.assertEqual([row["id"] for row in live_rows("web")[1]], [str(unrelated.pk)])
+
+
+    def test_review_defaults_and_logo_search_do_not_approve_source(self):
+        path = reverse("ops_source", args=[self.source.pk])
+        self.client.force_login(self.editor)
+        response = self.client.get(path)
+        fields = response.context["form"].initial
+        self.assertTrue(fields["confirm_review"])
+        self.assertEqual(fields["review"], "fluid")
+        self.assertContains(response, "https://www.google.com/search?q=Fonte%20verificata%20icon%20jpg")
+        self.source.refresh_from_db()
+        self.assertFalse(self.source.review)
+
+    def test_upload_logo_before_publication_then_replace_only_public_logo(self):
+        def image(color):
+            output = BytesIO()
+            Image.new("RGB", (380, 190), color).save(output, "JPEG")
+            return SimpleUploadedFile("station.jpg", output.getvalue(), content_type="image/jpeg")
+
+        path = reverse("ops_source", args=[self.source.pk])
+        self.client.force_login(self.listener)
+        self.assertEqual(self.client.post(path, {"action": "logo", "thumbnail": image("red")}).status_code, 403)
+        self.client.force_login(self.editor)
+        self.assertRedirects(
+            self.client.post(path, {"action": "logo", "thumbnail": image("red")}), path + "#logo-stazione",
+        )
+        self.source.refresh_from_db()
+        self.assertEqual(live_rows("web")[1], [])
+        self.assertFalse(self.source.review)
+        with Image.open(BytesIO(bytes(self.source.station.logo))) as logo:
+            self.assertEqual((logo.format, logo.size), ("PNG", (192, 96)))
+        self.add(self.client.get(path).context["observed"])
+        _, previous = live_rows("web")
+        self.assertIn("logo", previous[0])
+        public_url = previous[0]["logo"]["url"]
+        self.assertEqual(self.client.get(public_url).status_code, 200)
+
+        Station.objects.filter(pk=self.source.station_id).update(name="Bozza non pubblicata")
+        self.assertRedirects(
+            self.client.post(path, {"action": "logo", "thumbnail": image("blue")}), path + "#logo-stazione",
+        )
+        _, after = live_rows("web")
+        self.assertNotEqual(after[0]["logo"]["url"], public_url)
+        self.assertEqual({**after[0], "logo": previous[0]["logo"]}, previous[0])
+
+        edit = reverse("ops_station", args=[self.source.station_id])
+        self.assertContains(self.client.get(edit), 'id="logo-stazione"')
+        self.assertRedirects(
+            self.client.post(edit, {"action": "logo", "thumbnail": image("green")}), edit + "#logo-stazione",
+        )
+        self.assertNotEqual(live_rows("web")[1][0]["logo"], after[0]["logo"])
+        self.assertContains(self.client.get("/"), 'data-can-edit="1"')
+        self.client.force_login(self.listener)
+        self.assertContains(self.client.get("/"), 'data-can-edit="0"')
+
+    def test_invalid_upload_does_not_create_draft(self):
+        self.client.force_login(self.editor)
+        bad = SimpleUploadedFile("invalid.jpg", b"not an image", content_type="image/jpeg")
+        response = self.client.post(reverse("ops_source", args=[self.source.pk]), {
+            "action": "logo", "thumbnail": bad,
+        })
+        self.assertTrue(response.context["logo_form"].errors)
+        self.source.refresh_from_db()
+        self.assertIsNone(self.source.station_id)

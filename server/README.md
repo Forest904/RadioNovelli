@@ -33,8 +33,8 @@ browser per i visitatori. Le due liste restano distinte.
 | --- | --- |
 | Visitatore | Catalogo e ascolto web |
 | User | Funzioni pubbliche, preferiti del profilo, account e cambio password |
-| Staff | Funzioni User, aggiunta, modifica e rimozione diretta di stazioni Web e FM, verifica delle fonti e supporto |
-| Admin | Funzioni Staff, distribuzione delle release software, account, ruoli, dispositivi, eliminazione dei report e Catasto FM AGCOM |
+| Staff | Funzioni User, aggiunta, modifica e rimozione diretta di stazioni Web e FM, verifica delle fonti, supporto, Catasto FM AGCOM e consultazione di dispositivi e release |
+| Admin | Funzioni Staff, distribuzione delle release software, account, ruoli, dispositivi, eliminazione dei report |
 
 Un solo login apre il portale. Staff e Admin trovano le schermate in
 `/operazioni/`; i collegamenti equivalenti del vecchio pannello
@@ -291,21 +291,40 @@ HTTPS dopo il deploy.
 
 ## Catasto FM AGCOM
 
-Il **Catasto FM AGCOM** in `/operazioni/catasto/` è riservato agli Admin. La fonte AGCOM rappresenta gli impianti dichiarati. Le revisioni del Catasto, le bozze editoriali e le stazioni osservate dal tuner hanno identità e cicli distinti. La scelta della località e la distribuzione dei candidati alle radio sono lavori successivi. [Avvertenze AGCOM](https://www.agcom.it/node/10552)
+Il **Catasto FM AGCOM** in `/operazioni/catasto/` è accessibile a Staff e Admin. La fonte AGCOM rappresenta gli impianti dichiarati. Le revisioni del Catasto, le bozze editoriali e le stazioni osservate dal tuner hanno identità e cicli distinti. La scelta della località e la distribuzione dei candidati alle radio sono lavori successivi. [Avvertenze AGCOM](https://www.agcom.it/node/10552)
 
 ### Operazioni
 
-1. Creare uno snapshot con la data di acquisizione. Se il profilo Playwright è configurato, avviare l’acquisizione. Altrimenti caricare gli XLS originali con area e totale della ricerca FM attestato dall’amministratore. Un totale a zero richiede un esito esplicito della ricerca. Usare il dettaglio provinciale per l’intera regione quando l’export regionale è limitato.
-2. Verificare la copertura nazionale. Il worker usa i totali delle ricerche, gli ID univoci e le province attese. Confronta anche il totale regionale attendibile con l’unione delle province quando ricorre al ripiego. Il report riporta origini, tentativi, errori, byte, conteggi e SHA-256. Per riprendere una run interrotta il worker ricontrolla gli originali già acquisiti e riparte dalle aree mancanti. Se i totali sono cambiati tra due acquisizioni, creare un nuovo snapshot coerente.
-3. Esaminare aggiunte, modifiche e impianti assenti nel report. Attivare esplicitamente la revisione verificata. Per ripristinarne una precedente, riaprire lo snapshot corrispondente e attivarlo dopo il confronto. Gli import ripetuti con gli stessi dati riutilizzano la revisione e le varianti immutate degli impianti.
+1. In **Nuova acquisizione**, scegliere la data degli export. La scheda guida Staff e Admin da **Acquisisci** a **Verifica** e **Attiva**. Usare **Guida: scarica e carica un export AGCOM** per aprire il Catasto pubblico, filtrare la radio analogica FM, esportare l’XLS per una regione o provincia e riportare in Radio4G il totale della ricerca. Con zero risultati, registrare il totale senza file. [Catasto pubblico](https://catastofrequenze.agcom.it/catasto/pubblico)
+2. Controllare le aree mancanti e completare la copertura nazionale. Quando un limite impedisce un export regionale completo, acquisire tutte le province di quella regione. Se il profilo Playwright è configurato, si può avviare o riprendere l’acquisizione automatica. Il worker ricontrolla i file già acquisiti e riparte dalle aree mancanti. Se i totali cambiano tra le acquisizioni, creare un nuovo snapshot coerente.
+3. Usare **Verifica il catasto**, controllare i conteggi di aggiunte, modifiche e impianti assenti, quindi scegliere **Attiva catasto**. Copertura, originali, eventi, impianti e report JSON sono consultabili nelle sezioni espandibili. Per ripristinare un catasto precedente, aprirlo dallo storico e attivarlo dopo il confronto.
 
 Compose avvia `agcom`, che elabora solo richieste accodate dal pannello. L’immagine dedicata include Chromium headless e avvia il browser con sandbox. Il profilo seccomp proviene da Playwright v1.64.1 e mantiene la licenza a fianco del file. Su un checkout nativo usare `requirements-agcom.txt` oltre alle dipendenze del server, installare Chromium e le sue dipendenze con `python -m playwright install --with-deps chromium --only-shell`, poi avviare `python manage.py agcom_fm --watch`. Il lock richiede che i worker condividano lo stesso volume di stato su un singolo server. [Profilo seccomp Playwright](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json)
 
 Gli originali accettati e gli export browser respinti che rientrano nel limite di dimensione sono archiviati per SHA-256 in `$RADIONOVELLI_BUILD_ROOT/server/agcom/originals`. Il database conserva area, data, nome e provenienza. Il pannello consente di scaricare i file verificati come allegati. I comandi `backup.sh` e `restore.sh` includono l’archivio e i checksum. Il proxy accetta richieste di upload fino a 17 MiB e il pannello accetta un XLS fino a 16 MiB.
 
+### Usare un impianto nel catalogo FM
+
+In **Impianti degli export caricati**, aprire l’area importata e cercare
+per frequenza, nome, ID o ubicazione. I risultati si possono usare anche
+prima che la copertura nazionale sia completa. **Usa nel catalogo FM**
+propone una nuova scheda editoriale. Quando il nome coincide con una
+stazione FM già presente, **Verifica frequenza** propone di aggiungerla
+alla scheda esistente. Il bouquet è solo un suggerimento per il nome.
+Verificare il nome editoriale e compilare PI o alias RDS sulla base di
+osservazioni effettive. Il salvataggio esplicito aggiorna il catalogo FM.
+
+Lo snapshot FM dello schema 1 include, per le frequenze associate, il
+campo facoltativo `agcom_transmitters`. Contiene ID impianto, frequenza
+in kHz, regione ISTAT, provincia, data dell’export e i dati dichiarati
+disponibili, inclusi operatore, ubicazione, coordinate e ERP. I campi
+editoriali e di identificazione RDS mantengono il comportamento esistente.
+Un export provinciale resta consultabile senza attivare una revisione
+nazionale.
+
 ### Collaudo del portale
 
-Il 3 dicembre 2026 la navigazione Playwright ha ricevuto HTTP 403 prima dei filtri sia dal checkout Ubuntu sia dalla VPS Radio4G. Il replay locale dimostra navigazione, filtro FM, esito vuoto e download dei byte originali con fixture sintetiche. Restano da verificare i selettori reali, il formato reale e se per la copertura nazionale bastino 20 export. La pipeline accetta al momento solo XLS BIFF con ID impianto, tipo FM, sigla provinciale e frequenza in MHz riconosciuti. La guida pubblica descrive la ricerca regionale con provincia opzionale e l’export delle righe selezionate. [Guida ufficiale AGCOM](https://www.agcom.it/sites/default/files/media/allegato/2024/guida_0.pdf)
+Il 3 dicembre 2026 la navigazione Playwright ha ricevuto HTTP 403 prima dei filtri sia dal checkout Ubuntu sia dalla VPS Radio4G. Il replay locale dimostra navigazione, filtro FM, esito vuoto e download dei byte originali con fixture sintetiche. Restano da verificare i selettori reali, il formato reale e se per la copertura nazionale bastino 20 export. Il parser accetta gli XLS BIFF FM, compresa l’intestazione reale **FREQ. CENTRALE/PORTANTE**. L’export originale Lazio / Roma è stato collaudato offline con 323 impianti e 159 frequenze tra 87,6 e 107,9 MHz. La guida pubblica descrive la ricerca regionale con provincia opzionale e l’export delle righe selezionate. [Guida ufficiale AGCOM](https://www.agcom.it/sites/default/files/media/allegato/2024/guida_0.pdf)
 
 Su uno staging autorizzato che raggiunge il portale:
 
@@ -336,7 +355,11 @@ aggiorna subito il catalogo comune. La scheda mostra le stazioni già
 presenti e consente di scegliere l'URL originale o quello risolto.
 Nell’elenco e nella scheda della fonte, **In Esplora · Rimuovi** ritira
 la voce dal catalogo comune conservando la fonte e la scheda della
-stazione. In **Altre azioni** si può salvare l’esito dell’ascolto.
+stazione. In **Altre azioni**, una nuova verifica propone **Fluido** e seleziona
+**Registra esito per questo URL**. Il salvataggio richiede la conferma
+dell’operatore. La scheda fonte permette di cercare il logo su Google e
+caricarlo prima o dopo la pubblicazione. Staff e Admin possono anche
+aprire il caricamento dalla scheda della stazione in Esplora.
 
 `GET /api/v1/web/stations` restituisce fino a 25 stazioni pubblicate,
 il conteggio e un cursore vincolato a filtri e revisione. Filtri disponibili

@@ -36,6 +36,7 @@
   </form>
   {% else %}<p>La fonte non ha un indirizzo audio utilizzabile.</p>{% endif %}
 </section>
+{% if logo_form %}{% include "operations/logo_upload.html" %}{% endif %}
 <details class="ops-card"{% if form.errors %} open{% endif %}>
   <summary>Altre azioni</summary>
   <dl><dt>Area</dt><dd>{{ source.country }} {{ source.region }}</dd>

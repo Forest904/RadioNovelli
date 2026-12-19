@@ -1,22 +1,44 @@
 {% extends "operations/base.html" %}
+{% load tz %}
 {% block operation %}
-<p>Revisione attiva: {% if active %}{{ active.pk }} · {{ active.activated_at }}{% else %}nessuna{% endif %}</p>
-<form method="post">
-  {% csrf_token %}
-  {{ form.as_p }}
-  <button type="submit">Crea snapshot</button>
-</form>
-<h2>Snapshot</h2>
-<div class="table-scroll" tabindex="0"><table>
-  <thead><tr><th>Run</th><th>Data dello snapshot</th><th>Autore</th><th>Stato</th><th>Revisione</th></tr></thead>
-  <tbody>
-  {% for run in runs %}
-  <tr><td><a href="{% url 'ops_agcom_detail' run.pk %}">{{ run.pk }}</a></td><td>{{ run.snapshot_date }}</td><td>{{ run.author }}</td><td>{{ run.get_status_display }}</td><td>{{ run.revision_id|default_if_none:'—' }}</td></tr>
-  {% empty %}<tr><td colspan="5">Nessuno snapshot.</td></tr>{% endfor %}
-  </tbody>
-</table></div>
-<p>
-{% if runs.has_previous %}<a href="?page={{ runs.previous_page_number }}">Pagina precedente</a>{% endif %}
-{% if runs.has_next %}<a href="?page={{ runs.next_page_number }}">Pagina successiva</a>{% endif %}
-</p>
+<section class="ops-card">
+  <h2>Catasto in uso</h2>
+  {% if active %}
+    {% if active_run %}<p>Acquisizione del <time datetime="{{ active_run.snapshot_date|date:'Y-m-d' }}">{{ active_run.snapshot_date|date:"d/m/Y" }}</time>.</p>{% endif %}
+    <p>Attivato il {{ active.activated_at|timezone:"Europe/Rome"|date:"d/m/Y H:i" }}{% if active.activated_by %} da {{ active.activated_by }}{% endif %}.</p>
+    {% if active_run %}<p><a href="{% url 'ops_agcom_detail' active_run.pk %}">Apri il catasto attivo</a></p>{% endif %}
+  {% else %}<p>Nessun catasto attivo.</p>{% endif %}
+</section>
+{% if resume %}
+<section class="ops-card">
+  <h2>{% if busy %}Lavoro in corso{% else %}Lavoro da riprendere{% endif %}</h2>
+  <p>Acquisizione del {{ resume.snapshot_date|date:"d/m/Y" }} · {{ resume.get_status_display }}</p>
+  <p><a class="button primary" href="{% url 'ops_agcom_detail' resume.pk %}">{% if busy %}Apri acquisizione{% else %}Riprendi lavoro{% endif %}</a></p>
+</section>
+{% endif %}
+<section class="ops-card">
+  <h2>Nuova acquisizione</h2>
+  <form method="post" class="ops-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit"{% if not resume %} class="primary"{% endif %}>Crea acquisizione</button>
+  </form>
+  {% include "agcom_guide.html" %}
+</section>
+<details class="ops-card"{% if runs.number > 1 %} open{% endif %}>
+  <summary>Storico delle acquisizioni</summary>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Storico delle acquisizioni"><table>
+    <thead><tr><th>Data di acquisizione</th><th>Autore</th><th>Stato</th></tr></thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td><a href="{% url 'ops_agcom_detail' run.pk %}">{{ run.snapshot_date|date:"d/m/Y" }} · #{{ run.pk }}</a></td>
+        <td>{{ run.author }}</td>
+        <td>{% if active and active.pk == run.revision_id %}In uso{% else %}{{ run.get_status_display }}{% endif %}</td>
+      </tr>
+      {% empty %}<tr><td colspan="3">Nessuna acquisizione.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% include "operations/pagination.html" with page_obj=runs %}
+</details>
 {% endblock %}

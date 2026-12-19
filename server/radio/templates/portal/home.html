@@ -28,7 +28,8 @@
 </section>
 <section class="results" aria-label="{% if favorites_view %}Stazioni preferite{% else %}Risultati del catalogo{% endif %}"
    id="catalog-results" data-view="{% if favorites_view %}favorites{% else %}catalog{% endif %}"
-   data-account="{% if user.is_authenticated %}1{% else %}0{% endif %}">
+   data-account="{% if user.is_authenticated %}1{% else %}0{% endif %}"
+   data-can-edit="{% if portal_role == "staff" or portal_role == "admin" %}1{% else %}0{% endif %}">
   {% if user.is_authenticated %}<form id="favorite-csrf" hidden>{% csrf_token %}</form>{% endif %}
   <p id="favorite-status" role="status"></p>
   <p id="catalog-status" role="status" tabindex="-1"></p>

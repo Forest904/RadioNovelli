@@ -89,6 +89,13 @@ function renderStation(station) {
     setFavoriteLabel(favorite, station, favorites.has(station.id));
     favorite.addEventListener("click", () => toggleFavorite(favorite, station, row));
     actions.append(favorite);
+    if (!favoritesView && !station.removed && catalog.dataset.canEdit === "1") {
+        const editLogo = document.createElement("a");
+        editLogo.href = `/operazioni/stazioni/${encodeURIComponent(station.id)}/#logo-stazione`;
+        editLogo.textContent = station.logo ? "Modifica logo" : "Aggiungi logo";
+        editLogo.setAttribute("aria-label", `${editLogo.textContent} per ${station.name}`);
+        actions.append(editLogo);
+    }
     row.append(stationInfo, actions);
     list.append(row);
 }

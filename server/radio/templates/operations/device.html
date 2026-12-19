@@ -18,13 +18,16 @@
 </section>
 <section class="ops-card">
   <h2>Configurazione</h2>
+  {% if portal_role == "admin" %}
   <form method="post" class="ops-form">
     {% csrf_token %}
     {{ form.as_p }}
     <button type="submit" name="action" value="rename">Salva nome</button>
   </form>
-  <dl><dt>Identificativo</dt><dd>{{ device.pk }}</dd>
+  {% endif %}
+  <dl><dt>Identificativo</dt><dd>{% if portal_role == "admin" %}{{ device.pk }}{% else %}{{ device.pk|slice:":16" }}{% endif %}</dd>
   <dt>Stato</dt><dd>{% if device.enabled %}Abilitato{% else %}Disabilitato{% endif %}</dd></dl>
+  {% if portal_role == "admin" %}
   <form method="post">
     {% csrf_token %}
     {% if device.enabled %}
@@ -33,9 +36,12 @@
     <button type="submit" name="enabled" value="1">Abilita</button>
     {% endif %}
   </form>
+  {% endif %}
 </section>
+{% if portal_role == "admin" %}
 <details class="ops-card"><summary>Elimina dispositivo</summary>
   <p>Saranno eliminati anche i report associati.</p>
   <form method="post">{% csrf_token %}<button type="submit" name="action" value="delete">Conferma eliminazione</button></form>
 </details>
+{% endif %}
 {% endblock %}

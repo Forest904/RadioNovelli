@@ -44,6 +44,7 @@ urlpatterns = [
     path("operazioni/catasto/", agcom.overview, name="ops_agcom"),
     path("operazioni/catasto/<int:run_id>/", agcom.detail, name="ops_agcom_detail"),
     path("operazioni/catasto/<int:run_id>/report/", agcom.report, name="ops_agcom_report"),
+    path("operazioni/catasto/<int:run_id>/export/<int:export_id>/impianti/", agcom.export_plants, name="ops_agcom_export_plants"),
     path("operazioni/catasto/<int:run_id>/original/<int:export_id>/", agcom.original, name="ops_agcom_original"),
     path("api/v1/sync", views.sync),
     path("api/v1/device/status", views.device_status),

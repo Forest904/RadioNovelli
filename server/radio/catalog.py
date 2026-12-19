@@ -89,6 +89,13 @@ def station_row(s):
                 }
             ),
         )
+        transmitters = [
+            entry for entry in s.agcom_transmitters if entry["frequency_khz"] in s.frequencies_khz
+        ]
+        if transmitters:
+            row["agcom_transmitters"] = sorted(
+                transmitters, key=lambda entry: (entry["frequency_khz"], entry["plant_id"]),
+            )
     return row
 
 
@@ -120,6 +127,23 @@ def update_catalog(stations=(), remove=()):
         other = "fm" if station.kind == "web" else "web"
         changes[other][str(station.pk)] = None
         changes[station.kind][str(station.pk)] = station_row(station)
+    save_catalog_changes(heads, changes)
+
+
+@transaction.atomic
+def update_web_logo(station):
+    catalog_lock()
+    heads = active_heads()
+    pk = str(station.pk)
+    for row in snapshot_rows(heads.get("web")):
+        if row["id"] == pk:
+            row["logo"] = descriptor(artifact(bytes(station.logo), "image/png"))
+            save_catalog_changes(heads, {"web": {pk: row}})
+            return True
+    return False
+
+
+def save_catalog_changes(heads, changes):
     bodies, combined = {}, []
     for kind in KINDS:
         head = heads.get(kind)
@@ -130,7 +154,7 @@ def update_catalog(stations=(), remove=()):
             continue
         if kind in changes:
             index = {row["id"]: row for row in rows}
-            for pk, row in changes[kind].items():
+            for pk, row in kind_changes.items():
                 if row is None:
                     index.pop(pk, None)
                 else:

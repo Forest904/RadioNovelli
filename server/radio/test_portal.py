@@ -55,8 +55,9 @@ class PortalTests(TestCase):
         )
         self.assertContains(self.client.get(reverse("ops_index")), "Redazione")
         self.assertEqual(self.client.get(station_list).status_code, 200)
-        for route in ("ops_accounts", "ops_publications", "ops_devices", "ops_agcom"):
-            self.assertEqual(self.client.get(reverse(route)).status_code, 403)
+        self.assertEqual(self.client.get(reverse("ops_accounts")).status_code, 403)
+        for route in ("ops_publications", "ops_devices", "ops_agcom"):
+            self.assertEqual(self.client.get(reverse(route)).status_code, 200)
 
     def test_admin_creation_role_assignment_and_last_admin(self):
         self.client.force_login(self.admin)
@@ -87,7 +88,9 @@ class PortalTests(TestCase):
         support = reverse("ops_support")
         self.assertContains(self.client.get(support), device.pk[:16])
         self.assertNotContains(self.client.get(support), device.pk)
-        self.assertEqual(self.client.get(reverse("ops_device", args=[device.pk])).status_code, 403)
+        detail = self.client.get(reverse("ops_device", args=[device.pk]))
+        self.assertContains(detail, "Ultimo download verificato")
+        self.assertNotContains(detail, device.pk)
         self.assertRedirects(self.client.post(support, {"device": device.pk[:16]}), support)
         report = SupportReport.objects.get(device=device)
         self.assertNotContains(self.client.get(reverse("ops_report", args=[report.pk])), device.pk)

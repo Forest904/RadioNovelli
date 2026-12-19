@@ -13,11 +13,18 @@
     <dt>App compatibili</dt><dd>{{ publication.compatible_apps|join:", " }}</dd>
     {% endif %}
   </dl>
+  {% if portal_role == "admin" %}
   <form method="post" class="ops-form">
     {% csrf_token %}
     <p><label for="rollout">Percentuale rollout</label><input id="rollout" type="number" name="rollout_percent" min="0" max="100" required value="{{ publication.rollout_percent }}"></p>
     <p><label><input type="checkbox" name="active" {% if publication.active %}checked{% endif %}> Release attiva</label></p>
     <button class="primary" type="submit">Salva</button>
   </form>
+  {% else %}
+  <dl>
+    <dt>Percentuale rollout</dt><dd>{{ publication.rollout_percent }}%</dd>
+    <dt>Stato</dt><dd>{% if publication.active %}Attiva{% else %}Sospesa{% endif %}</dd>
+  </dl>
+  {% endif %}
 </section>
 {% endblock %}

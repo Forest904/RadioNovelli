@@ -1,9 +1,11 @@
 from pathlib import Path
+from urllib.parse import urlencode
 import tempfile
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -43,6 +45,23 @@ class WorkbookTests(SimpleTestCase):
             with self.subTest(region=region, province=province, length=len(content)):
                 with self.assertRaises(InvalidExport):
                     parse(content, region, province, 2)
+
+
+    def test_public_fm_headers_keep_bouquet_and_engineering_details(self):
+        data = fixture("public-fm")
+        rows = parse(data, "12", "RM", 2)
+        first = rows["CNF900001"]
+        self.assertEqual(first["frequency_khz"], 87600)
+        self.assertEqual(first["details"]["bouquet"], "Radio Cartografica")
+        self.assertEqual(first["details"]["altitude"], "125")
+        self.assertEqual((first["details"]["erp_max_h"], first["details"]["erp_max_v"]), ("0", "27"))
+        self.assertNotIn("erp_max_h", rows["CNF900002"]["details"])
+        self.assertNotIn("bouquet", rows["CNF900002"]["details"])
+        self.assertEqual(rows["CNF900002"]["frequency_khz"], 107900)
+        with self.assertRaises(CountMismatch):
+            parse(data, "12", "RM", 3)
+        with self.assertRaisesRegex(InvalidExport, "provincia fuori"):
+            parse(data, "12", "LT", 2)
 
 
 class PipelineTests(TestCase):
@@ -189,7 +208,7 @@ class PipelineTests(TestCase):
         self.assertEqual(attempts, 2)
         self.assertEqual(AgcomRevision.objects.count(), 0)
 
-    def test_catasto_requires_admin_and_accepts_upload(self):
+    def test_staff_has_full_catasto_access_and_can_upload(self):
         users = get_user_model().objects
         superuser = users.create_superuser("root", password="password")
         staff = users.create_user("staff", password="password", is_staff=True)
@@ -199,10 +218,11 @@ class PipelineTests(TestCase):
         self.client.force_login(superuser)
         self.assertEqual(self.client.get(overview).status_code, 302)
         confirm_operator_password(staff)
-        self.client.force_login(staff)
+        user = users.create_user("listener", password="password")
+        self.client.force_login(user)
         self.assertEqual(self.client.get(overview).status_code, 403)
-        confirm_operator_password(superuser)
-        self.client.force_login(superuser)
+        self.assertEqual(self.client.post(overview, {"date": str(timezone.localdate())}).status_code, 403)
+        self.client.force_login(staff)
         self.assertContains(self.client.get(overview), "Catasto FM AGCOM")
         created = self.client.post(overview, {"date": str(timezone.localdate())})
         run = AgcomRun.objects.get()
@@ -219,4 +239,117 @@ class PipelineTests(TestCase):
         self.assertEqual(report["exports"][0]["origin"], "manual")
         response = self.client.post(detail, {"action": "activate", "base": 0}, follow=True)
         self.assertContains(response, "Verificare la run")
+        self.assertIsNone(active_revision())
+
+    def test_staff_guided_import_coverage_and_compare_before_activation(self):
+        staff = get_user_model().objects.create_user("editor-guide", is_staff=True)
+        staff.groups.add(Group.objects.get(name=STAFF_GROUP))
+        confirm_operator_password(staff)
+        self.client.force_login(staff)
+        overview = reverse("ops_agcom")
+        self.assertContains(self.client.get(overview), "Nuova acquisizione")
+
+        run = self.run_record()
+        another = self.run_record()
+        detail = reverse("ops_agcom_detail", args=[run.pk])
+        first = self.client.get(detail)
+        self.assertEqual(first.context["step"], "upload")
+        self.assertEqual(first.context["covered_count"], 0)
+        self.assertContains(first, "https://catastofrequenze.agcom.it/catasto/pubblico")
+        self.assertContains(first, "Radio Analogico (FM)")
+        self.assertContains(first, "File XLS originale")
+        self.assertNotContains(first, 'value="activate"')
+
+        zero_region = next(region for region in PROVINCES if region != "12")
+        self.assertRedirects(self.client.post(detail, {
+            "action": "upload", "area": zero_region, "count": 0, "attest": "on",
+        }), detail)
+        zero = self.client.get(detail)
+        self.assertContains(zero, "Esito vuoto")
+        self.assertEqual((zero.context["covered_count"], zero.context["missing_count"]),
+                         (1, len(PROVINCES) - 1))
+        for region in PROVINCES:
+            if region != zero_region:
+                data = fixture("region") if region == "12" else b""
+                upload(run.pk, region, "", data, 2 if data else 0, "original.xls" if data else "", "tester")
+        self.assertContains(self.client.get(detail), "Verifica il catasto")
+        self.assertRedirects(self.client.post(detail, {"action": "validate"}), detail)
+        queued = self.client.get(detail)
+        self.assertContains(queued, "Aggiorna stato")
+        self.assertEqual(queued.context["phase"], "verify")
+        self.assertNotContains(queued, 'value="upload"')
+        self.assertContains(self.client.get(overview), "Apri acquisizione")
+        self.assertTrue(next_run())
+
+        review = self.client.get(detail)
+        self.assertContains(review, "Rivedi e attiva")
+        self.assertContains(review, "Confronto con il catasto in uso")
+        self.assertContains(review, 'name="base" value="0"')
+        replacement = self.upload_national(another, fixture("region").replace(b"98,70", b"98,80"), 2)
+        activate(another.pk, 0, "altro-operatore")
+        stale = self.client.post(detail, {"action": "activate", "base": 0})
+        self.assertContains(stale, "Riesaminare le differenze")
+        self.assertContains(stale, f'name="base" value="{replacement.pk}"')
+        self.assertEqual(active_revision().pk, replacement.pk)
+        self.assertRedirects(self.client.post(detail, {"action": "activate", "base": replacement.pk}), detail)
+        self.assertContains(self.client.get(detail), "Catasto in uso")
+        self.assertNotContains(self.client.get(detail), 'value="activate"')
+
+
+    def test_export_candidate_reaches_fm_sync_only_after_editorial_save(self):
+        staff = get_user_model().objects.create_user("editor-agcom", is_staff=True)
+        staff.groups.add(Group.objects.get(name=STAFF_GROUP))
+        confirm_operator_password(staff)
+        self.client.force_login(staff)
+        run = self.run_record()
+        details = reverse("ops_agcom_detail", args=[run.pk])
+        response = self.client.post(details, {
+            "action": "upload", "area": "12-RM", "count": 2, "attest": "on",
+            "file": SimpleUploadedFile("public-fm.xls", fixture("public-fm")),
+        })
+        self.assertRedirects(response, details)
+        export = run.exports.get()
+        plants = reverse("ops_agcom_export_plants", args=[run.pk, export.pk])
+        page = self.client.get(plants, {"q": "87.6"})
+        self.assertContains(page, "Radio Cartografica")
+        self.assertNotContains(page, "CNF900002")
+        params = {"schema": "1", "model": "Radio4G", "app": "sample"}
+        self.assertNotIn("fm", self.client.get("/api/v1/sync", params).json()["catalogs"])
+        link = reverse("ops_station_add") + "?" + urlencode({
+            "agcom_export": export.pk, "impianto": "CNF900001", "export_sha256": export.digest,
+        })
+        preview = self.client.get(link)
+        self.assertEqual(preview.context["form"].initial["frequencies_khz"], [87600])
+        self.assertEqual(preview.context["form"].initial["name"], "Radio Cartografica")
+        self.assertFalse(preview.context["form"].initial.get("pi"))
+        self.assertEqual(Station.objects.count(), 0)
+        data = {
+            "kind": "fm", "name": "Radio Cartografica", "country": "IT", "region": "Lazio",
+            "source": "Catasto pubblico AGCOM", "rights": "Dati tecnici dichiarati",
+            "frequencies_khz": "[87600]", "streams-TOTAL_FORMS": 0, "streams-INITIAL_FORMS": 0,
+        }
+        added = self.client.post(link, data)
+        self.assertRedirects(added, reverse("ops_station", args=[Station.objects.get().pk]))
+        sync = self.client.get("/api/v1/sync", params).json()
+        row = self.client.get(sync["catalogs"]["fm"]["url"]).json()["stations"][0]
+        self.assertEqual(row["frequencies_khz"], [87600])
+        self.assertEqual(row["pi"], "")
+        [transmitter] = row["agcom_transmitters"]
+        self.assertEqual(transmitter["plant_id"], "CNF900001")
+        self.assertEqual(transmitter["details"]["erp_max_v"], "27")
+        self.assertEqual(transmitter["snapshot_date"], run.snapshot_date.isoformat())
+        station = Station.objects.get()
+        edit = reverse("ops_station", args=[station.pk]) + "?" + urlencode({
+            "agcom_export": export.pk, "impianto": "CNF900002", "export_sha256": export.digest,
+        })
+        self.assertEqual(self.client.get(edit).context["form"].initial["frequencies_khz"], [87600, 107900])
+        self.assertContains(self.client.post(edit, data), "mantieni il tipo FM e la frequenza proposta")
+        self.assertRedirects(
+            self.client.post(edit, {**data, "frequencies_khz": "[87600, 107900]"}),
+            reverse("ops_station", args=[station.pk]),
+        )
+        self.assertEqual(Station.objects.count(), 1)
+        offer = self.client.get("/api/v1/sync", params).json()
+        row = self.client.get(offer["catalogs"]["fm"]["url"]).json()["stations"][0]
+        self.assertEqual([entry["plant_id"] for entry in row["agcom_transmitters"]], ["CNF900001", "CNF900002"])
         self.assertIsNone(active_revision())

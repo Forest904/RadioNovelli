@@ -1,0 +1,46 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p class="back"><a href="{% url 'ops_agcom_detail' run.pk %}">Torna all’acquisizione</a></p>
+<section class="ops-card">
+  <p>{{ run.snapshot_date|date:"d/m/Y" }} · {{ export.expected_count }} impianti ·
+    <a href="{% url 'ops_agcom_original' run.pk export.pk %}">Scarica l’XLS originale</a></p>
+  <form method="get" class="searchline" role="search">
+    <label for="agcom-q">Cerca impianti</label>
+    <input id="agcom-q" type="search" name="q" value="{{ query }}" maxlength="180" placeholder="ID, emittente, frequenza, sito">
+    <button type="submit">Cerca</button>
+    {% if query %}<a href="{{ request.path }}">Azzera</a>{% endif %}
+  </form>
+  <p>Usa un impianto per compilare una scheda FM da verificare. I dati dichiarati da AGCOM accompagnano la scheda nel sync.</p>
+</section>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Impianti dell’export AGCOM"><table>
+  <thead><tr><th>MHz</th><th>Impianto</th><th>Emittente o bouquet</th><th>Ubicazione</th><th>Catalogo FM</th></tr></thead>
+  <tbody>
+    {% for plant in page_obj %}
+    <tr>
+      <td>{{ plant.frequency }}</td>
+      <td>{{ plant.plant_id }}
+        <details>
+          <summary>Dati tecnici</summary>
+          <dl>
+            {% if plant.details.latitude != None %}<dt>Coordinate WGS84</dt><dd>{{ plant.details.latitude }}, {{ plant.details.longitude }}</dd>{% endif %}
+            {% if plant.details.altitude %}<dt>Altitudine dichiarata</dt><dd>{{ plant.details.altitude }}</dd>{% endif %}
+            {% if plant.details.erp_max_h %}<dt>ERP max H (dBW)</dt><dd>{{ plant.details.erp_max_h }}</dd>{% endif %}
+            {% if plant.details.erp_max_v %}<dt>ERP max V (dBW)</dt><dd>{{ plant.details.erp_max_v }}</dd>{% endif %}
+          </dl>
+        </details>
+      </td>
+      <td><strong>{{ plant.name|default:"Da identificare" }}</strong><br>{{ plant.details.operator }}</td>
+      <td>{{ plant.details.site }} ({{ plant.province }})</td>
+      <td>
+        {% for station in plant.catalog_matches %}
+        <a href="{% url 'ops_station' station.pk %}?{{ plant.reference }}">Verifica frequenza per {{ station.name }}</a><br>
+        {% empty %}
+        <a href="{% url 'ops_station_add' %}?{{ plant.reference }}">Usa nel catalogo FM</a>
+        {% endfor %}
+      </td>
+    </tr>
+    {% empty %}<tr><td colspan="5">Nessun impianto trovato.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% include "operations/pagination.html" %}
+{% endblock %}
