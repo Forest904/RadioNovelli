@@ -4,7 +4,7 @@
 static void changed(app_coordinator_t *app)
 {
     ++app->state.revision;
-    app->state.pending_commands=app->command_count;
+    app->state.pending_commands=app->command_count+app->tracked_depth;
     app->state.pending_events=app->event_count;
 }
 
@@ -28,6 +28,7 @@ app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,
         if(app->state.shutdown) return APP_STOPPING;
         /* A consumed Stop/Cancel is still in flight until its release. */
         if(app->state.stopping && app->priority_kind==APP_COMMAND_COUNT &&
+           app->state.observed!=APP_UNCERTAIN && app->state.observed!=APP_FAILED &&
            (kind==app->state.desired ||
             (kind==APP_CANCEL && app->state.desired==APP_STOP))) {
             if(id) *id=app->state.request_id;
@@ -110,6 +111,29 @@ app_submit_result_t app_submit_text(app_coordinator_t *app,app_command_kind_t ki
         memcpy(slot->text,value,length+1);
     }
     return result;
+}
+
+bool app_track_request(app_coordinator_t *app,app_command_kind_t kind,uint64_t *id,uint64_t *generation)
+{
+    if(!app || !id || !generation || kind>=APP_COMMAND_COUNT || app->state.shutdown ||
+       app->state.stopping) return false;
+    *id=++app->next_id;
+    *generation=++app->state.generation;
+    app->state.desired=kind;
+    app->state.request_id=*id;
+    app->state.observed=APP_PENDING;
+    radio_diag_record(app->diagnostics,(uint32_t)kind,RADIO_DIAG_ACCEPTED,APP_ACCEPTED,*id,*generation);
+    changed(app);
+    return true;
+}
+
+void app_track_depth(app_coordinator_t *app,unsigned pending)
+{
+    if(app->tracked_depth==pending) return;
+    app->tracked_depth=pending;
+    changed(app);
+    if(app->state.pending_commands>app->state.command_high_water)
+        app->state.command_high_water=app->state.pending_commands;
 }
 
 bool app_take_command(app_coordinator_t *app, app_command_t *command)

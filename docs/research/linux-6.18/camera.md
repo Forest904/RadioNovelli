@@ -1,5 +1,24 @@
 # Camera OV5640
 
+## Consolidamento archivio offline del 19 dicembre
+
+La candidata `consolidation-1` costruisce l'indice dalla dimensione e dai
+metadati dei file. Il daemon verifica i RAW e la miniatura un record per
+volta quando è inattivo, esclude record corrotti e rivede l'indice dopo
+un'eliminazione. L'apertura della foto conserva la verifica completa;
+la miniatura usa il file RGB565 già salvato tramite capacità opzionale
+del protocollo, con fallback alla lettura completa per helper precedenti.
+Scatto, formati v1, orientamento e controllo quota restano compatibili.
+[Contratto p4](emmc.md#consolidamento-transazioni-offline-del-19-dicembre).
+
+Misura host su tmpfs, archivio artificiale da 128 foto: indice metadati
+1,05–1,69 ms, scansione completa 285–286 ms, singola foto 2,87–3,10 ms,
+miniatura 0,007–0,014 ms. La prova misura il percorso software, non il
+tempo di accesso sulla eMMC. R07/R06 PASS; i test incrociati di client e
+helper precedente coprono anteprima, scatto, rotazione, corruzione,
+annullamento e cleanup. Il gate integrato conferma il precedente bilancio
+di scrittura del fixture. [Gate e prova live discriminante](application.md#consolidamento-offline-del-19-dicembre-2026).
+
 ## Scatto con diretta continua e galleria avanzata
 
 La candidata `camera-portal-1` seleziona il RAW dopo la richiesta durante la

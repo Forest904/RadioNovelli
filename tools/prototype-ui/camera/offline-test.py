@@ -83,8 +83,8 @@ esac
             sock.settimeout(3); sock.connect(env['CAM_TEST_SOCKET'])
             sock.sendall(struct.pack('4I', protocol, op, id, 1))
             value=Snapshot.from_buffer_copy(receive(sock,c.sizeof(Snapshot)))
-            assert value.protocol==(0x43414d32 if op==10 else protocol)
-            if op in (5,9):
+            assert value.protocol==(0x43415448 if op==10 and id==12 else 0x43414d32 if op==10 else protocol)
+            if op in (5,9,12):
                 size=struct.unpack('I',receive(sock,4))[0]
                 return value,receive(sock,size)
             return (value,receive(sock,128)) if extended else value
@@ -141,6 +141,9 @@ esac
             subprocess.run([sys.argv[2]],env=env,check=True,timeout=30)
             assert not (state/'final').exists()
         s,pixels=rpc(5,1)
+        assert rpc(10,12).protocol==0x43415448
+        _,thumbnail=rpc(12,1)
+        assert thumbnail==(root/'00000001/thumb.rgb565').read_bytes()
         assert len(pixels)==614400
         assert pixels[:4]==b'\0\0\xff\xff', pixels[:4]
         rpc(6,2); wait(lambda x:x.count==2 and x.state==3)

@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "camera/camera.h"
 #include <assert.h>
+#include <fcntl.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +46,13 @@ int main(void)
     for(unsigned i=1;i<=26;i++) assert(cam_gallery_save(root,capture,i,false,false));
     assert(cam_gallery_save(root,capture,27,false,false));
     cam_snapshot_t s={0}; assert(cam_gallery_scan(root,&s) && s.count==27 && s.used<CAM_QUOTA);
+    uint64_t began=cam_now();
+    assert(cam_gallery_index(root,&s) && s.count==27);
+    uint64_t indexed_ms=cam_now()-began;
+    began=cam_now();
+    assert(cam_gallery_scan(root,&s) && s.count==27);
+    printf("CAM_GALLERY_FIXTURE count=%u metadata_ms=%llu full_ms=%llu\n",s.count,
+        (unsigned long long)indexed_ms,(unsigned long long)(cam_now()-began));
     assert(cam_gallery_delete(root,1,false)); assert(cam_gallery_save(root,capture,28,true,false));
     assert(!cam_gallery_save(root,capture,29,false,true));
     assert(cam_gallery_delete(root,2,false));
@@ -81,6 +89,17 @@ int main(void)
     assert(cam_gallery_scan(root,&s) && s.count==27); /* complete file survives, success is withheld until ro */
     end_ok=true; assert(cam_gallery_delete(root,40,true)); assert(end_count==3);
     assert(cam_gallery_save(root,capture,41,false,true)); assert(end_count==4);
+    assert(cam_gallery_index(root,&s) && s.records[s.count-1].id==41);
+    cam_record_t indexed=s.records[s.count-1];
+    assert(cam_gallery_verify(root,&indexed));
+    assert(cam_gallery_thumbnail(root,41,actual));
+    char corrupt_path[600];
+    snprintf(corrupt_path,sizeof(corrupt_path),"%s/00000041/raw.uyvy",root);
+    int corrupt_fd=open(corrupt_path,O_WRONLY);
+    assert(corrupt_fd>=0 && write(corrupt_fd,"X",1)==1 && !close(corrupt_fd));
+    assert(cam_gallery_index(root,&s) && s.records[s.count-1].id==41);
+    assert(cam_gallery_thumbnail(root,41,actual));
+    assert(!cam_gallery_verify(root,&indexed) && !cam_gallery_load(root,41,&indexed,full));
     puts("PASS: short frame, quota, reserve, explicit delete, persistence begin/end failures and crash before/after atomic rename");
     return 0;
 }

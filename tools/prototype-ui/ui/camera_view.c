@@ -26,7 +26,7 @@ static void action(lv_event_t *e)
         }
     } else switch(a) {
     case SHOOT: case BARS:
-        if(!v->camera_request && v->camera_status.state!=CAM_CAPTURE && v->camera_status.state!=CAM_SAVE)
+        if(!v->camera_waiting && v->camera_status.state!=CAM_CAPTURE && v->camera_status.state!=CAM_SAVE)
             (void)archive_command(v,a==BARS?CAM_PATTERN:CAM_SCENE,0);
         break;
     case GALLERY: v->page=PAGE_GALLERY; break;
@@ -99,9 +99,12 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
 {
     if(!v->camera_available) { ui_text(body,"Servizio camera non disponibile",0,0,960,&radio_font_21,UI_INK); return; }
     cam_snapshot_t *s=&v->camera_status; int index=selected(v);
-    bool busy=v->camera_request || s->state==CAM_CAPTURE || s->state==CAM_SAVE;
+    bool busy=v->camera_waiting || s->state==CAM_CAPTURE || s->state==CAM_SAVE;
     if(v->page==PAGE_GALLERY) {
-        char title[180]; snprintf(title,sizeof(title),"%u foto - %.1f / %u MiB%s",s->count,s->used/1048576.0,CAM_QUOTA/1048576u,s->corrupt?" - record incompleti o corrotti esclusi":"");
+        char title[180]; snprintf(title,sizeof(title),"%u foto - %.1f / %u MiB%s",s->count,
+            s->used/1048576.0,CAM_QUOTA/1048576u,
+            v->camera_pixels->gallery_loading || !strncmp(s->message,"Caricamento archivio",19)?
+                " - Caricamento":s->corrupt?" - record incompleti o corrotti esclusi":"");
         ui_text(body,title,0,0,750,&radio_font_21,UI_INK); button(body,"Camera",790,0,180,BACK_CAMERA);
         lv_obj_t *grid=ui_panel(body,0,58,976,302,UI_PAPER); lv_obj_add_flag(grid,LV_OBJ_FLAG_SCROLLABLE);
         v->camera_scroll=grid;
@@ -171,7 +174,7 @@ void camera_view_render(radio_view_t *v,lv_obj_t *body)
         lv_obj_remove_flag(flash,LV_OBJ_FLAG_CLICKABLE);
     }
     int x=505;
-    ui_text(body,v->camera_request?"Attesa arresto audio e scansione FM":s->message,x,0,470,&radio_font_18,UI_INK);
+    ui_text(body,v->camera_waiting?"Attesa arresto audio e scansione FM":s->message,x,0,470,&radio_font_18,UI_INK);
     ui_text(body,s->persistent?"Foto conservate nella galleria":
         "Foto temporanee: si cancellano spegnendo",x,58,470,&radio_font_18,UI_MUTED);
     lv_obj_t *shoot=button(body,"Scatta",x,116,230,SHOOT);

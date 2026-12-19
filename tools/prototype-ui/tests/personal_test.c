@@ -134,6 +134,25 @@ static void faults(unsigned fail_sync,bool full,unsigned expected_count)
     remove_fixture(directory);
 }
 
+static void preference_faults(unsigned fail_sync,bool full,persist_record_result_t expected,
+                              unsigned expected_volume)
+{
+    char directory[]="/tmp/radio-preference-fault.XXXXXX";
+    assert(mkdtemp(directory));
+    radio_preferences_t value,loaded;
+    radio_preferences_default(&value);
+    assert(radio_preferences_save_main(directory,&value)==PERSIST_RECORD_SAVED);
+    value.volume=70;
+    sync_failure=fail_sync; disk_full=full;
+    assert(radio_preferences_save_main(directory,&value)==expected);
+    sync_failure=0; disk_full=false;
+    assert(radio_preferences_load(directory,&loaded) && loaded.volume==expected_volume);
+    char temp[128];
+    snprintf(temp,sizeof(temp),"%s/.preferences.v1.%ld.tmp",directory,(long)getpid());
+    assert(!unlink(temp) || errno==ENOENT);
+    remove_fixture(directory);
+}
+
 static void persistence(void)
 {
     char directory[]="/tmp/radio-personal-state.XXXXXX";
@@ -143,7 +162,8 @@ static void persistence(void)
     radio_preferences_default(&legacy);
     legacy.eq.route=3;
     legacy.eq.curve[EQ_WIRED].db[0]=-5;
-    assert(radio_preferences_save(directory,&legacy));
+    assert(radio_preferences_save_main(directory,&legacy)==PERSIST_RECORD_SAVED);
+    assert(radio_preferences_save_eq(directory,&legacy.eq)==PERSIST_RECORD_SAVED);
     assert(personal_store_load(directory,PERSONAL_FAVORITES,&loaded)==PERSIST_READ_MISSING);
     assert(personal_store_load(directory,PERSONAL_PRESETS,&loaded)==PERSIST_READ_MISSING);
     favorite_t fm={.label="FM",.khz=87500};
@@ -164,7 +184,7 @@ static void persistence(void)
     assert(radio_preferences_load(directory,&legacy));
     assert(legacy.eq.route==3 && legacy.eq.curve[EQ_WIRED].db[0]==-5);
     legacy.volume=41;
-    assert(radio_preferences_save(directory,&legacy));
+    assert(radio_preferences_save_main(directory,&legacy));
     assert(personal_store_load(directory,PERSONAL_FAVORITES,&loaded)==PERSIST_READ_VALID);
     assert(loaded.favorites[RADIO_FM].entries[0].khz==87550);
     assert(loaded.favorites[RADIO_DAB].entries[0].dab[0]==92);
@@ -190,6 +210,10 @@ int main(void)
     faults(1,false,1);
     faults(2,false,1);
     faults(3,false,2);
+    preference_faults(0,true,PERSIST_RECORD_ABORTED,33);
+    preference_faults(1,false,PERSIST_RECORD_ABORTED,33);
+    preference_faults(2,false,PERSIST_RECORD_UNCERTAIN,33);
+    preference_faults(3,false,PERSIST_RECORD_UNCERTAIN,70);
     puts("PASS: favorite identities, preset curves, legacy compatibility, commit and recovery");
     return 0;
 }

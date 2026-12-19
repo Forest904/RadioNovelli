@@ -8,6 +8,8 @@ int main(void)
     atomic_init(&runner.closing,false);
     assert(!pthread_mutex_init(&runner.lock,NULL));
     assert(!pthread_cond_init(&runner.changed,NULL));
+    assert(!pthread_cond_init(&runner.update_changed,NULL));
+    runner.update_started=true;
 
     assert(!connected_update_request(&runner,UPDATE_CHECK,""));
     runner.online=true;
@@ -57,6 +59,7 @@ int main(void)
     assert(atomic_load(&runner.support_cancel));
     pthread_cond_destroy(&runner.support_changed);
     assert(!connected_update_request(&runner,UPDATE_INSTALL,"connected-12"));
+    pthread_cond_destroy(&runner.update_changed);
     pthread_cond_destroy(&runner.changed);
     pthread_mutex_destroy(&runner.lock);
 }

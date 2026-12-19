@@ -23,16 +23,6 @@
 #include "microphone/microphone.h"
 #include "browser/view.h"
 #include "application/runtime.h"
-typedef struct {
-    void *context;
-    bool (*command)(void *,cd_command_t);
-    sd_play_snapshot_t (*snapshot)(void *);
-    void (*scan)(void *);
-    void (*cancel)(void *);
-    bool (*snapshot_try)(void *,sd_play_snapshot_t *);
-} sd_view_port_t;
-typedef struct { void *context; bool (*command)(void *,cd_command_t); cd_snapshot_t (*snapshot)(void *);
-    bool (*snapshot_try)(void *,cd_snapshot_t *); } cd_view_port_t;
 typedef enum { PAGE_HOME, PAGE_RADIO, PAGE_MUSIC, PAGE_SETTINGS, PAGE_DETAIL,
     PAGE_CAMERA, PAGE_GALLERY, PAGE_PHOTO, PAGE_CAMERA_DETAILS, PAGE_MICROPHONE, PAGE_BROWSER } ui_page_t;
 typedef app_save_state_t ui_save_state_t;
@@ -42,11 +32,11 @@ typedef app_save_state_t ui_save_state_t;
 #define UI_SAVE_CONFIRMED APP_SAVE_CONFIRMED
 #define UI_SAVE_UNCONFIRMED APP_SAVE_UNCONFIRMED
 typedef struct {
-    player_t *player;
+    app_player_snapshot_t player;
     app_runtime_t *application;
     browser_view_t browser;
     bool browser_resources_safe, browser_audio_enabled, browser_audio_requested;
-    controls_t *controls;
+    controls_t controls;
     const radio_catalog_t *catalog;
     lv_obj_t *screen;
     ui_page_t page;
@@ -71,27 +61,21 @@ typedef struct {
     unsigned favorite_selection, preset_selection;
     int32_t favorite_scroll, preset_scroll;
     lv_obj_t *favorite_list, *preset_list;
-    bool personal_persistent, favorites_open, favorites_edit, presets_edit;
+    bool favorites_open, favorites_edit, presets_edit;
     const char *favorite_notice, *preset_notice;
     eq_preferences_t eq;
     eq_output_t eq_profile;
     bool tuner_pcm_active,manual_jack,bt_ready,sensed_jack,jack_detect;
-    void (*jack_change)(int);
     lv_obj_t *eq_sliders[EQ_BANDS], *eq_labels[EQ_BANDS];
-    void (*eq_change)(eq_preferences_t);
     unsigned brightness, timeout_seconds;
     ui_save_state_t save_state;
     unsigned timezone;
-    void (*display_change)(void *context, unsigned brightness, unsigned timeout_seconds);
-    void *display_context;
     time_status_t time_status;
     bool time_busy,time_failed;
     bool cellular_requested;
     char cellular_notice[160];
-    cellular_port_t cellular_port;
     cellular_state_t cellular;
     bool cellular_available;
-    wifi_port_t wifi_port;
     wifi_state_t wifi;
     bool wifi_available;
     wifi_network_t wifi_selected;
@@ -106,27 +90,17 @@ typedef struct {
     char bluetooth_rows[BT_MAX_DEVICES][128];
     bool bluetooth_forget_confirm;
     lv_obj_t *bluetooth_list;
-    web_catalog_t *web;
-    void *art_context;
-    const uint8_t *(*station_art)(void *,const char *,const fm_rds_t *,size_t *,unsigned *,unsigned *);
+    const web_catalog_t *web;
     lv_image_dsc_t station_image;
-    void *connected_context;
-    void (*support_enable)(void *,bool);
-    bool (*update_request)(void *,update_action_t,const char *);
     const char *app_version;
     update_status_t update;
-    bool (*music_request)(void *,radio_source_t);
     char music_result[512],music_query[256];
     char artist_card[512];
     ui_page_t artist_origin;
     ui_page_t browser_return;
-    cd_view_port_t cd;
     cd_snapshot_t cd_status;
-    bool cd_watch_active, cd_insertion_armed;
     lv_obj_t *cd_list;
     int32_t cd_scroll;
-    sd_catalog_t *sd_catalog;
-    sd_view_port_t sd;
     sd_snapshot_t sd_status;
     sd_play_snapshot_t sd_play;
     char sd_play_path[SD_PATH_SIZE];
@@ -145,9 +119,6 @@ typedef struct {
     web_directory_query_t directory_query;
     web_directory_page_t directory_page;
     char directory_playing[257];
-    bool (*directory_request)(void *,const web_directory_query_t *);
-    void (*directory_play)(void *,const web_directory_station_t *);
-    void *directory_audio;
     unsigned web_page[2];
     int32_t web_scroll[2];
     lv_obj_t *web_list;
@@ -160,9 +131,7 @@ typedef struct {
     lv_obj_t *camera_preview_image;
     uint32_t camera_preview_number;
     bool camera_available;
-    unsigned camera_request;
-    unsigned camera_power_request;
-    uint32_t camera_wait_at;
+    bool camera_waiting;
     uint32_t camera_last_completed, camera_flash_until, camera_photo_until;
     bool camera_zoom, camera_delete_confirm;
     unsigned wifi_portal_generation;
@@ -174,16 +143,18 @@ typedef struct {
     bool microphone_available;
     mic_snapshot_t microphone_status;
     unsigned microphone_source, microphone_boost, microphone_filter, microphone_selected;
-    unsigned microphone_request, microphone_power_request;
-    uint32_t microphone_wait_at;
+    bool microphone_waiting;
 } radio_view_t;
 void radio_view_init(radio_view_t *view, app_runtime_t *application,
                      const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);
 void radio_view_refresh(radio_view_t *view);
+void radio_view_publish_navigation(radio_view_t *view);
+app_browser_environment_t radio_view_browser_environment(const radio_view_t *);
 bool radio_view_destroy(radio_view_t *view);
 void radio_view_network_state(radio_view_t *view,const cellular_state_t *cellular,
                               const wifi_state_t *wifi,const bt_state_t *bluetooth);
+void radio_view_microphone_state(radio_view_t *,mic_snapshot_t);
 bool radio_view_camera_state(radio_view_t *view,const cam_snapshot_t *status,
                              const cam_pixels_t *pixels,uint32_t preview_number);
 #endif

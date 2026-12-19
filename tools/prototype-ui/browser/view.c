@@ -73,38 +73,14 @@ static void keyboard(browser_view_t *v,bool show)
 }
 
 static void youtube_activity(browser_view_t *v)
-{
-    v->youtube_activity=lv_tick_get();
-    if(v->youtube_suspended && v->youtube_online) v->youtube_rewarm=true;
-}
+{ app_runtime_browser_activity(v->application,v->youtube_online,lv_tick_get()); }
 
 static void youtube_submit(browser_view_t *v)
 {
-    if(v->close_requested || v->youtube_waiting) return;
-    const char *query=lv_textarea_get_text(v->address);
-    query+=strspn(query," \r\n\t");
-    if(!*query) {
-        lv_label_set_text(v->status,"Scrivi cosa vuoi cercare.");
-        return;
-    }
-    youtube_activity(v);
-    if(!v->youtube_online) {
-        lv_label_set_text(v->status,"Connessione Internet assente.");
-        return;
-    }
-    uint32_t attempt=v->youtube_attempt+1;
-    v->youtube_attempt=attempt?attempt:1;
-    v->youtube_started_at=lv_tick_get();
-    v->youtube_resolved=false;
-    v->youtube_waiting=v->youtube_search.submit(v->youtube_search.context,query);
-    if(v->youtube_waiting && !v->youtube_audio_intent) {
-        v->youtube_audio_intent=true;
-        app_runtime_stop(v->application,v->youtube_started_at);
-    }
-    lv_label_set_text(v->status,v->youtube_waiting?"Ricerca YouTube…":"Connessione Internet assente.");
-    v->youtube_audio_reported=false;
-    v->youtube_document_reported=false;
-    youtube_timing(v,SUBMIT);
+    (void)app_runtime_browser_submit(v->application,lv_textarea_get_text(v->address),
+                                    v->youtube_online,lv_tick_get());
+    app_browser_flow_t flow=app_runtime_browser_flow(v->application);
+    lv_label_set_text(v->status,flow.notice);
 }
 
 static void youtube_player_view(browser_view_t *v,bool visible)
@@ -134,16 +110,8 @@ static void youtube_player_view(browser_view_t *v,bool visible)
 
 static void submit_address(browser_view_t *v,const char *address)
 {
-    if(!v->observed.frame && !v->observed.failed && !v->audio_wait_failed) {
-        if(strlen(address)>=sizeof(v->pending_address)) {
-            v->pending_address[0]='\0';
-            lv_label_set_text(v->status,"Indirizzo troppo lungo.");
-            return;
-        }
-        snprintf(v->pending_address,sizeof(v->pending_address),"%s",address);
-    } else if(!app_runtime_browser_text(v->application,"navigate",address)) {
+    if(!app_runtime_browser_address(v->application,address))
         lv_label_set_text(v->status,"Indirizzo non inviato. Riprova.");
-    }
 }
 
 static void action(lv_event_t *e)
@@ -154,7 +122,7 @@ static void action(lv_event_t *e)
     if(v->youtube_mode) {
         if(v->close_requested) return;
         if(id==BACK && v->youtube_visible) {
-            if(!app_runtime_browser_command(v->application,"{\"command\":\"youtube_clear\"}\n")) {
+            if(!app_runtime_browser_back_to_search(v->application,lv_tick_get())) {
                 browser_view_stop(v,lv_tick_get());
                 return;
             }
@@ -166,7 +134,7 @@ static void action(lv_event_t *e)
     }
     if(id==BACK && v->observed.video_active)
         app_runtime_browser_command(v->application,"{\"command\":\"video_back\"}\n");
-    else if(id==BACK) { v->close_requested=true; app_runtime_browser_stop(v->application,lv_tick_get()); }
+    else if(id==BACK) browser_view_stop(v,lv_tick_get());
     else if(id==OUTPUT) return;
     else if(id==PREVIOUS) app_runtime_browser_command(v->application,"{\"command\":\"previous\"}\n");
     else if(id==RELOAD) app_runtime_browser_command(v->application,"{\"command\":\"reload\"}\n");
@@ -288,8 +256,10 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     v->owns_image_cache=!lv_image_cache_is_enabled();
     if(v->owns_image_cache) lv_image_cache_resize(4u*1024u*1024u,true);
     v->close_requested=false; v->rendered=0; v->start_requested=false; v->audio_wait_failed=false;
-    v->expected_generation=v->observed.generation+1;
     v->opened_at=lv_tick_get();
+    app_runtime_browser_begin(v->application,v->youtube_mode,v->portal_mode,
+        v->connected_search,v->youtube_online,v->opened_at);
+    v->expected_generation=app_runtime_browser_flow(v->application).expected_generation;
     v->root=ui_panel(screen,0,0,1024,600,UI_PAPER);
     lv_display_add_event_cb(lv_obj_get_display(v->root),frame_presented,LV_EVENT_REFR_READY,v);
     lv_obj_set_user_data(v->root,v);
@@ -342,11 +312,7 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
         v->youtube_query[0]=0;
     } else if(v->portal_mode) {
         lv_obj_add_flag(v->startup_youtube,LV_OBJ_FLAG_HIDDEN);
-        snprintf(v->pending_address,sizeof(v->pending_address),"%s",WIFI_PORTAL_HTTP_URL);
-    } else if(v->connected_search)
-        snprintf(v->pending_address,sizeof(v->pending_address),"%s",
-                 "https://radio4g.invalid/youtube/");
-    else v->pending_address[0]='\0';
+    }
     v->keyboard=lv_keyboard_create(v->root);
     lv_obj_set_align(v->keyboard,LV_ALIGN_TOP_LEFT);
     lv_obj_set_pos(v->keyboard,0,336); lv_obj_set_size(v->keyboard,1024,264);
@@ -377,113 +343,9 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
 
 void browser_view_stop(browser_view_t *v,uint32_t now)
 {
-    if(v->close_requested) return;
-    if(v->youtube_mode && v->youtube_search.cancel) {
-        v->youtube_search.cancel(v->youtube_search.context);
-        if(v->youtube_visible) youtube_player_view(v,false);
-    }
-    v->close_requested=true; app_runtime_browser_stop(v->application,now);
-}
-
-static void youtube_suspend(browser_view_t *v,uint32_t now,const char *notice)
-{
-    v->youtube_suspended=true;
-    v->youtube_rewarm=false;
-    v->youtube_waiting=false;
-    v->youtube_audio_intent=false;
-    v->youtube_search.cancel(v->youtube_search.context);
-    if(v->youtube_visible) youtube_player_view(v,false);
-    if(notice) lv_label_set_text(v->status,notice);
-    app_runtime_browser_stop(v->application,now);
-}
-
-void browser_view_youtube_released(browser_view_t *v,uint32_t now)
-{
-    app_runtime_browser_audio_reset(v->application);
-    if(!v->youtube_rewarm || !v->youtube_online) return;
-    v->youtube_suspended=false;
-    v->youtube_rewarm=false;
-    v->start_requested=false;
-    v->audio_wait_failed=false;
-    v->expected_generation=v->observed.generation+1;
-    v->opened_at=now;
-    v->youtube_warm_reported=false;
-}
-
-static void youtube_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool audio_safe)
-{
-    if(!v->root || v->close_requested) return;
-    if(!v->youtube_suspended && !v->youtube_online) {
-        browser_view_stop(v,now);
-        return;
-    }
-    if(!v->youtube_suspended && (v->observed.failed || v->audio_wait_failed)) {
-        youtube_suspend(v,now,v->audio_wait_failed?"Audio non disponibile. Riprova.":
-            "Player non disponibile. Riprova.");
-        return;
-    }
-    if(!v->youtube_suspended && !v->youtube_visible && !v->youtube_waiting &&
-       now-v->youtube_activity>=60000) {
-        youtube_suspend(v,now,NULL);
-        return;
-    }
-    if(!v->youtube_suspended && resources_safe && !v->start_requested)
-        v->start_requested=app_runtime_youtube_open(v->application);
-    if(!v->youtube_suspended && v->observed.youtube_ready && !v->youtube_warm_reported) {
-        v->youtube_warm_reported=true;
-        printf("YOUTUBE_WARM generation=%llu monotonic_ms=%u elapsed_ms=%u\n",
-            (unsigned long long)v->observed.generation,now,now-v->opened_at);
-    }
-    if(v->youtube_waiting) {
-        if(v->observed.youtube_ready && !v->youtube_document_reported) {
-            v->youtube_document_reported=true;
-            youtube_timing(v,DOCUMENT);
-        }
-        if(audio_safe && !v->youtube_audio_reported) {
-            v->youtube_audio_reported=true;
-            youtube_timing(v,AUDIO_READY);
-        }
-        youtube_search_result_t result=v->youtube_search.snapshot(v->youtube_search.context);
-        if(result.state==YOUTUBE_FOUND && !v->youtube_resolved) {
-            v->youtube_resolved=true;
-            youtube_timing(v,RESULT);
-            lv_label_set_text(v->status,"Preparazione del player…");
-        }
-        if(result.state==YOUTUBE_FOUND && v->observed.youtube_ready && audio_safe && !v->youtube_suspended) {
-            char command[96];
-            snprintf(command,sizeof(command),"{\"command\":\"youtube_play\",\"video\":\"%s\",\"attempt\":%u}\n",
-                result.video_id,v->youtube_attempt);
-            if(app_runtime_browser_command(v->application,command)) {
-                v->youtube_waiting=false;
-                v->youtube_submit_frame=v->youtube_play_frame=false;
-                v->youtube_frames=v->youtube_last_frame=v->youtube_frame_gap=0;
-                v->youtube_state=YOUTUBE_PLAYER_LOADING;
-                youtube_player_view(v,true);
-                youtube_timing(v,IFRAME);
-                lv_label_set_text(v->status,"Caricamento video…");
-            }
-        } else if(result.state>=YOUTUBE_EMPTY && result.state<=YOUTUBE_UNAVAILABLE) {
-            static const char *const errors[]={
-                "Nessun video disponibile.", "Connessione Internet assente.",
-                "Limite di ricerca raggiunto. Riprova più tardi.", "Ricerca non disponibile. Riprova."
-            };
-            v->youtube_waiting=false;
-            v->youtube_activity=now;
-            lv_label_set_text(v->status,errors[result.state-YOUTUBE_EMPTY]);
-            youtube_timing(v,SEARCH_FAILED);
-        }
-    }
-    if(v->youtube_visible && v->observed.youtube_attempt==v->youtube_attempt &&
-       v->observed.youtube_state!=v->youtube_state) {
-        static const char *const notices[]={"", "Caricamento video…", "Tocca Play nel player.",
-            "Tocca Play nel player.", "", "In pausa", "Buffering…", "Video terminato",
-            "Video non disponibile."};
-        v->youtube_state=v->observed.youtube_state;
-        if(v->youtube_state!=YOUTUBE_PLAYER_PLAYING) v->youtube_last_frame=0;
-        lv_label_set_text(v->status,notices[v->youtube_state]);
-        printf("YOUTUBE_PLAYER attempt=%u state=%d monotonic_ms=%u elapsed_ms=%u\n",v->youtube_attempt,
-            v->youtube_state,now,now-v->youtube_started_at);
-    }
+    app_runtime_browser_close_intent(v->application,now);
+    v->close_requested=true;
+    if(v->youtube_mode && v->youtube_visible && v->root) youtube_player_view(v,false);
 }
 
 static void present_frame(browser_view_t *v)
@@ -509,20 +371,52 @@ static void present_frame(browser_view_t *v)
     v->frame_ack_pending=true;
 }
 
-void browser_view_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool audio_safe)
+void browser_view_poll(browser_view_t *v,uint32_t now)
 {
-    v->observed=app_runtime_browser_snapshot(v->application,now);
-    if(v->observed.generation<v->expected_generation) {
-        v->observed.frame=NULL; v->observed.active=false; v->observed.failed=false;
-        v->observed.youtube_ready=false;
-        v->observed.revision=0;
-    }
-    if(!v->youtube_mode && app_runtime_browser_wait_failed(v->root!=NULL,audio_safe,v->close_requested,
-       v->observed.active,v->start_requested,now,v->opened_at)) v->audio_wait_failed=true;
+    app_browser_flow_t flow=app_runtime_browser_flow(v->application);
+    if(!flow.open) return;
+    v->observed=flow.observed;
+    v->close_requested=flow.closing;
+    v->audio_wait_failed=flow.audio_wait_failed;
+    v->start_requested=flow.started;
     if(v->youtube_mode) {
-        if(v->youtube_audio_intent && !audio_safe && now-v->youtube_started_at>=15000)
-            v->audio_wait_failed=true;
-        youtube_poll(v,now,resources_safe,audio_safe);
+        if(v->timing_attempt!=flow.attempt) {
+            v->timing_attempt=flow.attempt;
+            v->timing_seen=0;
+        }
+        v->youtube_attempt=flow.attempt;
+        v->youtube_started_at=flow.started_at;
+        v->youtube_waiting=flow.waiting;
+        v->youtube_resolved=flow.resolved;
+        v->youtube_suspended=flow.suspended;
+        v->youtube_audio_intent=flow.audio_intent;
+        if(!flow.suspended && v->observed.youtube_ready && !v->youtube_warm_reported) {
+            v->youtube_warm_reported=true;
+            printf("YOUTUBE_WARM generation=%llu monotonic_ms=%u elapsed_ms=%u\n",
+                (unsigned long long)v->observed.generation,now,now-flow.opened_at);
+        }
+        if(flow.suspended) v->youtube_warm_reported=false;
+        for(unsigned stage=SUBMIT;stage<=SEARCH_FAILED;++stage) {
+            unsigned bit=1u<<stage;
+            if((flow.timing_mask&bit) && !(v->timing_seen&bit)) {
+                if(stage==IFRAME) {
+                    v->youtube_submit_frame=v->youtube_play_frame=false;
+                    v->youtube_frames=v->youtube_last_frame=v->youtube_frame_gap=0;
+                }
+                youtube_timing(v,(enum youtube_stage)stage);
+            }
+        }
+        v->timing_seen=flow.timing_mask;
+        if(v->root && v->youtube_visible!=flow.visible)
+            youtube_player_view(v,flow.visible);
+        if(v->youtube_state!=flow.youtube_state) {
+            v->youtube_state=flow.youtube_state;
+            if(v->youtube_state!=YOUTUBE_PLAYER_PLAYING) v->youtube_last_frame=0;
+            printf("YOUTUBE_PLAYER attempt=%u state=%d monotonic_ms=%u elapsed_ms=%u\n",
+                v->youtube_attempt,v->youtube_state,now,now-v->youtube_started_at);
+        }
+        if(v->root && strcmp(lv_label_get_text(v->status),flow.notice))
+            lv_label_set_text(v->status,flow.notice);
         if(v->root && v->youtube_visible && !v->close_requested && !v->frame_ack_pending &&
            app_runtime_youtube_frame(v->application,v->youtube_attempt,&v->observed)) {
             if(v->frame.data) lv_image_cache_drop(&v->frame);
@@ -531,12 +425,6 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool a
         }
         return;
     }
-    if(v->root && audio_safe && !v->close_requested && !v->start_requested &&
-       !v->audio_wait_failed && !v->observed.failed)
-        v->start_requested=app_runtime_browser_open(v->application,audio_safe,
-            v->close_requested,v->start_requested,v->audio_wait_failed || v->observed.failed);
-    /* Retain decoded pixels between frames. Release old source bytes only after
-     * invalidating the cache, avoiding repeated PNG decode on every UI tick. */
     if(v->observed.frame && v->frame.data && v->frame.data!=v->observed.frame) {
         lv_image_cache_drop(&v->frame);
         app_runtime_browser_frame_retired(v->application);
@@ -544,23 +432,17 @@ void browser_view_poll(browser_view_t *v,uint32_t now,bool resources_safe,bool a
     if(!v->root) return;
     if(v->observed.frame || v->observed.failed || v->audio_wait_failed)
         lv_obj_add_flag(v->startup_youtube,LV_OBJ_FLAG_HIDDEN);
-    if(v->pending_address[0] && v->observed.frame && !v->observed.failed && !v->close_requested) {
-        if(app_runtime_browser_text(v->application,"navigate",v->pending_address))
-            v->pending_address[0]='\0';
-    }
-    if(v->audio_wait_failed) lv_label_set_text(v->status,"Risorse audio non rilasciate. Torna con Back e riprova.");
+    if(v->audio_wait_failed)
+        lv_label_set_text(v->status,"Risorse audio non rilasciate. Torna con Back e riprova.");
     if(v->observed.revision!=v->rendered) {
         if(!v->audio_wait_failed) lv_label_set_text(v->status,v->observed.status);
         const char *shown_url=!strcmp(v->observed.url,"about:blank")?"":v->observed.url;
         if(!v->address_editing && v->observed.url[0] && strcmp(lv_textarea_get_text(v->address),shown_url))
             lv_textarea_set_text(v->address,shown_url);
-        if(v->observed.frame && v->frame.data!=v->observed.frame) {
-            present_frame(v);
-        }
+        if(v->observed.frame && v->frame.data!=v->observed.frame) present_frame(v);
         v->rendered=v->observed.revision;
     }
 }
-
 void browser_view_cleanup_local(browser_view_t *v)
 {
     if(v->frame.data) lv_image_cache_drop(&v->frame);
@@ -584,6 +466,7 @@ bool browser_view_cleanup(browser_view_t *v)
     browser_view_cleanup_local(v);
     app_runtime_browser_frame_retired(v->application);
     (void)app_runtime_browser_reset(v->application);
+    app_runtime_browser_flow_clear(v->application);
     return true;
 }
 void browser_view_destroy(browser_view_t *v)

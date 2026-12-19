@@ -13,9 +13,7 @@ start)
         radio4g-camera "$mode" </dev/null >/run/radio4g-camera-service.log 2>&1 &
     fi
     i=0
-    # The socket is created before gallery_scan validates every persisted RAW.
-    # With a populated gallery the first status request can time out; retry
-    # against the same daemon instead of treating that startup as a boot failure.
+    # A listening socket can precede the initial metadata snapshot.
     while [ "$i" -lt 20 ]; do
         if [ -S /run/radio4g-camera.sock ] && radio4g-camera --status; then exit 0; fi
         sleep 1; i=$((i+1))

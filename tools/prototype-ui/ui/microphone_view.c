@@ -4,10 +4,9 @@
 #include <stdio.h>
 enum { SOURCE=1, GAIN, FILTER, RECORD, PLAY, STOP_MIC, PREV, NEXT, REFRESH };
 bool microphone_view_blocks(const radio_view_t *v)
-{ return v->microphone_request || v->microphone_status.busy || !v->microphone_status.safe; }
+{ return app_runtime_capture_transition(v->application,SERVICE_MICROPHONE).operation || v->microphone_status.busy || !v->microphone_status.safe; }
 void microphone_view_stop(radio_view_t *v)
 {
-    v->microphone_request=0;
     app_runtime_microphone_cancel(v->application);
     v->dirty=true;
 }
@@ -30,8 +29,12 @@ static void action(lv_event_t *e)
     case RECORD: case PLAY:
         if(!v->microphone_available || app_runtime_resource_active(v->application,SERVICE_CAMERA)) break;
         if(a==PLAY && !v->microphone_status.count) break;
-        v->microphone_request=a==RECORD?1:2; v->microphone_wait_at=lv_tick_get();
-        app_runtime_stop(v->application,lv_tick_get()); break;
+        (void)app_runtime_capture_wait(v->application,SERVICE_MICROPHONE,
+            (app_capture_transition_t){.operation=a==RECORD?1:2,
+                .source=v->microphone_source,.boost=v->microphone_boost,.filter=v->microphone_filter,
+                .item=v->microphone_selected<v->microphone_status.count?
+                    v->microphone_status.records[v->microphone_selected].id:0},lv_tick_get());
+        break;
     }
     v->dirty=true;
 }
@@ -51,7 +54,7 @@ void microphone_view_render(radio_view_t *v,lv_obj_t *body)
     button(body,text,0,42,440,SOURCE,busy);
     button(body,v->microphone_boost?"Preamplificatore +20 dB":"Preamplificatore 0 dB",452,42,300,GAIN,busy);
     button(body,v->microphone_filter?"Filtro DC attivo":"Filtro DC spento",764,42,212,FILTER,busy);
-    ui_text(body,v->microphone_request?"Attesa rilascio audio e scansione FM":s->message,0,96,976,&radio_font_18,UI_INK);
+    ui_text(body,app_runtime_capture_transition(v->application,SERVICE_MICROPHONE).operation?"Attesa rilascio audio e scansione FM":s->message,0,96,976,&radio_font_18,UI_INK);
     const mic_level_t *levels=s->levels;
     snprintf(text,sizeof(text),"%u / 10 s   Picco L %.1f / R %.1f dBFS   Offset L %.0f / R %.0f   Saturi %u / %u",
         s->elapsed,20*log10(fmax(1,levels[0].peak)/32768),20*log10(fmax(1,levels[1].peak)/32768),

@@ -19,4 +19,7 @@ typedef struct sd_catalog sd_catalog_t;
 bool sd_catalog_snapshot_try(sd_catalog_t *s,sd_snapshot_t *snapshot);
 bool sd_catalog_page_try(sd_catalog_t *s,unsigned first,sd_snapshot_t *snapshot,
                          sd_item_t *items,unsigned capacity);
+bool sd_catalog_port_snapshot(void *context,sd_snapshot_t *snapshot);
+bool sd_catalog_port_page(void *context,unsigned first,sd_snapshot_t *snapshot,
+                          sd_item_t *items,unsigned capacity);
 #endif

@@ -187,13 +187,15 @@ static void *run(void *context)
     atomic_store(&m->phase,MIC_JOB_ACTIVE); event(m,"active");
     pthread_mutex_lock(&m->mutex); mic_snapshot_t result=m->status; pthread_mutex_unlock(&m->mutex);
     bool ok=true,safe=result.safe,committed=false; int16_t *data=NULL; unsigned frames=MIC_SECONDS*MIC_RATE;
-    int lock=-1;
+    int lock=-1,read_lease=-1;
     if(m->command!=MIC_REFRESH) {
         lock=open("/tmp/radio4g-microphone.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
         if(lock<0 || flock(lock,LOCK_EX|LOCK_NB)) { ok=false; message(m,"Microfono gia occupato"); goto done; }
     }
 #ifndef MIC_TESTING
-    if(result.persistent && !radio_media_ready()) { ok=false; message(m,"Archivio p4 assente o identita errata"); goto done; }
+    if(result.persistent && (read_lease=radio_media_read_begin())<0) {
+        ok=false; message(m,"Archivio p4 assente, occupato o identita errata"); goto done;
+    }
 #endif
     if(!scan(m,&result)) { ok=false; message(m,"Archivio non leggibile"); goto done; }
     if(m->command==MIC_RECORD) {
@@ -211,6 +213,7 @@ static void *run(void *context)
         m->filter=result.records[i].filter;
         frames=actual.frames;
     }
+    if(read_lease>=0) { close(read_lease); read_lease=-1; }
     if(data) {
         atomic_store(&m->phase,MIC_JOB_CAPTURE); event(m,"hardware-begin");
         ok=mic_hardware(m->command==MIC_PLAY,m->source,m->boost,m->filter,data,frames,
@@ -229,7 +232,14 @@ static void *run(void *context)
 done:
     event(m,atomic_load(&m->cancel)?"cancel-observed":"job-finished");
     free(data); if(lock>=0) close(lock);
+    if(read_lease>=0) { close(read_lease); read_lease=-1; }
+#ifndef MIC_TESTING
+    if(result.persistent) read_lease=radio_media_read_begin();
+    if(result.persistent && read_lease<0) ok=false;
+    else
+#endif
     if(!scan(m,&result)) ok=false;
+    if(read_lease>=0) close(read_lease);
     if(atomic_load(&m->cancel) && result.safe) message(m,committed?
         "Registrazione salvata prima dell'arresto":"Operazione fermata; campione interrotto scartato");
     pthread_mutex_lock(&m->mutex);

@@ -1,5 +1,4 @@
 #include "platform/capture_runner.h"
-#include "ui/microphone_view.h"
 #include <stdio.h>
 #include <time.h>
 
@@ -30,17 +29,11 @@ bool capture_runner_camera_intent(void *context,unsigned operation,unsigned id)
         if(!++r->generation) ++r->generation;
         return true;
     }
-    if(operation==CAM_SCENE || operation==CAM_PATTERN) {
-        if(!r->view || r->view->camera_request) return false;
-        r->view->camera_request=operation;
-        r->view->camera_wait_at=capture_now_ms();
-        app_runtime_stop(r->application,r->view->camera_wait_at);
-        r->view->dirty=true;
-        return true;
-    }
-    if((operation==CAM_CANCEL || operation==CAM_FINISH) && r->view) {
-        r->view->camera_request=0; r->view->dirty=true;
-    }
+    if(operation==CAM_SCENE || operation==CAM_PATTERN)
+        return app_runtime_capture_wait(r->application,SERVICE_CAMERA,
+            (app_capture_transition_t){.operation=operation},capture_now_ms());
+    if(operation==CAM_CANCEL || operation==CAM_FINISH)
+        app_runtime_capture_cancel(r->application,SERVICE_CAMERA);
     return camera_client_command(r->camera,operation,id);
 }
 
@@ -119,104 +112,80 @@ void capture_runner_microphone_archive_close(microphone_archive_runner_t *r,bool
     archive_release(r->resources,SERVICE_MIC_ARCHIVE,&r->token,safe);
 }
 
-void capture_runner_microphone_step(app_runtime_t *runtime,radio_view_t *view,
+mic_snapshot_t capture_runner_microphone_step(app_runtime_t *runtime,
     mic_service_t *microphone,camera_client_t *camera,bool scan_running,
     bool scan_failed_release,uint32_t now_ms,void *power_context,
     capture_power_action_t power_action,void *archive_context,
     void (*archive_poll)(void *))
 {
-    if(!microphone) return;
+    if(!microphone) return (mic_snapshot_t){.safe=true};
     if(archive_poll) archive_poll(archive_context);
     mic_snapshot_t next=mic_snapshot(microphone);
-    if(!view->microphone_request)
-        app_runtime_capture_cancel_pending(runtime,SERVICE_MICROPHONE);
-    if(view->microphone_request)
-        (void)app_runtime_capture_request(runtime,SERVICE_MICROPHONE,view->microphone_wait_at);
+    app_capture_transition_t transition=app_runtime_capture_transition(runtime,SERVICE_MICROPHONE);
+    if(transition.operation)
+        (void)app_runtime_capture_request(runtime,SERVICE_MICROPHONE,transition.generation);
     if(app_runtime_capture_token(runtime,SERVICE_MICROPHONE) && !next.busy && next.safe &&
-       !view->microphone_request)
+       !transition.operation)
         app_runtime_capture_release(runtime,SERVICE_MICROPHONE,true);
-    if(next.revision!=view->microphone_status.revision) {
-        if(next.count>view->microphone_status.count) view->microphone_selected=next.count-1;
-        view->microphone_status=next;
-        view->dirty=true;
+    app_runtime_capture_observed(runtime,SERVICE_MICROPHONE,true,next.busy,next.safe,false);
+    mic_volume(microphone,runtime->controls->volume,runtime->controls->muted);
+    if(!app_runtime_capture_status(runtime,SERVICE_MICROPHONE).visible && (transition.operation || next.busy)) {
+        app_runtime_microphone_cancel(runtime);
+        transition=app_runtime_capture_transition(runtime,SERVICE_MICROPHONE);
     }
-    mic_volume(microphone,view->controls->volume,view->controls->muted);
-    if(view->page!=PAGE_MICROPHONE && (view->microphone_request || next.busy))
-        microphone_view_stop(view);
-    if(view->microphone_request) {
+    if(transition.operation) {
         app_capture_plan_t plan=app_runtime_capture_plan(runtime,now_ms,
-            view->microphone_wait_at,scan_running,scan_failed_release,
+            transition.started_at,scan_running,scan_failed_release,
             camera_client_busy(camera),!camera || camera->status.safe);
         if(plan.expired) {
-            view->microphone_request=0;
-            view->dirty=true;
-            snprintf(view->microphone_status.message,sizeof(view->microphone_status.message),
+            app_runtime_capture_complete(runtime,SERVICE_MICROPHONE,transition.generation);
+            app_runtime_capture_notice(runtime,SERVICE_MICROPHONE,
                 "Audio non rilasciato: registrazione non avviata");
         } else if(plan.ready) {
             bool new_lease=!app_runtime_capture_token(runtime,SERVICE_MICROPHONE);
-            if(app_runtime_capture_request(runtime,SERVICE_MICROPHONE,
-               view->microphone_wait_at)) {
-                unsigned id=view->microphone_selected<next.count?
-                    next.records[view->microphone_selected].id:0;
+            if(app_runtime_capture_request(runtime,SERVICE_MICROPHONE,transition.generation)) {
                 bool started=mic_command(microphone,
-                    view->microphone_request==1?MIC_RECORD:MIC_PLAY,
-                    view->microphone_source,view->microphone_boost,
-                    view->microphone_filter,id);
-                view->microphone_request=0;
-                view->microphone_status=mic_snapshot(microphone);
-                view->dirty=true;
+                    transition.operation==1?MIC_RECORD:MIC_PLAY,
+                    transition.source,transition.boost,transition.filter,transition.item);
+                app_runtime_capture_complete(runtime,SERVICE_MICROPHONE,transition.generation);
+                next=mic_snapshot(microphone);
                 if(!started && new_lease)
                     app_runtime_capture_release(runtime,SERVICE_MICROPHONE,true);
                 if(!started)
-                    snprintf(view->microphone_status.message,
-                        sizeof(view->microphone_status.message),
+                    app_runtime_capture_notice(runtime,SERVICE_MICROPHONE,
                         "Microfono occupato o non disponibile");
             }
         }
     }
-    if(view->microphone_power_request && !view->microphone_status.busy &&
-       view->microphone_status.safe) {
-        input_action_t pending=(input_action_t)(view->microphone_power_request-1);
-        view->microphone_power_request=0;
+    app_runtime_capture_observed(runtime,SERVICE_MICROPHONE,true,next.busy,next.safe,false);
+    input_action_t pending;
+    if(app_runtime_capture_take_power(runtime,SERVICE_MICROPHONE,&pending))
         power_action(power_context,pending,0,now_ms);
-    }
+    return next;
 }
 
-bool capture_runner_camera_step(app_runtime_t *runtime,radio_view_t *view,
+bool capture_runner_camera_step(app_runtime_t *runtime,
     camera_client_t *camera,bool scan_running,bool scan_failed_release,
     uint32_t now_ms,void *power_context,capture_power_action_t power_action,
     void *archive_context,void (*archive_poll)(void *))
 {
-    if(!camera) return true;
-    if(camera_client_poll(camera) &&
-       !radio_view_camera_state(view,&camera->status,&camera->pixels,
-                                camera->preview_number)) return false;
+    if(!camera) return false;
+    uint64_t previous_revision=camera->status.revision;
+    unsigned previous_preview=camera->preview_number;
+    bool changed=camera_client_poll(camera);
     if(archive_poll) archive_poll(archive_context);
-    if(!view->camera_request)
-        app_runtime_capture_cancel_pending(runtime,SERVICE_CAMERA);
-    if(view->camera_request)
-        (void)app_runtime_capture_request(runtime,SERVICE_CAMERA,view->camera_wait_at);
-    if(app_runtime_capture_token(runtime,SERVICE_CAMERA) && !view->camera_request &&
+    changed=changed || previous_revision!=camera->status.revision || previous_preview!=camera->preview_number;
+    app_capture_transition_t transition=app_runtime_capture_transition(runtime,SERVICE_CAMERA);
+    if(transition.operation)
+        (void)app_runtime_capture_request(runtime,SERVICE_CAMERA,transition.generation);
+    if(app_runtime_capture_token(runtime,SERVICE_CAMERA) && !transition.operation &&
        camera->status.safe && camera->status.state!=CAM_PREVIEW &&
-       !camera_client_busy(camera))
+       !camera_client_busy(camera) && !camera_client_command_pending(camera))
         app_runtime_capture_release(runtime,SERVICE_CAMERA,true);
-    if(view->page==PAGE_CAMERA && camera->pixels.advanced_gallery &&
-       camera->status.state==CAM_SAVE && camera->status.request>view->camera_last_flash) {
-        view->camera_last_flash=camera->status.request;
-        view->camera_flash_until=now_ms+130;
-        view->dirty=true;
-    }
-    if(camera->status.completed>view->camera_last_completed) {
-        view->camera_last_completed=camera->status.completed;
-        if(!camera->pixels.advanced_gallery) {
-            view->camera_flash_until=now_ms+130;
-            view->camera_photo_until=now_ms+950;
-        }
-        view->dirty=true;
-    }
-    if(view->page!=PAGE_CAMERA && view->camera_request==CAM_PREVIEW_START)
-        view->camera_request=0;
-    if(view->page!=PAGE_CAMERA) {
+    app_capture_status_t status=app_runtime_capture_status(runtime,SERVICE_CAMERA);
+    if(!status.visible) {
+        app_runtime_capture_cancel(runtime,SERVICE_CAMERA);
+        transition=app_runtime_capture_transition(runtime,SERVICE_CAMERA);
         if(camera->status.state==CAM_CAPTURE && !camera->pixels.advanced_gallery)
             (void)camera_client_command(camera,CAM_CANCEL,0);
         else if(camera->status.state==CAM_PREVIEW ||
@@ -224,43 +193,39 @@ bool capture_runner_camera_step(app_runtime_t *runtime,radio_view_t *view,
              (camera->status.state==CAM_CAPTURE || camera->status.state==CAM_SAVE)))
             (void)camera_client_command(camera,CAM_PREVIEW_STOP,0);
     }
-    if(view->page==PAGE_CAMERA && !view->camera_request && !view->camera_power_request &&
-       !microphone_view_blocks(view) &&
+    if(status.visible && !transition.operation && !status.deferred_power &&
+       runtime->controls->power==CONTROL_AWAKE &&
+       !app_runtime_capture_blocks(runtime,SERVICE_MICROPHONE) &&
        (camera->status.state==CAM_OFF || camera->status.state==CAM_READY) &&
-       !camera_client_busy(camera)) {
-        view->camera_request=CAM_PREVIEW_START;
-        view->camera_wait_at=now_ms;
-        app_runtime_stop(runtime,now_ms);
-        view->dirty=true;
+       !camera_client_busy(camera) && !camera_client_command_pending(camera)) {
+        (void)app_runtime_capture_wait(runtime,SERVICE_CAMERA,
+            (app_capture_transition_t){.operation=CAM_PREVIEW_START},now_ms);
+        transition=app_runtime_capture_transition(runtime,SERVICE_CAMERA);
     }
-    if(view->camera_request) {
+    if(transition.operation) {
         app_capture_plan_t plan=app_runtime_capture_plan(runtime,now_ms,
-            view->camera_wait_at,scan_running,scan_failed_release,false,true);
+            transition.started_at,scan_running,scan_failed_release,false,true);
         if(plan.expired) {
-            view->camera_request=0;
-            view->dirty=true;
-            snprintf(view->camera_status.message,sizeof(view->camera_status.message),
-                "Audio non rilasciato: camera non avviata");
+            app_runtime_capture_complete(runtime,SERVICE_CAMERA,transition.generation);
+            app_runtime_capture_notice(runtime,SERVICE_CAMERA,"Audio non rilasciato: camera non avviata");
         } else if(plan.ready) {
             bool new_lease=!app_runtime_capture_token(runtime,SERVICE_CAMERA);
             uint64_t token=app_runtime_capture_request(runtime,SERVICE_CAMERA,
-                view->camera_wait_at);
-            if(token && camera_client_command(camera,view->camera_request,0)) {
-                camera->status.state=view->camera_request==CAM_PREVIEW_START?
+                transition.generation);
+            if(token && camera_client_command(camera,transition.operation,0)) {
+                camera->status.state=transition.operation==CAM_PREVIEW_START?
                     CAM_PREVIEW:CAM_CAPTURE;
-                view->camera_status.state=camera->status.state;
-                view->camera_request=0;
-                view->dirty=true;
+                app_runtime_capture_complete(runtime,SERVICE_CAMERA,transition.generation);
+                changed=true;
             } else if(token && new_lease)
                 app_runtime_capture_release(runtime,SERVICE_CAMERA,true);
         }
     }
-    if(view->camera_power_request && !camera_client_busy(camera) && camera->status.safe &&
-       (camera->status.state==CAM_FINISHED || camera->status.state==CAM_BLOCKED ||
-        camera->status.state==CAM_READY || camera->status.state==CAM_OFF)) {
-        input_action_t pending=(input_action_t)(view->camera_power_request-1);
-        view->camera_power_request=0;
+    app_runtime_capture_observed(runtime,SERVICE_CAMERA,true,
+        camera_client_busy(camera) || camera_client_command_pending(camera),
+        camera->status.safe,camera->status.state==CAM_PREVIEW);
+    input_action_t pending;
+    if(app_runtime_capture_take_power(runtime,SERVICE_CAMERA,&pending))
         power_action(power_context,pending,0,now_ms);
-    }
-    return true;
+    return changed;
 }

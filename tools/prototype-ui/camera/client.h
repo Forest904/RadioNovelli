@@ -19,6 +19,7 @@ camera_client_t *camera_client_start(void);
 bool camera_client_command(camera_client_t *c,unsigned op,unsigned id);
 bool camera_client_poll(camera_client_t *c);
 bool camera_client_busy(const camera_client_t *c);
+bool camera_client_command_pending(camera_client_t *c);
 bool camera_client_quiesce(camera_client_t *c,bool final);
 bool camera_client_close(camera_client_t *c);
 #endif

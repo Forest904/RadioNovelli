@@ -1,5 +1,25 @@
 # Stato delle periferiche
 
+## Secondo consolidamento offline del 19 dicembre 2026
+
+Candidata `consolidation-2`, p10 da 2,5 GiB, R07 PASS, 108/108 test
+host, R06 61/61, due ELF ARM identici `a2e19442…`, payload identici.
+Annullamenti indipendenti, snapshot e intenzioni applicative per le
+viste, ciclo Browser/YouTube nel runtime e runner connessi separati.
+Audit scritture e budget R06 PASS. Qualifica hardware ancora da eseguire
+con autorizzazione esplicita.
+[Identità, risultati e prossimo test](linux-6.18/application.md#secondo-consolidamento-architetturale-offline-del-19-dicembre-2026).
+
+## Consolidamento offline del 19 dicembre 2026
+
+Candidata `consolidation-1` per il CID della nuova unità, p10 da 2,5 GiB:
+R07 PASS, 107/107 test host, due ELF ARM identici `60845a21…`,
+R06 61/61. La baseline del checkout `c40a48c` ha lo stesso esito.
+Indice Camera dai metadati, verifica incrementale e miniature già salvate;
+lock condivisi p4, sync per volume, esiti preferenze/EQ distinti, transizioni
+Camera/Microfono nel runtime. Nessun aggiornamento o prova live effettuati
+durante il consolidamento. [Hash, fault e prossimo test](linux-6.18/application.md#consolidamento-offline-del-19-dicembre-2026).
+
 ## Stabilità app e OTA del 4–6 dicembre 2026
 
 Crash dell'app riprodotto dopo POR con kernel `tainted=0`.

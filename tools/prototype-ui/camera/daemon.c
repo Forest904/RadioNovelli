@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "camera/camera.h"
 #include "device_identity.h"
+#include "platform/persistent_state.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -113,6 +114,22 @@ static void refresh_orientations(const char *root,const cam_snapshot_t *s,uint8_
     for(unsigned i=0;i<s->count;i++) turns[i]=cam_gallery_orientation(root,&s->records[i]);
 }
 
+static bool index_gallery(const char *root,cam_snapshot_t *s,bool persistent)
+{
+    int lease=persistent?radio_media_read_begin():-1;
+    if(persistent && lease<0) return false;
+    cam_snapshot_t metadata={0};
+    bool indexed=cam_gallery_index(root,&metadata);
+    if(indexed) {
+        s->count=metadata.count;
+        s->used=metadata.used;
+        s->corrupt=metadata.corrupt;
+        memcpy(s->records,metadata.records,s->count*sizeof(s->records[0]));
+    }
+    if(lease>=0) close(lease);
+    return indexed;
+}
+
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
@@ -158,7 +175,10 @@ int main(int argc,char **argv)
         s.safe=0; message(&s,CAM_BLOCKED,"Servizio riavviato: camera bloccata fino al POR");
     } else message(&s,CAM_OFF,"Camera spenta. Pronta al primo scatto");
     uint64_t scan_started=cam_now();
-    cam_gallery_scan(root,&s);
+    bool indexed=index_gallery(root,&s,persistent);
+    unsigned audit_index=0;
+    if(!indexed && s.state==CAM_OFF)
+        message(&s,CAM_OFF,"Caricamento archivio Camera");
     fprintf(stderr,"CAM_SCAN ms=%llu elapsed_ms=%llu count=%u corrupt=%u used=%u\n",
         (unsigned long long)cam_now(),(unsigned long long)(cam_now()-scan_started),s.count,s.corrupt,s.used);
     uint32_t next=1; for(unsigned i=0;i<s.count;i++) if(s.records[i].id>=next) next=s.records[i].id+1;
@@ -178,7 +198,8 @@ int main(int argc,char **argv)
     bool stream_shot=false;
     uint32_t rotation_index=0;
     uint64_t shot_started=0;
-    uint32_t job=0,after_delete=CAM_OFF; uint64_t cancel_at=0;
+    uint32_t job=0,after_delete=CAM_OFF;
+    uint64_t audit_retry_at=0; uint64_t cancel_at=0;
     while(!stopping || child || writer || final_pending) {
         if(stopping && !child && s.state!=CAM_FINISHED) final_pending=true;
         if(stopping || final_pending) stream_shot=false;
@@ -267,8 +288,11 @@ int main(int argc,char **argv)
                 } else if(job==CAM_DELETE) {
                     if(ok) message(&s,after_delete,"Foto eliminata");
                     else { failed=true; final_pending=true; s.error=1; message(&s,CAM_ERROR,"Eliminazione fallita; archivio da verificare"); }
-                    cam_gallery_scan(root,&s);
-                    refresh_orientations(root,&s,turns);
+                    if(ok) {
+                        indexed=index_gallery(root,&s,persistent);
+                        audit_index=0;
+                        if(indexed) refresh_orientations(root,&s,turns);
+                    }
                 } else if(job==CAM_ROTATE) {
                     if(ok) {
                         turns[rotation_index]=(turns[rotation_index]+1)%4;
@@ -292,7 +316,38 @@ int main(int argc,char **argv)
             if(child<0) { child=0; final_pending=false; s.safe=0; message(&s,CAM_BLOCKED,"Cleanup non avviato"); if(stopping) break; }
         }
         struct pollfd p={.fd=server,.events=POLLIN};
-        if(poll(&p,1,stream_shot?15:50)<=0 || !(p.revents&POLLIN)) continue;
+        if(poll(&p,1,stream_shot?15:50)<=0 || !(p.revents&POLLIN)) {
+            /* The daemon is the archive worker. Let requests preempt between
+             * records, and avoid competing with preview or a storage writer. */
+            if(!stopping && !writer && !final_pending && cam_now()>=audit_retry_at) {
+                if(!indexed && (!child || job==CAM_PREVIEW)) {
+                    indexed=index_gallery(root,&s,persistent);
+                    if(indexed) {
+                        refresh_orientations(root,&s,turns);
+                        for(unsigned i=0;i<s.count;i++) if(s.records[i].id>=next) next=s.records[i].id+1;
+                        if(s.state==CAM_OFF)
+                            message(&s,CAM_OFF,"Camera spenta. Pronta al primo scatto");
+                        else s.revision++;
+                    } else audit_retry_at=cam_now()+1000;
+                } else if(!child && indexed && audit_index<s.count) {
+                    int lease=persistent?radio_media_read_begin():-1;
+                    if(!persistent || lease>=0) {
+                        bool valid=cam_gallery_verify(root,&s.records[audit_index]);
+                        if(lease>=0) close(lease);
+                        if(valid) audit_index++;
+                        else {
+                            unsigned remaining=--s.count-audit_index;
+                            memmove(&s.records[audit_index],&s.records[audit_index+1],
+                                remaining*sizeof(s.records[0]));
+                            memmove(&turns[audit_index],&turns[audit_index+1],remaining);
+                            s.corrupt++;
+                            s.revision++;
+                        }
+                    } else audit_retry_at=cam_now()+1000;
+                }
+            }
+            continue;
+        }
         int fd=accept4(server,NULL,NULL,SOCK_CLOEXEC); if(fd<0) continue;
         struct timeval timeout={.tv_sec=2}; setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout)); setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
         cam_request_t r={0};
@@ -303,7 +358,7 @@ int main(int argc,char **argv)
                 (unsigned long long)request_started,r.op,r.id,r.request,s.state,(long)child);
         uint16_t *rgb=NULL; uint32_t frame_size=0;
         if(r.op==CAM_SCENE || r.op==CAM_PATTERN) {
-            if(!writer && (!child || job==CAM_PREVIEW) && !preview_stop_at && !final_pending &&
+            if(indexed && !writer && (!child || job==CAM_PREVIEW) && !preview_stop_at && !final_pending &&
                (s.state==CAM_OFF || s.state==CAM_READY || s.state==CAM_PREVIEW) && s.count<CAM_MAX &&
                s.used<CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) {
                 pattern=r.op==CAM_PATTERN; s.request++; s.safe=0; s.error=0; cancel_at=0;
@@ -347,9 +402,17 @@ int main(int argc,char **argv)
                 if(child && job==CAM_PREVIEW && !preview_stop_at) { preview_stop(); preview_stop_at=cam_now(); }
                 /* A storage transaction is never killed; finish follows return to ro. */
             }
-        } else if(r.op==CAM_LOAD) {
-            cam_record_t record; rgb=malloc(CAM_BYTES);
-            if(!rgb || !cam_gallery_load(root,r.id,&record,rgb)) { free(rgb); rgb=NULL; }
+        } else if(r.op==CAM_LOAD || r.op==CAM_THUMB) {
+            int lease=persistent?radio_media_read_begin():-1;
+            if(!persistent || lease>=0) {
+                cam_record_t record;
+                bool thumb=r.op==CAM_THUMB;
+                rgb=malloc(thumb?CAM_THUMB_BYTES:CAM_BYTES);
+                bool loaded=rgb && (thumb?cam_gallery_thumbnail(root,r.id,rgb):
+                    cam_gallery_load(root,r.id,&record,rgb));
+                if(!loaded) { free(rgb); rgb=NULL; }
+                if(lease>=0) close(lease);
+            }
         } else if(r.op==CAM_DELETE && !child && !writer && !final_pending) {
             after_delete=s.state;
             message(&s,CAM_SAVE,"Eliminazione e verifica archivio");
@@ -394,10 +457,14 @@ int main(int argc,char **argv)
             if(image>=0) close(image);
         }
         bool extended=r.protocol==CAM_PROTOCOL_V2 || r.op==CAM_FEATURES;
-        if(extended) s.protocol=CAM_PROTOCOL_V2;
+        if(extended) s.protocol=(r.op==CAM_FEATURES && r.id==CAM_THUMB)?
+            CAM_FEATURE_THUMB:CAM_PROTOCOL_V2;
         (void)transfer(fd,&s,sizeof(s),true);
         s.protocol=CAM_PROTOCOL;
-        if(r.op==CAM_LOAD) { uint32_t size=rgb?CAM_BYTES:0; if(transfer(fd,&size,sizeof(size),true) && size) (void)transfer(fd,rgb,size,true); }
+        if(r.op==CAM_LOAD || r.op==CAM_THUMB) {
+            uint32_t size=rgb?(r.op==CAM_THUMB?CAM_THUMB_BYTES:CAM_BYTES):0;
+            if(transfer(fd,&size,sizeof(size),true) && size) (void)transfer(fd,rgb,size,true);
+        }
         if(r.op==CAM_PREVIEW_FRAME) { (void)transfer(fd,&frame_size,sizeof(frame_size),true);
             if(frame_size) (void)transfer(fd,rgb,frame_size,true); }
         if(r.protocol==CAM_PROTOCOL_V2) (void)transfer(fd,turns,sizeof(turns),true);

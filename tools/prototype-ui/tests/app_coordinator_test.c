@@ -282,6 +282,14 @@ int main(void)
     service_gates();
     app_coordinator_t observed;
     app_coordinator_init(&observed);
+    uint64_t id,generation;
+    assert(app_track_request(&observed,APP_BROWSER,&id,&generation));
+    app_track_depth(&observed,2);
+    assert(app_post_event(&observed,(app_event_t){APP_EVENT_STARTED,APP_BROWSER,id,generation,0}));
+    app_step(&observed,0);
+    assert(app_snapshot(&observed).pending_commands==2);
+    app_track_depth(&observed,0);
+    assert(app_snapshot(&observed).pending_commands==0);
     app_snapshot_t external={.revision=4,.request_id=17,.generation=3,
         .desired=APP_BROWSER,.observed=APP_RUNNING,.pending_commands=1};
     app_observe_external(&observed,APP_EXTERNAL_BROWSER,external);

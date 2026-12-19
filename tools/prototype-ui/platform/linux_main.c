@@ -123,14 +123,14 @@ static void display_change(void *context,unsigned brightness,unsigned timeout_se
 {
     display_policy_t *d=context;
     d->last_activity=tick();
-    if(!d->dimmed && d->view->controls->power==CONTROL_AWAKE) (void)backlight_request(d,brightness);
+    if(!d->dimmed && d->view->application->controls->power==CONTROL_AWAKE) (void)backlight_request(d,brightness);
     printf("UI_DISPLAY_SETTINGS brightness=%u timeout_s=%u volatile=1\n",brightness,timeout_seconds);
 }
 static void touch_activity(void *context)
 {
     display_policy_t *d=context;
     d->last_activity=tick();
-    if(d->view->controls->power==CONTROL_STANDBY) {
+    if(d->view->application->controls->power==CONTROL_STANDBY) {
         d->touch->consume_until_release=true;
         d->wake_pending=true;
         printf("UI_WAKE_REQUEST touch=consumed\n");
@@ -152,54 +152,55 @@ static void control_action(void *context, input_action_t action, int value, uint
     if(action==INPUT_POWER_LONG) mic_observe_shutdown(d->microphone,false);
     /* Long press enters supervised shutdown with the worker still owned.
      * Short standby retains the existing deferred capture-stop behavior. */
-    if(action==INPUT_POWER_SHORT && microphone_view_blocks(v)) {
-        v->microphone_power_request=(unsigned)action+1;
-        microphone_view_stop(v);
+    if(action==INPUT_POWER_SHORT && app_runtime_capture_blocks(v->application,SERVICE_MICROPHONE)) {
+        app_runtime_capture_defer_power(v->application,SERVICE_MICROPHONE,action);
+        app_runtime_microphone_cancel(v->application);
         return;
     }
     if((action==INPUT_POWER_SHORT || action==INPUT_POWER_LONG) &&
-       (v->camera_request || (v->camera_available &&
+       (app_runtime_capture_transition(v->application,SERVICE_CAMERA).operation || (v->camera_available &&
         (v->camera_status.state==CAM_CAPTURE || v->camera_status.state==CAM_SAVE ||
          v->camera_status.state==CAM_PREVIEW)))) {
-        v->camera_request=0; v->camera_power_request=(unsigned)action+1;
+        app_runtime_capture_cancel(v->application,SERVICE_CAMERA);
+        app_runtime_capture_defer_power(v->application,SERVICE_CAMERA,action);
         (void)app_runtime_camera(v->application,
             v->camera_status.state==CAM_PREVIEW?CAM_PREVIEW_STOP:CAM_CANCEL,0);
         return;
     }
     d->last_activity=now;
-    if(v->controls->power==CONTROL_STANDBY) {
+    if(v->application->controls->power==CONTROL_STANDBY) {
         if(action==INPUT_POWER_SHORT) { d->wake_pending=true; printf("UI_WAKE_REQUEST power=short\n"); return; }
         if(action!=INPUT_POWER_LONG) return;
     }
-    if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) return;
+    if(v->application->controls->power==CONTROL_SHUTDOWN_PREVIEW) return;
     if(d->dimmed && action!=INPUT_POWER_SHORT && action!=INPUT_POWER_LONG) {
         d->dimmed=false; (void)backlight_request(d,v->brightness);
         /* The first mute click may silence ongoing playback during display
          * wake. Waking an already muted radio must never restore sound. */
         app_runtime_display_wake_control(v->application,action,now);
-        printf("UI_DISPLAY_WAKE control=%u muted=%u\n",action,v->controls->muted);
+        printf("UI_DISPLAY_WAKE control=%u muted=%u\n",action,v->application->controls->muted);
         return;
     }
     radio_view_input(v,action,value,now);
-    if(v->controls->power==CONTROL_SHUTDOWN_PREVIEW) {
+    if(v->application->controls->power==CONTROL_SHUTDOWN_PREVIEW) {
         d->wake_pending=false;
         d->dimmed=false;
         (void)backlight_request(d,v->brightness);
-        printf("UI_SHUTDOWN_PREPARE player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
+        printf("UI_SHUTDOWN_PREPARE player=%u owned=%u queued=%u\n",v->application->player->status,v->application->player->owned,v->application->player->queued);
         mic_observe_shutdown(d->microphone,true);
         /* The application owns the notice deadline. Rendering remains in the
          * normal LVGL step while service cleanup keeps progressing. */
     }
-    if(v->controls->power==CONTROL_STANDBY) {
+    if(v->application->controls->power==CONTROL_STANDBY) {
         d->wake_pending=false;
         d->dimmed=false;
         d->touch->consume_until_release=true;
         (void)backlight_request(d,0);
-        printf("UI_STANDBY player=%u owned=%u queued=%u\n",v->player->status,v->player->owned,v->player->queued);
+        printf("UI_STANDBY player=%u owned=%u queued=%u\n",v->application->player->status,v->application->player->owned,v->application->player->queued);
     }
     const char *names[]={"navigate","volume","mute","power-short","power-long"};
     printf("UI_INPUT action=%s delta=%d volume=%u muted=%u power=%u page=%u focus_fm=%u focus_sd=%u\n",
-           names[action],value,v->controls->volume,v->controls->muted,v->controls->power,
+           names[action],value,v->application->controls->volume,v->application->controls->muted,v->application->controls->power,
            v->page,v->focus[RADIO_FM],v->focus[RADIO_SD]);
 }
 static uint32_t tick(void)
@@ -452,7 +453,7 @@ static bool linux_shutdown_phase(void *context,shutdown_phase_t phase)
     /* Only final transactions using the preferences lease may acquire p10 now. */
     if(persistent && !probing)
         preferences_runner_final(&preferences_runner,&application,
-            preferences_runner_snapshot(&view,&controls),tick());
+            app_runtime_preferences_snapshot(&application),tick());
     storage_failed=!app_runtime_storage_confirmed(&application,
         preferences_runner_blocked(&preferences_runner) || s->personal_runner->writer.blocked);
     printf("UI_STORAGE_CLEANUP confirmed=%u\n",!storage_failed);
@@ -957,7 +958,7 @@ int main(int argc, char **argv)
     bool network_started=network_runner_start(&network_runner,&cellular,&wifi);
     network_gate_t network_gate={.resources=&resources,.runner=network_started?&network_runner:NULL};
     sd_gate_t sd_gate={.resources=&resources,.catalog=&sd_catalog,.audio=&sd_audio};
-    camera_archive_runner_t archive_gate={.resources=&resources,.view=&view};
+    camera_archive_runner_t archive_gate={.resources=&resources};
     camera_client_t *camera=NULL;
     microphone_archive_runner_t microphone_archive={.resources=&resources};
     controls_init(&controls);
@@ -990,11 +991,12 @@ int main(int argc, char **argv)
             view.fm_rds=&fm_rds;
             view.reception=&reception;
         }
+        preferences.eq.route=preferences.eq.route==3?3:0;
+        app_runtime_preferences_restore(&application,preferences);
         view.eq=preferences.eq;
-        view.eq.route=view.eq.route==3?3:0;
         view.eq_profile=EQ_INTERNAL;
-        view.jack_change=output_manual_jack;
-        view.eq_change=eq_settings_publish;
+        application.ports.jack_change=output_manual_jack;
+        application.ports.eq_change=eq_settings_publish;
         eq_settings_publish(view.eq);
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;
@@ -1012,20 +1014,20 @@ int main(int argc, char **argv)
                 network_gate_poll(&network_gate);
             }
         }
-        view.wifi_port=(wifi_port_t){&network_gate,network_gate_wifi};
-        view.cellular_port=(cellular_port_t){&network_gate,network_gate_cell};
+        application.ports.wifi=(wifi_port_t){&network_gate,network_gate_wifi};
+        application.ports.cellular=(cellular_port_t){&network_gate,network_gate_cell};
         bluetooth_runner_bind(&bluetooth_runner,&application);
         network_snapshot_t initial_network=network_runner_snapshot(&network_runner);
         radio_view_network_state(&view,network_started?&initial_network.cellular:NULL,
                                  network_started?&initial_network.wifi:NULL,
                                  bluetooth_runner_state(&bluetooth_runner));
         time_status_read(&view.time_status);
-        view.web=&web; view.web_real=fm_real;
-        if(fm_real) view.cd=(cd_view_port_t){&cd_audio,cd_view_command,cd_view_snapshot,
-                                                   cd_view_snapshot_try};
-        if(fm_real) { view.sd_catalog=&sd_catalog; view.sd=(sd_view_port_t){&sd_gate,
+        view.web=&web; application.ports.web=&web; application.ports.web_select=web_catalog_select; view.web_real=fm_real;
+        if(fm_real) app_runtime_bind_cd(&application,(app_cd_port_t){&cd_audio,cd_view_command,
+            cd_view_snapshot,cd_view_snapshot_try},true);
+        if(fm_real) app_runtime_bind_sd(&application,(app_sd_port_t){&sd_gate,
             sd_gate_command,sd_gate_snapshot,sd_gate_scan,sd_gate_cancel,
-            sd_gate_snapshot_try}; }
+            sd_gate_snapshot_try,&sd_catalog,sd_catalog_port_snapshot,sd_catalog_port_page});
         /* Volatile bench shortcut: navigation/selection only, never autoplay. */
         const char *focus_id=getenv("RADIO_WEB_FOCUS_ID");
         for(unsigned i=0;focus_id && i<web.count;++i) if(!strcmp(focus_id,web.stations[i].id)) {
@@ -1056,12 +1058,12 @@ int main(int argc, char **argv)
     radio_source_t music_source=player.source;
     if(persistent && !probing) (void)connected_runner_start(&connected);
     if(connected.started) {
-        view.connected_context=&connected;
-        view.support_enable=connected_support_enable;
-        view.update_request=connected_update_request;
+        application.ports.connected_context=&connected;
+        application.ports.support_enable=connected_support_enable;
+        application.ports.update_request=connected_update_request;
         if(fm_real) {
-            view.directory_play=web_audio_directory_station;
-            view.directory_audio=&web_audio;
+            application.ports.directory_play=web_audio_directory_station;
+            application.ports.directory_audio=&web_audio;
         }
     }
     bool brightness_started=app_runner_start(&brightness_runner,brightness_dispatch,&display_policy);
@@ -1073,11 +1075,10 @@ int main(int argc, char **argv)
         runtime_time_submit,runtime_time_snapshot);
     else stopping=1;
     printf("UI_READY U25 shutdown=ordered time_source=%s time_validity=%s sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",probing?"probe":view.time_status.source,probing?"probe":view.time_status.validity,seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
-    if(!probing) { view.display_change=display_change; view.display_context=&display_policy;
+    if(!probing) { application.ports.display_change=display_change; application.ports.display_context=&display_policy;
         (void)backlight_request(&display_policy,view.brightness); }
     fm_catalog_runner_start(&fm_runner,&application);
     uint32_t start=tick(),metrics_at=start,loop_max=0;
-    uint32_t cd_refresh_at=0;
     bool cd_page_visible=false; uint64_t cd_stop_generation=0;
     uint32_t time_refresh_at=0;
     int last_network_state=0;
@@ -1088,10 +1089,11 @@ int main(int argc, char **argv)
     uint32_t app_swap_max_us=0;
     uint64_t network_result_id=0;
     preferences_runner_t preferences_runner;
-    preferences_runner_init(&preferences_runner,preferences);
+    preferences_runner_init(&preferences_runner,preferences,preferences_loaded);
     static personal_runner_t personal_runner;
-    view.personal_persistent=persistent && !probing;
-    personal_runner_init(&personal_runner,&view.personal,view.personal_persistent);
+    application.personal_persistent=persistent && !probing;
+    personal_runner_init(&personal_runner,&application.personal,application.personal_persistent);
+    view.personal=app_runtime_personal_snapshot(&application);
     view.dab_favorite_keys=(const uint8_t (*)[DAB_FINGERPRINT_SIZE])dab_favorite_keys;
     jack_input_t jack;
     jack_input_open(&jack,fm_real && !probing);
@@ -1117,17 +1119,17 @@ int main(int argc, char **argv)
             bool available=connected_music_snapshot(&connected,result,query);
             view.browser.connected_search=available;
             youtube_search_port_t youtube=connected_youtube_port(&connected);
-            if(view.browser.youtube_search.submit!=youtube.submit) view.dirty=true;
-            view.browser.youtube_search=youtube;
+            if(app_runtime_youtube_available(&application)!=(youtube.submit!=NULL)) view.dirty=true;
+            app_runtime_bind_youtube(&application,youtube);
             view.browser.youtube_online=uplink;
-            if(available!=!!view.music_request || strcmp(view.music_result,result) || strcmp(view.music_query,query)) {
-                view.music_request=available?connected_music_request:NULL;
+            if(available!=!!application.ports.music_request || strcmp(view.music_result,result) || strcmp(view.music_query,query)) {
+                application.ports.music_request=available?connected_music_request:NULL;
                 strcpy(view.music_result,result); strcpy(view.music_query,query); view.dirty=true;
             }
             update_status_t update={0};
             connected_update_snapshot(&connected,&update);
-            if(update.configured && !view.directory_request) {
-                view.directory_request=connected_directory_request;
+            if(update.configured && !application.ports.directory_request) {
+                application.ports.directory_request=connected_directory_request;
                 view.dirty=true;
             }
             web_directory_page_t *directory_page=&view.directory_page;
@@ -1165,7 +1167,7 @@ int main(int argc, char **argv)
                     lv_image_cache_drop(&view.station_image);
                     connected_catalog_free(connected_catalog);
                     connected_catalog=next;
-                    view.station_art=station_thumbnail; view.art_context=next;
+                    application.ports.station_art=station_thumbnail; application.ports.art_context=next;
                     view.web_page[0]=view.web_page[1]=0;
                     view.web_scroll[0]=view.web_scroll[1]=0; view.dirty=true;
                 }
@@ -1206,6 +1208,7 @@ int main(int argc, char **argv)
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         struct timespec app_before,app_after;
         clock_gettime(CLOCK_MONOTONIC,&app_before);
+        if(!probing) radio_view_publish_navigation(&view);
         app_runtime_step(&application,tick());
         clock_gettime(CLOCK_MONOTONIC,&app_after);
         uint32_t app_us=(uint32_t)((app_after.tv_sec-app_before.tv_sec)*1000000L+
@@ -1224,7 +1227,7 @@ int main(int argc, char **argv)
             printf("UI_WAKE home=1 autoplay=0 player=%u owned=%u\n",player.status,player.owned);
         }
         if(!probing && !view.sd_play.video && app_runtime_display_should_dim(&application,display_policy.dimmed,
-           view.camera_request!=0,camera_client_busy(camera),microphone_view_blocks(&view),
+           app_runtime_capture_transition(&application,SERVICE_CAMERA).operation!=0,camera_client_busy(camera),app_runtime_capture_blocks(&application,SERVICE_MICROPHONE),
            view.timeout_seconds,tick(),display_policy.last_activity)) {
             display_policy.dimmed=true; (void)backlight_request(&display_policy,0);
             printf("UI_DISPLAY_TIMEOUT player=%u owned=%u audio=unchanged\n",player.status,player.owned);
@@ -1232,22 +1235,10 @@ int main(int argc, char **argv)
         bool cd_visible=controls.power==CONTROL_AWAKE && view.page==PAGE_MUSIC && view.music_tab==RADIO_CD;
         if(fm_real && ((cd_page_visible && !cd_visible) || cd_stop_generation!=application.stop_generation)) {
             atomic_fetch_add(&cd_audio.probe_generation,1);
-            view.cd_insertion_armed=false;
             if(view.sd_play.video && cd_page_visible && !cd_visible && player.source==RADIO_CD)
                 app_runtime_stop(&application,tick());
         }
         cd_page_visible=cd_visible; cd_stop_generation=application.stop_generation;
-        if(fm_real && !probing && app_cd_refresh_due(
-           cd_visible,
-           view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING ||
-           view.cd_status.state==CD_DVD_READY || view.cd_status.state==CD_READY ||
-           view.cd_status.state==CD_ERROR || view.cd_status.state==CD_DVD_RUNTIME_ERROR ||
-           view.cd_status.state==CD_DVD_READ_ERROR,tick(),cd_refresh_at)) {
-            cd_command_t command=view.cd_status.state==CD_ABSENT || view.cd_status.state==CD_WAITING?
-                CD_CMD_REFRESH:CD_CMD_CHECK_DISC;
-            if(app_runtime_media(&application,&cd_audio,cd_view_command,command))
-                cd_refresh_at=tick();
-        }
         network_gate_poll(&network_gate);
         observed_network=network_runner_snapshot(&network_runner);
         if(!probing && observed_network.id && observed_network.id!=network_result_id) {
@@ -1294,18 +1285,19 @@ int main(int argc, char **argv)
             tuner_output_state():(unsigned)bt_output_state();
         if(!probing && view.output_state!=output_state) { view.output_state=output_state; view.dirty=true; }
         if(!probing && microphone) {
-            capture_runner_microphone_step(&application,&view,microphone,camera,
+            mic_snapshot_t mic= capture_runner_microphone_step(&application,microphone,camera,
                 fm_catalog_runner_running(&fm_runner),
                 scanning && !fm_catalog_runner_released(&fm_runner),tick(),
                 &display_policy,control_action,&microphone_archive,
                 capture_runner_microphone_archive_poll);
+            radio_view_microphone_state(&view,mic);
         }
         if(scanning) {
             bool browser_open=view.page==PAGE_BROWSER || view.browser.root || view.browser.observed.active;
             app_scan_inputs_t scan_inputs={
-                .browser_open=browser_open,.camera_pending=view.camera_request!=0,
+                .browser_open=browser_open,.camera_pending=app_runtime_capture_transition(&application,SERVICE_CAMERA).operation!=0,
                 .camera_busy=camera_client_busy(camera),
-                .microphone_busy=microphone_view_blocks(&view),
+                .microphone_busy=app_runtime_capture_blocks(&application,SERVICE_MICROPHONE),
                 .player_lease_waiting=player.lease_waiting,.player_owned=player.owned,
                 .player_transitioning=player.status==PLAYER_STOPPING ||
                     player.status==PLAYER_STARTING};
@@ -1337,11 +1329,12 @@ int main(int argc, char **argv)
             }
         }
         if(!probing && camera) {
-            if(!capture_runner_camera_step(&application,&view,camera,
+            if(capture_runner_camera_step(&application,camera,
                 fm_catalog_runner_running(&fm_runner),
                 scanning && !fm_catalog_runner_released(&fm_runner),tick(),
                 &display_policy,control_action,&archive_gate,
-                capture_runner_camera_archive_poll)) stopping=1;
+                capture_runner_camera_archive_poll) &&
+               !radio_view_camera_state(&view,&camera->status,&camera->pixels,camera->preview_number)) stopping=1;
         }
         if(fm_real && (!async_audio_controls(&audio_executor,controls.volume,controls.muted) ||
                        async_audio_controls_failed(&audio_executor)))
@@ -1351,10 +1344,10 @@ int main(int argc, char **argv)
         if(fm_real) cd_audio_controls(&cd_audio,controls.volume,controls.muted);
         if(fm_real) sd_audio_controls(&sd_audio,controls.volume,controls.muted);
         if(persistent && !probing) {
-            radio_preferences_t current=preferences_runner_snapshot(&view,&controls);
+            radio_preferences_t current=app_runtime_preferences_snapshot(&application);
             bool cache_pending=fm_catalog_runner_cache_pending(&fm_runner);
             ui_save_state_t save_state=preferences_runner_step(&preferences_runner,
-                &application,current,cache_pending || view.personal.busy,tick());
+                &application,current,cache_pending || application.personal.busy,tick());
             if(!preferences_runner.writer.running &&
                personal_runner_step(&personal_runner,&application))
                 view.dirty=true;
@@ -1382,6 +1375,7 @@ int main(int argc, char **argv)
                 resources_active(&resources,SERVICE_MICROPHONE),
                 !camera || camera->status.safe,
                 !microphone || view.microphone_status.safe);
+            app_runtime_browser_flow_step(&application,radio_view_browser_environment(&view),tick());
             radio_view_refresh(&view);
         }
         if(!probing && app_runtime_shutdown_notice_due(&application,tick())) {

@@ -1,6 +1,9 @@
 #include "application/runtime.h"
+#include "camera/camera.h"
+#include <stdio.h>
 #include <string.h>
 
+static int capture_slot(resource_service_t service);
 static bool post(app_runtime_t *runtime,app_transport_t intent);
 
 static bool finish_lease(resource_arbiter_t *resources,resource_service_t service,
@@ -32,50 +35,328 @@ void app_runtime_init(app_runtime_t *runtime, player_t *player,
     runtime->controls=controls;
     runtime->resources=resources;
     runtime->system=system_snapshot_initial();
+    runtime->captures[0].safe=runtime->captures[1].safe=true;
+    runtime->preferences=(radio_preferences_t){.brightness=80,.timeout_seconds=60,
+        .last_fm_khz=98700,.music_tab=RADIO_CD};
+
+}
+
+static app_command_kind_t intent_kind(const app_transport_t *intent);
+
+static bool dispatch(const app_transport_t *intent)
+{
+    switch(intent->kind) {
+    case APP_TRANSPORT_MEDIA:
+        return intent->dispatch.media(intent->context,(cd_command_t)intent->action);
+    case APP_TRANSPORT_SCAN: case APP_TRANSPORT_CANCEL:
+        intent->dispatch.signal(intent->context); return true;
+    case APP_TRANSPORT_BLUETOOTH:
+        return intent->dispatch.bluetooth(intent->context,(bt_action_t)intent->action,intent->path);
+    case APP_TRANSPORT_WIFI:
+        return intent->dispatch.wifi(intent->context,(wifi_action_t)intent->action,
+            intent->has_network?&intent->network:NULL,intent->has_text?intent->text:NULL);
+    case APP_TRANSPORT_CELLULAR:
+        return intent->dispatch.cellular(intent->context,(cellular_action_t)intent->action,
+            intent->has_text?intent->text:NULL);
+    case APP_TRANSPORT_CAMERA:
+        return intent->dispatch.camera(intent->context,intent->action,intent->item);
+    case APP_TRANSPORT_MICROPHONE:
+        return intent->dispatch.microphone(intent->context);
+    default: return false;
+    }
+}
+
+static void observe_dispatch(app_runtime_t *runtime,const app_transport_t *intent,
+                             app_dispatch_state_t state)
+{
+    app_dispatch_snapshot_t *current=&runtime->dispatch_observed[intent->kind];
+    if(current->id==intent->id && current->generation==intent->generation)
+        current->state=state;
+}
+
+app_dispatch_snapshot_t app_runtime_dispatch_snapshot(const app_runtime_t *runtime,app_transport_kind_t kind)
+{
+    return runtime && kind<APP_TRANSPORT_KIND_COUNT?runtime->dispatch_observed[kind]:
+        (app_dispatch_snapshot_t){0};
+}
+
+static void dispatch_intent(app_runtime_t *runtime,app_transport_t intent,uint32_t now_ms)
+{
+    app_command_kind_t kind=intent_kind(&intent);
+    publish(runtime,(app_event_t){APP_EVENT_STARTED,kind,intent.id,intent.generation,0},now_ms);
+    bool accepted=dispatch(&intent);
+    observe_dispatch(runtime,&intent,accepted?APP_DISPATCH_ACCEPTED:APP_DISPATCH_REJECTED);
+    /* Acceptance only records transport delivery. Ownership and release are
+     * reported separately by the corresponding worker/lease observer. */
+    publish(runtime,(app_event_t){accepted?APP_EVENT_OBSERVED:APP_EVENT_FAILED,
+        kind,intent.id,intent.generation,0},now_ms);
+    memset(&intent,0,sizeof(intent));
+}
+
+void app_runtime_preferences_restore(app_runtime_t *r,radio_preferences_t preferences)
+{ r->preferences=preferences; }
+radio_preferences_t app_runtime_preferences_snapshot(const app_runtime_t *r)
+{
+    radio_preferences_t snapshot=r->preferences;
+    snapshot.volume=r->controls->volume;
+    return snapshot;
+}
+void app_runtime_preferences_navigation(app_runtime_t *r,unsigned page,unsigned radio_tab,
+                                       unsigned music_tab,unsigned focus_fm,unsigned frequency)
+{
+    r->preferences.page=page;
+    r->preferences.radio_tab=radio_tab;
+    r->preferences.music_tab=music_tab;
+    r->preferences.focus_fm=focus_fm;
+    r->preferences.last_fm_khz=frequency;
+}
+personal_t app_runtime_personal_snapshot(const app_runtime_t *r)
+{ return r->personal; }
+static bool personal_editable(const app_runtime_t *r,personal_record_t kind)
+{
+    return !r->personal.busy && r->personal.status[kind]!=PERSONAL_READONLY &&
+        r->personal.status[kind]!=PERSONAL_FAILED;
+}
+static void personal_edited(app_runtime_t *r,personal_record_t kind)
+{
+    r->personal.status[kind]=r->personal_persistent?PERSONAL_PENDING:PERSONAL_SAVED;
+    r->personal.busy=r->personal_persistent;
+}
+personal_add_t app_runtime_favorite_add(app_runtime_t *r,radio_source_t source,const favorite_t *entry)
+{
+    if(source>RADIO_WEB || !personal_editable(r,PERSONAL_FAVORITES)) return PERSONAL_INVALID;
+    personal_add_t result=favorite_add(&r->personal.favorites[source],source,entry);
+    if(result==PERSONAL_ADDED) personal_edited(r,PERSONAL_FAVORITES);
+    return result;
+}
+bool app_runtime_favorite_move(app_runtime_t *r,radio_source_t source,unsigned index,int direction)
+{
+    if(source>RADIO_WEB || !personal_editable(r,PERSONAL_FAVORITES) ||
+       !favorite_move(&r->personal.favorites[source],index,direction)) return false;
+    personal_edited(r,PERSONAL_FAVORITES); return true;
+}
+bool app_runtime_favorite_remove(app_runtime_t *r,radio_source_t source,unsigned index)
+{
+    if(source>RADIO_WEB || !personal_editable(r,PERSONAL_FAVORITES) ||
+       !favorite_remove(&r->personal.favorites[source],index)) return false;
+    personal_edited(r,PERSONAL_FAVORITES); return true;
+}
+personal_add_t app_runtime_preset_add(app_runtime_t *r,const eq_preset_t *preset)
+{
+    if(!personal_editable(r,PERSONAL_PRESETS)) return PERSONAL_INVALID;
+    personal_add_t result=eq_preset_add(&r->personal.presets,preset);
+    if(result==PERSONAL_ADDED) personal_edited(r,PERSONAL_PRESETS);
+    return result;
+}
+bool app_runtime_preset_replace(app_runtime_t *r,unsigned index)
+{
+    if(!personal_editable(r,PERSONAL_PRESETS) || index>=r->personal.presets.count) return false;
+    memcpy(r->personal.presets.entries[index].curve,r->preferences.eq.curve,sizeof(r->preferences.eq.curve));
+    personal_edited(r,PERSONAL_PRESETS); return true;
+}
+bool app_runtime_preset_remove(app_runtime_t *r,unsigned index)
+{
+    if(!personal_editable(r,PERSONAL_PRESETS) || !eq_preset_remove(&r->personal.presets,index)) return false;
+    personal_edited(r,PERSONAL_PRESETS); return true;
+}
+bool app_runtime_preset_apply(app_runtime_t *r,unsigned index)
+{
+    if(index>=r->personal.presets.count) return false;
+    eq_preferences_t eq=r->preferences.eq;
+    eq_preset_apply(&eq,&r->personal.presets.entries[index]);
+    app_runtime_equalizer(r,eq); return true;
+}
+
+bool app_runtime_feature_available(const app_runtime_t *r,app_feature_t feature)
+{
+    switch(feature) {
+    case APP_FEATURE_CELLULAR: return r->ports.cellular.request!=NULL;
+    case APP_FEATURE_DIRECTORY: return r->ports.directory_request!=NULL;
+    case APP_FEATURE_DIRECTORY_PLAY: return r->ports.directory_play!=NULL;
+    case APP_FEATURE_SUPPORT: return r->ports.support_enable!=NULL;
+    case APP_FEATURE_UPDATE: return r->ports.update_request!=NULL;
+    case APP_FEATURE_MUSIC: return r->ports.music_request!=NULL;
+    }
+    return false;
+}
+bool app_runtime_wifi_intent(app_runtime_t *r,wifi_action_t action,const wifi_network_t *network,const char *value)
+{ return app_runtime_wifi(r,r->ports.wifi,action,network,value); }
+bool app_runtime_cellular_intent(app_runtime_t *r,cellular_action_t action,const char *value)
+{ return app_runtime_cellular(r,r->ports.cellular,action,value); }
+bool app_runtime_cellular_switch(app_runtime_t *r,cellular_action_t action,uint32_t now)
+{ return app_runtime_cellular_after_stop(r,r->ports.cellular,action,now); }
+void app_runtime_jack(app_runtime_t *r,bool enabled)
+{ if(r->ports.jack_change) r->ports.jack_change(enabled); }
+void app_runtime_equalizer(app_runtime_t *r,eq_preferences_t eq)
+{ r->preferences.eq=eq; if(r->ports.eq_change) r->ports.eq_change(eq); }
+void app_runtime_display(app_runtime_t *r,unsigned brightness,unsigned timeout)
+{
+    r->preferences.brightness=brightness; r->preferences.timeout_seconds=timeout;
+    if(r->ports.display_change) r->ports.display_change(r->ports.display_context,brightness,timeout);
+}
+void app_runtime_support(app_runtime_t *r,bool enabled)
+{ if(r->ports.support_enable) r->ports.support_enable(r->ports.connected_context,enabled); }
+bool app_runtime_update(app_runtime_t *r,update_action_t action,const char *version)
+{ return r->ports.update_request && r->ports.update_request(r->ports.connected_context,action,version); }
+bool app_runtime_recognize(app_runtime_t *r)
+{
+    return r->ports.music_request && r->player->status==PLAYER_PLAYING &&
+        r->ports.music_request(r->ports.connected_context,r->player->source);
+}
+bool app_runtime_directory(app_runtime_t *r,const web_directory_query_t *query)
+{ return r->ports.directory_request && r->ports.directory_request(r->ports.connected_context,query); }
+bool app_runtime_directory_play(app_runtime_t *r,const web_directory_station_t *station,
+                                uint32_t now,app_play_guard_t guard)
+{
+    if(!r->ports.directory_play || !station || r->player->owned || r->player->queued ||
+       r->player->status!=PLAYER_STOPPED || r->controls->power!=CONTROL_AWAKE ||
+       r->stop_pending || guard.web_network_busy || !app_snapshot(&r->coordinator).can_start ||
+       resources_active(r->resources,SERVICE_CAMERA) ||
+       resources_active(r->resources,SERVICE_MICROPHONE)) return false;
+    r->ports.directory_play(r->ports.directory_audio,station);
+    return app_runtime_play(r,RADIO_WEB,WEB_DIRECTORY_ITEM,now,guard);
+}
+const uint8_t *app_runtime_station_art(app_runtime_t *r,const char *id,const fm_rds_t *rds,
+                                      size_t *bytes,unsigned *width,unsigned *height)
+{
+    return r->ports.station_art?r->ports.station_art(r->ports.art_context,id,rds,bytes,width,height):NULL;
+}
+bool app_runtime_web_select(app_runtime_t *r,bool roma,unsigned index)
+{ return r->ports.web && r->ports.web_select && r->ports.web_select(r->ports.web,roma,index); }
+bool app_runtime_web_select_index(app_runtime_t *r,unsigned index)
+{
+    if(!r->ports.web || index>=r->ports.web->count) return false;
+    r->ports.web->selected=index; r->ports.web->has_selection=true;
+    return true;
+}
+
+app_player_snapshot_t app_runtime_player_snapshot(const app_runtime_t *runtime)
+{
+    const player_t *p=runtime->player;
+    return (app_player_snapshot_t){.status=p->status,.source=p->source,.item=p->item,
+        .fm_frequency=p->fm_frequency,.revision=p->revision,.request=p->request,
+        .owned=p->owned,.queued=p->queued,.error=p->error,.progress=p->progress};
+}
+controls_t app_runtime_controls_snapshot(const app_runtime_t *runtime)
+{ return *runtime->controls; }
+
+void app_runtime_bind_cd(app_runtime_t *runtime,app_cd_port_t port,bool automatic_probe)
+{
+    runtime->media.cd=port;
+    runtime->media.cd_auto_probe=automatic_probe;
+}
+void app_runtime_bind_sd(app_runtime_t *runtime,app_sd_port_t port)
+{ runtime->media.sd=port; }
+bool app_runtime_media_available(const app_runtime_t *runtime,radio_source_t source)
+{ return source==RADIO_CD?runtime->media.cd.command!=NULL:runtime->media.sd.command!=NULL; }
+bool app_runtime_media_command(app_runtime_t *runtime,radio_source_t source,cd_command_t command,uint32_t now)
+{
+    if(source==RADIO_CD) {
+        app_cd_port_t port=runtime->media.cd;
+        if(command==CD_CMD_EJECT && runtime->player->source==RADIO_CD)
+            return app_runtime_media_after_stop(runtime,port.context,port.command,command,now);
+        return app_runtime_media(runtime,port.context,port.command,command);
+    }
+    app_sd_port_t port=runtime->media.sd;
+    return app_runtime_media(runtime,port.context,port.command,command);
+}
+void app_runtime_cd_visible(app_runtime_t *runtime,bool visible)
+{
+    runtime->media.cd_visible=visible;
+}
+bool app_runtime_sd_scan(app_runtime_t *runtime,bool cancel)
+{
+    app_sd_port_t port=runtime->media.sd;
+    return app_runtime_signal(runtime,port.context,cancel?port.cancel:port.scan,cancel);
+}
+cd_snapshot_t app_runtime_cd_snapshot(const app_runtime_t *runtime)
+{ return runtime->media.cd_state; }
+sd_snapshot_t app_runtime_sd_snapshot(const app_runtime_t *runtime)
+{ return runtime->media.sd_state; }
+sd_play_snapshot_t app_runtime_sd_play_snapshot(const app_runtime_t *runtime)
+{ return runtime->media.sd_play; }
+void app_runtime_sd_request_page(app_runtime_t *runtime,unsigned first)
+{
+    if(!runtime->media.sd_page.valid || runtime->media.sd_page.first!=first) {
+        runtime->media.sd_page_requested=true;
+        runtime->media.sd_first=first;
+    }
+}
+bool app_runtime_sd_page(const app_runtime_t *runtime,unsigned first,app_sd_page_t *page)
+{
+    if(!runtime->media.sd_page.valid || runtime->media.sd_page.first!=first ||
+       runtime->media.sd_page.catalog.revision!=runtime->media.sd_state.revision) return false;
+    *page=runtime->media.sd_page;
+    return true;
+}
+static void media_step(app_runtime_t *runtime,uint32_t now)
+{
+    app_cd_port_t cd=runtime->media.cd;
+    app_sd_port_t sd=runtime->media.sd;
+    bool watching=runtime->media.cd_visible && runtime->controls->power==CONTROL_AWAKE;
+    if(!watching || !runtime->media.cd_watching) runtime->media.cd_insertion_armed=false;
+    if(cd.snapshot || cd.snapshot_try) {
+        cd_snapshot_t next=runtime->media.cd_state;
+        if(cd.snapshot_try) (void)cd.snapshot_try(cd.context,&next);
+        else next=cd.snapshot(cd.context);
+        if(next.revision!=runtime->media.cd_state.revision) {
+            runtime->media.cd_state=next;
+            if(watching && next.state==CD_ABSENT) runtime->media.cd_insertion_armed=true;
+            if(watching && ((next.state==CD_READY && next.count) || next.state==CD_DVD_READY) &&
+               runtime->media.cd_insertion_armed) {
+                runtime->media.cd_insertion_armed=false;
+                (void)app_runtime_play(runtime,RADIO_CD,next.state==CD_DVD_READY?
+                    cd_dvd_request(next.disc_generation,next.dvd_title):0,now,(app_play_guard_t){0});
+            }
+        }
+        bool absent=next.state==CD_ABSENT || next.state==CD_WAITING;
+        if(runtime->media.cd_auto_probe && app_cd_refresh_due(watching,
+           absent || next.state==CD_DVD_READY || next.state==CD_READY ||
+           next.state==CD_ERROR || next.state==CD_DVD_RUNTIME_ERROR ||
+           next.state==CD_DVD_READ_ERROR,now,runtime->media.cd_probe_at)) {
+            if(app_runtime_media_command(runtime,RADIO_CD,absent?CD_CMD_REFRESH:CD_CMD_CHECK_DISC,now))
+                runtime->media.cd_probe_at=now;
+        }
+    }
+    runtime->media.cd_watching=watching;
+    if(sd.catalog_snapshot && now-runtime->media.sd_observed_at>=250) {
+        (void)sd.catalog_snapshot(sd.catalog_context,&runtime->media.sd_state);
+        if(sd.snapshot_try) (void)sd.snapshot_try(sd.context,&runtime->media.sd_play);
+        else if(sd.snapshot) runtime->media.sd_play=sd.snapshot(sd.context);
+        runtime->media.sd_observed_at=now;
+        if(runtime->media.sd_page.valid &&
+           runtime->media.sd_page.catalog.revision!=runtime->media.sd_state.revision)
+            runtime->media.sd_page_requested=true;
+    }
+    if(sd.catalog_page && runtime->media.sd_page_requested) {
+        app_sd_page_t next={.first=runtime->media.sd_first};
+        if(sd.catalog_page(sd.catalog_context,next.first,&next.catalog,next.items,APP_SD_PAGE_SIZE)) {
+            next.valid=true; runtime->media.sd_page=next;
+            runtime->media.sd_state=next.catalog;
+            runtime->media.sd_page_requested=false;
+        }
+    }
 }
 
 void app_runtime_step(app_runtime_t *runtime, uint32_t now_ms)
 {
     if(runtime->time.snapshot)
         runtime->time.observed=runtime->time.snapshot(runtime->time.context);
-    for(unsigned budget=0;runtime->transport_count && budget<8;++budget) {
+    for(unsigned i=0;i<APP_TRANSPORT_KIND_COUNT;++i) {
+        if(!runtime->cancellation_pending[i]) continue;
+        app_transport_t intent=runtime->cancellations[i];
+        memset(&runtime->cancellations[i],0,sizeof(intent));
+        runtime->cancellation_pending[i]=false;
+        dispatch_intent(runtime,intent,now_ms);
+    }
+    for(unsigned budget=0;runtime->transport_count && budget<8 && !runtime->stop_pending;++budget) {
         app_transport_t intent=runtime->transports[runtime->transport_head];
-        app_command_t request;
-        if(!app_take_command(&runtime->coordinator,&request)) break;
         memset(&runtime->transports[runtime->transport_head],0,sizeof(intent));
         runtime->transport_head=(runtime->transport_head+1)%APP_TRANSPORT_CAPACITY;
         --runtime->transport_count;
-        bool accepted=false;
-        if(request.id!=intent.id || request.generation!=intent.generation) {
-            memset(&intent,0,sizeof(intent));
-            continue;
-        }
-        publish(runtime,(app_event_t){APP_EVENT_STARTED,
-            request.kind,request.id,request.generation,0},now_ms);
-        switch(intent.kind) {
-        case APP_TRANSPORT_MEDIA:
-            accepted=intent.dispatch.media(intent.context,(cd_command_t)intent.action); break;
-        case APP_TRANSPORT_SCAN: case APP_TRANSPORT_CANCEL:
-            intent.dispatch.signal(intent.context); accepted=true; break;
-        case APP_TRANSPORT_BLUETOOTH:
-            accepted=intent.dispatch.bluetooth(intent.context,(bt_action_t)intent.action,intent.path); break;
-        case APP_TRANSPORT_WIFI:
-            accepted=intent.dispatch.wifi(intent.context,(wifi_action_t)intent.action,
-                intent.has_network?&intent.network:NULL,intent.has_text?intent.text:NULL); break;
-        case APP_TRANSPORT_CELLULAR:
-            accepted=intent.dispatch.cellular(intent.context,(cellular_action_t)intent.action,
-                intent.has_text?intent.text:NULL); break;
-        case APP_TRANSPORT_CAMERA:
-            accepted=intent.dispatch.camera(intent.context,intent.action,request.item); break;
-        case APP_TRANSPORT_MICROPHONE:
-            accepted=intent.dispatch.microphone(intent.context); break;
-        }
-        publish(runtime,(app_event_t){
-            request.kind==APP_CANCEL?(accepted?APP_EVENT_RELEASED:APP_EVENT_UNCERTAIN):
-                accepted?APP_EVENT_OBSERVED:APP_EVENT_FAILED,
-            request.kind,request.id,request.generation,0},now_ms);
-        memset(&intent,0,sizeof(intent));
+        dispatch_intent(runtime,intent,now_ms);
     }
+    app_track_depth(&runtime->coordinator,runtime->transport_count);
     if(runtime->controls->power==CONTROL_AWAKE)
         resources_resume(runtime->resources);
     else if(!runtime->resources->suspended)
@@ -96,6 +377,7 @@ void app_runtime_step(app_runtime_t *runtime, uint32_t now_ms)
             app_observe_external(&runtime->coordinator,(app_external_kind_t)i,
                 runtime->external[i].observe(runtime->external[i].context,now_ms));
     controls_tick(runtime->controls,now_ms);
+    media_step(runtime,now_ms);
 }
 
 bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item,
@@ -115,8 +397,14 @@ bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item
 void app_runtime_stop(app_runtime_t *runtime,uint32_t now_ms)
 {
     if(runtime) {
+        runtime->media.cd_insertion_armed=false;
+        app_runtime_capture_cancel(runtime,SERVICE_CAMERA);
+        app_runtime_capture_cancel(runtime,SERVICE_MICROPHONE);
         runtime->scan_rescan_requested=false;
         runtime->scan_cancel_requested=true;
+        for(unsigned i=0;i<runtime->transport_count;++i)
+            observe_dispatch(runtime,&runtime->transports[(runtime->transport_head+i)%APP_TRANSPORT_CAPACITY],
+                APP_DISPATCH_CANCELLED);
         memset(runtime->transports,0,sizeof(runtime->transports));
         runtime->transport_head=runtime->transport_count=0;
         runtime->after_stop_pending=false;
@@ -182,9 +470,7 @@ app_capture_plan_t app_runtime_capture_plan(const app_runtime_t *runtime,
 
 static app_command_kind_t intent_kind(const app_transport_t *intent)
 {
-    if(intent->kind==APP_TRANSPORT_CANCEL ||
-       (intent->kind==APP_TRANSPORT_CELLULAR &&
-        (intent->action==CELL_CANCEL || intent->action==CELL_DISABLE))) return APP_CANCEL;
+    if(intent->kind==APP_TRANSPORT_CANCEL || intent->kind==APP_TRANSPORT_SCAN) return APP_SCAN;
     if(intent->kind==APP_TRANSPORT_BLUETOOTH) return APP_BLUETOOTH;
     if(intent->kind==APP_TRANSPORT_CAMERA) return APP_CAMERA;
     if(intent->kind==APP_TRANSPORT_MICROPHONE) return APP_MICROPHONE;
@@ -195,17 +481,58 @@ static app_command_kind_t intent_kind(const app_transport_t *intent)
 
 static bool post(app_runtime_t *runtime,app_transport_t intent)
 {
-    if(!runtime || (runtime->controls->power!=CONTROL_AWAKE &&
-       intent_kind(&intent)!=APP_CANCEL) ||
+    if(!runtime || runtime->controls->power!=CONTROL_AWAKE ||
        runtime->transport_count==APP_TRANSPORT_CAPACITY) return false;
-    uint64_t id=0;
-    app_command_kind_t kind=intent_kind(&intent);
-    if(app_submit(&runtime->coordinator,kind,0,intent.item,&id)!=APP_ACCEPTED) return false;
-    intent.id=id; intent.generation=runtime->coordinator.state.generation;
+    if(!app_track_request(&runtime->coordinator,intent_kind(&intent),&intent.id,&intent.generation))
+        return false;
+    runtime->dispatch_observed[intent.kind]=(app_dispatch_snapshot_t){
+        intent.id,intent.generation,APP_DISPATCH_PENDING};
     runtime->transports[(runtime->transport_head+runtime->transport_count)%APP_TRANSPORT_CAPACITY]=intent;
     ++runtime->transport_count;
     if(runtime->transport_count>runtime->transport_high_water)
         runtime->transport_high_water=runtime->transport_count;
+    app_track_depth(&runtime->coordinator,runtime->transport_count);
+    return true;
+}
+
+static bool cancels_queued(const app_transport_t *cancel,const app_transport_t *queued)
+{
+    if(cancel->kind==APP_TRANSPORT_CANCEL)
+        return queued->kind==APP_TRANSPORT_SCAN && cancel->context==queued->context;
+    if(cancel->kind==APP_TRANSPORT_CELLULAR)
+        return queued->kind==APP_TRANSPORT_CELLULAR || queued->kind==APP_TRANSPORT_WIFI;
+    return cancel->kind==queued->kind;
+}
+
+static bool post_cancel(app_runtime_t *runtime,app_transport_t intent)
+{
+    if(!runtime || runtime->coordinator.state.shutdown) return false;
+    unsigned kept=0;
+    for(unsigned i=0;i<runtime->transport_count;++i) {
+        unsigned index=(runtime->transport_head+i)%APP_TRANSPORT_CAPACITY;
+        app_transport_t *queued=&runtime->transports[index];
+        if(cancels_queued(&intent,queued)) observe_dispatch(runtime,queued,APP_DISPATCH_CANCELLED);
+        else runtime->transports[(runtime->transport_head+kept++)%APP_TRANSPORT_CAPACITY]=*queued;
+    }
+    for(unsigned i=kept;i<runtime->transport_count;++i)
+        memset(&runtime->transports[(runtime->transport_head+i)%APP_TRANSPORT_CAPACITY],0,sizeof(intent));
+    runtime->transport_count=kept;
+    app_track_depth(&runtime->coordinator,kept);
+    if(runtime->stop_pending) return dispatch(&intent);
+    unsigned slot=intent.kind;
+    if(runtime->cancellation_pending[slot]) {
+        app_transport_t *old=&runtime->cancellations[slot];
+        if(old->context==intent.context && old->action==intent.action) return true;
+        /* Latest cancellation for the same service supersedes its pending
+         * request, never one for another service. */
+        observe_dispatch(runtime,old,APP_DISPATCH_CANCELLED);
+    }
+    if(!app_track_request(&runtime->coordinator,intent_kind(&intent),&intent.id,&intent.generation))
+        return false;
+    runtime->dispatch_observed[slot]=(app_dispatch_snapshot_t){
+        intent.id,intent.generation,APP_DISPATCH_PENDING};
+    runtime->cancellations[slot]=intent;
+    runtime->cancellation_pending[slot]=true;
     return true;
 }
 
@@ -233,20 +560,9 @@ bool app_runtime_signal(app_runtime_t *runtime,void *context,
                         void (*command)(void *),bool cancel)
 {
     if(!command) return false;
-    if(cancel && runtime && runtime->stop_pending) {
-        /* Scan cancellation only flips intent/atomic flags and must remain
-         * effective while the player release owns the priority slot. */
-        command(context);
-        return true;
-    }
-    if(cancel && runtime && runtime->coordinator.state.stopping &&
-       runtime->coordinator.state.desired==APP_CANCEL) return true;
-    if(cancel && runtime) {
-        memset(runtime->transports,0,sizeof(runtime->transports));
-        runtime->transport_head=runtime->transport_count=0;
-    }
-    return post(runtime,(app_transport_t){.kind=cancel?APP_TRANSPORT_CANCEL:APP_TRANSPORT_SCAN,
-        .context=context,.dispatch.signal=command});
+    app_transport_t intent={.kind=cancel?APP_TRANSPORT_CANCEL:APP_TRANSPORT_SCAN,
+        .context=context,.dispatch.signal=command};
+    return cancel?post_cancel(runtime,intent):post(runtime,intent);
 }
 
 void app_runtime_bind_bluetooth(app_runtime_t *runtime,bt_port_t port)
@@ -301,20 +617,11 @@ bool app_runtime_cellular(app_runtime_t *runtime,cellular_port_t port,
                           cellular_action_t action,const char *value)
 {
     if(!port.request || (value && strlen(value)>=WIFI_SECRET_SIZE)) return false;
-    if(runtime && runtime->stop_pending &&
-       (action==CELL_CANCEL || action==CELL_DISABLE))
-        return port.request(port.context,action,value);
-    if(runtime && (action==CELL_CANCEL || action==CELL_DISABLE) &&
-       runtime->coordinator.state.stopping &&
-       runtime->coordinator.state.desired==APP_CANCEL) return true;
     app_transport_t intent={.kind=APP_TRANSPORT_CELLULAR,.context=port.context,
         .dispatch.cellular=port.request,.action=(unsigned)action,.has_text=value!=NULL};
     if(value) strcpy(intent.text,value);
-    if((action==CELL_CANCEL || action==CELL_DISABLE) && runtime) {
-        memset(runtime->transports,0,sizeof(runtime->transports));
-        runtime->transport_head=runtime->transport_count=0;
-    }
-    bool accepted=post(runtime,intent);
+    bool accepted=(action==CELL_CANCEL || action==CELL_DISABLE)?
+        post_cancel(runtime,intent):post(runtime,intent);
     memset(&intent,0,sizeof(intent));
     return accepted;
 }
@@ -344,12 +651,91 @@ void app_runtime_bind_camera(app_runtime_t *runtime,void *context,
     }
 }
 
+void app_runtime_capture_visibility(app_runtime_t *r,resource_service_t service,bool visible)
+{
+    int slot=capture_slot(service);
+    if(slot>=0) r->captures[slot].visible=visible;
+}
+app_capture_status_t app_runtime_capture_status(const app_runtime_t *r,resource_service_t service)
+{
+    int slot=capture_slot(service);
+    return slot>=0?r->captures[slot]:(app_capture_status_t){0};
+}
+void app_runtime_capture_observed(app_runtime_t *r,resource_service_t service,bool available,bool busy,bool safe,bool preview)
+{
+    int slot=capture_slot(service);
+    if(slot<0) return;
+    app_capture_status_t *status=&r->captures[slot];
+    status->available=available; status->busy=busy; status->safe=safe; status->preview=preview;
+}
+void app_runtime_capture_notice(app_runtime_t *r,resource_service_t service,const char *notice)
+{
+    int slot=capture_slot(service);
+    if(slot>=0) snprintf(r->captures[slot].notice,sizeof(r->captures[slot].notice),"%s",notice?notice:"");
+}
+void app_runtime_capture_defer_power(app_runtime_t *r,resource_service_t service,input_action_t action)
+{
+    int slot=capture_slot(service);
+    if(slot>=0) r->captures[slot].deferred_power=(unsigned)action+1;
+}
+bool app_runtime_capture_take_power(app_runtime_t *r,resource_service_t service,input_action_t *action)
+{
+    int slot=capture_slot(service);
+    if(slot<0 || !r->captures[slot].deferred_power || r->captures[slot].busy ||
+       !r->captures[slot].safe || r->captures[slot].preview) return false;
+    *action=(input_action_t)(r->captures[slot].deferred_power-1);
+    r->captures[slot].deferred_power=0; return true;
+}
+bool app_runtime_capture_blocks(const app_runtime_t *r,resource_service_t service)
+{
+    app_capture_status_t status=app_runtime_capture_status(r,service);
+    return app_runtime_capture_transition(r,service).operation || status.busy || !status.safe || status.preview;
+}
+bool app_runtime_capture_wait(app_runtime_t *runtime,resource_service_t service,
+                              app_capture_transition_t intent,uint32_t now_ms)
+{
+    int slot=capture_slot(service);
+    if(!runtime || slot<0 || !intent.operation ||
+       runtime->capture_transition[slot].operation ||
+       runtime->controls->power!=CONTROL_AWAKE) return false;
+    app_runtime_stop(runtime,now_ms);
+    uint64_t generation=runtime->capture_transition[slot].generation+1;
+    intent.generation=generation?generation:1;
+    intent.started_at=now_ms;
+    runtime->capture_transition[slot]=intent;
+    app_runtime_capture_notice(runtime,service,NULL);
+    return true;
+}
+
+app_capture_transition_t app_runtime_capture_transition(const app_runtime_t *runtime,resource_service_t service)
+{
+    int slot=capture_slot(service);
+    return runtime && slot>=0?runtime->capture_transition[slot]:(app_capture_transition_t){0};
+}
+
+void app_runtime_capture_cancel(app_runtime_t *runtime,resource_service_t service)
+{
+    int slot=capture_slot(service);
+    if(!runtime || slot<0 || !runtime->capture_transition[slot].operation) return;
+    runtime->capture_transition[slot].operation=0;
+    app_runtime_capture_cancel_pending(runtime,service);
+}
+
+void app_runtime_capture_complete(app_runtime_t *runtime,resource_service_t service,uint64_t generation)
+{
+    int slot=capture_slot(service);
+    if(runtime && slot>=0 && runtime->capture_transition[slot].generation==generation)
+        app_runtime_capture_cancel(runtime,service);
+}
+
 bool app_runtime_camera(app_runtime_t *runtime,unsigned action,unsigned item)
 {
     if(!runtime || !runtime->camera.command) return false;
-    return post(runtime,(app_transport_t){.kind=APP_TRANSPORT_CAMERA,
+    app_transport_t intent={.kind=APP_TRANSPORT_CAMERA,
         .context=runtime->camera.context,.dispatch.camera=runtime->camera.command,
-        .action=action,.item=item});
+        .action=action,.item=item};
+    return action==CAM_CANCEL || action==CAM_FINISH || action==CAM_PREVIEW_STOP?
+        post_cancel(runtime,intent):post(runtime,intent);
 }
 
 void app_runtime_bind_microphone(app_runtime_t *runtime,void *refresh_context,
@@ -372,6 +758,7 @@ bool app_runtime_microphone_refresh(app_runtime_t *runtime)
 
 void app_runtime_microphone_cancel(app_runtime_t *runtime)
 {
+    app_runtime_capture_cancel(runtime,SERVICE_MICROPHONE);
     /* This adapter sets an atomic cancellation flag and never waits for I/O. */
     if(runtime && runtime->microphone.cancel)
         runtime->microphone.cancel(runtime->microphone.cancel_context);
@@ -674,10 +1061,20 @@ bool app_runtime_time(app_runtime_t *runtime,app_command_kind_t kind,unsigned va
         return false;
     if(kind!=APP_TIME_READ && kind!=APP_TIME_SET && kind!=APP_TIME_ATTEST &&
        kind!=APP_TIME_NETWORK && kind!=APP_TIME_ZONE) return false;
-    return runtime->time.submit(runtime->time.context,kind,value,text);
+    bool accepted=runtime->time.submit(runtime->time.context,kind,value,text);
+    if(accepted && kind==APP_TIME_ZONE) runtime->preferences.timezone=value;
+    return accepted;
 }
 
 time_status_t app_runtime_time_snapshot(const app_runtime_t *runtime)
 { return runtime?runtime->time.observed:(time_status_t){0}; }
 bool app_runtime_time_available(const app_runtime_t *runtime)
 { return runtime && runtime->time.submit && runtime->time.snapshot; }
+
+app_dab_status_t app_runtime_dab_status(const app_runtime_t *r)
+{
+    return (app_dab_status_t){r->dab_revision,r->scan_mode,r->dab_verified,r->dab_cache_error};
+}
+system_snapshot_t app_runtime_system_status(const app_runtime_t *r) { return r->system; }
+bool app_runtime_browser_audio_requested(const app_runtime_t *r) { return r->browser_audio_requested; }
+bool app_runtime_browser_bound(const app_runtime_t *r) { return r->browser!=NULL; }

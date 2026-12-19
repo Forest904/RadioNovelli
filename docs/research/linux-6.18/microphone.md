@@ -5,6 +5,17 @@ comune degli speaker interni. Il test host verifica il passaggio
 0%-50%-0% durante il playback su entrambi i canali, con il jack chiuso.
 [Scala e verifica hardware aperta](audio.md#manopola-muto-e-livello-relativo-delle-uscite).
 
+## Consolidamento offline del 19 dicembre
+
+Intenzioni di registrazione e ascolto con parametri immutabili e generazione
+nel runtime comune Camera/Microfono. Letture dell'archivio con lease p4
+condiviso, rilasciato prima dell'acquisizione o playback; il writer conserva
+il proprio lock e conferma commit e RO. Il test writer/Stop e la verifica
+R06 delle scritture sono passati offline. La scansione dei WAV conserva la
+verifica degli hash; latenza con archivio popolato e concorrenza reale
+con p10 sono ancora da misurare.
+[Gate e prossimo test](application.md#consolidamento-offline-del-19-dicembre-2026).
+
 ## Regressione L01-L04, 21 novembre 2026
 
 Dopo FM udibile e Stop sul boot temporaneo `p4-fac40b728d90e0a2`,

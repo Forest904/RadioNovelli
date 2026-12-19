@@ -19,15 +19,17 @@
 
 #define DATA_DIR "/persist/radio4g-data/v1"
 static int commit_lock=-1;
-static persist_result_t commit_result;
 static _Thread_local persist_result_t commit_thread_result;
 static bool commit_uncertain=false;
 static bool commit_published=false;
+static bool commit_aborted=false;
 static pthread_mutex_t commit_mutex=PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t media_mutex=PTHREAD_MUTEX_INITIALIZER;
 static int media_lock=-1;
 static bool media_uncertain=false;
 static bool media_commit_uncertain=false;
+static bool media_published=false;
+static _Thread_local persist_result_t media_result;
 static bool file_equals(const char *path,const char *expected)
 {
     char value[128]; FILE *f=fopen(path,"r");
@@ -92,11 +94,11 @@ persist_read_status_t persist_record_read(const char *directory,const char *name
     close(fd);
     close(dir); return result;
 }
-bool persist_record_write(const char *directory,const char *name,const unsigned char *body,size_t size,bool backup_old)
+static persist_record_result_t write_record(const char *directory,const char *name,const unsigned char *body,size_t size,bool backup_old)
 {
-    if(!directory_ok(directory,true)) return false;
+    if(!directory_ok(directory,true)) return PERSIST_RECORD_ABORTED;
     int dir=open(directory,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
-    if(dir<0) return false;
+    if(dir<0) return PERSIST_RECORD_ABORTED;
     struct stat old;
     bool existed=fstatat(dir,name,&old,AT_SYMLINK_NOFOLLOW)==0;
     if(existed) {
@@ -104,7 +106,7 @@ bool persist_record_write(const char *directory,const char *name,const unsigned 
         bool valid=previous && old.st_size==(off_t)(16+size) &&
             persist_record_read(directory,name,previous,size)==PERSIST_READ_VALID;
         free(previous);
-        if(!valid) { close(dir); return false; }
+        if(!valid) { close(dir); return PERSIST_RECORD_ABORTED; }
     }
     char temp[48]; snprintf(temp,sizeof(temp),".%s.%ld.tmp",name,(long)getpid());
     int fd=openat(dir,temp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
@@ -114,19 +116,32 @@ bool persist_record_write(const char *directory,const char *name,const unsigned 
         persist_write_all(fd,header,sizeof(header)) &&
         persist_write_all(fd,body,size) && fsync(fd)==0;
     if(fd>=0 && close(fd)) good=false;
+    bool uncertain=false;
     if(good && existed && backup_old) {
         char backup[48],backup_temp[48];
         snprintf(backup,sizeof(backup),"%s.previous",name);
         snprintf(backup_temp,sizeof(backup_temp),".%s.previous.tmp",name);
         unlinkat(dir,backup_temp,0);
-        good=linkat(dir,name,dir,backup_temp,0)==0 &&
-            renameat(dir,backup_temp,dir,backup)==0 && fsync(dir)==0;
+        bool backed_up=linkat(dir,name,dir,backup_temp,0)==0 &&
+            renameat(dir,backup_temp,dir,backup)==0;
+        good=backed_up && fsync(dir)==0;
+        uncertain=backed_up && !good;
         if(!good) unlinkat(dir,backup_temp,0);
     }
-    if(good) good=renameat(dir,temp,dir,name)==0 && fsync(dir)==0;
+    if(good) {
+        bool published=renameat(dir,temp,dir,name)==0;
+        good=published && fsync(dir)==0;
+        uncertain=published && !good;
+    }
     /* An incomplete write or uncertain publish is evidence for explicit
      * recovery. A later writer cannot silently reuse this transaction name. */
-    close(dir); return good;
+    close(dir);
+    return good?PERSIST_RECORD_SAVED:uncertain?PERSIST_RECORD_UNCERTAIN:PERSIST_RECORD_ABORTED;
+}
+
+bool persist_record_write(const char *directory,const char *name,const unsigned char *body,size_t size,bool backup_old)
+{
+    return write_record(directory,name,body,size,backup_old)==PERSIST_RECORD_SAVED;
 }
 void radio_preferences_default(radio_preferences_t *v)
 { *v=(radio_preferences_t){.volume=33,.brightness=80,.timeout_seconds=60,.timezone=0}; }
@@ -180,18 +195,22 @@ bool radio_preferences_load(const char *directory,radio_preferences_t *v)
     persist_read_status_t result=radio_preferences_load_status(directory,v);
     return result==PERSIST_READ_VALID || result==PERSIST_READ_PREVIOUS;
 }
-bool radio_preferences_save(const char *directory,const radio_preferences_t *v)
+persist_record_result_t radio_preferences_save_main(const char *directory,const radio_preferences_t *v)
 {
-    if(!preferences_valid(v) || !eq_valid(&v->eq)) return false;
+    if(!preferences_valid(v)) return PERSIST_RECORD_ABORTED;
     unsigned char data[36]; const unsigned fields[]={v->volume,v->brightness,v->timeout_seconds,
         v->timezone,v->last_fm_khz,v->page,v->radio_tab,v->music_tab,v->focus_fm};
     for(unsigned i=0;i<9;++i) put32(data+i*4,fields[i]);
+    return write_record(directory,"preferences.v1",data,sizeof(data),true);
+}
+persist_record_result_t radio_preferences_save_eq(const char *directory,const eq_preferences_t *eq)
+{
+    if(!eq_valid(eq)) return PERSIST_RECORD_ABORTED;
     eq_preferences_t old={0};
     persist_read_status_t status=persist_record_read(directory,"equalizer.v1",(unsigned char *)&old,sizeof(old));
-    if(status!=PERSIST_READ_MISSING && (status!=PERSIST_READ_VALID || !eq_valid(&old))) return false;
-    if(!persist_record_write(directory,"preferences.v1",data,sizeof(data),true)) return false;
-    return !memcmp(&old,&v->eq,sizeof(old)) ||
-        persist_record_write(directory,"equalizer.v1",(const unsigned char *)&v->eq,sizeof(v->eq),true);
+    if(status!=PERSIST_READ_MISSING && (status!=PERSIST_READ_VALID || !eq_valid(&old))) return PERSIST_RECORD_ABORTED;
+    return !memcmp(&old,eq,sizeof(old))?PERSIST_RECORD_UNCHANGED:
+        write_record(directory,"equalizer.v1",(const unsigned char *)eq,sizeof(*eq),true);
 }
 static bool network_valid(const radio_wifi_network_t *v)
 {
@@ -250,18 +269,40 @@ bool radio_wifi_secret_remove(radio_wifi_secret_t *v,const char *hex)
     --v->count; memset(&v->networks[v->count],0,sizeof(v->networks[0]));
     v->preferred=v->count?0:0; return true;
 }
-bool radio_wifi_secret_forget(const char *directory)
+static bool sync_volume(const char *mountpoint)
 {
-    radio_wifi_secret_t empty={0};
-    return radio_wifi_secret_save(directory,&empty);
+    int fd=open(mountpoint,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if(fd<0) return false;
+    bool synced=syncfs(fd)==0;
+    close(fd);
+    return synced;
 }
+
+static persist_result_t finish_result(bool synced,bool readonly,bool published,bool uncertain)
+{
+    return (persist_result_t){
+        .phase=readonly?PERSIST_PHASE_READONLY:synced?PERSIST_PHASE_SYNCED:
+            published?PERSIST_PHASE_PUBLISHED:PERSIST_PHASE_WRITABLE,
+        .error=!readonly?PERSIST_ERROR_READONLY:!synced?PERSIST_ERROR_SYNC:
+            uncertain?PERSIST_ERROR_IO:PERSIST_ERROR_NONE,
+        .commit_confirmed=published && synced && readonly && !uncertain,
+        .release_confirmed=readonly
+    };
+}
+
 bool radio_persist_begin(void)
 {
+    commit_thread_result=(persist_result_t){.error=PERSIST_ERROR_LOCK};
     if(!persist_lock_wait_mutex(&commit_mutex)) return false;
-    if(commit_uncertain) { pthread_mutex_unlock(&commit_mutex); return false; }
+    if(commit_uncertain) {
+        commit_thread_result.error=PERSIST_ERROR_IO;
+        pthread_mutex_unlock(&commit_mutex);
+        return false;
+    }
     if(commit_lock>=0) { pthread_mutex_unlock(&commit_mutex); return false; }
     int fd=open("/run/radio4g-data.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
     if(fd<0 || !persist_lock_wait_file(fd)) { if(fd>=0) close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
+    commit_thread_result.error=PERSIST_ERROR_IDENTITY;
     char source[80],mountpoint[80],kind[20],options[160];
     FILE *f=fopen("/proc/mounts","r"); bool found=false;
     if(!f) { flock(fd,LOCK_UN); close(fd); pthread_mutex_unlock(&commit_mutex); return false; }
@@ -273,23 +314,32 @@ bool radio_persist_begin(void)
     if(!found || !file_equals("/sys/class/block/mmcblk2/device/cid",RADIO_DEVICE_CID) ||
        !file_equals("/sys/class/block/mmcblk2p10/start",RADIO_P10_START) ||
        !file_equals("/sys/class/block/mmcblk2p10/size",RADIO_P10_SECTORS) ||
-       !p10_uuid_ok() ||
-       !file_equals("/persist/radio4g-layout",RADIO_LAYOUT_MARKER) ||
-       statvfs("/persist",&space) || (uint64_t)space.f_bavail*space.f_frsize<1048576u ||
-       mount(NULL,"/persist",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV,NULL)) {
-        flock(fd,LOCK_UN); close(fd); pthread_mutex_unlock(&commit_mutex); return false;
+       !p10_uuid_ok() || !file_equals("/persist/radio4g-layout",RADIO_LAYOUT_MARKER)) goto refused;
+    commit_thread_result.error=PERSIST_ERROR_IO;
+    if(statvfs("/persist",&space)) goto refused;
+    if((uint64_t)space.f_bavail*space.f_frsize<1048576u) {
+        commit_thread_result.error=PERSIST_ERROR_SPACE;
+        goto refused;
     }
+    if(mount(NULL,"/persist",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV,NULL)) goto refused;
     commit_lock=fd;
-    commit_result=(persist_result_t){.phase=PERSIST_PHASE_WRITABLE};
+    commit_thread_result=(persist_result_t){.phase=PERSIST_PHASE_WRITABLE};
     commit_published=false;
-    if(mkdir("/persist/radio4g-data",0700) && errno!=EEXIST) { radio_persist_end(); return false; }
+    commit_aborted=false;
+    if(mkdir("/persist/radio4g-data",0700) && errno!=EEXIST) {
+        radio_persist_end();
+        if(commit_thread_result.error==PERSIST_ERROR_NONE) commit_thread_result.error=PERSIST_ERROR_IO;
+        return false;
+    }
     return true;
+refused:
+    close(fd);
+    pthread_mutex_unlock(&commit_mutex);
+    return false;
 }
 bool radio_persist_end(void)
 {
-    int data_fd=open("/persist",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
-    bool synced=data_fd>=0 && syncfs(data_fd)==0;
-    if(data_fd>=0) close(data_fd);
+    bool synced=sync_volume("/persist");
     bool good=mount(NULL,"/persist",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0;
     if(good) {
         char source[80],mountpoint[80],kind[20],options[160];
@@ -304,13 +354,10 @@ bool radio_persist_end(void)
         }
         good=ro;
     }
-    commit_result.phase=good?PERSIST_PHASE_READONLY:(synced?PERSIST_PHASE_SYNCED:commit_result.phase);
-    if(!good) commit_result.error=PERSIST_ERROR_READONLY;
-    else if(!synced) commit_result.error=PERSIST_ERROR_SYNC;
-    commit_result.release_confirmed=good;
-    commit_result.commit_confirmed=good && synced && commit_published && !commit_uncertain;
+    commit_thread_result=finish_result(synced,good,commit_published,commit_uncertain);
+    if(commit_aborted && commit_thread_result.error==PERSIST_ERROR_NONE)
+        commit_thread_result.error=PERSIST_ERROR_IO;
     if(!good || !synced) commit_uncertain=true;
-    commit_thread_result=commit_result;
     /* Keep the interprocess lock until process exit when RO/durability is
      * uncertain. A second process must not reopen the same volume for write. */
     if(commit_lock>=0 && !commit_uncertain) {
@@ -321,11 +368,12 @@ bool radio_persist_end(void)
 }
 void radio_persist_published(bool published)
 {
-    if(commit_lock>=0 && published) { commit_published=true; commit_result.phase=PERSIST_PHASE_PUBLISHED; }
-    else if(commit_lock>=0) {
-        commit_result.error=PERSIST_ERROR_IO;
-        commit_uncertain=true;
-    }
+    if(commit_lock>=0 && published) commit_published=true;
+    else if(commit_lock>=0) commit_uncertain=true;
+}
+void radio_persist_aborted(void)
+{
+    if(commit_lock>=0) commit_aborted=true;
 }
 persist_result_t radio_persist_last_result(void) { return commit_thread_result; }
 static bool media_failure(const char *check,int error)
@@ -363,34 +411,83 @@ static bool media_identity(bool readonly)
     fclose(f); return found || media_failure(readonly?"mount-readonly":"mount-writable",ENODEV);
 }
 bool radio_media_ready(void) { return media_identity(true); }
+int radio_media_read_begin(void)
+{
+    int fd=open("/run/radio4g-media.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
+    if(fd>=0 && flock(fd,LOCK_SH|LOCK_NB)==0 && media_identity(true)) return fd;
+    if(fd>=0) close(fd);
+    return -1;
+}
 bool radio_media_begin(void)
 {
+    media_result=(persist_result_t){.error=PERSIST_ERROR_LOCK};
     if(pthread_mutex_trylock(&media_mutex)) return false;
-    if(media_uncertain) { pthread_mutex_unlock(&media_mutex); return false; }
+    if(media_uncertain) {
+        media_result.error=PERSIST_ERROR_IO;
+        pthread_mutex_unlock(&media_mutex);
+        return false;
+    }
     int fd=open("/run/radio4g-media.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
-    if(fd<0 || flock(fd,LOCK_EX|LOCK_NB) || !media_identity(true) ||
-       mount(NULL,"/data",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)) {
+    /* Readers take a short shared lease per record. A writer may wait for
+     * that lease before opening its RW window, on the service worker only. */
+    if(fd<0 || !persist_lock_wait_file(fd)) goto failed;
+    /* A camera writer can exit after an uncertain commit. Keep the refusal
+     * visible to other writers for the rest of this boot. */
+    char marker;
+    ssize_t marker_size=pread(fd,&marker,1,0);
+    if(marker_size!=0) {
+        media_result.error=PERSIST_ERROR_IO;
+        if(marker_size>0) errno=EUCLEAN;
+        goto failed;
+    }
+    media_result.error=PERSIST_ERROR_IDENTITY;
+    if(!media_identity(true)) goto failed;
+    media_result.error=PERSIST_ERROR_IO;
+    if(pwrite(fd,"!",1,0)!=1) goto failed;
+    if(mount(NULL,"/data",NULL,MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)) {
         int failure=errno;
-        if(fd>=0) { flock(fd,LOCK_UN); close(fd); }
-        pthread_mutex_unlock(&media_mutex); return media_failure("transaction-begin",failure);
+        if(media_identity(true) && ftruncate(fd,0)) media_failure("clear-transaction",errno);
+        errno=failure;
+        goto failed;
     }
     media_lock=fd;
     media_commit_uncertain=false;
+    media_published=false;
+    media_result=(persist_result_t){.phase=PERSIST_PHASE_WRITABLE};
     if(!media_identity(false)) { radio_media_end(); return false; }
     return true;
+failed:;
+    int failure=errno;
+    if(fd>=0) close(fd);
+    pthread_mutex_unlock(&media_mutex);
+    return media_failure("transaction-begin",failure);
 }
 void radio_media_published(bool confirmed)
 {
+    media_published=true;
     if(!confirmed) media_commit_uncertain=true;
 }
 bool radio_media_end(void)
 {
-    sync();
-    bool good=mount(NULL,"/data",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)==0 &&
+    struct timespec start,finished;
+    clock_gettime(CLOCK_MONOTONIC,&start);
+    bool synced=sync_volume("/data");
+    bool readonly=mount(NULL,"/data",NULL,MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL)==0 &&
         media_identity(true);
-    int failure=errno;
-    if(!good || media_commit_uncertain) media_uncertain=true;
-    if(media_lock>=0 && !media_uncertain) { flock(media_lock,LOCK_UN); close(media_lock); media_lock=-1; }
+    media_result=finish_result(synced,readonly,media_published,media_commit_uncertain);
+    if(media_result.error==PERSIST_ERROR_NONE && ftruncate(media_lock,0))
+        media_result.error=PERSIST_ERROR_IO;
+    media_uncertain=media_result.error!=PERSIST_ERROR_NONE;
+    if(!media_uncertain) {
+        close(media_lock);
+        media_lock=-1;
+    }
+    clock_gettime(CLOCK_MONOTONIC,&finished);
+    long long elapsed=(finished.tv_sec-start.tv_sec)*1000LL+
+        (finished.tv_nsec-start.tv_nsec)/1000000LL;
+    fprintf(stderr,"MEDIA_END elapsed_ms=%lld sync=%u ro=%u commit=%u error=%u\n",
+        elapsed,synced,readonly,media_result.commit_confirmed,media_result.error);
     pthread_mutex_unlock(&media_mutex);
-    return (good && !media_commit_uncertain) || media_failure("transaction-end",good?EIO:failure);
+    return media_result.error==PERSIST_ERROR_NONE || media_failure("transaction-end",EIO);
 }
+persist_result_t radio_media_last_result(void) { return media_result; }

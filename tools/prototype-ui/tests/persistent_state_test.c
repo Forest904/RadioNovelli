@@ -17,14 +17,15 @@ int main(void)
     radio_preferences_default(&defaults);
     assert(radio_preferences_load_status(directory,&loaded)==PERSIST_READ_MISSING);
     assert(!radio_preferences_load(directory,&loaded));
-    assert(radio_preferences_save(directory,&defaults));
+    assert(radio_preferences_save_main(directory,&defaults));
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&defaults,&loaded,sizeof(defaults)));
     radio_preferences_t changed=defaults; changed.volume=57; changed.timezone=1;
     changed.eq.curve[EQ_INTERNAL].db[2]=-6; changed.eq.curve[EQ_BLUETOOTH].db[0]=5;
     changed.eq.route=2;
     changed.music_tab=4; /* microSD is a valid music tab */
-    assert(radio_preferences_save(directory,&changed));
+    assert(radio_preferences_save_main(directory,&changed));
+    assert(radio_preferences_save_eq(directory,&changed.eq));
     memset(&loaded,0,sizeof(loaded));
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&changed,&loaded,sizeof(changed)));
@@ -34,7 +35,7 @@ int main(void)
     assert(!stat(legacy_path,&legacy) && legacy.st_size==16+36);
     radio_preferences_t bad_curve=changed;
     bad_curve.eq.curve[EQ_WIRED].db[3]=7;
-    assert(!radio_preferences_save(directory,&bad_curve));
+    assert(!radio_preferences_save_eq(directory,&bad_curve.eq));
     pid_t child=fork(); assert(child>=0);
     if(!child) {
         radio_preferences_t fresh;
@@ -43,7 +44,7 @@ int main(void)
     }
     int status; assert(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
     radio_preferences_t invalid=changed; invalid.music_tab=5;
-    assert(!radio_preferences_save(directory,&invalid));
+    assert(!radio_preferences_save_main(directory,&invalid));
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&changed,&loaded,sizeof(changed)));
     char path[256]; snprintf(path,sizeof(path),"%s/preferences.v1",directory);
@@ -53,11 +54,11 @@ int main(void)
     defaults.eq=changed.eq; /* Independent EQ generation survives legacy preferences recovery. */
     assert(!memcmp(&defaults,&loaded,sizeof(defaults))); /* prior generation */
     assert(radio_preferences_load_status(directory,&loaded)==PERSIST_READ_PREVIOUS);
-    assert(!radio_preferences_save(directory,&changed)); /* corrupt current preserved */
+    assert(!radio_preferences_save_main(directory,&changed)); /* corrupt current preserved */
     fd=open(path,O_WRONLY|O_TRUNC|O_NOFOLLOW); assert(fd>=0);
     assert(write(fd,"R4G27V2",8)==8); assert(!close(fd));
     assert(radio_preferences_load_status(directory,&loaded)==PERSIST_READ_FUTURE);
-    assert(!radio_preferences_save(directory,&changed)); /* future data preserved */
+    assert(!radio_preferences_save_main(directory,&changed)); /* future data preserved */
     radio_wifi_secret_t wifi={0},restored={0};
     assert(radio_wifi_secret_put(&wifi,"546573744e6574","correcthorse"));
     assert(radio_wifi_secret_save(directory,&wifi));

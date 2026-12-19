@@ -61,6 +61,8 @@ def main():
                           r'open|fopen|read|write)\s*\(')
     for path in [*(APP / 'ui').glob('*.c'), APP / 'browser/view.c']:
         for line, code in enumerate(path.read_text().splitlines(), 1):
+            if re.search(r'->application\s*->', code):
+                errors.append(f'UI accesses application internals {path.relative_to(ROOT)}:{line}')
             if blocking.search(code) and not code.lstrip().startswith(('//', '*')):
                 errors.append(f'UI blocking/I/O call {path.relative_to(ROOT)}:{line}')
     for path in sorted([*(APP / 'core').glob('*.[ch]'),

@@ -25,6 +25,35 @@ Lo slot U-Boot salvato è `p4-aa3e6c84d2ac3793`; l'app corrente
 `openssl-pthread-2` e il predecessore `openssl-pthread-1` sono stati riletti
 dopo POR. Il rollback app è distinto dal rollback del sistema.
 
+## Consolidamento transazioni offline del 19 dicembre
+
+La candidata `consolidation-1` usa lo stesso contratto di esito per p4 e
+p10, con lock e controlli d'identità distinti. I lettori Camera/Microfono
+acquisiscono un lock condiviso p4 per il tratto di lettura. Il writer
+attende fino a circa un secondo per il lock file prima del remount;
+il lettore rinuncia se p4 è occupata. Un marker volatile nel lock p4
+precede il remount RW e si cancella dopo sync e verifica RO riuscite;
+un writer interrotto o un esito incerto impedisce nuove scritture per
+il boot corrente. La chiusura usa `syncfs` del volume interessato, con
+`fsync` dei file e directory conservati. `MEDIA_END` registra durata,
+sync, RO ed esito del commit.
+
+p10 conserva `preferences.v1` ed `equalizer.v1` separati e compatibili
+con le versioni precedenti. Il runner risparmia il commit del record
+invariato e mantiene il debounce di due secondi; se cambiano entrambi,
+i due commit hanno esiti distinti e il salvataggio complessivo è
+confermato solo se tutti i record richiesti sono riusciti. I guasti
+prima della pubblicazione, il rename con sync incerta, lo spazio
+insufficiente e la contesa sono distinti nei risultati e nei log.
+
+Fixture host con mount simulato: identità/lock, contesa temporanea,
+spazio insufficiente, guasti di pubblicazione/sync/RO, rifiuto di
+nuovi writer p4 anche dopo l'uscita del processo. Test di scrittura
+dei record con ENOSPC e guasti di fsync prima/dopo rename, preservando
+la generazione leggibile. R07/R06 PASS offline; le misure di sync e
+durabilità reale su eMMC richiedono il successivo collaudo.
+[Gate e prossimo test](application.md#consolidamento-offline-del-19-dicembre-2026).
+
 ## Percorso di regressione e recupero
 
 Prima cattura, identita/layout, mount e hash; distinguere app, archivio dati

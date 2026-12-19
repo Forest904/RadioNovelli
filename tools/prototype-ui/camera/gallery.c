@@ -69,18 +69,35 @@ static void digest(const void *data,size_t size,char out[65])
     if(mbedtls_sha256(data,size,hash,0)) { out[0]=0; return; }
     for(unsigned i=0;i<32;i++) snprintf(out+i*2,3,"%02x",hash[i]);
 }
-static bool record_read(const char *root,uint32_t id,cam_record_t *record,uint16_t *rgb)
+static bool record_metadata(const char *root,uint32_t id,cam_record_t *record)
 {
-    char name[512]; unsigned char *raw=malloc(CAM_BYTES); char hash[65];
-    uint16_t *thumb=malloc(CAM_THUMB_BYTES);
-    if(!raw || !thumb) { free(raw); free(thumb); return false; }
-    struct stat st; char directory[512]; snprintf(directory,sizeof(directory),"%s/%08u",root,id);
-    bool ok=!lstat(root,&st) && S_ISDIR(st.st_mode) && !lstat(directory,&st) && S_ISDIR(st.st_mode) &&
-        path(name,sizeof(name),root,id,"record") && read_bytes(name,record,sizeof(*record)) &&
-        record->id==id && record->width==CAM_WIDTH && record->height==CAM_HEIGHT && record->bytes==CAM_BYTES &&
+    char name[512],directory[512];
+    struct stat st;
+    snprintf(directory,sizeof(directory),"%s/%08u",root,id);
+    bool valid=!lstat(root,&st) && S_ISDIR(st.st_mode) && !lstat(directory,&st) &&
+        S_ISDIR(st.st_mode) && path(name,sizeof(name),root,id,"record") &&
+        read_bytes(name,record,sizeof(*record)) && record->id==id &&
+        record->width==CAM_WIDTH && record->height==CAM_HEIGHT && record->bytes==CAM_BYTES &&
         record->pattern<=1 && record->hash[64]==0 && record->first_hash[64]==0 &&
         record->controls[sizeof(record->controls)-1]==0 && record->time[63]==0 && record->build[63]==0;
-    if(ok) ok=path(name,sizeof(name),root,id,"raw.uyvy") && read_bytes(name,raw,CAM_BYTES);
+    if(!valid) return false;
+    const char *files[]={"raw.uyvy","first.uyvy","thumb.rgb565"};
+    const size_t sizes[]={CAM_BYTES,CAM_BYTES,CAM_THUMB_BYTES};
+    for(unsigned i=0;i<3;i++) {
+        if(!path(name,sizeof(name),root,id,files[i]) || lstat(name,&st) ||
+           !S_ISREG(st.st_mode) || st.st_size!=(off_t)sizes[i]) return false;
+    }
+    return true;
+}
+static bool record_read(const char *root,uint32_t id,cam_record_t *record,uint16_t *rgb)
+{
+    if(!record_metadata(root,id,record)) return false;
+    char name[512],hash[65];
+    unsigned char *raw=malloc(CAM_BYTES);
+    uint16_t *thumb=malloc(CAM_THUMB_BYTES);
+    if(!raw || !thumb) { free(raw); free(thumb); return false; }
+    bool ok;
+    ok=path(name,sizeof(name),root,id,"raw.uyvy") && read_bytes(name,raw,CAM_BYTES);
     if(ok) { digest(raw,CAM_BYTES,hash); ok=!strcmp(hash,record->hash); }
     if(ok && rgb) ok=cam_convert(raw,CAM_BYTES,rgb,CAM_WIDTH,CAM_HEIGHT);
     if(ok) cam_raw_thumbnail(raw,thumb);
@@ -90,13 +107,22 @@ static bool record_read(const char *root,uint32_t id,cam_record_t *record,uint16
     if(ok) ok=!memcmp(raw,thumb,CAM_THUMB_BYTES);
     free(raw); free(thumb); return ok;
 }
+bool cam_gallery_thumbnail(const char *root,uint32_t id,uint16_t *thumb)
+{
+    char name[512];
+    cam_record_t record;
+    return record_metadata(root,id,&record) && path(name,sizeof(name),root,id,"thumb.rgb565") &&
+        read_bytes(name,thumb,CAM_THUMB_BYTES);
+}
+
 bool cam_gallery_load(const char *root,uint32_t id,cam_record_t *record,uint16_t *rgb)
 {
     return rgb && record_read(root,id,record,rgb);
 }
 static int record_order(const void *a,const void *b)
 { const cam_record_t *x=a,*y=b; return x->id>y->id?1:x->id<y->id?-1:0; }
-static bool gallery_scan(const char *root,cam_snapshot_t *s,bool quota_only)
+typedef enum { GALLERY_QUOTA, GALLERY_METADATA, GALLERY_FULL } gallery_scan_mode_t;
+static bool gallery_scan(const char *root,cam_snapshot_t *s,gallery_scan_mode_t mode)
 {
     s->count=0; s->used=0; s->corrupt=0;
     DIR *dir=opendir(root); if(!dir) return errno==ENOENT;
@@ -118,17 +144,28 @@ static bool gallery_scan(const char *root,cam_snapshot_t *s,bool quota_only)
                 }
             } closedir(child); }
         }
-        if(quota_only) { if(name_ok && s->count<CAM_MAX) s->count++; continue; }
+        if(mode==GALLERY_QUOTA) { if(name_ok && s->count<CAM_MAX) s->count++; continue; }
         cam_record_t r={0};
-        if(!name_ok || s->count==CAM_MAX || !record_read(root,id,&r,NULL)) { s->corrupt++; continue; }
+        if(!name_ok || s->count==CAM_MAX || !(mode==GALLERY_FULL?
+            record_read(root,id,&r,NULL):record_metadata(root,id,&r))) { s->corrupt++; continue; }
         s->records[s->count++]=r;
     }
     closedir(dir);
-    if(quota_only) return true;
+    if(mode==GALLERY_QUOTA) return true;
     qsort(s->records,s->count,sizeof(s->records[0]),record_order); return true;
 }
 bool cam_gallery_scan(const char *root,cam_snapshot_t *s)
-{ return gallery_scan(root,s,false); }
+{ return gallery_scan(root,s,GALLERY_FULL); }
+
+bool cam_gallery_index(const char *root,cam_snapshot_t *s)
+{ return gallery_scan(root,s,GALLERY_METADATA); }
+
+bool cam_gallery_verify(const char *root,const cam_record_t *indexed)
+{
+    cam_record_t verified;
+    return record_read(root,indexed->id,&verified,NULL) &&
+        !memcmp(&verified,indexed,sizeof(verified));
+}
 static bool mkdir_private(const char *name)
 {
     if(mkdir(name,0700) && errno!=EEXIST) return false;
@@ -145,7 +182,7 @@ bool cam_gallery_save(const char *root,const char *capture,uint32_t id,bool patt
     cam_snapshot_t s={0};
     /* Below capacity even counting every candidate, hashes cannot affect quota.
      * At capacity verify candidates to preserve the treatment of corrupt entries. */
-    if(!gallery_scan(root,&s,true) || (s.count>=CAM_MAX && !cam_gallery_scan(root,&s))) return false;
+    if(!gallery_scan(root,&s,GALLERY_QUOTA) || (s.count>=CAM_MAX && !cam_gallery_scan(root,&s))) return false;
     if(s.count>=CAM_MAX || s.used>CAM_QUOTA-(CAM_BYTES*2+CAM_THUMB_BYTES+sizeof(cam_record_t))) {
         errno=ENOSPC; return false;
     }

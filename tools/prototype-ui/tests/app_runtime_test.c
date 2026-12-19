@@ -638,6 +638,25 @@ int main(void)
     assert(!strcmp(captured_secret,"abcdefgh"));
     app_runtime_bind_camera(&other,&transport,camera_request);
     app_runtime_bind_microphone(&other,&transport,microphone_request,NULL,NULL);
+    assert(app_runtime_capture_wait(&other,SERVICE_CAMERA,(app_capture_transition_t){.operation=7},348));
+    app_capture_transition_t abandoned=app_runtime_capture_transition(&other,SERVICE_CAMERA);
+    assert(abandoned.operation==7 && abandoned.started_at==348);
+    app_runtime_stop(&other,348);
+    assert(!app_runtime_capture_transition(&other,SERVICE_CAMERA).operation);
+    assert(app_runtime_capture_wait(&other,SERVICE_CAMERA,(app_capture_transition_t){.operation=8},348));
+    app_capture_transition_t current_camera=app_runtime_capture_transition(&other,SERVICE_CAMERA);
+    assert(current_camera.generation!=abandoned.generation);
+    app_runtime_capture_complete(&other,SERVICE_CAMERA,abandoned.generation);
+    assert(app_runtime_capture_transition(&other,SERVICE_CAMERA).operation==8);
+    app_runtime_capture_complete(&other,SERVICE_CAMERA,current_camera.generation);
+    assert(!app_runtime_capture_transition(&other,SERVICE_CAMERA).operation);
+    assert(app_runtime_capture_wait(&other,SERVICE_MICROPHONE,
+        (app_capture_transition_t){.operation=2,.source=2,.item=42},348));
+    app_capture_transition_t mic=app_runtime_capture_transition(&other,SERVICE_MICROPHONE);
+    assert(mic.operation==2 && mic.source==2 && mic.item==42);
+    app_runtime_microphone_cancel(&other);
+    assert(!app_runtime_capture_transition(&other,SERVICE_MICROPHONE).operation);
+    app_runtime_step(&other,348);
     assert(app_runtime_camera(&other,7,1234));
     assert(app_runtime_microphone_refresh(&other));
     app_runtime_step(&other,349);
@@ -652,6 +671,28 @@ int main(void)
     assert(wifi_calls==1 && cellular_calls==1);
     assert(!app_snapshot(&other.coordinator).stopping);
     assert(app_snapshot(&other.coordinator).observed==APP_IDLE);
+    /* Different owners may cancel in the same tick, in either order. */
+    unsigned old_scans=transport.signals, old_cells=cellular_calls;
+    cellular_port_t cell_port={&transport,cellular_request};
+    assert(app_runtime_signal(&other,&transport,scan_request,true));
+    assert(app_runtime_cellular(&other,cell_port,CELL_CANCEL,NULL));
+    app_runtime_step(&other,350);
+    assert(transport.signals==old_scans+1 && cellular_calls==old_cells+1);
+    assert(app_runtime_cellular(&other,cell_port,CELL_CANCEL,NULL));
+    assert(app_runtime_signal(&other,&transport,scan_request,true));
+    app_runtime_step(&other,350);
+    assert(transport.signals==old_scans+2 && cellular_calls==old_cells+2);
+    assert(app_runtime_dispatch_snapshot(&other,APP_TRANSPORT_CANCEL).state==APP_DISPATCH_ACCEPTED);
+    assert(app_runtime_dispatch_snapshot(&other,APP_TRANSPORT_CELLULAR).state==APP_DISPATCH_ACCEPTED);
+    unsigned old_media=transport.media;
+    for(unsigned i=0;i<APP_TRANSPORT_CAPACITY;++i)
+        assert(app_runtime_media(&other,&transport,media_request,CD_CMD_PAUSE));
+    assert(app_runtime_signal(&other,&transport,scan_request,true));
+    assert(app_runtime_cellular(&other,cell_port,CELL_CANCEL,NULL));
+    app_runtime_stop(&other,350);
+    app_runtime_step(&other,350);
+    assert(transport.signals==old_scans+3 && cellular_calls==old_cells+3);
+    assert(transport.media==old_media && !other.transport_count);
     assert(app_runtime_play(&other,RADIO_CD,0,351,(app_play_guard_t){0}));
     app_runtime_step(&other,601);
     assert(other_player.status==PLAYER_PLAYING);

@@ -10,7 +10,7 @@ typedef struct {
     pthread_t thread;
     pthread_mutex_t lock;
     pthread_cond_t changed;
-    atomic_bool closing;
+    atomic_bool closing,sync_cancel;
     bool started,online,pending;
     unsigned errors,catalog_failures;
     connected_catalog_t *ready;
@@ -19,6 +19,16 @@ typedef struct {
     update_status_t update;
     update_action_t update_action;
     bool update_queued;
+    connected_release_t update_offer;
+    pthread_t update_thread,catalog_thread,directory_thread,music_thread;
+    pthread_cond_t update_changed,catalog_changed,directory_changed,music_changed;
+    bool update_started,catalog_started,directory_started,music_started;
+    atomic_bool update_cancel,catalog_cancel,directory_cancel;
+    bool catalog_pending,catalog_busy,catalog_failed,discovery_reaped;
+    uint64_t catalog_generation;
+    connected_offer_t catalog_offer;
+    char downloaded_version[80];
+    uint64_t downloaded_generation;
     pid_t installer;
     bool configured,recognizing;
     unsigned music_generation;

@@ -70,13 +70,11 @@ static void *worker(void *context)
         }
         else if(s->count) {
             command=s->commands[s->head];
-            app_command_t request;
-            if(app_take_command(&s->coordinator,&request)) {
-                command.id=request.id; command.generation=request.generation;
-            }
+            memset(&s->commands[s->head],0,sizeof(command));
             s->head=(s->head+1)%BROWSER_COMMAND_CAPACITY;
             --s->count; have=true;
         }
+        app_track_depth(&s->coordinator,s->count);
         if(stop || have) {
             (void)app_post_event(&s->coordinator,(app_event_t){APP_EVENT_STARTED,
                 stop?APP_STOP:APP_BROWSER,stop?s->stop_id:command.id,
@@ -162,14 +160,13 @@ static bool submit(browser_session_t *s,browser_command_t command)
     pthread_mutex_lock(&s->mutex);
     bool accepted=!s->closing && s->count<BROWSER_COMMAND_CAPACITY;
     if(accepted) {
-        uint64_t id=0;
-        accepted=app_submit(&s->coordinator,APP_BROWSER,0,0,&id)==APP_ACCEPTED;
-        command.id=id; command.generation=s->coordinator.state.generation;
+        accepted=app_track_request(&s->coordinator,APP_BROWSER,&command.id,&command.generation);
     }
     if(accepted) {
         s->commands[(s->head+s->count)%BROWSER_COMMAND_CAPACITY]=command;
         ++s->count;
         if(s->count>s->high_water) s->high_water=s->count;
+        app_track_depth(&s->coordinator,s->count);
         s->snapshot.operation=app_snapshot(&s->coordinator);
         pthread_cond_signal(&s->wake);
     }

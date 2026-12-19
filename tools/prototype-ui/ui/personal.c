@@ -24,8 +24,8 @@ static bool editable(const radio_view_t *v,personal_record_t kind)
 
 static void edited(radio_view_t *v,personal_record_t kind)
 {
-    v->personal.status[kind]=v->personal_persistent?PERSONAL_PENDING:PERSONAL_SAVED;
-    v->personal.busy=v->personal_persistent;
+    (void)kind;
+    v->personal=app_runtime_personal_snapshot(v->application);
 }
 
 static const char *save_message(const radio_view_t *v,personal_record_t kind,const char *notice)
@@ -42,7 +42,7 @@ static bool capture(radio_view_t *v,bool playing,favorite_t *entry)
     unsigned index=v->focus[source],khz=0;
     const char *rds=NULL;
     if(playing) {
-        const player_t *p=v->player;
+        const app_player_snapshot_t *p=&v->player;
         if(p->status!=PLAYER_PLAYING || p->source!=source) return false;
         index=p->item;
         if(source==RADIO_FM) {
@@ -64,8 +64,7 @@ static void save_favorite(radio_view_t *v,bool playing)
 {
     favorite_t entry;
     if(!editable(v,PERSONAL_FAVORITES) || !capture(v,playing,&entry)) return;
-    favorite_list_t *list=&v->personal.favorites[v->radio_tab];
-    switch(favorite_add(list,v->radio_tab,&entry)) {
+    switch(app_runtime_favorite_add(v->application,v->radio_tab,&entry)) {
     case PERSONAL_ADDED: v->favorite_notice=NULL; edited(v,PERSONAL_FAVORITES); break;
     case PERSONAL_DUPLICATE: v->favorite_notice="Già nei preferiti"; break;
     case PERSONAL_FULL: v->favorite_notice="Lista piena. Rimuovi un preferito per aggiungerne uno."; break;
@@ -79,11 +78,10 @@ static void play_favorite(radio_view_t *v,const favorite_t *entry)
     unsigned item;
     if(favorite_resolve(catalogs(v),v->radio_tab,entry,&item,&name)!=FAVORITE_AVAILABLE) return;
     if(v->radio_tab==RADIO_WEB && v->web) {
-        v->web->selected=item;
-        v->web->has_selection=true;
+        (void)app_runtime_web_select_index(v->application,item);
     }
     bool accepted=app_runtime_play(v->application,v->radio_tab,item,lv_tick_get(),(app_play_guard_t){
-        .dab_legacy_unverified=v->dab_legacy_unverified,.dab_revision=v->application->dab_revision,
+        .dab_legacy_unverified=v->dab_legacy_unverified,.dab_revision=app_runtime_dab_status(v->application).revision,
         .web_network_busy=v->cellular_available &&
             (v->cellular.busy || app_runtime_cellular_pending(v->application))});
     v->favorite_notice=accepted?NULL:"Ascolto temporaneamente non disponibile";
@@ -99,7 +97,7 @@ static void preset_name(void *context,const char *name)
     } else {
         strcpy(preset.name,name);
         memcpy(preset.curve,v->eq.curve,sizeof(preset.curve));
-        switch(eq_preset_add(&v->personal.presets,&preset)) {
+        switch(app_runtime_preset_add(v->application,&preset)) {
         case PERSONAL_ADDED: v->preset_notice=NULL; edited(v,PERSONAL_PRESETS); break;
         case PERSONAL_DUPLICATE: v->preset_notice="Nome già usato. Seleziona il preset da sostituire."; break;
         case PERSONAL_FULL: v->preset_notice="Elenco pieno. Sostituisci o rimuovi un preset."; break;
@@ -117,8 +115,8 @@ static void preset_action(radio_view_t *v,int action)
         index=(unsigned)(action-PRESET_ROW);
         if(v->presets_edit) v->preset_selection=index;
         else {
-            eq_preset_apply(&v->eq,&list->entries[index]);
-            if(v->eq_change) v->eq_change(v->eq);
+            (void)app_runtime_preset_apply(v->application,index);
+            v->eq=app_runtime_preferences_snapshot(v->application).eq;
             v->preset_notice="Preset applicato";
         }
     } else if(action==PRESET_EDIT) {
@@ -129,15 +127,14 @@ static void preset_action(radio_view_t *v,int action)
             ui_form_open(&v->form,FORM_NAME,"Nome del preset",preset_name,v);
             return;
         }
-        if(index<list->count && action==PRESET_REPLACE) {
-            memcpy(list->entries[index].curve,v->eq.curve,sizeof(v->eq.curve));
+        if(index<list->count && action==PRESET_REPLACE && app_runtime_preset_replace(v->application,index)) {
             v->preset_notice=NULL;
             edited(v,PERSONAL_PRESETS);
         }
-        if(action==PRESET_REMOVE && eq_preset_remove(list,index)) {
+        if(action==PRESET_REMOVE && app_runtime_preset_remove(v->application,index)) {
+            edited(v,PERSONAL_PRESETS);
             v->preset_selection=index<list->count?index:list->count?list->count-1:0;
             v->preset_notice=NULL;
-            edited(v,PERSONAL_PRESETS);
         }
     }
 }
@@ -161,7 +158,7 @@ static void favorite_action(radio_view_t *v,int action)
         v->favorite_selection=0;
     } else if(action==FAV_SAVE || action==FAV_SAVE_PLAYING) save_favorite(v,action==FAV_SAVE_PLAYING);
     else if(editable(v,PERSONAL_FAVORITES)) {
-        if((action==FAV_UP || action==FAV_DOWN) && favorite_move(list,index,action==FAV_UP?-1:1)) {
+        if((action==FAV_UP || action==FAV_DOWN) && app_runtime_favorite_move(v->application,v->radio_tab,index,action==FAV_UP?-1:1)) {
             v->favorite_selection=action==FAV_UP?index-1:index+1;
             v->favorite_scroll=(int32_t)v->favorite_selection*52;
             if(v->favorite_list)
@@ -169,10 +166,10 @@ static void favorite_action(radio_view_t *v,int action)
             v->favorite_notice=NULL;
             edited(v,PERSONAL_FAVORITES);
         }
-        if(action==FAV_REMOVE && favorite_remove(list,index)) {
+        if(action==FAV_REMOVE && app_runtime_favorite_remove(v->application,v->radio_tab,index)) {
+            edited(v,PERSONAL_FAVORITES);
             v->favorite_selection=index<list->count?index:list->count?list->count-1:0;
             v->favorite_notice=NULL;
-            edited(v,PERSONAL_FAVORITES);
         }
     }
 }

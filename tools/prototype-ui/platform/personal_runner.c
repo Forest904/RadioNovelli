@@ -26,8 +26,7 @@ void personal_runner_init(personal_runner_t *runner,personal_t *value,bool persi
 static bool save_job(const char *directory,const void *context)
 {
     const personal_runner_t *runner=context;
-    /* The main thread prevents edits to this snapshot until the writer is reaped. */
-    return personal_store_save(directory,runner->kind,runner->value);
+    return personal_store_save(directory,runner->kind,&runner->job_snapshot);
 }
 
 static void finish(personal_runner_t *runner,app_runtime_t *app,bool success)
@@ -46,7 +45,9 @@ static bool start(personal_runner_t *runner,app_runtime_t *app,bool final)
     if(!runner->generation) runner->generation=1;
     uint64_t lease=final?app_runtime_final_preferences_request(app,runner->generation):
         app_runtime_writer_request(app,SERVICE_PREFERENCES,runner->generation);
-    return lease && preferences_writer_start_job(&runner->writer,save_job,runner);
+    if(!lease) return false;
+    runner->job_snapshot=*runner->value;
+    return preferences_writer_start_job(&runner->writer,save_job,runner);
 }
 
 static void select_pending(personal_runner_t *runner)

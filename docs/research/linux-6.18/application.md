@@ -110,6 +110,114 @@ L'output di verifica del checkout aggiornato non e lo slot installato.
 Cattura `serial-new-radio-UoDKuEYG/readable.log` nella build root locale.
 
 
+## Secondo consolidamento architetturale offline del 19 dicembre 2026
+
+La candidata `consolidation-2` estende `consolidation-1` sul checkout
+`c40a48c`, con profilo `proposed-2p5gib` e CID
+`150100384753443452137c5b58fd3400`. Gate R07 PASS sui sorgenti congelati;
+108/108 test host, 61/61 verifiche R06, ASan/UBSan, QEMU, due build ARM
+e due payload identici, controllo dei lock pthread OpenSSL e transazioni
+del gestore release.
+
+- ELF UI `a2e19442a06ef0ca25f0e97a4295f607379489bedbf14a83ebc9ab1aecf0dca5`
+- Payload `15bdee0c05e3b26f182fec80e5ffa901e9455fcde368e9da62f37d0071515fd9`,
+  slot `p4-0054570c905fe50a`
+
+Il coordinatore registra ID, generazione e profondità delle code possedute
+dai runner. Stop è prioritario; gli annullamenti locali hanno slot
+indipendenti e conservano le richieste degli altri servizi. L'accettazione
+del dispatch, il completamento osservato e il rilascio sono distinti.
+Il runtime espone snapshot e intenzioni per player, CD, SD, impostazioni,
+preferiti, cattura e ciclo Browser/YouTube. La vista conserva navigazione
+e dati di presentazione; il runner di cattura non dipende più dalla UI.
+La composizione Linux e simulatore mantiene le porte verso i servizi.
+Il controllo R01 rileva anche accessi diretti della vista ai campi del
+runtime. Rimangono osservazioni e collegamenti espliciti nel composition
+root, da mantenere coerenti quando si aggiungono funzionalità.
+
+Il runner connesso ha worker distinti per scoperta, cataloghi, directory,
+riconoscimento musicale, aggiornamento, supporto e YouTube. Gli errori e
+i ritardi del catalogo sono separati dalla disponibilità delle release.
+Il retry del catalogo usa attesa crescente per errori di rete o contesa
+prima della transazione; l'esito di commit resta vincolato al contratto
+di persistenza. Un fixture tiene bloccati catalogo e directory mentre
+partono download OTA e riconoscimento; verifica inoltre la generazione
+del risultato directory e il mantenimento dell'offerta aggiornamento.
+Il test aggiuntivo YouTube con Chromium ha superato ricerca, riproduzione,
+ritorno, inattività, crash simulato e Stop.
+
+Le evidenze sono archiviate in
+`RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/consolidation-2-qualified/`,
+con report R07/R06, hash dei sorgenti e artefatti, log, ELF e payload
+riletti e verificati dopo la copia. I budget R06 host/app e gli audit
+scritture risultano PASS; i byte dei fixture Camera, Microfono e Web
+sono rispettivamente 3.814.776, 11.523.186 e 2.266.800.
+Queste misure sono offline. Nessuna connessione alla radio o scrittura
+eMMC durante il consolidamento; la release installata resta da identificare
+sull'unità prima di ogni prova autorizzata. Il successivo test
+discriminante è un ciclo RAM con FM/Stop, alternanza delle sorgenti,
+annullamenti concorrenti, rete e cattura, seguito dalle prove di
+persistenza autorizzate con osservazione di lock, RO e cleanup.
+
+## Consolidamento offline del 19 dicembre 2026
+
+Riferimento storico: `openssl-pthread-2` del 6 dicembre, ELF
+`09ba3349a021fd004dbbd5bb720f1ce7c18549684114adf456bfdbe424320154`.
+Le 535 impronte dei sorgenti e strumenti applicativi del gate archiviato
+corrispondono a `8ff38ba`; sette test host già compilati sono stati
+rieseguiti con esito positivo. La nuova unità ha un ELF specifico per il
+proprio CID (`737279f2…`, stesso nome di release). Vedere le rispettive
+prove live; il nome di release da solo è insufficiente per identificare
+l'artefatto.
+
+La baseline del checkout `c40a48c` e la candidata offline
+`consolidation-1` (snapshot sorgenti delle modifiche locali sullo stesso
+commit) hanno entrambe R07 PASS, 107/107 host, due build ARM concordi,
+R06 61/61, ASan/UBSan, QEMU, verifiche e fault dei payload e del gestore
+release. Gate baseline con profilo standard da 2 GiB; candidata con
+`proposed-2p5gib`, CID `150100384753443452137c5b58fd3400`, runtime video.
+Hash candidata:
+
+- ELF UI `60845a21aea62e621241fb2071c6ad47d7c1b18035d7ddeda4b50ca7fb52fe6d`
+- Payload `463c1a9db47cd763cfc5cb5bd23ccfdc9cfe66b35bd6162e84ec016a0766c2e6`, slot `p4-a2e453c7b7dcfeb2`
+
+Le prove salvate in `RADIONOVELLI_BUILD_ROOT/consolidation-20261219/`
+includono i report `baseline-isolated-final/report.json` e
+`candidate-isolated-final/report.json`, snapshot sorgenti e hash, log
+R06, componenti ARM e payload verificati. Gli output dei gate erano su
+tmpfs e sono stati riletti dopo la copia su disco. Gli avvii di gate
+precedenti erano OPEN per spazio host esaurito, percorsi temporanei fuori
+dal perimetro di audit R06 e concorrenza sul lock Microfono dei fixture.
+Le riesecuzioni complete hanno usato `/tmp` privati, mantenendo UID host
+e percorsi attesi dagli audit.
+
+Interventi: [transazioni p4/p10](emmc.md#consolidamento-transazioni-offline-del-19-dicembre),
+[indice e miniature Camera](camera.md#consolidamento-archivio-offline-del-19-dicembre)
+e stato delle richieste di cattura nel runtime. Camera e Microfono
+condividono le transizioni con generazione, parametri immutabili,
+annullamento delle intenzioni pendenti e attesa del rilascio; le viste
+leggono lo stato e i runner adattano i comandi al servizio. Il worker
+preferenze conserva esiti distinti dei record preferenze ed EQ e il
+debounce di due secondi. Rimossa l'API orfana
+`radio_wifi_secret_forget`; il formato Wi-Fi v1 resta leggibile.
+
+R06 misura nei fixture gli stessi byte di scrittura della baseline:
+Camera 3814776, Microfono 11523186. Le prove incrociate nuovo client
+Camera/helper precedente e viceversa sono passate. Per il percorso
+accelerato delle miniature e la nuova chiusura p4 occorrono gli helper
+Camera abbinati; il nuovo client conserva il percorso compatibile con
+la release precedente. Un aggiornamento della sola UI non sostituisce
+il daemon Camera installato.
+
+Prossimo test live, previa autorizzazione, sulla stessa unità e con
+identità verificata: confrontare baseline/candidata misurando apertura
+Galleria, risposta a Stop e finestra RW→RO di p4 con archivio vuoto e
+quasi pieno, durante salvataggio preferenze p10. Provare Camera, Microfono,
+FM e standby/wake con Home silenziosa e confermare la rilettura dei
+record dopo POR. Durabilità e prestazioni della eMMC restano aperte.
+Nessuna connessione alla radio, installazione, POR o scrittura eMMC è
+stata effettuata durante il consolidamento offline.
+
 ## Stato corrente della radio di sviluppo, 6 dicembre 2026
 
 Unica unità di sviluppo: CID `150100384753443452137d1358903400`,

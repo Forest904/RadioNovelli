@@ -1,4 +1,6 @@
 #include "application/runtime.h"
+#include <stdio.h>
+#include <string.h>
 
 void app_runtime_bind_browser(app_runtime_t *runtime,browser_session_t *session)
 { if(runtime) runtime->browser=session; }
@@ -83,3 +85,195 @@ app_browser_decision_t app_runtime_browser_audio_step(app_runtime_t *runtime,
 
 void app_runtime_browser_audio_reset(app_runtime_t *runtime)
 { if(runtime) runtime->browser_audio_requested=false; }
+
+
+void app_runtime_bind_youtube(app_runtime_t *r,youtube_search_port_t port)
+{ r->youtube_search=port; }
+bool app_runtime_youtube_available(const app_runtime_t *r)
+{ return r->youtube_search.submit && r->youtube_search.cancel && r->youtube_search.snapshot; }
+app_browser_flow_t app_runtime_browser_flow(const app_runtime_t *r)
+{ return r->browser_flow; }
+void app_runtime_browser_flow_clear(app_runtime_t *r)
+{
+    uint32_t attempt=r->browser_flow.attempt;
+    r->browser_flow=(app_browser_flow_t){.attempt=attempt};
+    app_runtime_browser_audio_reset(r);
+}
+void app_runtime_browser_begin(app_runtime_t *r,bool youtube,bool portal,bool connected,bool online,uint32_t now)
+{
+    if(r->browser_flow.open) return;
+    browser_snapshot_t observed=app_runtime_browser_snapshot(r,now);
+    uint32_t attempt=r->browser_flow.attempt;
+    r->browser_flow=(app_browser_flow_t){.open=true,.youtube=youtube,.portal=portal,
+        .suspended=youtube && !online,.opened_at=now,.activity=now,
+        .expected_generation=observed.generation+1,.attempt=attempt};
+    if(portal) snprintf(r->browser_flow.pending_address,sizeof(r->browser_flow.pending_address),
+        "%s",WIFI_PORTAL_HTTP_URL);
+    else if(connected && !youtube) snprintf(r->browser_flow.pending_address,
+        sizeof(r->browser_flow.pending_address),"%s","https://radio4g.invalid/youtube/");
+}
+static void flow_notice(app_browser_flow_t *flow,const char *notice)
+{ snprintf(flow->notice,sizeof(flow->notice),"%s",notice); }
+static void flow_stage(app_browser_flow_t *flow,unsigned stage)
+{ flow->timing_mask|=1u<<stage; }
+
+void app_runtime_browser_close_intent(app_runtime_t *r,uint32_t now)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    if(flow->closing) return;
+    if(flow->youtube && r->youtube_search.cancel) r->youtube_search.cancel(r->youtube_search.context);
+    flow->visible=false;
+    flow->waiting=false;
+    flow->closing=true;
+    app_runtime_browser_stop(r,now);
+}
+void app_runtime_browser_activity(app_runtime_t *r,bool online,uint32_t now)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    flow->activity=now;
+    if(flow->suspended && online) flow->rewarm=true;
+}
+bool app_runtime_browser_submit(app_runtime_t *r,const char *query,bool online,uint32_t now)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    if(flow->closing || flow->waiting || !app_runtime_youtube_available(r)) return false;
+    query+=strspn(query," \r\n\t");
+    if(!*query) { flow_notice(flow,"Scrivi cosa vuoi cercare."); return false; }
+    app_runtime_browser_activity(r,online,now);
+    if(!online) { flow_notice(flow,"Connessione Internet assente."); return false; }
+    if(!++flow->attempt) ++flow->attempt;
+    flow->started_at=now;
+    flow->resolved=false;
+    flow->timing_mask=0;
+    flow->waiting=r->youtube_search.submit(r->youtube_search.context,query);
+    if(flow->waiting && !flow->audio_intent) {
+        flow->audio_intent=true;
+        app_runtime_stop(r,now);
+    }
+    flow_notice(flow,flow->waiting?"Ricerca YouTube…":"Connessione Internet assente.");
+    flow_stage(flow,APP_YOUTUBE_SUBMIT);
+    return flow->waiting;
+}
+bool app_runtime_browser_back_to_search(app_runtime_t *r,uint32_t now)
+{
+    if(!app_runtime_browser_command(r,"{\"command\":\"youtube_clear\"}\n")) return false;
+    r->browser_flow.visible=false;
+    flow_notice(&r->browser_flow,"");
+    r->browser_flow.activity=now;
+    return true;
+}
+bool app_runtime_browser_address(app_runtime_t *r,const char *address)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    if(strlen(address)>=sizeof(flow->pending_address)) return false;
+    if(!flow->observed.frame && !flow->observed.failed && !flow->audio_wait_failed) {
+        snprintf(flow->pending_address,sizeof(flow->pending_address),"%s",address);
+        return true;
+    }
+    return app_runtime_browser_text(r,"navigate",address);
+}
+static void flow_suspend(app_runtime_t *r,uint32_t now,const char *notice)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    flow->suspended=true; flow->rewarm=false; flow->waiting=false; flow->audio_intent=false;
+    if(r->youtube_search.cancel) r->youtube_search.cancel(r->youtube_search.context);
+    flow->visible=false;
+    if(notice) flow_notice(flow,notice);
+    app_runtime_browser_stop(r,now);
+}
+static void flow_youtube(app_runtime_t *r,app_browser_environment_t env,bool audio_safe,uint32_t now)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    if(flow->closing) return;
+    if(!flow->suspended && !env.online) { app_runtime_browser_close_intent(r,now); return; }
+    if(!flow->suspended && (flow->observed.failed || flow->audio_wait_failed)) {
+        flow_suspend(r,now,flow->audio_wait_failed?"Audio non disponibile. Riprova.":"Player non disponibile. Riprova.");
+        return;
+    }
+    if(!flow->suspended && !flow->visible && !flow->waiting && now-flow->activity>=60000) {
+        flow_suspend(r,now,NULL); return;
+    }
+    if(!flow->suspended && env.resources_safe && !flow->started)
+        flow->started=app_runtime_youtube_open(r);
+    if(flow->waiting && r->youtube_search.snapshot) {
+        if(flow->observed.youtube_ready) flow_stage(flow,APP_YOUTUBE_DOCUMENT);
+        if(audio_safe) flow_stage(flow,APP_YOUTUBE_AUDIO_READY);
+        youtube_search_result_t result=r->youtube_search.snapshot(r->youtube_search.context);
+        if(result.state==YOUTUBE_FOUND && !flow->resolved) {
+            flow->resolved=true; flow_stage(flow,APP_YOUTUBE_RESULT);
+            flow_notice(flow,"Preparazione del player…");
+        }
+        if(result.state==YOUTUBE_FOUND && flow->observed.youtube_ready && audio_safe && !flow->suspended) {
+            char command[96];
+            snprintf(command,sizeof(command),"{\"command\":\"youtube_play\",\"video\":\"%s\",\"attempt\":%u}\n",
+                result.video_id,flow->attempt);
+            if(app_runtime_browser_command(r,command)) {
+                flow->waiting=false; flow->youtube_state=YOUTUBE_PLAYER_LOADING;
+                flow->visible=true; flow_stage(flow,APP_YOUTUBE_IFRAME);
+                flow_notice(flow,"Caricamento video…");
+            }
+        } else if(result.state>=YOUTUBE_EMPTY && result.state<=YOUTUBE_UNAVAILABLE) {
+            static const char *const errors[]={"Nessun video disponibile.","Connessione Internet assente.",
+                "Limite di ricerca raggiunto. Riprova più tardi.","Ricerca non disponibile. Riprova."};
+            flow->waiting=false; flow->activity=now;
+            flow_notice(flow,errors[result.state-YOUTUBE_EMPTY]);
+            flow_stage(flow,APP_YOUTUBE_SEARCH_FAILED);
+        }
+    }
+    if(flow->visible && flow->observed.youtube_attempt==flow->attempt &&
+       flow->observed.youtube_state!=flow->youtube_state) {
+        static const char *const notices[]={"","Caricamento video…","Tocca Play nel player.",
+            "Tocca Play nel player.","","In pausa","Buffering…","Video terminato","Video non disponibile."};
+        flow->youtube_state=flow->observed.youtube_state;
+        flow_notice(flow,notices[flow->youtube_state]);
+    }
+}
+void app_runtime_browser_flow_step(app_runtime_t *r,app_browser_environment_t env,uint32_t now)
+{
+    app_browser_flow_t *flow=&r->browser_flow;
+    browser_snapshot_t latest=app_runtime_browser_snapshot(r,now);
+    app_observe_external(&r->coordinator,APP_EXTERNAL_BROWSER,latest.operation);
+    if(!flow->open) return;
+    flow->observed=latest;
+    if(latest.generation<flow->expected_generation) {
+        flow->observed.frame=NULL; flow->observed.active=false; flow->observed.failed=false;
+        flow->observed.youtube_ready=false; flow->observed.revision=0;
+    }
+    if(r->controls->power!=CONTROL_AWAKE || (flow->portal && !env.portal_valid))
+        app_runtime_browser_close_intent(r,now);
+    bool busy=latest.active || latest.operation.stopping;
+    bool audio_released=(flow->youtube && !r->browser_audio_requested) ||
+        (!r->player->owned && !r->player->queued && r->player->status==PLAYER_STOPPED);
+    if(flow->suspended && !flow->closing && !busy && audio_released) {
+        app_runtime_browser_audio_reset(r);
+        if(flow->rewarm && env.online) {
+            flow->suspended=false; flow->rewarm=false; flow->started=false; flow->audio_wait_failed=false;
+            flow->expected_generation=latest.generation+1; flow->opened_at=now;
+        }
+    }
+    bool wants_audio=!flow->youtube || (flow->audio_intent && latest.active);
+    app_browser_decision_t decision=app_runtime_browser_audio_step(r,env.enabled,
+        env.resources_safe && wants_audio,flow->closing || flow->suspended,
+        !flow->youtube && latest.failed,busy,flow->youtube,now);
+    if(decision.stop_browser && !flow->suspended && !flow->closing)
+        app_runtime_browser_close_intent(r,now);
+    bool audio_safe=env.resources_safe && decision.audio_ready;
+    if(flow->youtube) {
+        if(flow->audio_intent && !audio_safe && now-flow->started_at>=15000) flow->audio_wait_failed=true;
+        flow_youtube(r,env,audio_safe,now);
+    } else {
+        if(app_runtime_browser_wait_failed(true,audio_safe,flow->closing,
+           flow->observed.active,flow->started,now,flow->opened_at)) flow->audio_wait_failed=true;
+        if(audio_safe && !flow->closing && !flow->started && !flow->audio_wait_failed && !flow->observed.failed)
+            flow->started=app_runtime_browser_open(r,audio_safe,flow->closing,flow->started,flow->audio_wait_failed);
+        if(flow->pending_address[0] && flow->observed.frame && !flow->observed.failed && !flow->closing)
+            if(app_runtime_browser_text(r,"navigate",flow->pending_address)) flow->pending_address[0]=0;
+        if(env.enabled && latest.failed && !latest.active) app_runtime_browser_close_intent(r,now);
+    }
+    bool ready=flow->closing && !busy &&
+        (!env.enabled || !r->player->owned || (flow->youtube && !r->browser_audio_requested));
+    if(ready && !flow->ready_to_close && flow->portal && env.portal_valid &&
+       r->controls->power==CONTROL_AWAKE)
+        (void)app_runtime_wifi_intent(r,WIFI_CHECK_INTERNET,NULL,NULL);
+    flow->ready_to_close=ready;
+}

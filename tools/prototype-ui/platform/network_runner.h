@@ -39,7 +39,7 @@ typedef struct {
     uint64_t next_id,generation;
     network_snapshot_t snapshot;
     app_coordinator_t coordinator;
-    bool started,closing,cancel_pending,dispatching;
+    bool started,closing,cancel_pending,dispatching,cancel_waiting;
     cellular_action_t cancel_action;
     uint64_t cancel_id,cancel_generation;
 } network_runner_t;

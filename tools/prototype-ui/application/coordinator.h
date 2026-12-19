@@ -66,6 +66,7 @@ typedef struct {
     app_command_t commands[APP_COMMAND_CAPACITY];
     app_event_t events[APP_EVENT_CAPACITY];
     unsigned command_head, command_count, event_head, event_count;
+    unsigned tracked_depth;
     uint64_t next_id;
     app_snapshot_t state;
     app_command_kind_t priority_kind;
@@ -79,6 +80,9 @@ app_submit_result_t app_submit(app_coordinator_t *app, app_command_kind_t kind,
                                int32_t value, unsigned item, uint64_t *id);
 app_submit_result_t app_submit_text(app_coordinator_t *app,app_command_kind_t kind,
                                     const char *value,uint64_t *id);
+/* Track an operation whose complete payload is queued by its owner. */
+bool app_track_request(app_coordinator_t *,app_command_kind_t,uint64_t *id,uint64_t *generation);
+void app_track_depth(app_coordinator_t *,unsigned pending);
 bool app_take_command(app_coordinator_t *app, app_command_t *command);
 bool app_post_event(app_coordinator_t *app, app_event_t event);
 void app_step(app_coordinator_t *app, uint64_t now_ms);

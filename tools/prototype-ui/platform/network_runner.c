@@ -15,7 +15,7 @@ static void publish(network_runner_t *r,bool changed,uint64_t id,uint64_t genera
     next.wifi_running=r->wifi->running;
     next.wifi_fault=r->wifi->state.fault || r->wifi->cleanup_failed;
     pthread_mutex_lock(&r->mutex);
-    next.pending=r->dispatching || r->count>0 || r->cancel_pending;
+    next.pending=r->dispatching || r->count>0 || r->cancel_pending || r->cancel_waiting;
     bool current=id && generation==r->coordinator.state.generation;
     next.last_accepted=current?accepted:r->snapshot.last_accepted;
     next.last_kind=current?kind:r->snapshot.last_kind;
@@ -51,12 +51,8 @@ static void *worker(void *context)
             r->cancel_pending=false;
             memset(r->commands,0,sizeof(r->commands));
             r->head=r->count=0; have=true;
-        } else if(r->count && !checking) {
+        } else if(r->count && !checking && !r->cancel_waiting) {
             command=r->commands[r->head];
-            app_command_t request;
-            if(app_take_command(&r->coordinator,&request)) {
-                command.id=request.id; command.generation=request.generation;
-            }
             memset(&r->commands[r->head],0,sizeof(command));
             r->head=(r->head+1)%NETWORK_COMMAND_CAPACITY;
             --r->count; have=true;
@@ -91,14 +87,27 @@ static void *worker(void *context)
         if(!r->cellular->state.wifi_selected) changed=linux_wifi_poll(r->wifi) || changed;
         pthread_mutex_lock(&r->mutex);
         if(have) {
-            app_command_kind_t kind=completed_kind==NETWORK_CELL &&
-                (completed_action==CELL_CANCEL || completed_action==CELL_DISABLE)?
-                APP_CANCEL:APP_NETWORK;
-            (void)app_post_event(&r->coordinator,(app_event_t){
-                accepted?(kind==APP_CANCEL?APP_EVENT_RELEASED:APP_EVENT_OBSERVED):APP_EVENT_FAILED,
-                kind,completed_id,completed_generation,0});
-            app_step(&r->coordinator,0);
+            bool cancelling=completed_kind==NETWORK_CELL &&
+                (completed_action==CELL_CANCEL || completed_action==CELL_DISABLE);
+            if(cancelling && accepted) {
+                r->cancel_waiting=true;
+                r->cancel_id=completed_id; r->cancel_generation=completed_generation;
+            } else {
+                (void)app_post_event(&r->coordinator,(app_event_t){
+                    accepted?APP_EVENT_OBSERVED:cancelling?APP_EVENT_UNCERTAIN:APP_EVENT_FAILED,
+                    cancelling?APP_CANCEL:APP_NETWORK,completed_id,completed_generation,0});
+                app_step(&r->coordinator,0);
+            }
         }
+        if(r->cancel_waiting && !r->cellular->running) {
+            bool released=!r->cellular->owned && !r->cellular->fault;
+            (void)app_post_event(&r->coordinator,(app_event_t){
+                released?APP_EVENT_RELEASED:APP_EVENT_UNCERTAIN,APP_CANCEL,
+                r->cancel_id,r->cancel_generation,0});
+            app_step(&r->coordinator,0);
+            r->cancel_waiting=false;
+        }
+        app_track_depth(&r->coordinator,r->count);
         r->dispatching=false; pthread_mutex_unlock(&r->mutex);
         publish(r,changed,have?completed_id:0,have?completed_generation:0,completed_kind,accepted);
         pthread_mutex_lock(&r->mutex);
@@ -134,13 +143,12 @@ static bool submit(network_runner_t *r,network_command_t command)
     pthread_mutex_lock(&r->mutex);
     bool accepted=!r->closing && r->count<NETWORK_COMMAND_CAPACITY;
     if(accepted) {
-        uint64_t id=0;
-        accepted=app_submit(&r->coordinator,APP_NETWORK,0,0,&id)==APP_ACCEPTED;
-        command.id=id; command.generation=r->coordinator.state.generation;
+        accepted=app_track_request(&r->coordinator,APP_NETWORK,&command.id,&command.generation);
     }
     if(accepted) {
         r->commands[(r->head+r->count)%NETWORK_COMMAND_CAPACITY]=command;
         ++r->count; if(r->count>r->high_water) r->high_water=r->count;
+        app_track_depth(&r->coordinator,r->count);
         r->snapshot.pending=true; r->snapshot.command_high_water=r->high_water;
         r->snapshot.operation=app_snapshot(&r->coordinator);
         ++r->snapshot.revision;

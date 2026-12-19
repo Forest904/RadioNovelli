@@ -6,7 +6,7 @@
 
 typedef struct {
     preferences_writer_t writer;
-    personal_t committed;
+    personal_t committed,job_snapshot;
     personal_t *value;
     personal_record_t kind;
     uint64_t generation;

@@ -6,10 +6,22 @@
 #include <stdio.h>
 #include <string.h>
 
+static unsigned preference_jobs;
+static bool preference_start_ok;
 void preferences_writer_init(preferences_writer_t *writer)
 { memset(writer,0,sizeof(*writer)); }
-bool preferences_writer_start(preferences_writer_t *writer,const radio_preferences_t *value)
-{ (void)value; writer->blocked=true; return false; }
+bool preferences_writer_start(preferences_writer_t *writer,const radio_preferences_t *value,
+    bool save_main,bool save_eq)
+{
+    assert(save_main && !save_eq);
+    preference_jobs++;
+    if(!preference_start_ok) { writer->blocked=true; return false; }
+    writer->snapshot=*value;
+    writer->main_committed=true;
+    writer->success=true;
+    writer->running=true;
+    return true;
+}
 static bool job_success=true;
 static unsigned jobs;
 bool preferences_writer_start_job(preferences_writer_t *writer,
@@ -91,7 +103,21 @@ int main(void)
     controls_init(&controls);
     app_runtime_init(&runtime,&player,&controls,&resources);
     radio_preferences_t initial={.volume=25}, changed={.volume=30};
-    preferences_runner_init(&runner,initial);
+    preferences_runner_init(&runner,initial,true);
+    preference_start_ok=true;
+    assert(preferences_runner_step(&runner,&runtime,initial,false,100)==APP_SAVE_UNCHANGED);
+    (void)preferences_runner_step(&runner,&runtime,changed,false,200);
+    changed.volume=31;
+    (void)preferences_runner_step(&runner,&runtime,changed,false,500);
+    (void)preferences_runner_step(&runner,&runtime,changed,false,2499);
+    assert(preference_jobs==0);
+    (void)preferences_runner_step(&runner,&runtime,changed,false,2500);
+    assert(preference_jobs==1);
+    (void)preferences_runner_step(&runner,&runtime,changed,false,2501);
+    (void)preferences_runner_step(&runner,&runtime,changed,false,10000);
+    assert(preference_jobs==1);
+    preference_start_ok=false;
+    changed.volume=32;
     resources_suspend(&resources);
     preferences_runner_final(&runner,&runtime,changed,1);
     assert(resources.slots[SERVICE_PREFERENCES].state==LEASE_UNCERTAIN);

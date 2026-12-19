@@ -51,6 +51,6 @@ bool player_request(player_t *player, radio_source_t source, unsigned item, uint
 void player_stop(player_t *player, uint32_t now);
 void player_poll(player_t *player, uint32_t now);
 const char *radio_source_name(radio_source_t source);
-const char *player_status_text(const player_t *player);
+const char *player_status_text(player_status_t status,player_error_t error);
 enum { PLAYER_START_TIMEOUT_MS=15000, PLAYER_RELEASE_TIMEOUT_MS=5000 };
 #endif

@@ -141,14 +141,14 @@ const char *radio_source_name(radio_source_t source)
     static const char *const names[]={"FM","DAB","Web","CD","microSD","Browser"};
     return source>=RADIO_FM && source<RADIO_SOURCE_COUNT?names[source]:"";
 }
-const char *player_status_text(const player_t *p)
+const char *player_status_text(player_status_t status,player_error_t error)
 {
-    switch(p->status) {
+    switch(status) {
         case PLAYER_STARTING: return "Avvio...";
         case PLAYER_STOPPING: return "Arresto in corso...";
         case PLAYER_PLAYING: return "In ascolto simulato";
         case PLAYER_FAULT: return "Rilascio non confermato";
-        case PLAYER_ERROR: return p->error==PLAYER_START_TIMEOUT?"Avvio scaduto":"Errore simulato";
+        case PLAYER_ERROR: return error==PLAYER_START_TIMEOUT?"Avvio scaduto":"Errore simulato";
         default: return "Nessuna riproduzione";
     }
 }

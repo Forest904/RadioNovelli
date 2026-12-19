@@ -6,13 +6,100 @@
 #include "core/resources.h"
 #include "core/bluetooth.h"
 #include "core/media_commands.h"
+#include "core/media_snapshots.h"
+#include "services/sd_catalog_snapshot.h"
 #include "core/wifi.h"
 #include "core/cellular.h"
 #include "application/coordinator.h"
 #include "core/time_policy.h"
 #include "application/browser_session.h"
+#include "application/update_status.h"
+#include "core/preferences.h"
+#include "core/personal.h"
+#include "services/web_catalog.h"
+#include "services/web_directory.h"
+#include "services/fm_rds.h"
 
 enum { APP_TRANSPORT_CAPACITY=64 };
+typedef struct {
+    void *context;
+    bool (*command)(void *,cd_command_t);
+    cd_snapshot_t (*snapshot)(void *);
+    bool (*snapshot_try)(void *,cd_snapshot_t *);
+} app_cd_port_t;
+typedef struct {
+    void *context;
+    bool (*command)(void *,cd_command_t);
+    sd_play_snapshot_t (*snapshot)(void *);
+    void (*scan)(void *);
+    void (*cancel)(void *);
+    bool (*snapshot_try)(void *,sd_play_snapshot_t *);
+    void *catalog_context;
+    bool (*catalog_snapshot)(void *,sd_snapshot_t *);
+    bool (*catalog_page)(void *,unsigned,sd_snapshot_t *,sd_item_t *,unsigned);
+} app_sd_port_t;
+enum { APP_SD_PAGE_SIZE=7 };
+typedef struct {
+    sd_snapshot_t catalog;
+    unsigned first;
+    sd_item_t items[APP_SD_PAGE_SIZE];
+    bool valid;
+} app_sd_page_t;
+typedef struct {
+    player_status_t status;
+    radio_source_t source;
+    unsigned item,fm_frequency;
+    uint32_t revision,request;
+    bool owned,queued;
+    player_error_t error;
+    audio_event_t progress;
+} app_player_snapshot_t;
+typedef struct {
+    wifi_port_t wifi;
+    cellular_port_t cellular;
+    void (*jack_change)(int);
+    void (*eq_change)(eq_preferences_t);
+    void (*display_change)(void *,unsigned,unsigned);
+    void *display_context;
+    void *connected_context;
+    void (*support_enable)(void *,bool);
+    bool (*update_request)(void *,update_action_t,const char *);
+    bool (*music_request)(void *,radio_source_t);
+    bool (*directory_request)(void *,const web_directory_query_t *);
+    void (*directory_play)(void *,const web_directory_station_t *);
+    void *directory_audio;
+    void *art_context;
+    const uint8_t *(*station_art)(void *,const char *,const fm_rds_t *,size_t *,unsigned *,unsigned *);
+    web_catalog_t *web;
+    bool (*web_select)(web_catalog_t *,bool,unsigned);
+} app_feature_ports_t;
+typedef enum { APP_FEATURE_CELLULAR, APP_FEATURE_DIRECTORY, APP_FEATURE_DIRECTORY_PLAY,
+    APP_FEATURE_SUPPORT, APP_FEATURE_UPDATE, APP_FEATURE_MUSIC } app_feature_t;
+typedef struct {
+    bool open,youtube,portal,closing,suspended,rewarm,started,audio_wait_failed;
+    bool waiting,resolved,visible,audio_intent,ready_to_close;
+    uint32_t opened_at,activity,started_at,attempt;
+    uint64_t expected_generation;
+    youtube_player_state_t youtube_state;
+    browser_snapshot_t observed;
+    char pending_address[2049],notice[256];
+    unsigned timing_mask;
+} app_browser_flow_t;
+typedef struct { bool enabled,resources_safe,portal_valid,online; } app_browser_environment_t;
+enum { APP_YOUTUBE_SUBMIT=1, APP_YOUTUBE_RESULT, APP_YOUTUBE_DOCUMENT, APP_YOUTUBE_AUDIO_READY,
+       APP_YOUTUBE_IFRAME, APP_YOUTUBE_TOUCH, APP_YOUTUBE_FIRST_FRAME,
+       APP_YOUTUBE_FIRST_PLAYING_FRAME, APP_YOUTUBE_SEARCH_FAILED };
+typedef struct {
+    bool visible,available,busy,safe,preview;
+    unsigned deferred_power;
+    char notice[128];
+} app_capture_status_t;
+typedef struct {
+    unsigned operation,item,source,boost,filter;
+    uint32_t started_at;
+    uint64_t generation;
+} app_capture_transition_t;
+
 typedef struct {
     uint64_t revision;
     bool running,complete,failed,cache_loaded,cache_error;
@@ -28,7 +115,13 @@ typedef struct { bool expired,ready; } app_capture_plan_t;
 typedef enum { APP_TRANSPORT_MEDIA, APP_TRANSPORT_SCAN, APP_TRANSPORT_CANCEL,
                APP_TRANSPORT_BLUETOOTH, APP_TRANSPORT_WIFI,
                APP_TRANSPORT_CELLULAR, APP_TRANSPORT_CAMERA,
-               APP_TRANSPORT_MICROPHONE } app_transport_kind_t;
+               APP_TRANSPORT_MICROPHONE, APP_TRANSPORT_KIND_COUNT } app_transport_kind_t;
+typedef enum { APP_DISPATCH_IDLE, APP_DISPATCH_PENDING, APP_DISPATCH_ACCEPTED,
+               APP_DISPATCH_REJECTED, APP_DISPATCH_CANCELLED } app_dispatch_state_t;
+typedef struct {
+    uint64_t id,generation;
+    app_dispatch_state_t state;
+} app_dispatch_snapshot_t;
 typedef struct {
     app_transport_kind_t kind;
     void *context;
@@ -56,9 +149,28 @@ typedef struct {
     player_t *player;
     controls_t *controls;
     resource_arbiter_t *resources;
+    struct {
+        app_cd_port_t cd;
+        app_sd_port_t sd;
+        cd_snapshot_t cd_state;
+        sd_snapshot_t sd_state;
+        sd_play_snapshot_t sd_play;
+        app_sd_page_t sd_page;
+        unsigned sd_first;
+        bool sd_page_requested;
+        bool cd_visible,cd_watching,cd_insertion_armed,cd_auto_probe;
+        uint32_t cd_probe_at,sd_observed_at;
+    } media;
+    app_feature_ports_t ports;
+    radio_preferences_t preferences;
+    personal_t personal;
+    bool personal_persistent;
     app_coordinator_t coordinator;
     app_transport_t transports[APP_TRANSPORT_CAPACITY];
     unsigned transport_head,transport_count,transport_high_water;
+    app_transport_t cancellations[APP_TRANSPORT_KIND_COUNT];
+    bool cancellation_pending[APP_TRANSPORT_KIND_COUNT];
+    app_dispatch_snapshot_t dispatch_observed[APP_TRANSPORT_KIND_COUNT];
     uint64_t stop_id,stop_generation;
     bool stop_pending;
     app_transport_t after_stop;
@@ -74,6 +186,8 @@ typedef struct {
         time_status_t observed;
     } time;
     browser_session_t *browser;
+    app_browser_flow_t browser_flow;
+    youtube_search_port_t youtube_search;
     bool browser_audio_requested;
     bt_port_t bluetooth;
     struct {
@@ -96,6 +210,8 @@ typedef struct {
     bool dab_verified,dab_cache_error;
     app_scan_snapshot_t scan_observed;
     uint64_t capture_token[2],capture_generation[2];
+    app_capture_transition_t capture_transition[2];
+    app_capture_status_t captures[2];
     uint64_t writer_token[2],writer_generation[2];
 } app_runtime_t;
 
@@ -116,9 +232,50 @@ typedef struct {
     bool touch,controls,audio,wifi,bluetooth,storage,backlight,camera;
 } app_cleanup_report_t;
 
+void app_runtime_preferences_restore(app_runtime_t *,radio_preferences_t);
+radio_preferences_t app_runtime_preferences_snapshot(const app_runtime_t *);
+void app_runtime_preferences_navigation(app_runtime_t *,unsigned page,unsigned radio_tab,
+                                       unsigned music_tab,unsigned focus_fm,unsigned frequency);
+personal_t app_runtime_personal_snapshot(const app_runtime_t *);
+personal_add_t app_runtime_favorite_add(app_runtime_t *,radio_source_t,const favorite_t *);
+bool app_runtime_favorite_move(app_runtime_t *,radio_source_t,unsigned,int);
+bool app_runtime_favorite_remove(app_runtime_t *,radio_source_t,unsigned);
+personal_add_t app_runtime_preset_add(app_runtime_t *,const eq_preset_t *);
+bool app_runtime_preset_replace(app_runtime_t *,unsigned);
+bool app_runtime_preset_remove(app_runtime_t *,unsigned);
+bool app_runtime_preset_apply(app_runtime_t *,unsigned);
+bool app_runtime_feature_available(const app_runtime_t *,app_feature_t);
+bool app_runtime_wifi_intent(app_runtime_t *,wifi_action_t,const wifi_network_t *,const char *);
+bool app_runtime_cellular_intent(app_runtime_t *,cellular_action_t,const char *);
+bool app_runtime_cellular_switch(app_runtime_t *,cellular_action_t,uint32_t);
+void app_runtime_jack(app_runtime_t *,bool);
+void app_runtime_equalizer(app_runtime_t *,eq_preferences_t);
+void app_runtime_display(app_runtime_t *,unsigned,unsigned);
+void app_runtime_support(app_runtime_t *,bool);
+bool app_runtime_update(app_runtime_t *,update_action_t,const char *);
+bool app_runtime_recognize(app_runtime_t *);
+bool app_runtime_directory(app_runtime_t *,const web_directory_query_t *);
+bool app_runtime_directory_play(app_runtime_t *,const web_directory_station_t *,uint32_t,app_play_guard_t);
+const uint8_t *app_runtime_station_art(app_runtime_t *,const char *,const fm_rds_t *,size_t *,unsigned *,unsigned *);
+bool app_runtime_web_select(app_runtime_t *,bool,unsigned);
+bool app_runtime_web_select_index(app_runtime_t *,unsigned);
+app_player_snapshot_t app_runtime_player_snapshot(const app_runtime_t *);
+controls_t app_runtime_controls_snapshot(const app_runtime_t *);
+void app_runtime_bind_cd(app_runtime_t *,app_cd_port_t,bool automatic_probe);
+void app_runtime_bind_sd(app_runtime_t *,app_sd_port_t);
+bool app_runtime_media_available(const app_runtime_t *,radio_source_t);
+bool app_runtime_media_command(app_runtime_t *,radio_source_t,cd_command_t,uint32_t);
+void app_runtime_cd_visible(app_runtime_t *,bool visible);
+bool app_runtime_sd_scan(app_runtime_t *,bool cancel);
+cd_snapshot_t app_runtime_cd_snapshot(const app_runtime_t *);
+sd_snapshot_t app_runtime_sd_snapshot(const app_runtime_t *);
+sd_play_snapshot_t app_runtime_sd_play_snapshot(const app_runtime_t *);
+void app_runtime_sd_request_page(app_runtime_t *,unsigned first);
+bool app_runtime_sd_page(const app_runtime_t *,unsigned first,app_sd_page_t *);
 void app_runtime_init(app_runtime_t *runtime, player_t *player,
                       controls_t *controls, resource_arbiter_t *resources);
 void app_runtime_step(app_runtime_t *runtime, uint32_t now_ms);
+app_dispatch_snapshot_t app_runtime_dispatch_snapshot(const app_runtime_t *,app_transport_kind_t);
 bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item,
                       uint32_t now_ms,app_play_guard_t guard);
 void app_runtime_stop(app_runtime_t *runtime,uint32_t now_ms);
@@ -180,6 +337,17 @@ bool app_runtime_time(app_runtime_t *runtime,app_command_kind_t kind,unsigned va
                       const char *text);
 time_status_t app_runtime_time_snapshot(const app_runtime_t *runtime);
 bool app_runtime_time_available(const app_runtime_t *runtime);
+void app_runtime_bind_youtube(app_runtime_t *,youtube_search_port_t);
+bool app_runtime_youtube_available(const app_runtime_t *);
+void app_runtime_browser_begin(app_runtime_t *,bool youtube,bool portal,bool connected,bool online,uint32_t);
+void app_runtime_browser_close_intent(app_runtime_t *,uint32_t);
+void app_runtime_browser_activity(app_runtime_t *,bool online,uint32_t);
+bool app_runtime_browser_submit(app_runtime_t *,const char *,bool online,uint32_t);
+bool app_runtime_browser_back_to_search(app_runtime_t *,uint32_t);
+bool app_runtime_browser_address(app_runtime_t *,const char *);
+void app_runtime_browser_flow_step(app_runtime_t *,app_browser_environment_t,uint32_t);
+app_browser_flow_t app_runtime_browser_flow(const app_runtime_t *);
+void app_runtime_browser_flow_clear(app_runtime_t *);
 void app_runtime_bind_browser(app_runtime_t *runtime,browser_session_t *session);
 bool app_runtime_browser_create(app_runtime_t *runtime);
 bool app_runtime_browser_destroy(app_runtime_t *runtime);
@@ -222,10 +390,33 @@ bool app_runtime_cellular_after_stop(app_runtime_t *runtime,cellular_port_t port
 bool app_runtime_cellular_pending(const app_runtime_t *runtime);
 void app_runtime_bind_camera(app_runtime_t *runtime,void *context,
                              bool (*command)(void *,unsigned,unsigned));
+void app_runtime_capture_visibility(app_runtime_t *,resource_service_t,bool visible);
+app_capture_status_t app_runtime_capture_status(const app_runtime_t *,resource_service_t);
+void app_runtime_capture_observed(app_runtime_t *,resource_service_t,bool available,bool busy,bool safe,bool preview);
+void app_runtime_capture_notice(app_runtime_t *,resource_service_t,const char *);
+void app_runtime_capture_defer_power(app_runtime_t *,resource_service_t,input_action_t);
+bool app_runtime_capture_take_power(app_runtime_t *,resource_service_t,input_action_t *);
+bool app_runtime_capture_blocks(const app_runtime_t *,resource_service_t);
+bool app_runtime_capture_wait(app_runtime_t *runtime,resource_service_t service,
+                              app_capture_transition_t intent,uint32_t now_ms);
+app_capture_transition_t app_runtime_capture_transition(const app_runtime_t *runtime,resource_service_t service);
+void app_runtime_capture_complete(app_runtime_t *runtime,resource_service_t service,uint64_t generation);
+void app_runtime_capture_cancel(app_runtime_t *runtime,resource_service_t service);
 bool app_runtime_camera(app_runtime_t *runtime,unsigned action,unsigned item);
 void app_runtime_bind_microphone(app_runtime_t *runtime,void *refresh_context,
     bool (*refresh)(void *),void *cancel_context,void (*cancel)(void *));
 bool app_runtime_microphone_refresh(app_runtime_t *runtime);
 void app_runtime_microphone_cancel(app_runtime_t *runtime);
+
+/* Read-only application state for presentation. */
+typedef struct {
+    uint64_t revision;
+    unsigned scan_mode;
+    bool verified, cache_error;
+} app_dab_status_t;
+app_dab_status_t app_runtime_dab_status(const app_runtime_t *);
+system_snapshot_t app_runtime_system_status(const app_runtime_t *);
+bool app_runtime_browser_audio_requested(const app_runtime_t *);
+bool app_runtime_browser_bound(const app_runtime_t *);
 
 #endif

@@ -97,11 +97,13 @@ static void step(simulator_t *sim)
     lv_timer_handler();
     sdl_controls_poll(&sim->keys);
     input_tick(&sim->input,lv_tick_get());
+    radio_view_publish_navigation(&sim->view);
     app_runtime_step(&sim->application,lv_tick_get());
     if(sim->bluetooth_started && bluetooth_poll(&sim->bluetooth) &&
        sim->view.page==PAGE_DETAIL && sim->view.detail==4) sim->view.dirty=true;
     if(sim->bluetooth_started)
         radio_view_network_state(&sim->view,NULL,NULL,&sim->bluetooth.state);
+    app_runtime_browser_flow_step(&sim->application,radio_view_browser_environment(&sim->view),lv_tick_get());
     radio_view_refresh(&sim->view);
     if(sim->r06_measuring) {
         uint64_t elapsed=monotonic_us()-began;
@@ -776,7 +778,7 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(find_label(s->view.screen,"connected-11") && find_label(s->view.screen,"Non disponibile"));
     CHECK(find_label(s->view.screen,"Offline"));
     update_action_t requested=UPDATE_INSTALL;
-    s->view.connected_context=&requested; s->view.update_request=record_update;
+    s->application.ports.connected_context=&requested; s->application.ports.update_request=record_update;
     s->view.update.online=true; s->view.update.checked=true;
     strcpy(s->view.update.previous,"connected-10");
     s->view.dirty=true; pump(s,40);
@@ -803,7 +805,7 @@ static int self_test(simulator_t *s, const char *directory)
     s->view.dirty=true; pump(s,40);
     CHECK(labels_fit(s->view.screen) && find_label(s->view.screen,"Installa"));
     click(s,495,368); CHECK(requested==UPDATE_INSTALL);
-    s->view.update_request=NULL; s->view.connected_context=NULL;
+    s->application.ports.update_request=NULL; s->application.ports.connected_context=NULL;
     s->view.app_version=NULL; s->view.update=(update_status_t){0};
     s->view.settings_focus=0;
     click(s,46,30); CHECK(s->view.page==PAGE_SETTINGS);
@@ -888,7 +890,7 @@ static int self_test(simulator_t *s, const char *directory)
         wifi.networks[i].signal=-30-(int)i; wifi.networks[i].supported=i!=1;
     }
     snprintf(wifi.message,sizeof(wifi.message),"Seleziona una rete WPA2. 4 reti trovate.");
-    radio_view_network_state(&s->view,NULL,&wifi,NULL); s->view.wifi_port=(wifi_port_t){&wifi_fixture,wifi_request_fixture};
+    radio_view_network_state(&s->view,NULL,&wifi,NULL); s->application.ports.wifi=(wifi_port_t){&wifi_fixture,wifi_request_fixture};
     pump(s,40);
     click(s,890,564); click(s,300,286);
     CHECK(s->view.wifi_list && labels_fit(s->view.screen));
@@ -977,7 +979,7 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->mock.starts==bt_starts && s->player.status==PLAYER_PLAYING);
     radio_view_network_state(&s->view,NULL,NULL,NULL);
     /* U14 uses the full embedded snapshot, bounded to 24 LVGL rows per page. */
-    s->view.web=&s->web;
+    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select;
     s->view.page=PAGE_RADIO; s->view.radio_tab=RADIO_WEB; s->view.dirty=true; pump(s,40);
     CHECK(s->web.count>1000 && s->web.roma_count==2 && s->view.web_list);
     CHECK(lv_obj_get_child_count(s->view.web_list)==WEB_PAGE_SIZE);
@@ -1010,19 +1012,19 @@ static int self_test(simulator_t *s, const char *directory)
     click(s,270,195); CHECK(s->web.selected==s->view.web_page[0]*WEB_PAGE_SIZE);
     CHECK(s->mock.starts==web_starts && capture(s,directory,"u14-last-page"));
     web_catalog_t absent={.status=WEB_ABSENT};
-    s->view.web=&absent; s->view.dirty=true; pump(s,40);
+    s->view.web=&absent; s->application.ports.web=&absent; s->application.ports.web_select=web_catalog_select; s->view.dirty=true; pump(s,40);
     CHECK(!s->view.web_list && capture(s,directory,"u14-absent"));
     absent.status=WEB_INVALID; s->view.dirty=true; pump(s,40);
     CHECK(!s->view.web_list && capture(s,directory,"u14-invalid"));
     absent.status=WEB_EMPTY; s->view.dirty=true; pump(s,40);
     CHECK(!s->view.web_list && capture(s,directory,"u14-empty"));
-    s->view.web=&s->web; s->view.dirty=true; pump(s,40);
+    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select; s->view.dirty=true; pump(s,40);
     /* U15 presentation uses the same page; only the audio adapter is mocked. */
     player_stop(&s->player,lv_tick_get()); pump(s,400);
     s->mock.release_delay=100;
     web_station_t station={.id="test",.name="Radio Rock Roma",.url="http://127.0.0.1/live",.codec="MP3"};
     web_catalog_t fixture={.stations=&station,.count=1,.status=WEB_READY};
-    s->view.web=&fixture; s->view.web_real=true; s->view.web_roma=false;
+    s->view.web=&fixture; s->application.ports.web=&fixture; s->application.ports.web_select=web_catalog_select; s->view.web_real=true; s->view.web_roma=false;
     s->view.web_page[0]=0; s->view.web_scroll[0]=0; s->view.dirty=true; pump(s,40);
     unsigned before=s->mock.starts;
     click(s,270,195); CHECK(fixture.has_selection && s->mock.starts==before);
@@ -1052,13 +1054,13 @@ static int self_test(simulator_t *s, const char *directory)
     station.codec="AAC"; s->view.dirty=true; pump(s,40);
     before=s->mock.starts; click(s,710,414); CHECK(s->mock.starts==before+1);
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-aac-available"));
-    s->view.web=&s->web; s->view.web_real=false;
+    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select; s->view.web_real=false;
     player_stop(&s->player,lv_tick_get()); pump(s,180);
     s->view.directory_open=true;
-    s->view.directory_request=directory_fixture_request;
-    s->view.directory_play=directory_fixture_play;
-    s->view.directory_audio=&s->view.directory_page.stations[0];
-    s->view.connected_context=&s->view;
+    s->application.ports.directory_request=directory_fixture_request;
+    s->application.ports.directory_play=directory_fixture_play;
+    s->application.ports.directory_audio=&s->view.directory_page.stations[0];
+    s->application.ports.connected_context=&s->view;
     s->view.directory_page=(web_directory_page_t){
         .status=WEB_DIRECTORY_READY,.total=1,.count=1,
         .stations={{.id="fixture",.name="Radio Jazz",.country="IT",.url="https://example.net/live"}},
@@ -1078,7 +1080,7 @@ static int self_test(simulator_t *s, const char *directory)
     click(s,890,414); pump(s,170); CHECK(s->player.status==PLAYER_STOPPED);
     click(s,218,180); CHECK(!s->view.directory_filters);
     click(s,710,414); pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
-    s->view.connected_context=NULL;
+    s->application.ports.connected_context=NULL;
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;
     SDL_PushEvent(&close);
@@ -1121,13 +1123,13 @@ static cd_snapshot_t cd_fixture_snapshot(void *context)
 static int cd_test(simulator_t *s,const char *directory)
 {
     /* The device keeps the Web catalog attached while displaying CD controls. */
-    s->view.web=&s->web;
+    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select;
     bool web_selected=s->web.has_selection;
     unsigned web_index=s->web.selected;
     cd_fixture_t fixture={.snapshot={.state=CD_READY,.first=1,.last=10,.count=10,.safe=true,.revision=1}};
     for(unsigned i=0;i<10;++i) { fixture.snapshot.tracks[i]=i+1; fixture.snapshot.durations[i]=155+i*10; }
     strcpy(fixture.snapshot.titles[0],"Prima luce");
-    s->view.cd=(cd_view_port_t){&fixture,cd_fixture_command,cd_fixture_snapshot,NULL};
+    app_runtime_bind_cd(&s->application,(app_cd_port_t){&fixture,cd_fixture_command,cd_fixture_snapshot,NULL},false);
     s->view.dirty=true; pump(s,100);
     if(s->mock.starts || !labels_fit(s->view.screen)) return 2;
     click(s,650,348); /* Home -> CD: browsing must stay silent. */
@@ -1201,11 +1203,11 @@ static int sd_test(simulator_t *s,const char *directory)
     strcpy(catalog.items[1500].path,"Cinema/Un titolo molto lungo con accenti e parole ripetute fino al margine della riga - caffè.mp4");
     catalog.items[1500].kind=SD_VIDEO_FILE;
     fixture.snapshot=(sd_play_snapshot_t){.safe=true,.revision=1,.duration=30};
-    s->view.sd_catalog=&catalog; s->view.sd=(sd_view_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot,
-        sd_fixture_scan,sd_fixture_cancel,NULL};
+    app_runtime_bind_sd(&s->application,(app_sd_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot,
+        sd_fixture_scan,sd_fixture_cancel,NULL,&catalog,sd_catalog_port_snapshot,sd_catalog_port_page});
     cd.snapshot=(cd_snapshot_t){.state=CD_READY,.count=2,.revision=1};
-    s->view.cd=(cd_view_port_t){&cd,cd_fixture_command,cd_fixture_snapshot,NULL};
-    s->view.web=&s->web; bool selected=s->web.has_selection; unsigned web_index=s->web.selected;
+    app_runtime_bind_cd(&s->application,(app_cd_port_t){&cd,cd_fixture_command,cd_fixture_snapshot,NULL},false);
+    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select; bool selected=s->web.has_selection; unsigned web_index=s->web.selected;
     player_request(&s->player,RADIO_FM,0,lv_tick_get()); pump(s,300);
     unsigned starts=s->mock.starts;
     click(s,870,348); pump(s,300);
@@ -1411,7 +1413,7 @@ static int browser_test(simulator_t *s,const char *directory)
             click(s,200,80);
             lv_textarea_set_text(s->view.browser.address,fixture);
             click(s,960,88);
-            if(strcmp(s->view.browser.pending_address,fixture)) return 2;
+            if(strcmp(s->application.browser_flow.pending_address,fixture)) return 2;
         }
         s->view.browser_resources_safe=true;
         uint32_t started=SDL_GetTicks();
@@ -1487,8 +1489,8 @@ static int youtube_test(simulator_t *s)
 {
     static youtube_fixture_t fixture;
     browser_view_t *view=&s->view.browser;
-    view->youtube_search=(youtube_search_port_t){&fixture,youtube_fixture_submit,
-        youtube_fixture_cancel,youtube_fixture_snapshot};
+    app_runtime_bind_youtube(&s->application,(youtube_search_port_t){&fixture,youtube_fixture_submit,
+        youtube_fixture_cancel,youtube_fixture_snapshot});
     view->youtube_online=true;
     s->view.browser_audio_enabled=true;
     s->view.browser_resources_safe=false;
@@ -1546,7 +1548,7 @@ static int youtube_test(simulator_t *s)
         browser_view_stop(view,lv_tick_get());
         while(s->view.page==PAGE_BROWSER && SDL_GetTicks()-began<30000) pump(s,25);
         YOUTUBE_CHECK(s->view.page==PAGE_SETTINGS && !s->player.owned && !view->root);
-        view->youtube_search=(youtube_search_port_t){0};
+        app_runtime_bind_youtube(&s->application,(youtube_search_port_t){0});
         return 0;
     }
     if(profile) {
@@ -1587,7 +1589,7 @@ static int youtube_test(simulator_t *s)
     started=SDL_GetTicks();
     while((!view->observed.active || !view->observed.youtube_ready) && SDL_GetTicks()-started<12000) pump(s,25);
     YOUTUBE_CHECK(view->observed.youtube_ready && s->player.owned && s->player.source==RADIO_FM);
-    view->youtube_activity=lv_tick_get()-60000;
+    app_runtime_browser_activity(&s->application,true,lv_tick_get()-60000);
     started=SDL_GetTicks();
     while((!view->youtube_suspended || view->observed.active) && SDL_GetTicks()-started<8000) pump(s,25);
     YOUTUBE_CHECK(view->youtube_suspended && !view->observed.active && s->player.owned && s->player.source==RADIO_FM);
@@ -1602,7 +1604,7 @@ static int youtube_test(simulator_t *s)
     click(s,48,32);
     pump(s,100);
     YOUTUBE_CHECK(s->view.page==PAGE_SETTINGS && !view->root && s->player.owned && s->player.source==RADIO_FM);
-    view->youtube_search=(youtube_search_port_t){0};
+    app_runtime_bind_youtube(&s->application,(youtube_search_port_t){0});
     puts("YOUTUBE_UI PASS cold search, playback, warm Back, stale result, idle expiry, crash and Stop");
     return 0;
 }
@@ -1653,7 +1655,7 @@ int main(int argc, char **argv)
         sim.view.dirty=true;
     }
     web_catalog_open(&sim.web,getenv("RADIO_WEB_CATALOG"));
-    if(!testing && !fault_testing && !cd_testing) { sim.view.web=&sim.web; sim.view.dirty=true; }
+    if(!testing && !fault_testing && !cd_testing) { sim.view.web=&sim.web; sim.application.ports.web=&sim.web; sim.application.ports.web_select=web_catalog_select; sim.view.dirty=true; }
     input_init(&sim.input,radio_view_input,&sim.view);
     if(!sdl_controls_init(&sim.keys,&sim.input)) { fprintf(stderr,"SDL input mutex failed\n"); return 1; }
     SDL_SetEventFilter(event_filter,&sim);
