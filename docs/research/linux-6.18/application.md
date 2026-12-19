@@ -130,8 +130,12 @@ L'utente ha scaricato e installato dal pannello via Wi-Fi. Il file
 scaricato aveva lo SHA-256 previsto. Dopo il ritorno alla Home, la
 seriale ha confermato `UI_READY`, il processo attivo dalla release
 `a2e19442…`, `previous=737279f2…`, Wi-Fi connesso, p4/p10 RO e
-`tainted=0`. Restano da provare FM/Stop, il rollback e l'avvio
-dopo un ciclo di alimentazione.
+`tainted=0`. L'utente conferma audio FM e visualizzazione del nome
+quando trasmesso. La seriale conferma 98,7 MHz e sei campioni RDS validi
+con PI `5241` e nome `VIRGIN`. Un ciclo precedente riporta
+`PLAYER_RELEASE`; la cattura RDS è avvenuta durante un nuovo ascolto.
+Restano da confermare Stop dal pannello con verifica dei GPIO a riposo,
+rollback e avvio dopo un ciclo di alimentazione.
 Evidenze in `RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/ota-consolidation-2/`.
 
 ## Secondo consolidamento architetturale offline del 19 dicembre 2026
