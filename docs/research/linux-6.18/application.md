@@ -137,8 +137,14 @@ con PI `5241` e nome `VIRGIN`. Un ciclo precedente riporta
 L'utente conferma Stop FM e riproduzione e Stop Web. Dopo le prove
 la seriale registra `PLAYER_RELEASE`, `WEB_CLEANUP safe=1 failed=0
 cancelled=1`, mute attivo, amplificatore e alimentazione DAB spenti,
-fault alto, p4/p10 RO e `tainted=0`. Restano da verificare rollback
-e avvio dopo un ciclo di alimentazione.
+fault alto, p4/p10 RO e `tainted=0`. Dopo arresto da pannello con
+`U24_STORAGE_UNMOUNTED` e `System halted`, il distacco e ripristino
+dell'alimentazione ha prodotto `Reset cause: POR`. Il boot automatico
+ha caricato Linux 6.18 e verificato l'ELF. La seriale conferma
+`UI_READY`, SHA-256 `a2e19442…` del processo, p4/p10 RO,
+`tainted=0` e riconnessione Wi-Fi con route attiva. All'avvio l'RTC
+segnalava perdita di alimentazione; la fiducia HTTPS dopo questo POR
+non è stata misurata. La prova rollback è rinviata.
 Evidenze in `RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/ota-consolidation-2/`.
 
 ## Secondo consolidamento architetturale offline del 19 dicembre 2026
