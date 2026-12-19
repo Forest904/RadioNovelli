@@ -126,6 +126,26 @@ bool connected_post(const connected_config_t *cfg,const char *path,const char *t
     return send_request(cfg,path,&q,r);
 }
 
+bool connected_device_status(const connected_config_t *cfg,const char *downloaded,const atomic_bool *cancel)
+{
+    cJSON *status=cJSON_CreateObject();
+    char *body=NULL;
+    if(status && cJSON_AddStringToObject(status,"model",RADIO_CONNECTED_MODEL) &&
+       cJSON_AddStringToObject(status,"app",RADIO_CONNECTED_VERSION) &&
+       cJSON_AddNumberToObject(status,"cohort",cfg->cohort) &&
+       (!downloaded[0] || cJSON_AddStringToObject(status,"downloaded",downloaded)))
+        body=cJSON_PrintUnformatted(status);
+    cJSON_Delete(status);
+    if(!body) return false;
+    connected_request_t request={.bearer=cfg->token,.content_type="application/json",
+        .post=body,.post_size=strlen(body),.limit=1024,.timeout_ms=4000,.cancel=cancel};
+    connected_reply_t reply={0};
+    bool sent=send_request(cfg,"/api/v1/device/status",&request,&reply) && reply.status==204;
+    free(body);
+    connected_reply_close(&reply);
+    return sent;
+}
+
 youtube_search_result_t connected_youtube_search(const connected_config_t *cfg,const char *query,
                                                   const atomic_bool *cancel)
 {

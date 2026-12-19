@@ -8,6 +8,7 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import NoReverseMatch, reverse
@@ -18,7 +19,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from .access import OPERATORS, confirm_operator_password, operation, password_pending
 from .catalog import catalog_lock, live_rows, update_catalog
 from .catalog_payload import stream_url_valid
-from .devices import issue_device
+from .devices import issue_device, release_offer
 from .models import Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
 from .operation_forms import AccountForm, DirectoryReviewForm, StationForm, StreamsForm
 from .roles import STAFF_GROUP, assigned_role, role
@@ -34,7 +35,8 @@ def index(request):
 def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=()):
     query = request.GET.get("q", "").strip()[:180]
     if filter_by and query:
-        rows = rows.filter(**{filter_by: query})
+        lookups = (filter_by,) if isinstance(filter_by, str) else filter_by
+        rows = rows.filter(Q(*[Q(**{lookup: query}) for lookup in lookups], _connector=Q.OR))
     fields = []
     for name, label, options in filters:
         value = request.GET.get(name, "")
@@ -99,16 +101,15 @@ def station(request, pk=None):
 @require_GET
 def directory(request):
     countries = DirectoryStation.objects.order_by("country").values_list("country", flat=True).distinct()
-    _, live = live_rows("web")
-    ids = {row["id"] for row in live}
-    urls = {stream["url"] for row in live for stream in row["streams"]}
+    public = public_web_index()
     query = request.GET.urlencode()
 
     def entry(row):
-        online = str(row.station_id) in ids or row.url in urls or row.resolved_url in urls
-        status = "In Esplora" if online else (row.get_review_display() or "Da ascoltare")
+        matches = source_matches(row, public)
+        status = row.get_review_display() or "Da ascoltare"
         url = reverse("ops_source", args=[row.pk])
-        return row.name, f"{row.country} · {status}", f"{url}?{query}" if query else url
+        href = f"{url}?{query}" if query else url
+        return row.name, f"{row.country} · {status}", href, matches
 
     return listing(request, "Fonti web", DirectoryStation.objects.order_by("name", "pk"),
                    entry, filter_by="name__icontains", filters=(
@@ -121,10 +122,25 @@ def source_urls(item):
     return [url for url in dict.fromkeys((item.resolved_url, item.url)) if stream_url_valid(url)]
 
 
-def source_matches(item, urls):
+def public_web_index():
     _, rows = live_rows("web")
-    return [row for row in rows if row["id"] == str(item.station_id)
-            or any(stream["url"] in urls for stream in row["streams"])]
+    by_id, by_url = {}, {}
+    for row in rows:
+        by_id[row["id"]] = row
+        for stream in row["streams"]:
+            by_url.setdefault(stream["url"], {})[row["id"]] = row
+    return by_id, by_url
+
+
+def source_matches(item, public):
+    by_id, by_url = public
+    matches = {}
+    linked_id = str(item.station_id)
+    if linked_id in by_id:
+        matches[linked_id] = by_id[linked_id]
+    for url in source_urls(item):
+        matches.update(by_url.get(url, {}))
+    return list(matches.values())
 
 
 def add_source(candidate, url, operator, matches):
@@ -175,9 +191,23 @@ def source(request, pk):
     rows = DirectoryStation.objects.select_for_update() if data is not None else DirectoryStation.objects
     item = get_object_or_404(rows, pk=pk)
     urls = source_urls(item)
-    matches = source_matches(item, urls)
+    matches = source_matches(item, public_web_index())
     query = request.GET.urlencode()
-    back = reverse("ops_sources") + (f"?{query}" if query else "")
+    suffix = f"?{query}" if query else ""
+    back = reverse("ops_sources") + suffix
+    here = reverse("ops_source", args=[item.pk]) + suffix
+    if data is not None and data.get("action") == "remove":
+        target = next((match for match in matches if match["id"] == data.get("station_id")), None)
+        if target is None:
+            raise Http404
+        update_catalog(remove=[("web", target["id"])])
+        if item.station_id is None and len(matches) == 1:
+            # Keep the existing identity available if this source is added again.
+            item.station = Station.objects.filter(pk=target["id"], kind="web").first()
+            if item.station_id:
+                item.save(update_fields=["station"])
+        messages.success(request, f"{target['name']} rimossa da Esplora e dal catalogo della radio.")
+        return redirect(back if data.get("return_to") == "list" else here)
     if data is not None and data.get("action") == "add":
         try:
             observed = signing.loads(data.get("observed", ""), salt="directory-listen", max_age=3600)
@@ -192,18 +222,18 @@ def source(request, pk):
             messages.error(request, exc.messages[0])
         else:
             messages.success(request, "Stazione disponibile in Esplora e nel catalogo della radio.")
-        return redirect(reverse("ops_source", args=[item.pk]) + (f"?{query}" if query else ""))
+        return redirect(here)
     form = DirectoryReviewForm(data, instance=item)
     if data is not None and form.is_valid():
         if form.cleaned_data["confirm_review"]:
             item.reviewed_url = item.resolved_url or item.url
             item.reviewed_by = request.user.get_username()
             item.reviewed_at = timezone.now()
-        item.save(update_fields=["station", "review", "reviewed_url", "reviewed_by", "reviewed_at"])
+        item.save(update_fields=["review", "reviewed_url", "reviewed_by", "reviewed_at"])
         messages.success(request, "Esito salvato.")
-        return redirect(reverse("ops_source", args=[item.pk]) + (f"?{query}" if query else ""))
+        return redirect(here)
     response = render(request, "operations/source.html", {
-        "title": item.name, "form": form, "source": item, "back": back, "urls": urls,
+        "title": item.name, "form": form, "source": item, "back": back, "urls": urls, "here": here,
         "observed": signing.dumps([str(item.pk), item.url, item.resolved_url], salt="directory-listen"),
         "matches": matches, "conflict": any(row["id"] != str(item.station_id) for row in matches),
     })
@@ -316,42 +346,70 @@ def account(request, pk=None):
     })
 
 
+class DeviceNameForm(forms.ModelForm):
+    class Meta:
+        model = Device
+        fields = ("name",)
+        labels = {"name": "Nome del dispositivo"}
+
+
 @operation("admin")
 @require_GET
 def devices(request):
-    return listing(request, "Dispositivi", Device.objects.order_by("pk"),
-                   lambda row: (row.pk[:16], "Abilitato" if row.enabled else "Disabilitato",
-                                reverse("ops_device", args=[row.pk])),
-                   create=reverse("ops_device_add"), filter_by="digest__startswith")
+    return listing(
+        request, "Dispositivi", Device.objects.order_by("name", "pk"),
+        lambda row: (
+            row.label, " · ".join([
+                "Abilitato" if row.enabled else "Disabilitato",
+                f"In esecuzione: {row.running_version}" if row.running_version else "Versione sconosciuta",
+            ]),
+            reverse("ops_device", args=[row.pk]),
+        ),
+        create=reverse("ops_device_add"), filter_by=("name__icontains", "digest__startswith"),
+    )
 
 
 @operation("admin")
 @require_http_methods(["GET", "POST"])
 def device_add(request):
-    if request.method == "GET":
-        return render(request, "operations/device_add.html", {"title": "Emetti token dispositivo"})
-    item, token = issue_device()
-    return render(request, "operations/device_add.html", {
-        "title": "Token dispositivo", "device": item, "token": token,
-    })
+    form = DeviceNameForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        item, token = issue_device(name=form.cleaned_data["name"])
+        return render(request, "operations/device_add.html", {
+            "title": "Token dispositivo", "device": item, "token": token,
+        })
+    return render(request, "operations/device_add.html", {"title": "Emetti token dispositivo", "form": form})
 
 
 @operation("admin")
 @require_http_methods(["GET", "POST"])
 def device(request, pk):
     item = get_object_or_404(Device, pk=pk)
+    action = request.POST.get("action")
+    form = DeviceNameForm(request.POST if action == "rename" else None, instance=item)
     if request.method == "POST":
-        if request.POST.get("action") == "delete":
+        if action == "delete":
             item.delete()
             messages.success(request, "Dispositivo e report associati eliminati.")
             return redirect("ops_devices")
-        enabled = request.POST.get("enabled")
-        if enabled not in {"0", "1"}:
-            raise Http404
-        Device.objects.filter(pk=item.pk).update(enabled=enabled == "1")
-        messages.success(request, "Dispositivo aggiornato.")
-        return redirect("ops_devices")
-    return render(request, "operations/device.html", {"title": "Dispositivo", "device": item})
+        if action == "rename":
+            if form.is_valid():
+                Device.objects.filter(pk=item.pk).update(name=form.cleaned_data["name"])
+                messages.success(request, "Nome salvato.")
+                return redirect("ops_device", pk=pk)
+        else:
+            enabled = request.POST.get("enabled")
+            if enabled not in {"0", "1"}:
+                raise Http404
+            Device.objects.filter(pk=item.pk).update(enabled=enabled == "1")
+            messages.success(request, "Dispositivo aggiornato.")
+            return redirect("ops_devices")
+    offer = None
+    if item.enabled and item.running_version and item.update_cohort is not None:
+        offer = release_offer(item.running_model, item.running_version, item.update_cohort)
+    return render(request, "operations/device.html", {
+        "title": item.label, "device": item, "form": form, "offer": offer,
+    })
 
 
 @operation("staff", "admin")
@@ -373,8 +431,8 @@ def support(request):
     rows = SupportReport.objects.select_related("device").order_by("-requested_at", "-pk")
     return render(request, "operations/support.html", {
         "title": "Supporto", "page_obj": Paginator(rows, 30).get_page(request.GET.get("page")),
-        "device_refs": [pk[:16] for pk in Device.objects.filter(enabled=True).order_by("pk")
-                        .values_list("pk", flat=True)],
+        "device_refs": [(item.pk[:16], item.label)
+                        for item in Device.objects.filter(enabled=True).only("name").order_by("name", "pk")],
     })
 
 

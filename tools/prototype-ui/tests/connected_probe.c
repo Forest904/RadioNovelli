@@ -63,6 +63,14 @@ static int directory_fixture(const char *profile,const char *name)
 }
 int main(int argc,char **argv)
 {
+    if(argc==4 && !strcmp(argv[1],"--device-status-fixture")) {
+        connected_config_t cfg;
+        CHECK(connected_config_read(argv[2],&cfg));
+        CHECK(connected_device_status(&cfg,argv[3],NULL));
+        CHECK(connected_device_status(&cfg,"",NULL));
+        puts("Device status HTTPS: download and running version reported");
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[1],"--youtube-fixture")) {
         connected_config_t cfg;
         CHECK(connected_config_read(argv[2],&cfg));

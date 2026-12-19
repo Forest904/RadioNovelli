@@ -114,3 +114,48 @@ class LiveCatalogTests(TestCase):
         self.assertEqual(live_rows("fm"), first)
         item.refresh_from_db()
         self.assertEqual(item.name, "Test FM")
+
+    def test_badge_withdraws_from_list_and_detail_and_retains_identity(self):
+        self.client.force_login(self.editor)
+        path = reverse("ops_source", args=[self.source.pk])
+        list_url = reverse("ops_sources") + "?q=Fonte&country=IT"
+        detail_url = path + "?q=Fonte&country=IT"
+        self.assertNotContains(self.client.get(list_url), "In Esplora · Rimuovi")
+        self.assertEqual(self.add(self.client.get(path).context["observed"]).status_code, 302)
+        self.source.refresh_from_db()
+        station_id = self.source.station_id
+
+        listing = self.client.get(list_url)
+        self.assertContains(listing, "In Esplora · Rimuovi")
+        self.assertContains(self.client.get(detail_url), "In Esplora · Rimuovi")
+        self.assertNotContains(self.client.get(detail_url), 'name="station"')
+        self.assertRedirects(self.client.post(detail_url, {
+            "action": "remove", "return_to": "list", "station_id": station_id,
+        }), list_url)
+        self.assertEqual(live_rows("web")[1], [])
+        self.assertTrue(Station.objects.filter(pk=station_id).exists())
+        self.assertNotContains(self.client.get(list_url), "In Esplora · Rimuovi")
+        self.assertEqual(self.add(self.client.get(path).context["observed"]).status_code, 302)
+        self.assertEqual(live_rows("web")[1][0]["id"], str(station_id))
+
+        self.assertRedirects(self.client.post(detail_url, {
+            "action": "remove", "return_to": "detail", "station_id": station_id,
+        }), detail_url)
+        self.assertEqual(self.client.get("/api/v1/web/stations").json()["count"], 0)
+
+    def test_withdrawal_checks_role_and_source_match(self):
+        station = Station.objects.create(kind="web", name="Fonte già pubblica")
+        Stream.objects.create(station=station, url=self.source.url)
+        unrelated = Station.objects.create(kind="web", name="Altra stazione")
+        Stream.objects.create(station=unrelated, url="https://example.test/other")
+        update_catalog([station, unrelated])
+        path = reverse("ops_source", args=[self.source.pk])
+        self.client.force_login(self.listener)
+        self.assertEqual(self.client.post(path, {"action": "remove", "station_id": station.pk}).status_code, 403)
+
+        self.client.force_login(self.editor)
+        self.assertEqual(self.client.post(path, {"action": "remove", "station_id": unrelated.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(path, {"action": "remove", "station_id": station.pk}), path)
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.station_id, station.pk)
+        self.assertEqual([row["id"] for row in live_rows("web")[1]], [str(unrelated.pk)])

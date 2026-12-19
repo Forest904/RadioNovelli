@@ -24,7 +24,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .audd import recognize_clip
 from .catalog import encode
-from .models import Artifact, CatalogHead, Device, Metric, Publication, Recording
+from .devices import release_offer
+from .models import Artifact, CatalogHead, Device, Metric, Recording
 from .music import audio_slot, fingerprint, match, validate_clip
 from .observability import log
 from .support import exchange
@@ -81,14 +82,7 @@ def sync(request):
             }
         cohort = request.GET.get("cohort", "")
         number = int(cohort) if re.fullmatch("[0-9]{1,2}", cohort) else 100
-        releases = Publication.objects.filter(
-            kind="release", active=True, model=request.GET["model"]
-        ).order_by("-pk")
-        pub = next((
-            item for item in releases.iterator()
-            if request.GET["app"] in item.compatible_apps and item.version != request.GET["app"]
-            and (item.rollout_percent == 100 or number < item.rollout_percent)
-        ), None)
+        pub = release_offer(request.GET["model"], request.GET["app"], number)
         if pub:
             size = Artifact.objects.filter(pk=pub.artifact_id).annotate(
                 size=Length("content")
@@ -103,6 +97,43 @@ def sync(request):
     if tag in parse_etags(request.headers.get("If-None-Match", "")):
         return HttpResponse(status=304, headers=headers)
     return HttpResponse(body, content_type="application/json", headers=headers)
+
+
+DEVICE_VERSION = re.compile(r"[A-Za-z0-9_.-]{1,79}")
+
+
+@csrf_exempt
+@require_POST
+@limited
+def device_status(request):
+    if request.content_type != "application/json":
+        return HttpResponse(status=415)
+    body = request.read(513)
+    if len(body) > 512:
+        return HttpResponse(status=413)
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeError):
+        return HttpResponse(status=400)
+    if not isinstance(data, dict) or set(data) - {"model", "app", "cohort", "downloaded"}:
+        return HttpResponse(status=400)
+    fields = [data.get("model"), data.get("app")]
+    if "downloaded" in data:
+        fields.append(data["downloaded"])
+    cohort = data.get("cohort")
+    if (any(not isinstance(value, str) or not DEVICE_VERSION.fullmatch(value) for value in fields)
+            or type(cohort) is not int or not 0 <= cohort <= 99):
+        return HttpResponse(status=400)
+    now = timezone.now()
+    update = {
+        "running_model": data["model"], "running_version": data["app"],
+        "update_cohort": cohort, "last_seen_at": now,
+    }
+    if "downloaded" in data:
+        update.update(downloaded_version=data["downloaded"], downloaded_at=now)
+    if not Device.objects.filter(pk=request.device.pk, enabled=True).update(**update):
+        return HttpResponse(status=401)
+    return HttpResponse(status=204)
 
 
 @require_GET

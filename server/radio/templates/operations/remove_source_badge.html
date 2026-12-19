@@ -1,0 +1,7 @@
+<form method="post" action="{{ action_url }}" class="source-remove">
+  {% csrf_token %}
+  <input type="hidden" name="station_id" value="{{ match.id }}">
+  <input type="hidden" name="return_to" value="{{ return_to }}">
+  <button type="submit" class="source-badge" name="action" value="remove"
+    aria-label="Rimuovi {{ match.name }} da Esplora">In Esplora · Rimuovi{% if match_count > 1 %} {{ match.name }}{% endif %}</button>
+</form>

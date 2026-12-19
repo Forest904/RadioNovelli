@@ -75,12 +75,24 @@ class Publication(models.Model):
 
 class Device(models.Model):
     digest = models.CharField(max_length=64, primary_key=True)
+    name = models.CharField(max_length=100, blank=True)
+    running_model = models.CharField(max_length=80, blank=True)
+    running_version = models.CharField(max_length=80, blank=True)
+    update_cohort = models.PositiveSmallIntegerField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    downloaded_version = models.CharField(max_length=80, blank=True)
+    downloaded_at = models.DateTimeField(null=True, blank=True)
     enabled = models.BooleanField(default=True)
     budgets = models.JSONField(default=dict)
     window = models.BigIntegerField(default=0)
     count = models.PositiveIntegerField(
         default=0
     )  # Legacy aggregate, retained for schema compatibility.
+
+
+    @property
+    def label(self):
+        return self.name or self.pk[:16]
 
 
 class SupportReport(models.Model):

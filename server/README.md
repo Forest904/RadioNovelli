@@ -59,6 +59,22 @@ conserva le tabelle storiche per il rollback. Prima della promozione
 verificare in staging il cambio password di Staff e Admin esistenti,
 il backup del DB e un upload di prova del Catasto attraverso Caddy.
 
+### Stato dei dispositivi
+
+Da **Operazioni → Dispositivi** l'Admin può assegnare un nome durante
+l'emissione del token o cambiarlo in seguito. Il nome è disponibile anche
+nella selezione del supporto. Il token resta associato allo stesso
+dispositivo dopo una rinomina.
+
+Con una versione dell'app che supporta lo stato dispositivo, il server
+riceve la versione in esecuzione durante il sync e registra l'ultimo
+contatto. Dopo un download completato e verificato, l'app comunica anche
+la versione scaricata tramite `POST /api/v1/device/status`. La versione
+scaricata risulta in esecuzione dopo che la radio l'ha avviata e segnalata.
+Se la radio è offline, il pannello mostra l'ultima osservazione ricevuta.
+L'offerta di aggiornamento segue lo stesso criterio di compatibilità e
+rollout della radio. Le app precedenti mostrano stato sconosciuto.
+
 ## Deploy Docker su VPS
 
 Lo stack Compose avvia PostgreSQL 16, esegue migrazioni e `collectstatic`,
@@ -318,8 +334,9 @@ In **Fonti web**, aprire la scheda del candidato e usare **Ascolta**.
 Dopo l'avvio dello stream, **Conferma ascolto e aggiungi a Esplora**
 aggiorna subito il catalogo comune. La scheda mostra le stazioni già
 presenti e consente di scegliere l'URL originale o quello risolto.
-Le altre azioni permettono di salvare un esito o collegare una stazione
-esistente.
+Nell’elenco e nella scheda della fonte, **In Esplora · Rimuovi** ritira
+la voce dal catalogo comune conservando la fonte e la scheda della
+stazione. In **Altre azioni** si può salvare l’esito dell’ascolto.
 
 `GET /api/v1/web/stations` restituisce fino a 25 stazioni pubblicate,
 il conteggio e un cursore vincolato a filtri e revisione. Filtri disponibili

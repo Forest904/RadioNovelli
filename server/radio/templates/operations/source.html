@@ -5,7 +5,14 @@
 <p class="back"><a href="{{ back }}">Torna alle fonti</a></p>
 <section class="ops-card">
   {% if matches %}
-  <p>{% for match in matches %}<a href="{% url 'ops_station' match.id %}">{{ match.name }}</a> è già in Esplora.{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>
+  <ul class="source-publications">
+    {% for match in matches %}
+    <li>
+      <a href="{% url 'ops_station' match.id %}">{{ match.name }}</a> è già in Esplora.
+      {% include "operations/remove_source_badge.html" with action_url=here return_to="detail" %}
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
   {% if urls %}
   <form id="source-listen" method="post" class="ops-form">
@@ -28,7 +35,6 @@
     <p role="status" id="source-status"></p>
   </form>
   {% else %}<p>La fonte non ha un indirizzo audio utilizzabile.</p>{% endif %}
-  {% if conflict %}<p>Per aggiornare questa voce, collega la stazione esistente nelle altre azioni.</p>{% endif %}
 </section>
 <details class="ops-card"{% if form.errors %} open{% endif %}>
   <summary>Altre azioni</summary>
@@ -39,7 +45,7 @@
   <form method="post" class="ops-form">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Salva esito o collegamento</button>
+    <button type="submit">Salva esito</button>
   </form>
 </details>
 {% endblock %}

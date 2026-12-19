@@ -46,6 +46,7 @@ urlpatterns = [
     path("operazioni/catasto/<int:run_id>/report/", agcom.report, name="ops_agcom_report"),
     path("operazioni/catasto/<int:run_id>/original/<int:export_id>/", agcom.original, name="ops_agcom_original"),
     path("api/v1/sync", views.sync),
+    path("api/v1/device/status", views.device_status),
     path("api/v1/web/stations", directory.stations),
     path("api/v1/web/facets", directory.facets),
     re_path(r"^artifacts/(?P<digest>[0-9a-f]{64})$", views.download),

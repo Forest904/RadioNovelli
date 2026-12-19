@@ -2,6 +2,27 @@
 {% block operation %}
 <p class="back"><a href="{% url 'ops_devices' %}">Torna ai dispositivi</a></p>
 <section class="ops-card">
+  <h2>Aggiornamenti</h2>
+  <dl>
+    <dt>Versione in esecuzione all’ultimo contatto</dt><dd>{{ device.running_version|default:"Non comunicata" }}</dd>
+    <dt>Ultimo contatto</dt><dd>{{ device.last_seen_at|default:"Non ancora registrato" }}</dd>
+    <dt>Ultimo download verificato</dt>
+    <dd>{% if device.downloaded_version %}{{ device.downloaded_version }} · {{ device.downloaded_at }}{% else %}Non comunicato{% endif %}</dd>
+    {% if device.downloaded_version %}
+    <dt>Esito dell’ultimo download</dt>
+    <dd>{% if device.running_version == device.downloaded_version %}Versione in esecuzione{% else %}Avvio della versione scaricata da confermare{% endif %}</dd>
+    {% endif %}
+    <dt>Aggiornamento offerto</dt>
+    <dd>{% if offer %}{{ offer.version }}{% elif not device.enabled %}Dispositivo disabilitato{% elif device.running_version %}Nessuna versione disponibile per questa radio{% else %}In attesa della versione in esecuzione{% endif %}</dd>
+  </dl>
+</section>
+<section class="ops-card">
+  <h2>Configurazione</h2>
+  <form method="post" class="ops-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" name="action" value="rename">Salva nome</button>
+  </form>
   <dl><dt>Identificativo</dt><dd>{{ device.pk }}</dd>
   <dt>Stato</dt><dd>{% if device.enabled %}Abilitato{% else %}Disabilitato{% endif %}</dd></dl>
   <form method="post">

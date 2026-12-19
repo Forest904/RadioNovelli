@@ -30,6 +30,15 @@ Il profilo di test consente HTTP solo sull'indirizzo di loopback.
 Aggiornare il cache delle dipendenze offline con `prepare-web-deps.py`
 prima di compilare su un host nuovo.
 
+Durante il sync riuscito l'app invia modello, versione in esecuzione e
+coorte a `/api/v1/device/status`, usando il Bearer del dispositivo.
+Dopo il salvataggio del download verificato, comunica anche la versione
+scaricata. Se la conferma fallisce, riprova mentre l'app resta in
+esecuzione. Dopo l'installazione o un rollback, il nuovo processo
+comunica la propria versione al sync. La trasmissione e' indipendente dai
+contatori diagnostici e un errore di trasmissione lascia invariato
+l'esito locale del download o del sync.
+
 Il candidato iniziale usa l'archivio app-only del packager. Per provare
 il passaggio successivo pubblicare in staging **l'ELF ARM** con versione
 successiva, `model=Radio4G` e `from_versions=["connected-1"]`; firmare

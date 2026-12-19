@@ -8,7 +8,7 @@
     <label for="device">Dispositivo</label>
     <select name="device" id="device" required>
       <option value="">Seleziona</option>
-      {% for reference in device_refs %}<option value="{{ reference }}">{{ reference }}</option>{% endfor %}
+      {% for reference, label in device_refs %}<option value="{{ reference }}">{{ label }}{% if label != reference %} · {{ reference }}{% endif %}</option>{% endfor %}
     </select>
     <button class="primary" type="submit">Richiedi report</button>
   </form>
@@ -17,7 +17,7 @@
 <h2>Richieste</h2>
 <ul class="ops-list">
   {% for report in page_obj %}
-  <li><a href="{% url 'ops_report' report.pk %}">{{ report.device_id|slice:":16" }} · {{ report.requested_at }}</a>
+  <li><a href="{% url 'ops_report' report.pk %}">{{ report.device.label }} · {{ report.requested_at }}</a>
   <span>{{ report.operator }} · {% if report.received_at %}Ricevuto{% else %}Scadenza {{ report.expires_at }}{% endif %}</span></li>
   {% empty %}<li>Nessuna richiesta.</li>{% endfor %}
 </ul>

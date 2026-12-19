@@ -63,13 +63,12 @@ class DirectoryReviewForm(forms.ModelForm):
 
     class Meta:
         model = DirectoryStation
-        fields = ("station", "review")
-        labels = {"station": "Stazione Web collegata", "review": "Esito"}
+        fields = ("review",)
+        labels = {"review": "Esito"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial["observed_url"] = self.instance.resolved_url or self.instance.url
-        self.fields["station"].queryset = Station.objects.filter(kind="web").order_by("name", "pk")
 
     def clean(self):
         data = super().clean()

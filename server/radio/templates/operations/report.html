@@ -3,7 +3,7 @@
 <p class="back"><a href="{% url 'ops_support' %}">Torna al supporto</a></p>
 <section class="ops-card">
   <dl>
-    <dt>Dispositivo</dt><dd>{{ report.device_id|slice:":16" }}</dd>
+    <dt>Dispositivo</dt><dd>{{ report.device.label }}</dd>
     <dt>Operatore</dt><dd>{{ report.operator }}</dd>
     <dt>Richiesto il</dt><dd>{{ report.requested_at }}</dd>
     <dt>Valido fino al</dt><dd>{{ report.expires_at }}</dd>

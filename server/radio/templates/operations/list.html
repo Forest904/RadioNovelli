@@ -19,8 +19,17 @@
   {% if create %}<a class="button primary" href="{{ create }}">Aggiungi</a>{% endif %}
 </div>
 <ul class="ops-list">
-  {% for label, description, href in entries %}
-  <li><a href="{{ href }}">{{ label }}</a> <span>{{ description }}</span></li>
+  {% for entry in entries %}
+  <li{% if entry.3 %} class="source-row"{% endif %}>
+    <div><a href="{{ entry.2 }}">{{ entry.0 }}</a> <span>{{ entry.1 }}</span></div>
+    {% if entry.3 %}
+    <div class="source-badges">
+      {% for match in entry.3 %}
+      {% include "operations/remove_source_badge.html" with action_url=entry.2 return_to="list" match_count=entry.3|length %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  </li>
   {% empty %}<li>Nessun risultato.</li>{% endfor %}
 </ul>
 {% include "operations/pagination.html" %}

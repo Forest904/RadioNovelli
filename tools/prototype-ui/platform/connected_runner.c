@@ -171,9 +171,9 @@ static void *work(void *context)
             if(c) { publish(r,c); break; }
         }
     }
-    char etag[80]="";
+    char etag[80]="", pending_download[sizeof(r->release.version)]="";
     unsigned failures=0;
-    time_t next=0,retry_floor=0,diagnostic_due=0;
+    time_t next=0,retry_floor=0,diagnostic_due=0,download_report_due=0;
     unsigned observed_generation=0;
     time_t clip_deadline=0;
     web_directory_page_t *directory_cache=calloc(4,sizeof(*directory_cache));
@@ -258,6 +258,7 @@ static void *work(void *context)
             continue;
         }
         if(diagnostics && diagnostic_due<due) due=diagnostic_due;
+        if(pending_download[0] && download_report_due<due) due=download_report_due;
         if(r->installer>0) {
             pid_t done=waitpid(r->installer,NULL,WNOHANG);
             if(!done || (done<0 && errno==EINTR)) {
@@ -275,8 +276,18 @@ static void *work(void *context)
             pthread_mutex_unlock(&r->lock);
             bool ok=false;
             pid_t installer=0;
-            if(action==UPDATE_DOWNLOAD) ok=download_release(&cfg,&offered,&r->closing);
-            else {
+            if(action==UPDATE_DOWNLOAD) {
+                ok=download_release(&cfg,&offered,&r->closing);
+                if(ok) {
+                    strcpy(pending_download,offered.version);
+                    download_report_due=0;
+                    if(connected_device_status(&cfg,pending_download,&r->closing)) pending_download[0]=0;
+                    else {
+                        clock_gettime(CLOCK_MONOTONIC,&now);
+                        download_report_due=now.tv_sec+60;
+                    }
+                }
+            } else {
                 char *args[]={"radio4g-ui","--install-release",offered.sha256,NULL};
                 ok=posix_spawn(&installer,"/proc/self/exe",NULL,NULL,args,environ)==0;
             }
@@ -308,12 +319,22 @@ static void *work(void *context)
             if(sent) { r->errors-=errors; r->catalog_failures-=failed; }
             continue;
         }
+        if(pending_download[0] && now.tv_sec>=download_report_due) {
+            pthread_mutex_unlock(&r->lock);
+            if(connected_device_status(&cfg,pending_download,&r->closing)) pending_download[0]=0;
+            clock_gettime(CLOCK_MONOTONIC,&now);
+            download_report_due=now.tv_sec+60;
+            pthread_mutex_lock(&r->lock);
+            continue;
+        }
         r->pending=false;
         r->update.checking=true;
         pthread_mutex_unlock(&r->lock);
         connected_offer_t offer;
         connected_reply_t response={0};
         bool ok=connected_sync(&cfg,etag,&r->closing,&offer,&response);
+        if(ok && !atomic_load(&r->closing) &&
+           connected_device_status(&cfg,pending_download,&r->closing)) pending_download[0]=0;
         if(ok && response.status==200) {
             connected_release_t release={0};
             if(offer.release.size) ok=connected_release_offer(&cfg,&offer,&r->closing,&release);

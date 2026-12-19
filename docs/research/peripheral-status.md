@@ -245,6 +245,13 @@ profilo. Restano da verificare la migrazione sui dati della VPS e
 l'ascolto delle nuove stazioni sulla radio.
 [Cataloghi server](../../server/README.md#cataloghi-sync-e-release)
 
+La scheda dispositivi distingue ultima versione scaricata e versione in
+esecuzione dichiarata dalla radio. Verificati offline il client ARM in
+QEMU e il salvataggio Django sullo stesso dispositivo. La conferma dopo
+un'installazione e un rollback sulla radio reale resta da misurare.
+[Stato dispositivi](../../server/README.md#stato-dei-dispositivi)
+
+
 
 
 
