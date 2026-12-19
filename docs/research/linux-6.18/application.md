@@ -1,5 +1,115 @@
 # Sistema e applicazione Radio4G
 
+## Prima identificazione dell'unità di sviluppo del 19 dicembre 2026
+
+Autoboot fermato via seriale. U-Boot identifica la scheda LINK con
+i.MX6DL rev1.3, 2 GiB di RAM e seriale `0x090C59D4EA9AE1F4`. La eMMC
+su `mmc1` è una 8GSD4 con settori da 512 byte e tabella DOS
+`8318d797`. p10 parte da LBA 3272704 e misura 716800 settori,
+p4 parte da LBA 3997696 e misura 10883072 settori, p6 parte da LBA
+2183168 e misura 1048576 settori. U-Boot segnala CRC ambiente non valido,
+usa i valori predefiniti e indica `bootcmd=boota mmc1`. Il sistema
+presente su eMMC resta da identificare. Il rescue Linux 6.18 avviato da
+RAM via YMODEM ha confermato CID `150100384753443452137c5b58fd3400`,
+15269888 settori, p4 UUID `436b6660-170a-4ad0-b345-cf950b83b59f` e
+p10 UUID `0d52e73e-cf1f-43d0-a574-ae29aab6fb90`. L'hash dei sette
+settori MBR/EBR coincide con la tabella legacy usata dal pianificatore.
+I volumi eMMC erano smontati, boot0/boot1 in sola lettura e `tainted=0`.
+La tabella p10 da 2,5 GiB derivata dalla lettura reale coincide nei
+tre settori modificati con il riferimento di dicembre e supera
+`sfdisk --verify` su immagine sparsa.
+Provisioning autorizzato senza backup. La sessione RAM ha applicato i
+tre settori della tabella, verificato la nuova geometria e ricreato p4 e
+p10 con gli UUID documentati. Installato lo slot `p4-51c560ed21a04df6`
+con due ELF ARM identici `openssl-pthread-2` (SHA-256 `737279f2…`),
+helper Camera abbinati e runtime Browser video. Verifiche del payload,
+del gate geometria in fixture, rilettura su p10 RO e `e2fsck -f -n` su
+entrambi i volumi riuscite. La suite offline R07 ha superato 107/107
+test host senza fallimenti. `PROVISION_RESULT rc=0`, p4/p10 smontate.
+Il primo POR ha raggiunto U-Boot e letto kernel, initramfs e DTB dallo
+slot p10. Il comando manuale `bootz` ha passato a U-Boot la dimensione
+decimale dell'initramfs (`30031319`), interpretata come esadecimale:
+Linux ha rifiutato la regione sovrapposta e si e fermato al panic per
+rootfs assente. Nessuna scrittura o `saveenv` in questo boot. Ripetere
+il boot temporaneo con dimensione esadecimale `0x1ca3dd7`; il collaudo
+live dell'app e il salvataggio dell'ambiente restano da eseguire. Al POR
+successivo l'interruzione autoboot non era armata: il `bootcmd` originale
+ha avviato Android da immagine raw e ha montato p4 come `/data` in RW.
+Questa e prova che l'immagine Android originale persiste fuori da p4/p10;
+richiede nuova verifica dell'integrita p4 prima di promuovere Linux.
+L'interruzione del prossimo autoboot e stata armata sulla seriale.
+Il terzo POR e stato fermato al prompt e il boot temporaneo con initramfs
+`0x1ca3dd7` e riuscito: Linux 6.18 ha montato p10 e p4 RO e verificato
+l'ELF dell'app. Il primo `radio4g-app start` ha fallito perche
+`/etc/radio4g-device-identity` nell'initramfs conteneva ancora il CID
+dell'unita precedente, mentre i tre ELF riportavano quello nuovo.
+Corretto il file solo in RAM, `radio4g-app start` ha dato rc=0 e la Home
+e stata confermata sul pannello. Il packager canonico ora sostituisce e
+verifica anche questa identita; il bundle corretto offline e
+`p4-c83dc08d2a0bc106`, con gate payload e geometria PASS. Questo nuovo
+slot deve ancora essere trasferito, avviato e collaudato dal vivo; il
+boot persistente non e stato selezionato.
+Il payload corretto e stato poi trasferito in RAM via Wi-Fi con SHA-256
+`35490d8e4c5f451dab5be05ae809e5ff45c7fb0643b9b587fdf755130f3945f3`,
+estratto e verificato per file. Il nuovo slot e stato scritto su p10,
+con runtime video condiviso via hard link, riletto integralmente con
+`STAGE_FIXED_PASS` e p10 tornata RO. `radio4g-app shutdown` ha dato rc=0,
+liberato Browser/Camera/Bluetooth e smontato p4 e p10. Il precedente boot
+Android aveva popolato p4 con directory `/data` Android: prima della
+promozione occorre ricreare p4 in rescue RAM e ripetere il boot del bundle
+corretto. Non e stato eseguito `saveenv`.
+Il rescue RAM e stato ricaricato via YMODEM (11.616.088 byte, CRC32
+`67e2a647` come manifesto), usando kernel e DTB del nuovo slot verificati
+con CRC in U-Boot. Il preflight ha confermato CID, geometria, tabella,
+boot0/boot1 RO, `tainted=0` e p10 integro. p4 e stata ricreata con il suo
+UUID e le sole directory RadioNovelli Camera/Microfono; `e2fsck -f -n`
+su p4 e p10 e passato. Completato `app/current` dello slot corretto e
+verificati i file su p10 RO. `RESCUE_FINISH_PASS`, volumi smontati.
+Serve ancora il boot temporaneo di questo slot, poi la selezione
+persistente se il collaudo live riesce.
+Al POR seguente U-Boot ha caricato lo slot `p4-c83dc08d2a0bc106`:
+kernel 5.245.792 byte, initramfs 30.031.306 byte e DTB 40.185 byte.
+`bootz` con dimensione esadecimale `0x1ca3dca` ha raggiunto Linux 6.18;
+p10 e p4 sono RO, verifica ELF `radio4g-ui: OK`, runtime Browser
+`confirmed=1`, servizio Camera inizializzato senza errore di identita.
+Wi-Fi si e associato e p10 e tornata RO dopo la scrittura preferenze.
+Utente conferma Home, anteprima e Wi-Fi connesso sul pannello. Scatto,
+registrazione e altre funzioni non sono qualificati da questa prova.
+Selezione U-Boot persistente ancora aperta.
+«Arresta» sul bundle corretto ha confermato cleanup audio, Bluetooth e
+controlli, GPIO sicuri, `tainted=0`, sync e smontaggio di p4/p10. Linux ha
+riportato `Power off not available: System halted instead`, quindi il
+distacco elettrico resta non qualificato. Il prossimo POR serve a salvare
+e poi verificare la selezione U-Boot di Linux.
+Un successivo ciclo di alimentazione riferito dall'utente non ha prodotto
+un nuovo banner seriale: la cattura e rimasta a `System halted`. In
+quell'istante non e stato eseguito `saveenv`.
+Un secondo distacco con attesa ha prodotto `Reset cause: POR` e il prompt
+U-Boot. Ambiente precedente registrato: CRC non valido, valore predefinito
+`bootcmd=boota mmc1`, `bootdelay=3`, nessuna variabile RadioNovelli.
+Impostati `radio4g_path=/bundles/p4-c83dc08d2a0bc106/boot`, i tre load
+e il `bootcmd=run bootcmd_radio4g`, con controllo `filesize=1ca3dca`
+prima di `bootz`; il fallback stampa `RADIO4G_BOOT_FAIL` e lascia il
+prompt, senza avviare Android. I load e il controllo della dimensione
+sono riusciti al prompt. Un solo `saveenv`: `Writing to MMC(1)... done`.
+Il comando U-Boot `reset` ha prodotto `Reset cause: WDOG`: senza
+intervento seriale, l'ambiente e stato letto senza errore CRC, ha caricato
+i tre file del nuovo slot e avviato Linux. p4/p10 RO, hash ELF OK,
+runtime Browser `confirmed=1`, servizio Camera inizializzato. Manca
+ancora il riscontro visivo sul pannello di questo reset automatico.
+Nel checkout i builder ora accettano entrambi i CID di sviluppo con il
+profilo da 2,5 GiB; il packager genera e controlla l'identita del
+file initramfs e gli helper della stessa build. Per ricostruire per
+questa unita passare `-DRADIO_STORAGE_LAYOUT=proposed-2p5gib`,
+`-DRADIO_DEVICE_CID=150100384753443452137c5b58fd3400` e
+`-DRADIO_MEDIA_UUID=436b6660-170a-4ad0-b345-cf950b83b59f` al
+builder ARM canonico; usare `RADIO_R07_CID` con lo stesso CID per R07.
+Build e verifica offline del packager sono passate per entrambi i CID.
+L'output di verifica del checkout aggiornato non e lo slot installato.
+
+Cattura `serial-new-radio-UoDKuEYG/readable.log` nella build root locale.
+
+
 ## Stato corrente della radio di sviluppo, 6 dicembre 2026
 
 Unica unità di sviluppo: CID `150100384753443452137d1358903400`,

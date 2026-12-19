@@ -50,7 +50,12 @@ def build(baseline, runtime, arm, repro, output):
     if sha(manifest) != BASELINE_SHA:
         raise ValueError("Unexpected LTE baseline")
     release = json.loads(manifest)
-    identity = {k: release["identity"][k] for k in ("cid", "p4_uuid")}
+    identity = json.loads((arm / "device-identity.json").read_bytes())
+    if identity["cid"] not in ("150100384753443452137d1358903400",
+                               "150100384753443452137c5b58fd3400") or \
+            identity["p4_uuid"] != release["identity"]["p4_uuid"]:
+        raise ValueError("Unexpected target identity")
+    release["identity"]["cid"] = identity["cid"]
     for path in (arm, repro):
         if (json.loads((path / "storage-layout.json").read_bytes()) != LAYOUT or
                 json.loads((path / "device-identity.json").read_bytes()) != identity):
@@ -67,12 +72,15 @@ def build(baseline, runtime, arm, repro, output):
         mode, _, uid, gid = entries[name]
         entries[name] = (mode, content, uid, gid)
 
+    change("etc/radio4g-device-identity",
+           f"radio4g-device-v1 {identity['cid']} {identity['p4_uuid']}\n".encode())
     for name in SCRIPTS:
         path = "usr/bin/" + name
         original = entries[path][1]
         updated = original.replace(b"radio4g-u28a-v2-2gib", MARKER.encode())
         for field in ("p10_sectors", "p4_start", "p4_sectors"):
             updated = updated.replace(str(OLD_LAYOUT[field]).encode(), str(LAYOUT[field]).encode())
+        updated = updated.replace(b"150100384753443452137d1358903400", identity["cid"].encode())
         if original == updated:
             raise ValueError("Missing script geometry guard: " + name)
         change(path, updated)
@@ -83,6 +91,13 @@ def build(baseline, runtime, arm, repro, output):
         if any(value.encode() + b"\0" not in content for value in (MARKER, "8523776", "6356992", "5242880")):
             raise ValueError("ARM program lacks the new storage contract: " + name)
         change("usr/bin/" + name, content)
+    for name in ("radio4g-camera-preview", "radio4g-browser-launch"):
+        content = (arm / name).read_bytes()
+        if content != (repro / name).read_bytes():
+            raise ValueError("Non-reproducible helper " + name)
+        change("usr/bin/" + name, content)
+    change("usr/bin/radio4g-camera-hardware", (APP / "camera/hardware.sh").read_bytes())
+    change("usr/bin/radio4g-app", (APP / "persistent/app.sh").read_bytes())
     info = RUNTIMES[runtime]
     change("etc/radio4g-browser.sha256", (info["sha256"] + "\n").encode())
     boot = "usr/bin/radio4g-boot"
@@ -143,6 +158,8 @@ def verify(output):
     for name in SCRIPTS:
         subprocess.run(["sh", "-n"], input=entries["usr/bin/" + name][1], check=True)
     identity = release["identity"]
+    assert entries["etc/radio4g-device-identity"][1] == (
+        f"radio4g-device-v1 {identity['cid']} {identity['p4_uuid']}\n".encode())
     with tempfile.TemporaryDirectory() as temp:
         for name in PROGRAMS[:-1]:
             path = Path(temp) / name

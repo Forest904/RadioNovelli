@@ -16,7 +16,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 APP = ROOT / "tools/prototype-ui"
-CID = "150100384753443452137d1358903400"
+CID = os.environ.get("RADIO_R07_CID", "150100384753443452137d1358903400")
+if CID not in ("150100384753443452137d1358903400",
+               "150100384753443452137c5b58fd3400"):
+    raise ValueError("Unsupported R07 target CID")
 P4_UUID = "436b6660-170a-4ad0-b345-cf950b83b59f"
 
 
