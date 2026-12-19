@@ -110,6 +110,27 @@ L'output di verifica del checkout aggiornato non e lo slot installato.
 Cattura `serial-new-radio-UoDKuEYG/readable.log` nella build root locale.
 
 
+## Offerta OTA pilota consolidation-2 del 19 dicembre 2026
+
+Il commit applicativo `02dba7b` contiene i sorgenti della candidata R07.
+La release app-only `consolidation-2` è pubblicata su
+`radio.radionovelli.app` per `openssl-pthread-2` e la sola coorte 91
+(filtro server `22aa813`). L'ELF di 9.226.520 byte coincide con quello
+del gate. La firma Ed25519 è verificata con la chiave pubblica ufficiale;
+il manifesto e il bundle riletti via HTTPS coincidono con gli originali.
+Un primo trasferimento HTTP/2 si è interrotto lato server; riletture
+complete in HTTP/1.1 e HTTP/2 hanno poi restituito gli stessi byte.
+Il test host del nuovo client con il servizio Camera precedente è passato.
+L'OTA aggiorna l'ELF UI e usa gli helper già presenti nel sistema.
+
+Via seriale, l'unità CID `150100384753443452137c5b58fd3400` aveva
+`openssl-pthread-2` (`737279f2…`), p10 da 2,5 GiB, p4/p10 RO e
+`tainted=0`. La riconnessione Wi-Fi ha ripristinato la route.
+Il download e l'installazione dal pannello restano a scelta
+dell'utente, in **Impostazioni → Aggiornamenti → Verifica aggiornamenti**.
+La qualifica di installazione, avvio e rollback sulla radio resta aperta.
+Evidenze in `RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/ota-consolidation-2/`.
+
 ## Secondo consolidamento architetturale offline del 19 dicembre 2026
 
 La candidata `consolidation-2` estende `consolidation-1` sul checkout
