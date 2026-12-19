@@ -1,0 +1,45 @@
+{% extends "operations/base.html" %}
+{% load static %}
+{% block head %}<script defer src="{% static 'portal/source.js' %}"></script>{% endblock %}
+{% block operation %}
+<p class="back"><a href="{{ back }}">Torna alle fonti</a></p>
+<section class="ops-card">
+  {% if matches %}
+  <p>{% for match in matches %}<a href="{% url 'ops_station' match.id %}">{{ match.name }}</a> è già in Esplora.{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>
+  {% endif %}
+  {% if urls %}
+  <form id="source-listen" method="post" class="ops-form">
+    {% csrf_token %}
+    <input type="hidden" name="observed" value="{{ observed }}">
+    <label for="source-url">Indirizzo dello stream</label>
+    <select id="source-url" name="stream_url">
+      {% for url in urls %}<option value="{{ url }}">{{ url }}</option>{% endfor %}
+    </select>
+    <div class="actions">
+      <button type="button" id="source-play">Ascolta</button>
+      <button type="button" id="source-stop" disabled>Stop</button>
+      {% if not conflict %}
+      <button type="submit" name="action" value="add" id="source-add" class="primary" disabled>
+        {% if matches %}Conferma ascolto e aggiorna in Esplora{% else %}Conferma ascolto e aggiungi a Esplora{% endif %}
+      </button>
+      {% endif %}
+    </div>
+    <audio preload="none"></audio>
+    <p role="status" id="source-status"></p>
+  </form>
+  {% else %}<p>La fonte non ha un indirizzo audio utilizzabile.</p>{% endif %}
+  {% if conflict %}<p>Per aggiornare questa voce, collega la stazione esistente nelle altre azioni.</p>{% endif %}
+</section>
+<details class="ops-card"{% if form.errors %} open{% endif %}>
+  <summary>Altre azioni</summary>
+  <dl><dt>Area</dt><dd>{{ source.country }} {{ source.region }}</dd>
+    {% if source.reviewed_at %}<dt>Ultimo ascolto o esito</dt><dd>{{ source.reviewed_at }} · {{ source.reviewed_by }} · {{ source.reviewed_url }}</dd>{% endif %}
+  </dl>
+  {% if source.probe %}<details><summary>Controllo automatico</summary><pre>{{ source.probe }}</pre></details>{% endif %}
+  <form method="post" class="ops-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Salva esito o collegamento</button>
+  </form>
+</details>
+{% endblock %}

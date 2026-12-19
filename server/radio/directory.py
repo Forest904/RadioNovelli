@@ -16,7 +16,7 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from .catalog import current
+from .catalog import live_rows
 from .models import DirectoryArea, DirectoryStation
 
 PAGE_SIZE = 25
@@ -183,14 +183,11 @@ FILTERS = ("country", "region", "city", "genre", "language", "codec")
 
 
 def published():
-    publications = [item for kind in ("web", "web-directory") if (item := current(kind))]
-    rows = {}
-    for publication in publications:
-        for row in json.loads(bytes(publication.artifact.content))["stations"]:
-            stream = row["streams"][0]
-            row.update(codec=stream["codec"], bitrate=stream["bitrate"], url=stream["url"])
-            rows.setdefault(row["id"], row)
-    return [publication.pk for publication in publications], list(rows.values())
+    revision, rows = live_rows("web")
+    for row in rows:
+        stream = row["streams"][0]
+        row.update(codec=stream["codec"], bitrate=stream["bitrate"], url=stream["url"])
+    return [revision] if revision else [], rows
 
 
 def matches(row, options, except_key=None):
@@ -245,7 +242,9 @@ def search(request, facets_only):
         if not area.refreshed_at:
             status = "unavailable" if area.failures else "pending"
     results = [row for row in rows if matches(row, options)]
-    response = dict(status=status, revision=revision, count=len(results))
+    # Keep the existing numeric list on the wire. Cursors use the full digest.
+    display_revision = [int(digest[:13], 16) for digest in revision]
+    response = dict(status=status, revision=display_revision, count=len(results))
     if facets_only or request.GET.get("include_facets") == "1":
         response["facets"] = {}
         for key in FILTERS:

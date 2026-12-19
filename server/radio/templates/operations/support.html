@@ -1,0 +1,25 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<section class="ops-card">
+  <h2>Richiedi un report tecnico</h2>
+  {% if device_refs %}
+  <form method="post" class="actions">
+    {% csrf_token %}
+    <label for="device">Dispositivo</label>
+    <select name="device" id="device" required>
+      <option value="">Seleziona</option>
+      {% for reference in device_refs %}<option value="{{ reference }}">{{ reference }}</option>{% endfor %}
+    </select>
+    <button class="primary" type="submit">Richiedi report</button>
+  </form>
+  {% else %}<p>Nessun dispositivo abilitato.</p>{% endif %}
+</section>
+<h2>Richieste</h2>
+<ul class="ops-list">
+  {% for report in page_obj %}
+  <li><a href="{% url 'ops_report' report.pk %}">{{ report.device_id|slice:":16" }} · {{ report.requested_at }}</a>
+  <span>{{ report.operator }} · {% if report.received_at %}Ricevuto{% else %}Scadenza {{ report.expires_at }}{% endif %}</span></li>
+  {% empty %}<li>Nessuna richiesta.</li>{% endfor %}
+</ul>
+{% include "operations/pagination.html" %}
+{% endblock %}

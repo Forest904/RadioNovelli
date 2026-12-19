@@ -1,0 +1,13 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p class="back"><a href="{% url 'ops_devices' %}">Torna ai dispositivi</a></p>
+<section class="ops-card">
+  {% if token %}
+  <p>Copia il token ora e trasferiscilo in modo riservato. Verrà mostrato solo su questa pagina.</p>
+  <pre>{{ token }}</pre>
+  <a href="{% url 'ops_device' device.pk %}">Apri il dispositivo</a>
+  {% else %}
+  <form method="post">{% csrf_token %}<button type="submit" class="primary">Emetti token</button></form>
+  {% endif %}
+</section>
+{% endblock %}

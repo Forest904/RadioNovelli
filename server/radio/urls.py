@@ -1,25 +1,50 @@
 from django.contrib.auth import views as auth
 from django.urls import path, re_path, reverse_lazy
 
-from . import directory, portal, views
-from .admin import site
+from . import directory, favorites, operations as ops, portal, views
+from .agcom import views as agcom
 
 urlpatterns = [
     path("", portal.home, name="portal_home"),
+    path("preferiti/", portal.home, {"favorites_view": True}, name="portal_favorites"),
+    path("preferiti/profilo/", favorites.profile, name="favorites_profile"),
+    path("preferiti/profilo/<uuid:pk>/", favorites.change, name="favorites_change"),
+    path("preferiti/stazioni/", favorites.browser_lookup, name="favorites_lookup"),
     path("account/", portal.account, name="portal_account"),
     path("account/login/", auth.LoginView.as_view(
         template_name="portal/login.html", next_page=reverse_lazy("portal_account")
     ), name="portal_login"),
     path("account/logout/", auth.LogoutView.as_view(next_page=reverse_lazy("portal_home")), name="portal_logout"),
-    path("account/password/", auth.PasswordChangeView.as_view(
-        template_name="portal/password.html", success_url=reverse_lazy("portal_password_done")
-    ), name="portal_password"),
+    path("account/password/", portal.PortalPasswordChange.as_view(), name="portal_password"),
     path("account/password/done/", auth.PasswordChangeDoneView.as_view(
         template_name="portal/password_done.html"
     ), name="portal_password_done"),
     path("health/sync", views.health_sync),
     path("health/music", views.health_music),
-    path("admin/", site.urls),
+    path("operazioni/", ops.index, name="ops_index"),
+    path("operazioni/stazioni/", ops.stations, name="ops_stations"),
+    path("operazioni/stazioni/nuova/", ops.station, name="ops_station_add"),
+    path("operazioni/stazioni/<uuid:pk>/", ops.station, name="ops_station"),
+    path("operazioni/fonti/", ops.directory, name="ops_sources"),
+    path("operazioni/fonti/<uuid:pk>/", ops.source, name="ops_source"),
+
+    re_path(r"^(?:operazioni/cataloghi|admin/radio/station/review)/(?:fm|web|web-directory)/$",
+            ops.legacy, {"destination": "ops_stations"}),
+    path("operazioni/pubblicazioni/", ops.publications, name="ops_publications"),
+    path("operazioni/pubblicazioni/<int:pk>/", ops.publication, name="ops_publication"),
+    path("operazioni/account/", ops.accounts, name="ops_accounts"),
+    path("operazioni/account/nuovo/", ops.account, name="ops_account_add"),
+    path("operazioni/account/<int:pk>/", ops.account, name="ops_account"),
+    path("operazioni/dispositivi/", ops.devices, name="ops_devices"),
+    path("operazioni/dispositivi/nuovo/", ops.device_add, name="ops_device_add"),
+    re_path(r"^operazioni/dispositivi/(?P<pk>[0-9a-f]{64})/$", ops.device, name="ops_device"),
+    path("operazioni/supporto/", ops.support, name="ops_support"),
+    path("operazioni/supporto/<uuid:pk>/", ops.report, name="ops_report"),
+    path("operazioni/supporto/<uuid:pk>/elimina/", ops.delete_report, name="ops_report_delete"),
+    path("operazioni/catasto/", agcom.overview, name="ops_agcom"),
+    path("operazioni/catasto/<int:run_id>/", agcom.detail, name="ops_agcom_detail"),
+    path("operazioni/catasto/<int:run_id>/report/", agcom.report, name="ops_agcom_report"),
+    path("operazioni/catasto/<int:run_id>/original/<int:export_id>/", agcom.original, name="ops_agcom_original"),
     path("api/v1/sync", views.sync),
     path("api/v1/web/stations", directory.stations),
     path("api/v1/web/facets", directory.facets),
@@ -31,3 +56,21 @@ urlpatterns = [
     path("api/v1/diagnostics", views.diagnostics),
     path("api/v1/support/report", views.support_report),
 ]
+
+
+# Bookmarks from the previous operations panel.
+for old, destination in {
+    "": "ops_index", "login/": "portal_login", "password_change/": "portal_password",
+    "auth/user/": "ops_accounts", "auth/user/add/": "ops_account_add",
+    "auth/user/<int:pk>/change/": "ops_account",
+    "radio/station/": "ops_stations", "radio/station/add/": "ops_station_add",
+    "radio/station/<uuid:pk>/change/": "ops_station",
+    "radio/directorystation/": "ops_sources", "radio/directorystation/<uuid:pk>/change/": "ops_source",
+    "radio/publication/": "ops_publications", "radio/publication/<int:pk>/change/": "ops_publication",
+    "radio/device/": "ops_devices", "radio/device/add/": "ops_device_add", "radio/device/<str:pk>/change/": "ops_device",
+    "radio/supportreport/": "ops_support", "radio/supportreport/<uuid:pk>/change/": "ops_report",
+    "radio/agcomrun/": "ops_agcom", "radio/agcomrun/<int:run_id>/": "ops_agcom_detail",
+    "radio/agcomrun/<int:run_id>/report/": "ops_agcom_report",
+    "radio/agcomrun/<int:run_id>/original/<int:export_id>/": "ops_agcom_original",
+}.items():
+    urlpatterns.append(path(f"admin/{old}", ops.legacy, {"destination": destination}))

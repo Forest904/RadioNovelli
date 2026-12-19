@@ -1,13 +1,9 @@
-import hashlib
-import secrets
-
 from django.core.management.base import BaseCommand
 
-from radio.models import Device
+from radio.devices import issue_device
 
 
 class Command(BaseCommand):
     def handle(self, **options):
-        token = secrets.token_urlsafe(32)
-        Device.objects.create(digest=hashlib.sha256(token.encode()).hexdigest())
+        _, token = issue_device()
         self.stdout.write(token)

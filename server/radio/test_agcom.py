@@ -7,8 +7,8 @@ from django.contrib.auth.models import Group
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
-from django_otp.plugins.otp_totp.models import TOTPDevice
 
+from .access import confirm_operator_password
 from .agcom.browser import PortalError, Result, TransientPortalError
 from .agcom.geography import PROVINCES
 from .agcom.pipeline import (
@@ -189,38 +189,33 @@ class PipelineTests(TestCase):
         self.assertEqual(attempts, 2)
         self.assertEqual(AgcomRevision.objects.count(), 0)
 
-    def verify_otp(self, user):
-        self.client.force_login(user)
-        device = TOTPDevice.objects.create(user=user, name="test", confirmed=True)
-        session = self.client.session
-        session["otp_device_id"] = device.persistent_id
-        session.save()
-
-    def test_admin_requires_superuser_otp_and_accepts_upload(self):
+    def test_catasto_requires_admin_and_accepts_upload(self):
         users = get_user_model().objects
         superuser = users.create_superuser("root", password="password")
         staff = users.create_user("staff", password="password", is_staff=True)
         staff.groups.add(Group.objects.get(name=STAFF_GROUP))
-        overview = reverse("radio_admin:radio_agcomrun_changelist")
+        overview = reverse("ops_agcom")
         self.assertEqual(self.client.get(overview).status_code, 302)
         self.client.force_login(superuser)
         self.assertEqual(self.client.get(overview).status_code, 302)
-        self.verify_otp(staff)
+        confirm_operator_password(staff)
+        self.client.force_login(staff)
         self.assertEqual(self.client.get(overview).status_code, 403)
-        self.verify_otp(superuser)
+        confirm_operator_password(superuser)
+        self.client.force_login(superuser)
         self.assertContains(self.client.get(overview), "Catasto FM AGCOM")
         created = self.client.post(overview, {"date": str(timezone.localdate())})
         run = AgcomRun.objects.get()
-        detail = reverse("radio_admin:agcom_detail", args=[run.pk])
+        detail = reverse("ops_agcom_detail", args=[run.pk])
         self.assertRedirects(created, detail)
         path = Path(__file__).parent / "testdata" / "agcom-synthetic-region.xls"
         with path.open("rb") as file:
             response = self.client.post(detail, {"action": "upload", "area": "12", "count": 2, "attest": "on", "file": file})
         self.assertRedirects(response, detail)
         item = run.exports.get()
-        response = self.client.get(reverse("radio_admin:agcom_original", args=[run.pk, item.pk]))
+        response = self.client.get(reverse("ops_agcom_original", args=[run.pk, item.pk]))
         self.assertEqual(b"".join(response.streaming_content), fixture("region"))
-        report = self.client.get(reverse("radio_admin:agcom_report", args=[run.pk])).json()
+        report = self.client.get(reverse("ops_agcom_report", args=[run.pk])).json()
         self.assertEqual(report["exports"][0]["origin"], "manual")
         response = self.client.post(detail, {"action": "activate", "base": 0}, follow=True)
         self.assertContains(response, "Verificare la run")

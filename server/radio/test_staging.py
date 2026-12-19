@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 
-from .catalog import activate, artifact, prepare, review
+from .catalog import artifact, live_rows, update_catalog
 from .models import Device, Publication, Station
 
 
@@ -51,7 +51,7 @@ class Staging(TestCase):
         args["app"] = "2"
         self.assertIsNone(offer())
 
-    def test_editorial_review_and_simulated_matching(self):
+    def test_catalog_update_preserves_simulated_matching(self):
         one = Station.objects.create(
             kind="fm",
             name="Alpha",
@@ -67,11 +67,8 @@ class Staging(TestCase):
             pi="1002",
             frequencies_khz=[107600],
         )
-        first = prepare("fm")
-        previous, changes = review("fm", first)
-        self.assertTrue(any("Alias condiviso" in s for s in changes))
-        activate("fm", first, "curator", previous)
-        stations = json.loads(bytes(first.content))["stations"]
+        update_catalog([one, two])
+        original, stations = live_rows("fm")
 
         def card(rds, pi=None, freq=None):
             found = [
@@ -86,18 +83,12 @@ class Staging(TestCase):
         self.assertIsNone(card("a radio"))
         self.assertIsNotNone(card("a radio", "1001", 87900))
         self.assertIsNone(card("a radio", "1002"))
-        two.delete()
-        edited = prepare("fm")
-        previous, changes = review("fm", edited)
-        self.assertIn("Rimossa: Beta", changes)
-        one.name = "New draft"
-        one.save()
-        activate("fm", edited, "curator", previous)
-        with self.assertRaises(ValidationError):
-            activate("fm", first, "curator", previous)
-        restored = activate("fm", first, "curator")
-        self.assertEqual(restored.artifact_id, first.pk)
-        self.assertEqual(restored.author, "curator")
+        one.name = "Unsaved draft"
+        one.save(update_fields=["name"])
+        update_catalog(remove=[("fm", two.pk)])
+        revision, rows = live_rows("fm")
+        self.assertNotEqual(revision, original)
+        self.assertEqual([row["name"] for row in rows], ["Alpha"])
 
     def test_budgets_and_independent_health(self):
         token = "dev"
@@ -133,29 +124,6 @@ class Staging(TestCase):
             self.assertEqual(self.client.get("/health/music").status_code, 503)
             self.assertEqual(self.client.get("/health/sync").status_code, 200)
 
-    def test_review_empty_catalog_via_admin(self):
-        from django.contrib.auth import get_user_model
-        from django_otp import DEVICE_ID_SESSION_KEY
-        from django_otp.plugins.otp_totp.models import TOTPDevice
-
-        user = get_user_model().objects.create_superuser(
-            "curator", "user@example.test", "test"
-        )
-        self.client.force_login(user)
-        otp = TOTPDevice.objects.create(user=user, name="test", confirmed=True)
-        session = self.client.session
-        session[DEVICE_ID_SESSION_KEY] = otp.persistent_id
-        session.save()
-        url = "/admin/radio/station/review/fm/"
-        preview = self.client.get(url)
-        self.assertEqual(preview.status_code, 200)
-        token = preview.context_data["token"]
-        self.assertEqual(
-            self.client.post(url, {"review_token": token}).status_code, 302
-        )
-        self.assertEqual(Publication.objects.get().author, "curator")
-        self.assertEqual(self.client.get("/admin/radio/station/").status_code, 200)
-
     def test_youtube_timeout(self):
         Device.objects.create(digest=hashlib.sha256(b"dev").hexdigest())
         with patch("radio.views.resolve", side_effect=TimeoutError):
@@ -180,14 +148,11 @@ class Staging(TestCase):
         self.assertContains(response, "<iframe")
         self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
 
-    def test_stale_preview_cannot_overwrite_a_concurrent_revision(self):
-        a = Station.objects.create(kind="fm", name="R1")
-        original = prepare("fm")
-        first = activate("fm", original, "first")
-        a.name = "R2"
-        a.save()
-        second = prepare("fm")
-        activate("fm", second, "second", first.pk)
+    def test_invalid_fm_update_leaves_live_catalog_intact(self):
+        station = Station.objects.create(kind="fm", name="R1")
+        update_catalog([station])
+        original = live_rows("fm")
+        station.frequencies_khz = [85000]
         with self.assertRaises(ValidationError):
-            activate("fm", original, "first", first.pk)
-        self.assertEqual(Publication.objects.latest("pk").artifact_id, second.pk)
+            update_catalog([station])
+        self.assertEqual(live_rows("fm"), original)

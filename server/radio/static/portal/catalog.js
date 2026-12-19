@@ -4,6 +4,13 @@ const form = document.querySelector("#filters");
 const list = document.querySelector("#stations");
 const statusLine = document.querySelector("#catalog-status");
 const more = document.querySelector("#more");
+const catalog = document.querySelector("#catalog-results");
+const favoritesView = catalog.dataset.view === "favorites";
+const profile = catalog.dataset.account === "1";
+const favoriteStatus = document.querySelector("#favorite-status");
+const favoriteKey = "radio4g.web-favorites";
+const favorites = new Map();
+let favoritesReady = false;
 const filterNames = ["country", "region", "genre"];
 const queryNames = ["q", ...filterNames];
 let request;
@@ -65,7 +72,24 @@ function renderStation(station) {
         stationInfo.append(image);
     }
     stationInfo.append(content);
-    row.append(stationInfo, button);
+    const actions = document.createElement("div");
+    actions.className = "station-actions";
+    if (station.removed) {
+        metadata.textContent = "Stazione non più nel catalogo";
+        content.append(metadata);
+    } else {
+        actions.append(button);
+    }
+    const favorite = document.createElement("button");
+    favorite.type = "button";
+    favorite.className = "favorite";
+    favorite.dataset.station = station.id;
+    favorite.dataset.name = station.name;
+    favorite.disabled = !favoritesReady;
+    setFavoriteLabel(favorite, station, favorites.has(station.id));
+    favorite.addEventListener("click", () => toggleFavorite(favorite, station, row));
+    actions.append(favorite);
+    row.append(stationInfo, actions);
     list.append(row);
 }
 
@@ -140,8 +164,10 @@ for (const name of filterNames) {
 }
 more.addEventListener("click", () => load(true));
 window.addEventListener("popstate", () => {
-    restoreFilters();
-    load();
+    if (!favoritesView) {
+        restoreFilters();
+        load();
+    }
 });
 
 const player = document.querySelector(".player");
@@ -205,5 +231,105 @@ audio.addEventListener("error", () => {
     if (audio.hasAttribute("src")) streamStatus.textContent = "Stream non riproducibile nel browser.";
 });
 
-restoreFilters();
-load();
+function setFavoriteLabel(button, station, saved) {
+    button.setAttribute("aria-label", `Preferiti per ${station.name}`);
+    button.setAttribute("aria-pressed", String(saved));
+    button.textContent = saved ? "★" : "☆";
+    button.title = saved ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti";
+}
+
+async function toggleFavorite(button, station, row) {
+    const saved = favorites.has(station.id);
+    button.disabled = true;
+    try {
+        if (profile) {
+            const csrf = document.querySelector("#favorite-csrf [name=csrfmiddlewaretoken]").value;
+            const response = await fetch(`/preferiti/profilo/${station.id}/`, {
+                method: "POST",
+                headers: {"X-CSRFToken": csrf},
+                body: new URLSearchParams({action: saved ? "remove" : "add"}),
+            });
+            if (!response.ok) throw new Error("Preferiti non disponibili");
+        } else {
+            const next = new Map(favorites);
+            if (saved) next.delete(station.id);
+            else next.set(station.id, station.name);
+            localStorage.setItem(favoriteKey, JSON.stringify([...next]));
+        }
+        if (saved) favorites.delete(station.id);
+        else favorites.set(station.id, station.name);
+        setFavoriteLabel(button, station, !saved);
+        if (favoritesView && saved) {
+            const next = (row.nextElementSibling || row.previousElementSibling)?.querySelector(".favorite");
+            row.remove();
+            updateFavoriteCount();
+            (next || statusLine).focus();
+        }
+        favoriteStatus.textContent = saved ? "Stazione rimossa dai preferiti." : "Stazione aggiunta ai preferiti.";
+    } catch {
+        favoriteStatus.textContent = "Impossibile salvare la modifica ai preferiti.";
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function updateFavoriteCount() {
+    statusLine.textContent = list.children.length ? "" : "Nessuna stazione nei preferiti.";
+}
+
+async function browserStations() {
+    const ids = [...favorites.keys()];
+    const stations = new Map();
+    for (let offset = 0; offset < ids.length; offset += 50) {
+        const params = new URLSearchParams(ids.slice(offset, offset + 50).map(id => ["id", id]));
+        const response = await fetch(`/preferiti/stazioni/?${params}`);
+        if (!response.ok) throw new Error("Preferiti non disponibili");
+        const data = await response.json();
+        for (const station of data.stations) stations.set(station.id, station);
+    }
+    return ids.map(id => stations.get(id) || {id, name: favorites.get(id), removed: true});
+}
+
+async function startCatalog() {
+    let stations = [];
+    if (!favoritesView) {
+        restoreFilters();
+        load();
+    } else {
+        statusLine.textContent = "Caricamento dei preferiti…";
+        more.hidden = true;
+    }
+    try {
+        if (profile) {
+            const response = await fetch(`/preferiti/profilo/${favoritesView ? "?stations=1" : ""}`);
+            if (!response.ok) throw new Error("Preferiti non disponibili");
+            const data = await response.json();
+            stations = data.stations || [];
+            for (const id of data.ids || stations.map(station => station.id)) favorites.set(id, "");
+        } else {
+            const entries = JSON.parse(localStorage.getItem(favoriteKey) || "[]");
+            for (const [id, name] of entries) {
+                if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) && typeof name === "string") {
+                    favorites.set(id, name);
+                }
+            }
+            if (favoritesView) stations = await browserStations();
+        }
+        favoritesReady = true;
+        if (favoritesView) {
+            stations.forEach(renderStation);
+            updateFavoriteCount();
+        } else {
+            for (const button of list.querySelectorAll(".favorite")) {
+                setFavoriteLabel(button, {id: button.dataset.station, name: button.dataset.name},
+                    favorites.has(button.dataset.station));
+                button.disabled = false;
+            }
+        }
+    } catch {
+        favoriteStatus.textContent = "Preferiti momentaneamente indisponibili.";
+        if (favoritesView) statusLine.textContent = "";
+    }
+}
+
+startCatalog();

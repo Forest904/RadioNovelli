@@ -1,0 +1,20 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p class="back"><a href="{% url 'ops_devices' %}">Torna ai dispositivi</a></p>
+<section class="ops-card">
+  <dl><dt>Identificativo</dt><dd>{{ device.pk }}</dd>
+  <dt>Stato</dt><dd>{% if device.enabled %}Abilitato{% else %}Disabilitato{% endif %}</dd></dl>
+  <form method="post">
+    {% csrf_token %}
+    {% if device.enabled %}
+    <button type="submit" name="enabled" value="0">Disabilita</button>
+    {% else %}
+    <button type="submit" name="enabled" value="1">Abilita</button>
+    {% endif %}
+  </form>
+</section>
+<details class="ops-card"><summary>Elimina dispositivo</summary>
+  <p>Saranno eliminati anche i report associati.</p>
+  <form method="post">{% csrf_token %}<button type="submit" name="action" value="delete">Conferma eliminazione</button></form>
+</details>
+{% endblock %}

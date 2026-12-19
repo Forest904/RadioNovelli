@@ -1,0 +1,7 @@
+{% if page_obj.has_other_pages %}
+<nav class="actions" aria-label="Paginazione">
+  {% if page_obj.has_previous %}<a href="?{% if page_params %}{{ page_params }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Precedente</a>{% endif %}
+  <span>Pagina {{ page_obj.number }} di {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a href="?{% if page_params %}{{ page_params }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Successiva</a>{% endif %}
+</nav>
+{% endif %}

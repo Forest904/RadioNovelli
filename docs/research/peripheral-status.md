@@ -230,6 +230,23 @@ fallback locale sono verificati con risposte simulate, incluso il limite
 di tentativi sotto concorrenza PostgreSQL. Il prossimo test è una clip
 autorizzata su AudD in staging con credito verificato. [Configurazione e contratti](../../server/README.md#identificazione-musicale)
 
+Le operazioni web usano la sessione unica del portale e perimetri distinti
+per Staff e Admin. In staging locale, la migrazione ha conservato utenti
+e dati storici e ha richiesto il cambio password agli operatori. Chromium
+ha verificato i flussi di accesso, supporto e import AGCOM sintetico
+attraverso Caddy. Il passaggio sulla VPS resta da verificare.
+[Portale e migrazione](../../server/README.md#portale-web-e-ruoli)
+
+Esplora e il sync della radio leggono lo stesso catalogo Web. Verificati
+in staging locale il passaggio dagli snapshot attivi, gli aggiornamenti
+diretti Web e FM e la compatibilità del client ARM in QEMU. Chromium ha
+verificato la conferma dopo ascolto e i preferiti del browser e del
+profilo. Restano da verificare la migrazione sui dati della VPS e
+l'ascolto delle nuove stazioni sulla radio.
+[Cataloghi server](../../server/README.md#cataloghi-sync-e-release)
+
+
+
 
 Pioneer Q609, 23 novembre: boot temporaneo L01-L04 dopo POR, probe e app
 in RAM. Disco da 10 tracce, Play 1, Espelli, secondo TOC e Play 6 con PCM

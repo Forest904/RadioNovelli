@@ -1,0 +1,23 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p class="back"><a href="{% url 'ops_publications' %}">Torna alle release</a></p>
+<section class="ops-card">
+  <dl>
+    <dt>Tipo</dt><dd>{{ publication.kind }}</dd>
+    <dt>Autore</dt><dd>{{ publication.author|default:"—" }}</dd>
+    <dt>Data</dt><dd>{{ publication.created_at|default:"—" }}</dd>
+    <dt>Artefatto</dt><dd>{{ publication.artifact_id }}</dd>
+    {% if publication.kind == "release" %}
+    <dt>Modello</dt><dd>{{ publication.model }}</dd>
+    <dt>Versione</dt><dd>{{ publication.version }}</dd>
+    <dt>App compatibili</dt><dd>{{ publication.compatible_apps|join:", " }}</dd>
+    {% endif %}
+  </dl>
+  <form method="post" class="ops-form">
+    {% csrf_token %}
+    <p><label for="rollout">Percentuale rollout</label><input id="rollout" type="number" name="rollout_percent" min="0" max="100" required value="{{ publication.rollout_percent }}"></p>
+    <p><label><input type="checkbox" name="active" {% if publication.active %}checked{% endif %}> Release attiva</label></p>
+    <button class="primary" type="submit">Salva</button>
+  </form>
+</section>
+{% endblock %}

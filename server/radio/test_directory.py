@@ -5,7 +5,7 @@ import uuid
 from django.test import TestCase
 from django.utils import timezone
 
-from .catalog import publish
+from .catalog import publish, update_catalog
 from .directory import normalize, queue, run_one
 from .models import DirectoryStation, Station, Stream
 
@@ -23,23 +23,24 @@ class DirectoryTests(TestCase):
         )
         return station
 
-    def test_curated_and_explore_publication_and_facets(self):
+    def test_shared_catalog_and_facets(self):
         curated = self.make_station("Curata")
         approved = self.make_station("Jazz", candidate=True)
-        publish("web")
+        update_catalog([curated])
         self.assertEqual(self.client.get("/api/v1/web/stations").json()["count"], 1)
-        publish("web-directory")
+        update_catalog([approved])
         response = self.client.get("/api/v1/web/stations", {
             "country": "IT", "region": "Lazio", "city": "Roma", "genre": "jazz",
             "language": "italiano", "codec": "mp3", "bitrate_min": "128", "q": "jaz",
             "include_facets": "1",
         }).json()
         self.assertEqual(response["status"], "pending")
+        self.assertIsInstance(response["revision"][0], int)
         self.assertEqual([x["id"] for x in response["stations"]], [str(approved.pk)])
         self.assertEqual(response["facets"]["region"], [{"value": "Lazio", "count": 1}])
         offer = self.client.get("/api/v1/sync?model=Radio4G&app=connected-11&schema=1").json()
         snapshot = self.client.get(offer["catalogs"]["web"]["url"]).json()
-        self.assertEqual([x["id"] for x in snapshot["stations"]], [str(curated.pk)])
+        self.assertEqual({x["id"] for x in snapshot["stations"]}, {str(curated.pk), str(approved.pk)})
         self.assertNotIn("web-directory", offer["catalogs"])
 
     def test_import_preserves_review_on_update_and_failure(self):
@@ -82,5 +83,5 @@ class DirectoryTests(TestCase):
         self.assertEqual(len(first["stations"]), 25)
         next_page = self.client.get("/api/v1/web/stations", {"cursor": first["cursor"]})
         self.assertEqual(len(next_page.json()["stations"]), 1)
-        publish("web")
+        update_catalog([self.make_station("New entry")])
         self.assertEqual(self.client.get("/api/v1/web/stations", {"cursor": first["cursor"]}).status_code, 409)

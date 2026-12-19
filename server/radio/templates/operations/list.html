@@ -1,0 +1,27 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<div class="actions">
+  {% if search %}
+  <form method="get" class="searchline" role="search">
+    <label for="ops-query">Cerca</label>
+    <input id="ops-query" type="search" name="q" value="{{ query }}" maxlength="180">
+    {% for name, label, options, selected in filters %}
+    <label for="filter-{{ name }}">{{ label }}</label>
+    <select name="{{ name }}" id="filter-{{ name }}">
+      <option value="">Tutti</option>
+      {% for value, description in options %}<option value="{{ value }}"{% if selected == value %} selected{% endif %}>{{ description }}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    <button type="submit">Cerca</button>
+    {% if request.GET %}<a href="{{ request.path }}">Azzera</a>{% endif %}
+  </form>
+  {% endif %}
+  {% if create %}<a class="button primary" href="{{ create }}">Aggiungi</a>{% endif %}
+</div>
+<ul class="ops-list">
+  {% for label, description, href in entries %}
+  <li><a href="{{ href }}">{{ label }}</a> <span>{{ description }}</span></li>
+  {% empty %}<li>Nessun risultato.</li>{% endfor %}
+</ul>
+{% include "operations/pagination.html" %}
+{% endblock %}

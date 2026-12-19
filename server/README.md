@@ -16,7 +16,6 @@ export RADIO_LOCAL_SQLITE=1
 python manage.py migrate
 python manage.py test radio
 python manage.py createsuperuser
-python manage.py shell -c 'from django.contrib.auth import get_user_model; from django_otp.plugins.otp_totp.models import TOTPDevice; u = get_user_model().objects.get(username="NOME_ADMIN", is_superuser=True); d, _ = TOTPDevice.objects.get_or_create(user=u, name="admin-totp", defaults={"confirmed": True}); print(d.config_url)'
 python manage.py runserver --insecure
 ```
 
@@ -27,23 +26,38 @@ Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLIT
 La home pubblica permette di cercare, filtrare e ascoltare le stazioni web
 pubblicate. Il browser apre lo stream della stazione su richiesta dell'utente.
 La compatibilità dipende dal protocollo e dal formato dello stream.
+La vista Preferiti salva le stazioni sul profilo dopo il login o nel
+browser per i visitatori. Le due liste restano distinte.
 
 | Ruolo | Accesso |
 | --- | --- |
 | Visitatore | Catalogo e ascolto web |
-| User | Funzioni pubbliche, account e cambio password |
-| Staff | Funzioni User, bozze di stazioni e stream, revisione fonti e cataloghi |
-| Admin | Funzioni Staff, pubblicazione e ripristino, account, ruoli, dispositivi, supporto e Catasto FM AGCOM |
+| User | Funzioni pubbliche, preferiti del profilo, account e cambio password |
+| Staff | Funzioni User, aggiunta, modifica e rimozione diretta di stazioni Web e FM, verifica delle fonti e supporto |
+| Admin | Funzioni Staff, distribuzione delle release software, account, ruoli, dispositivi, eliminazione dei report e Catasto FM AGCOM |
 
-Un Admin crea gli account dal pannello con TOTP, quindi assegna il ruolo
-dalla scheda dell'account. Staff e Admin accedono alle operazioni da
-`/account/` tramite il pannello OTP. Per ogni nuovo operatore, il gestore
-del server configura un TOTP con il comando di avvio locale, usando il
-suo username e rimuovendo il filtro `is_superuser=True`. Consegnare l'URI
-di configurazione tramite un canale riservato. Gli Admin preesistenti
-conservano il ruolo. Verificare gli operatori già marcati `is_staff` e
-assegnare esplicitamente Staff dal pannello. I token dispositivo
+Un solo login apre il portale. Staff e Admin trovano le schermate in
+`/operazioni/`; i collegamenti equivalenti del vecchio pannello
+reindirizzano a queste pagine. Lo Staff sceglie i dispositivi abilitati
+per il supporto tramite un identificativo breve. I token dispositivo
 continuano ad autorizzare le API radio in modo indipendente.
+
+User usa almeno 8 caratteri. Staff e Admin usano almeno 16 caratteri e
+una password diversa da quelle comuni, interamente numeriche o simili
+allo username. Al primo accesso operativo dopo questo aggiornamento,
+anche da una sessione già aperta, gli operatori esistenti devono
+confermare la password corrente e sceglierne una nuova. La promozione
+a Staff o Admin richiede lo stesso passaggio se non viene impostata
+una password conforme durante la modifica del ruolo.
+
+Per il primo accesso da VPS, creare un Admin con
+`docker compose exec web python manage.py createsuperuser`. Per recuperare
+un Admin esistente, usare `docker compose exec web python manage.py changepassword NOME_ADMIN`.
+Scegliere una password temporanea forte, accedere al portale e cambiarla
+al primo accesso operativo. Il rilascio elimina il passaggio OTP e
+conserva le tabelle storiche per il rollback. Prima della promozione
+verificare in staging il cambio password di Staff e Admin esistenti,
+il backup del DB e un upload di prova del Catasto attraverso Caddy.
 
 ## Deploy Docker su VPS
 
@@ -80,21 +94,17 @@ restano disattivati. [HTTPS automatico di Caddy](https://caddyserver.com/docs/au
    docker compose up --build -d
    docker compose ps -a
    curl -fsS https://radio.example.com/health/sync
-   curl -fsS https://radio.example.com/static/admin/css/base.css -o /dev/null
+   curl -fsS https://radio.example.com/static/portal/portal.css -o /dev/null
    ```
 
-4. Creare l'utente di amministrazione con TOTP. Importare e pubblicare i
+4. Creare l'utente di amministrazione. Importare i
    cataloghi previsti prima della prova sulla radio. Emettere il token del
    dispositivo solo se servono le API che lo richiedono e trasferirlo in
    modo riservato. Su un database appena creato, `health/sync` restituisce
    date nulle finché i cataloghi sono assenti.
 
-   Sostituire `NOME_ADMIN` con lo username effettivo. Importare l’URI
-   `otpauth://` nell’app di autenticazione e trattarlo come un segreto.
-
    ```bash
    docker compose exec web python manage.py createsuperuser
-   docker compose exec web python manage.py shell -c 'from django.contrib.auth import get_user_model; from django_otp.plugins.otp_totp.models import TOTPDevice; u = get_user_model().objects.get(username="NOME_ADMIN", is_superuser=True); d, _ = TOTPDevice.objects.get_or_create(user=u, name="admin-totp", defaults={"confirmed": True}); print(d.config_url)'
    docker compose exec web python manage.py issue_device
    ```
 
@@ -161,7 +171,29 @@ Questa configurazione non implica un deploy o una modifica DNS.
 
 ## Cataloghi, sync e release
 
-In /admin/ il curatore gestisce stazioni, stream e miniature. Il comando import_stations accetta un file JSON locale contenente una lista con id UUID, kind (fm/web), name, source, rights e gli eventuali campi del modello. Ogni import aggiorna le bozze per UUID e sostituisce gli stream dichiarati nella riga. Le modifiche diventano visibili solo pubblicando il catalogo completo del tipo scelto. Il caricamento prepara immagini PNG entro 192×192 e riferimenti per hash. Eseguire check_streams periodicamente sotto un utente con uscita HTTP/S limitata a destinazioni Internet pubbliche, anche per i redirect. Controlla raggiungibilità e playlist M3U/PLS delle URL inserite dal curatore. Un esito positivo indica una risposta HTTP utilizzabile dal probe. La decodifica sul target ha un gate distinto.
+In `/operazioni/stazioni/`, Staff e Admin aggiungono, modificano o
+rimuovono direttamente le stazioni Web e FM. Esplora e la radio usano lo
+stesso catalogo Web. L'app riceve l'aggiornamento alla successiva
+sincronizzazione. `import_stations` accetta un file JSON locale con UUID,
+tipo, nome, fonte, diritti e gli altri campi della stazione. L'import
+aggiorna in transazione le sole stazioni elencate e sostituisce i loro
+stream. Gli artefatti restano immutabili per sincronizzazione e cache.
+Il caricamento delle miniature prepara immagini PNG entro 192×192.
+Eseguire `check_streams` con uscita HTTP/S limitata a destinazioni
+Internet pubbliche, anche per i redirect. Il probe indica raggiungibilità
+e disponibilità di una playlist, mentre la decodifica sul target richiede
+una prova sulla radio.
+
+La migrazione 0017 parte dagli snapshot attivi FM, Web ed Esplora e unisce
+le voci Web per UUID, con precedenza al Web precedente sullo stesso UUID.
+Prima del deploy fare un backup, sospendere le modifiche editoriali e
+provare la migrazione su una copia del database. Confrontare gli UUID Web
+dello snapshot servito dalla radio con quelli di Esplora. Le vecchie
+pubblicazioni restano nel database per compatibilità con il rollback.
+Se il catalogo unito contiene URL principali duplicati con UUID diversi
+o supera i limiti dell'app, la migrazione si interrompe senza cambiare
+gli snapshot attivi. Risolvere il conflitto sui dati sorgente e riprovare
+prima del deploy.
 
 La selezione Web curata per lo staging del 29 novembre è in
 `staging/stations-web-curated-20261129.json`: dieci stazioni distinte,
@@ -243,7 +275,7 @@ HTTPS dopo il deploy.
 
 ## Catasto FM AGCOM
 
-Il **Catasto FM AGCOM** in `/admin/` è riservato ai superuser con TOTP. La fonte AGCOM rappresenta gli impianti dichiarati. Le revisioni del Catasto, le bozze editoriali e le stazioni osservate dal tuner hanno identità e cicli distinti. La scelta della località e la distribuzione dei candidati alle radio sono lavori successivi. [Avvertenze AGCOM](https://www.agcom.it/node/10552)
+Il **Catasto FM AGCOM** in `/operazioni/catasto/` è riservato agli Admin. La fonte AGCOM rappresenta gli impianti dichiarati. Le revisioni del Catasto, le bozze editoriali e le stazioni osservate dal tuner hanno identità e cicli distinti. La scelta della località e la distribuzione dei candidati alle radio sono lavori successivi. [Avvertenze AGCOM](https://www.agcom.it/node/10552)
 
 ### Operazioni
 
@@ -282,12 +314,12 @@ registra raggiungibilità e presenza di PCM decodificabile in un estratto.
 Un HLS cifrato o con segmento di inizializzazione richiede una verifica
 separata. La prova server non valuta la fluidità sulla radio.
 
-Registrare l'esito per l'URL verificato. L'azione **Prepara bozze Web dagli
-stream fluidi** espone gli stream approvati alla revisione, conserva i
-campi delle stazioni collegate e segnala i possibili duplicati. In
-**Stazioni → Rivedi il catalogo Esplora** controllare e pubblicare.
-Il catalogo Web del sync conserva la sua pubblicazione separata. Il
-ripristino di Esplora usa le revisioni in **Publications**.
+In **Fonti web**, aprire la scheda del candidato e usare **Ascolta**.
+Dopo l'avvio dello stream, **Conferma ascolto e aggiungi a Esplora**
+aggiorna subito il catalogo comune. La scheda mostra le stazioni già
+presenti e consente di scegliere l'URL originale o quello risolto.
+Le altre azioni permettono di salvare un esito o collegare una stazione
+esistente.
 
 `GET /api/v1/web/stations` restituisce fino a 25 stazioni pubblicate,
 il conteggio e un cursore vincolato a filtri e revisione. Filtri disponibili
@@ -355,7 +387,7 @@ Per una sessione di assistenza, la radio abilita per 30 minuti **Consenti
 assistenza** in Impostazioni → Aggiornamenti. In **Dispositivi** cercare
 l'ID breve mostrato sul pannello, selezionare la radio e usare **Richiedi
 report tecnico**. La richiesta è valida per 15 minuti. Il report compare in
-**Support reports** nel pannello con TOTP. Contiene eventi tecnici numerici
+**Report tecnici** in `/operazioni/supporto/`, per Staff e Admin. Contiene eventi tecnici numerici
 selezionati dai log in RAM e un sommario del kernel. Il comando
 `purge_diagnostics` rimuove i report sette giorni dopo la scadenza.
 
@@ -373,7 +405,7 @@ Per il proxy includere [la location interna Nginx](staging/bundles.nginx.conf) e
 
 I [timer](staging/radio-job@.timer) e il relativo [servizio](staging/radio-job@.service) assumono il checkout in /srv/radio4g, il venv in /srv/radio4g/venv e le variabili in /etc/radio4g/staging.env. Dopo il primo import, installare le due unità e abilitare le istanze radio-job@sync_acoustid.timer, radio-job@check_streams.timer e radio-job@purge_diagnostics.timer. Il job degli stream richiede la restrizione di rete indicata sopra.
 
-[Backup](staging/backup.sh) e [ripristino](staging/restore.sh) usano PGDATABASE, i normali parametri di connessione PostgreSQL e RADIONOVELLI_BUILD_ROOT. Eseguire con bash e una directory di backup come argomento. Il restore richiede un DB già creato e vuoto e un nuovo percorso di stato. Verifica i checksum prima di caricare dump, bundle e indice musicale. Proteggere il backup come il DB, che contiene anche credenziali amministrative e configurazione OTP. Custodire separatamente segreti e chiave pubblica fidata. Nel venv **di collaudo** con pgserver installato, `python staging/verify_restore.py /path/app-update.tar.gz --nginx /usr/sbin/nginx` verifica pubblicazione, promozione e restore in tre ambienti temporanei. Usa una chiave di prova, verifica firme, cataloghi e riconoscimento, effettua quattro download concorrenti e sospende la release ripristinata.
+[Backup](staging/backup.sh) e [ripristino](staging/restore.sh) usano PGDATABASE, i normali parametri di connessione PostgreSQL e RADIONOVELLI_BUILD_ROOT. Eseguire con bash e una directory di backup come argomento. Il restore richiede un DB già creato e vuoto e un nuovo percorso di stato. Verifica i checksum prima di caricare dump, bundle e indice musicale. Proteggere il backup come il DB, che contiene anche credenziali amministrative e dati storici del vecchio pannello. Custodire separatamente segreti e chiave pubblica fidata. Nel venv **di collaudo** con pgserver installato, `python staging/verify_restore.py /path/app-update.tar.gz --nginx /usr/sbin/nginx` verifica pubblicazione, promozione e restore in tre ambienti temporanei. Usa una chiave di prova, verifica firme, cataloghi e riconoscimento, effettua quattro download concorrenti e sospende la release ripristinata.
 
 ### Corpus e risultati del banco audio
 

@@ -1,0 +1,402 @@
+import base64
+
+from django import forms
+from django.contrib import messages
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.models import Group, User
+from django.core import signing
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.http import Http404, HttpResponseNotAllowed
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import NoReverseMatch, reverse
+from django.utils import timezone
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from django.views.decorators.debug import sensitive_post_parameters
+
+from .access import OPERATORS, confirm_operator_password, operation, password_pending
+from .catalog import catalog_lock, live_rows, update_catalog
+from .catalog_payload import stream_url_valid
+from .devices import issue_device
+from .models import Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
+from .operation_forms import AccountForm, DirectoryReviewForm, StationForm, StreamsForm
+from .roles import STAFF_GROUP, assigned_role, role
+from .support import request_report
+
+
+@operation("staff", "admin")
+@require_GET
+def index(request):
+    return render(request, "operations/index.html")
+
+
+def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=()):
+    query = request.GET.get("q", "").strip()[:180]
+    if filter_by and query:
+        rows = rows.filter(**{filter_by: query})
+    fields = []
+    for name, label, options in filters:
+        value = request.GET.get(name, "")
+        if value and value in dict(options):
+            rows = rows.filter(**{name: value})
+        fields.append((name, label, options, value))
+    page = Paginator(rows, 30).get_page(request.GET.get("page"))
+    query_params = request.GET.copy()
+    query_params.pop("page", None)
+    return render(request, "operations/list.html", {
+        "title": title, "entries": [entry(row) for row in page], "page_obj": page,
+        "create": create, "search": filter_by, "query": query, "filters": fields,
+        "page_params": query_params.urlencode(),
+    })
+
+
+@operation("staff", "admin")
+@require_GET
+def stations(request):
+    return listing(request, "Stazioni e stream", Station.objects.order_by("name", "pk"),
+                   lambda row: (row.name, row.get_kind_display(), reverse("ops_station", args=[row.pk])),
+                   create=reverse("ops_station_add"), filter_by="name__icontains")
+
+
+@operation("staff", "admin")
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def station(request, pk=None):
+    data = request.POST if request.method == "POST" else None
+    if data is not None:
+        catalog_lock()
+    rows = Station.objects.select_for_update() if data is not None else Station.objects
+    item = get_object_or_404(rows, pk=pk) if pk else Station()
+    if data is not None and data.get("action") == "delete":
+        if not pk:
+            raise Http404
+        update_catalog(remove=[(kind, item.pk) for kind in ("fm", "web")])
+        item.delete()
+        messages.success(request, "Stazione rimossa dal catalogo.")
+        return redirect("ops_stations")
+    form = StationForm(data, request.FILES if data is not None else None, instance=item)
+    streams = StreamsForm(data, instance=item)
+    if data is not None and form.is_valid() and streams.is_valid():
+        try:
+            with transaction.atomic():
+                form.save()
+                streams.save()
+                update_catalog([item])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Catalogo aggiornato.")
+            return redirect("ops_station", pk=item.pk)
+    return render(request, "operations/edit.html", {
+        "title": item.name if pk else "Nuova stazione", "form": form, "streams": streams,
+        "logo": base64.b64encode(item.logo).decode() if item.logo else "",
+        "back": reverse("ops_stations"), "delete": bool(pk),
+    })
+
+
+@operation("staff", "admin")
+@require_GET
+def directory(request):
+    countries = DirectoryStation.objects.order_by("country").values_list("country", flat=True).distinct()
+    _, live = live_rows("web")
+    ids = {row["id"] for row in live}
+    urls = {stream["url"] for row in live for stream in row["streams"]}
+    query = request.GET.urlencode()
+
+    def entry(row):
+        online = str(row.station_id) in ids or row.url in urls or row.resolved_url in urls
+        status = "In Esplora" if online else (row.get_review_display() or "Da ascoltare")
+        url = reverse("ops_source", args=[row.pk])
+        return row.name, f"{row.country} · {status}", f"{url}?{query}" if query else url
+
+    return listing(request, "Fonti web", DirectoryStation.objects.order_by("name", "pk"),
+                   entry, filter_by="name__icontains", filters=(
+                       ("country", "Paese", [(country, country) for country in countries]),
+                       ("review", "Esito", DirectoryStation._meta.get_field("review").choices),
+                   ))
+
+
+def source_urls(item):
+    return [url for url in dict.fromkeys((item.resolved_url, item.url)) if stream_url_valid(url)]
+
+
+def source_matches(item, urls):
+    _, rows = live_rows("web")
+    return [row for row in rows if row["id"] == str(item.station_id)
+            or any(stream["url"] in urls for stream in row["streams"])]
+
+
+def add_source(candidate, url, operator, matches):
+    if any(row["id"] != str(candidate.station_id) for row in matches):
+        raise ValidationError("Lo stream è già nel catalogo. Apri la stazione esistente prima di procedere.")
+    item = candidate.station
+    if item is None:
+        item = Station.objects.create(
+            kind="web", name=candidate.name, country=candidate.country,
+            region=candidate.region, website=candidate.metadata.get("homepage", ""),
+            directory_only=True, source="Radio Browser", rights="Logo soggetto a revisione",
+        )
+    if item.kind != "web":
+        raise ValidationError("Collega una stazione Web.")
+    codec, bitrate = candidate.metadata.get("codec"), candidate.metadata.get("bitrate")
+    stream = item.streams.filter(url=url).order_by("priority", "pk").first()
+    if not stream:
+        stream = Stream.objects.create(
+            station=item, url=url, priority=0,
+            codec=codec[:32].encode()[:32].decode(errors="ignore") if isinstance(codec, str) else "",
+            bitrate=bitrate if type(bitrate) is int and 0 < bitrate <= 1000000 else None,
+        )
+    others = list(item.streams.exclude(pk=stream.pk).order_by("priority", "pk"))
+    if any(other.priority <= stream.priority for other in others) or stream.priority:
+        for priority, other in enumerate(others, start=1):
+            if other.priority != priority:
+                other.priority = priority
+                other.save(update_fields=["priority"])
+    stream.priority = 0
+    stream.directory_approved_url = url
+    stream.save(update_fields=["priority", "directory_approved_url"])
+    candidate.station = item
+    candidate.review = "fluid"
+    candidate.reviewed_url = url
+    candidate.reviewed_by = operator
+    candidate.reviewed_at = timezone.now()
+    candidate.save(update_fields=["station", "review", "reviewed_url", "reviewed_by", "reviewed_at"])
+    update_catalog([item])
+
+
+@operation("staff", "admin")
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def source(request, pk):
+    data = request.POST if request.method == "POST" else None
+    if data is not None:
+        catalog_lock()
+    rows = DirectoryStation.objects.select_for_update() if data is not None else DirectoryStation.objects
+    item = get_object_or_404(rows, pk=pk)
+    urls = source_urls(item)
+    matches = source_matches(item, urls)
+    query = request.GET.urlencode()
+    back = reverse("ops_sources") + (f"?{query}" if query else "")
+    if data is not None and data.get("action") == "add":
+        try:
+            observed = signing.loads(data.get("observed", ""), salt="directory-listen", max_age=3600)
+            url = data.get("stream_url")
+            if observed != [str(item.pk), item.url, item.resolved_url] or url not in urls:
+                raise ValidationError("Lo stream è cambiato. Ascoltalo di nuovo.")
+            with transaction.atomic():
+                add_source(item, url, request.user.get_username(), matches)
+        except signing.BadSignature:
+            messages.error(request, "Riapri la scheda e ascolta di nuovo lo stream.")
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            messages.success(request, "Stazione disponibile in Esplora e nel catalogo della radio.")
+        return redirect(reverse("ops_source", args=[item.pk]) + (f"?{query}" if query else ""))
+    form = DirectoryReviewForm(data, instance=item)
+    if data is not None and form.is_valid():
+        if form.cleaned_data["confirm_review"]:
+            item.reviewed_url = item.resolved_url or item.url
+            item.reviewed_by = request.user.get_username()
+            item.reviewed_at = timezone.now()
+        item.save(update_fields=["station", "review", "reviewed_url", "reviewed_by", "reviewed_at"])
+        messages.success(request, "Esito salvato.")
+        return redirect(reverse("ops_source", args=[item.pk]) + (f"?{query}" if query else ""))
+    response = render(request, "operations/source.html", {
+        "title": item.name, "form": form, "source": item, "back": back, "urls": urls,
+        "observed": signing.dumps([str(item.pk), item.url, item.resolved_url], salt="directory-listen"),
+        "matches": matches, "conflict": any(row["id"] != str(item.station_id) for row in matches),
+    })
+    response["Referrer-Policy"] = "same-origin"
+    return response
+
+
+@operation("admin")
+@require_GET
+def publications(request):
+    return listing(request, "Release software", Publication.objects.filter(kind="release").order_by("-pk"),
+                   lambda row: (f"{row.kind} · {row.version or row.pk}",
+                                f"{row.author} · {'Attiva' if row.active else 'Sospesa'}",
+                                reverse("ops_publication", args=[row.pk])))
+
+
+class RolloutForm(forms.Form):
+    rollout_percent = forms.IntegerField(min_value=0, max_value=100)
+    active = forms.BooleanField(required=False)
+
+
+@operation("admin")
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def publication(request, pk):
+    rows = Publication.objects.select_for_update() if request.method == "POST" else Publication.objects
+    item = get_object_or_404(rows, pk=pk, kind="release")
+    if request.method == "POST":
+        form = RolloutForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Inserisci una percentuale tra 0 e 100.")
+            return redirect("ops_publication", pk=pk)
+        for field, value in form.cleaned_data.items():
+            setattr(item, field, value)
+        item.save(update_fields=["rollout_percent", "active"])
+        messages.success(request, "Distribuzione della release aggiornata.")
+        return redirect("ops_publications")
+    return render(request, "operations/publication.html", {
+        "title": f"Release {item.version}", "publication": item,
+    })
+
+
+@operation("admin")
+@require_GET
+def accounts(request):
+    return listing(request, "Account e ruoli", User.objects.prefetch_related("groups").order_by("username", "pk"),
+                   lambda row: (row.username, f"{assigned_role(row).title()}{'' if row.is_active else ' · Disattivato'}",
+                                reverse("ops_account", args=[row.pk])),
+                   create=reverse("ops_account_add"), filter_by="username__icontains")
+
+
+def save_account(user, data):
+    before = assigned_role(user) if user.pk else "user"
+    selected = data["portal_role"]
+    user.username = data["username"]
+    user.is_active = data["is_active"]
+    user.is_superuser = selected == "admin"
+    user.is_staff = selected in OPERATORS
+    if data["password"]:
+        user.set_password(data["password"])
+    if user.pk and not data["password"]:
+        user.save(update_fields=["username", "is_active", "is_superuser", "is_staff"])
+    else:
+        user.save()
+    group = Group.objects.get(name=STAFF_GROUP)
+    if selected == "staff":
+        user.groups.add(group)
+    else:
+        user.groups.remove(group)
+    if selected in OPERATORS and data["password"]:
+        confirm_operator_password(user)
+    elif before != selected:
+        OperatorPassword.objects.filter(user=user).delete()
+
+
+@operation("admin")
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("password", "confirmation")
+@transaction.atomic
+def account(request, pk=None):
+    data = request.POST if request.method == "POST" else None
+    if data is not None:
+        admins = list(User.objects.select_for_update().filter(
+            is_active=True, is_superuser=True
+        ).order_by("pk").values_list("pk", flat=True))
+        actor = User.objects.get(pk=request.user.pk)
+        if role(actor) != "admin" or password_pending(actor):
+            raise PermissionDenied
+    users = User.objects.select_for_update() if data is not None else User.objects
+    user = get_object_or_404(users, pk=pk) if pk else User()
+    form = AccountForm(data, target=user if pk else None)
+    if data is not None and form.is_valid():
+        if admins == [pk] and (
+            form.cleaned_data["portal_role"] != "admin" or not form.cleaned_data["is_active"]
+        ):
+            form.add_error(None, "Deve rimanere almeno un amministratore attivo.")
+        else:
+            try:
+                with transaction.atomic():
+                    save_account(user, form.cleaned_data)
+            except IntegrityError:
+                form.add_error("username", "Nome utente già in uso.")
+            else:
+                if user.pk == request.user.pk and user.is_active:
+                    update_session_auth_hash(request, user)
+                messages.success(request, "Account salvato.")
+                return redirect("ops_accounts")
+    return render(request, "operations/edit.html", {
+        "title": user.username if pk else "Nuovo account", "form": form, "back": reverse("ops_accounts"),
+    })
+
+
+@operation("admin")
+@require_GET
+def devices(request):
+    return listing(request, "Dispositivi", Device.objects.order_by("pk"),
+                   lambda row: (row.pk[:16], "Abilitato" if row.enabled else "Disabilitato",
+                                reverse("ops_device", args=[row.pk])),
+                   create=reverse("ops_device_add"), filter_by="digest__startswith")
+
+
+@operation("admin")
+@require_http_methods(["GET", "POST"])
+def device_add(request):
+    if request.method == "GET":
+        return render(request, "operations/device_add.html", {"title": "Emetti token dispositivo"})
+    item, token = issue_device()
+    return render(request, "operations/device_add.html", {
+        "title": "Token dispositivo", "device": item, "token": token,
+    })
+
+
+@operation("admin")
+@require_http_methods(["GET", "POST"])
+def device(request, pk):
+    item = get_object_or_404(Device, pk=pk)
+    if request.method == "POST":
+        if request.POST.get("action") == "delete":
+            item.delete()
+            messages.success(request, "Dispositivo e report associati eliminati.")
+            return redirect("ops_devices")
+        enabled = request.POST.get("enabled")
+        if enabled not in {"0", "1"}:
+            raise Http404
+        Device.objects.filter(pk=item.pk).update(enabled=enabled == "1")
+        messages.success(request, "Dispositivo aggiornato.")
+        return redirect("ops_devices")
+    return render(request, "operations/device.html", {"title": "Dispositivo", "device": item})
+
+
+@operation("staff", "admin")
+@require_http_methods(["GET", "POST"])
+def support(request):
+    if request.method == "POST":
+        reference = request.POST.get("device", "")
+        if len(reference) != 16:
+            raise Http404
+        try:
+            item = Device.objects.get(enabled=True, digest__startswith=reference)
+        except (Device.DoesNotExist, Device.MultipleObjectsReturned) as exc:
+            raise Http404 from exc
+        if request_report(item, request.user.get_username()):
+            messages.success(request, "Richiesta valida per 15 minuti.")
+        else:
+            messages.warning(request, "Dispositivo non abilitato o richiesta già in corso.")
+        return redirect("ops_support")
+    rows = SupportReport.objects.select_related("device").order_by("-requested_at", "-pk")
+    return render(request, "operations/support.html", {
+        "title": "Supporto", "page_obj": Paginator(rows, 30).get_page(request.GET.get("page")),
+        "device_refs": [pk[:16] for pk in Device.objects.filter(enabled=True).order_by("pk")
+                        .values_list("pk", flat=True)],
+    })
+
+
+@operation("staff", "admin")
+@require_GET
+def report(request, pk):
+    item = get_object_or_404(SupportReport, pk=pk)
+    return render(request, "operations/report.html", {"title": "Report tecnico", "report": item})
+
+
+@operation("admin")
+@require_POST
+def delete_report(request, pk):
+    get_object_or_404(SupportReport, pk=pk).delete()
+    messages.success(request, "Report eliminato.")
+    return redirect("ops_support")
+
+
+def legacy(request, destination, **kwargs):
+    if request.method not in ("GET", "HEAD"):
+        return HttpResponseNotAllowed(["GET", "HEAD"])
+    try:
+        return redirect(destination, **kwargs)
+    except NoReverseMatch as exc:
+        raise Http404 from exc

@@ -1,0 +1,26 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p class="back"><a href="{% url 'ops_support' %}">Torna al supporto</a></p>
+<section class="ops-card">
+  <dl>
+    <dt>Dispositivo</dt><dd>{{ report.device_id|slice:":16" }}</dd>
+    <dt>Operatore</dt><dd>{{ report.operator }}</dd>
+    <dt>Richiesto il</dt><dd>{{ report.requested_at }}</dd>
+    <dt>Valido fino al</dt><dd>{{ report.expires_at }}</dd>
+    <dt>Ricevuto il</dt><dd>{{ report.received_at|default:"—" }}</dd>
+  </dl>
+  {% if report.report %}
+  <h2>App {{ report.report.app }}</h2>
+  {% for source, events in report.report.sources.items %}
+  <details><summary>{{ source }} ({{ events|length }})</summary>
+    <ul class="events">{% for event in events %}<li>{{ event }}</li>{% endfor %}</ul>
+  </details>
+  {% endfor %}
+  {% endif %}
+</section>
+{% if portal_role == "admin" %}
+<details class="ops-card"><summary>Elimina report</summary>
+  <form method="post" action="{% url 'ops_report_delete' report.pk %}">{% csrf_token %}<button type="submit">Conferma eliminazione</button></form>
+</details>
+{% endif %}
+{% endblock %}

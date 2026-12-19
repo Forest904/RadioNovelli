@@ -1,0 +1,26 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p class="back"><a href="{{ back }}">Torna all’elenco</a></p>
+<form method="post" class="ops-card ops-form"{% if streams %} enctype="multipart/form-data"{% endif %}>
+  {% csrf_token %}
+  {% if logo %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo della stazione">{% endif %}
+  {{ form.as_p }}
+  {% if streams %}
+  <h2>Stream</h2>
+  {{ streams.management_form }}
+  {{ streams.non_form_errors }}
+  <div class="stream-forms">
+    {% for stream in streams %}
+    <fieldset><legend>{% if stream.instance.pk %}Stream {{ forloop.counter }}{% else %}Nuovo stream{% endif %}</legend>{{ stream.as_p }}</fieldset>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <button class="primary" type="submit">{% if streams %}Salva nel catalogo{% else %}Salva{% endif %}</button>
+</form>
+{% if delete %}
+<details class="ops-card"><summary>Rimuovi dal catalogo</summary>
+  <p>La stazione verrà rimossa dal catalogo del sito e dal prossimo aggiornamento della radio.</p>
+  <form method="post">{% csrf_token %}<button type="submit" name="action" value="delete">Conferma rimozione</button></form>
+</details>
+{% endif %}
+{% endblock %}

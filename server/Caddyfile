@@ -33,7 +33,7 @@
 		}
 	}
 
-	handle /admin/radio/agcomrun/* {
+	handle /operazioni/catasto/* {
 		request_body {
 			max_size 17825792
 		}

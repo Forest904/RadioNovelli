@@ -1,11 +1,15 @@
 {% extends "portal/base.html" %}
 {% load static %}
-{% block title %}Stazioni web · Radio4G{% endblock %}
+{% block title %}{% if favorites_view %}Preferiti{% else %}Esplora{% endif %} · Radio4G{% endblock %}
 {% block head %}<script defer src="{% static 'portal/catalog.js' %}"></script>{% endblock %}
 {% block content %}
 <section class="hero" aria-labelledby="heading">
-  <h1 id="heading">Stazioni web</h1>
-  <form id="filters" role="search">
+  <h1 id="heading">{% if favorites_view %}Preferiti{% else %}Esplora{% endif %}</h1>
+  <nav class="actions" aria-label="Catalogo web">
+    <a href="{% url 'portal_home' %}"{% if not favorites_view %} aria-current="page"{% endif %}>Tutte le stazioni</a>
+    <a href="{% url 'portal_favorites' %}"{% if favorites_view %} aria-current="page"{% endif %}>Preferiti</a>
+  </nav>
+  <form id="filters" role="search"{% if favorites_view %} hidden{% endif %}>
     <label for="q">Cerca per nome</label>
     <div class="searchline">
       <input id="q" name="q" type="search" maxlength="100" placeholder="Nome della stazione">
@@ -22,9 +26,12 @@
   </form>
   <noscript>Attiva JavaScript per consultare il catalogo e ascoltare le stazioni.</noscript>
 </section>
-<section class="results" aria-labelledby="results-heading">
-  <h2 id="results-heading">Catalogo</h2>
-  <p id="catalog-status" role="status"></p>
+<section class="results" aria-label="{% if favorites_view %}Stazioni preferite{% else %}Risultati del catalogo{% endif %}"
+   id="catalog-results" data-view="{% if favorites_view %}favorites{% else %}catalog{% endif %}"
+   data-account="{% if user.is_authenticated %}1{% else %}0{% endif %}">
+  {% if user.is_authenticated %}<form id="favorite-csrf" hidden>{% csrf_token %}</form>{% endif %}
+  <p id="favorite-status" role="status"></p>
+  <p id="catalog-status" role="status" tabindex="-1"></p>
   <ul id="stations" class="stations"></ul>
   <button type="button" id="more" hidden>Carica altre stazioni</button>
 </section>

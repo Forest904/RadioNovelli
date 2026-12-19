@@ -1,0 +1,20 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ title|default:"Operazioni" }} · Radio4G{% endblock %}
+{% block content %}
+<div class="operations">
+  <nav class="ops-nav" aria-label="Navigazione operazioni">
+    <a href="{% url 'ops_index' %}">Operazioni</a>
+    <a href="{% url 'ops_stations' %}">Stazioni</a>
+    <a href="{% url 'ops_sources' %}">Fonti web</a>
+    <a href="{% url 'ops_support' %}">Supporto</a>
+    {% if portal_role == "admin" %}
+    <a href="{% url 'ops_publications' %}">Release software</a>
+    <a href="{% url 'ops_accounts' %}">Account e ruoli</a>
+    <a href="{% url 'ops_devices' %}">Dispositivi</a>
+    <a href="{% url 'ops_agcom' %}">Catasto AGCOM</a>
+    {% endif %}
+  </nav>
+  <h1>{{ title|default:"Operazioni" }}</h1>
+  {% block operation %}{% endblock %}
+</div>
+{% endblock %}

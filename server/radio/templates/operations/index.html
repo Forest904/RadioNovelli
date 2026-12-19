@@ -1,0 +1,25 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<section aria-labelledby="editorial">
+  <h2 id="editorial">Redazione</h2>
+  <ul class="task-links">
+    <li><a href="{% url 'ops_stations' %}">Stazioni e stream</a></li>
+    <li><a href="{% url 'ops_sources' %}">Fonti web</a></li>
+  </ul>
+</section>
+<section aria-labelledby="support">
+  <h2 id="support">Assistenza</h2>
+  <ul class="task-links"><li><a href="{% url 'ops_support' %}">Richieste e report tecnici</a></li></ul>
+</section>
+{% if portal_role == "admin" %}
+<section aria-labelledby="administration">
+  <h2 id="administration">Amministrazione</h2>
+  <ul class="task-links">
+    <li><a href="{% url 'ops_publications' %}">Release software</a></li>
+    <li><a href="{% url 'ops_accounts' %}">Account e ruoli</a></li>
+    <li><a href="{% url 'ops_devices' %}">Dispositivi</a></li>
+    <li><a href="{% url 'ops_agcom' %}">Catasto FM AGCOM</a></li>
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

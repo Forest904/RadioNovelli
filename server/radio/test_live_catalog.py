@@ -1,0 +1,116 @@
+from uuid import uuid4
+
+from django.contrib.auth.models import Group, User
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .access import confirm_operator_password
+from .catalog import live_rows, update_catalog
+from .models import DirectoryStation, FavoriteStation, Station, Stream
+from .roles import STAFF_GROUP
+
+
+class LiveCatalogTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.editor = User.objects.create_user("editor", password="old-editor", is_staff=True)
+        cls.editor.groups.add(Group.objects.get(name=STAFF_GROUP))
+        confirm_operator_password(cls.editor)
+        cls.listener = User.objects.create_user("listener")
+        cls.source = DirectoryStation.objects.create(
+            stationuuid=uuid4(), name="Fonte verificata", country="IT", url="https://example.test/original",
+            resolved_url="https://example.test/resolved", imported_at=timezone.now(),
+        )
+
+    def add(self, observed, url=None):
+        return self.client.post(reverse("ops_source", args=[self.source.pk]), {
+            "action": "add", "observed": observed, "stream_url": url or self.source.resolved_url,
+        })
+
+    def test_source_publishes_only_confirmed_station_and_supports_retry(self):
+        Station.objects.create(kind="web", name="Bozza pregressa")
+        self.client.force_login(self.editor)
+        path = reverse("ops_source", args=[self.source.pk])
+        page = self.client.get(path)
+        self.assertContains(page, self.source.url)
+        self.assertContains(page, self.source.resolved_url)
+        observed = page.context["observed"]
+        self.assertRedirects(self.add(observed, self.source.url), path)
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.reviewed_url, self.source.url)
+        revision, rows = live_rows("web")
+        self.assertEqual([(row["id"], row["streams"][0]["url"]) for row in rows],
+                         [(str(self.source.station_id), self.source.url)])
+        self.assertEqual(self.add(observed, self.source.url).status_code, 302)
+        self.assertEqual(live_rows("web")[0], revision)
+        self.assertEqual(Station.objects.count(), 2)
+        offer = self.client.get("/api/v1/sync", {"model": "Radio4G", "app": "test", "schema": 1})
+        downloaded = self.client.get(offer.json()["catalogs"]["web"]["url"]).json()
+        self.assertEqual(rows, downloaded["stations"])
+
+    def test_changed_source_and_unprivileged_user_cannot_update_catalog(self):
+        self.client.force_login(self.editor)
+        path = reverse("ops_source", args=[self.source.pk])
+        observed = self.client.get(path).context["observed"]
+        DirectoryStation.objects.filter(pk=self.source.pk).update(resolved_url="https://example.test/changed")
+        self.assertContains(self.client.post(path, {
+            "action": "add", "observed": observed, "stream_url": self.source.url,
+        }, follow=True), "Lo stream è cambiato")
+        self.assertEqual(live_rows("web")[1], [])
+        self.client.force_login(self.listener)
+        self.assertEqual(self.add(observed).status_code, 403)
+
+    def test_duplicate_source_leaves_live_station_unchanged(self):
+        old = Station.objects.create(kind="web", name="Esistente")
+        Stream.objects.create(station=old, url=self.source.url)
+        update_catalog([old])
+        revision, rows = live_rows("web")
+        self.client.force_login(self.editor)
+        page = self.client.get(reverse("ops_source", args=[self.source.pk]))
+        self.assertContains(page, "è già in Esplora")
+        self.assertNotContains(page, 'id="source-add"')
+        self.assertEqual(self.add(page.context["observed"], self.source.url).status_code, 302)
+        self.assertEqual(live_rows("web"), (revision, rows))
+
+    def test_profile_favorites_survive_rename_and_can_be_removed_after_catalog_removal(self):
+        station = Station.objects.create(kind="web", name="Prima")
+        Stream.objects.create(station=station, url="https://example.test/saved")
+        update_catalog([station])
+        action = reverse("favorites_change", args=[station.pk])
+        self.assertEqual(self.client.post(action, {"action": "add"}).status_code, 401)
+        self.client.force_login(self.listener)
+        for _ in range(2):
+            self.assertEqual(self.client.post(action, {"action": "add"}).status_code, 204)
+        self.assertEqual(FavoriteStation.objects.count(), 1)
+        station.name = "Dopo"
+        station.save(update_fields=["name"])
+        update_catalog([station])
+        profile = reverse("favorites_profile") + "?stations=1"
+        self.assertEqual(self.client.get(profile).json()["stations"][0]["name"], "Dopo")
+        self.client.force_login(self.editor)
+        self.assertEqual(self.client.get(profile).json()["stations"], [])
+        self.assertEqual(self.client.post(action, {"action": "remove"}).status_code, 204)
+        self.client.force_login(self.listener)
+        update_catalog(remove=[("web", station.pk)])
+        station.delete()
+        self.assertTrue(self.client.get(profile).json()["stations"][0]["removed"])
+        self.assertEqual(self.client.post(action, {"action": "remove"}).status_code, 204)
+        self.assertEqual(self.client.get(profile).json()["stations"], [])
+
+    def test_staff_fm_save_and_failed_change_leave_database_and_snapshot_consistent(self):
+        self.client.force_login(self.editor)
+        fields = {
+            "kind": "fm", "name": "Test FM", "country": "IT", "source": "Test", "rights": "Test",
+            "frequencies_khz": "[101500]", "streams-TOTAL_FORMS": 0, "streams-INITIAL_FORMS": 0,
+        }
+        self.assertEqual(self.client.post(reverse("ops_station_add"), fields).status_code, 302)
+        item = Station.objects.get(name="Test FM")
+        first = live_rows("fm")
+        self.assertEqual(first[1][0]["frequencies_khz"], [101500])
+        self.assertContains(self.client.post(reverse("ops_station", args=[item.pk]), {
+            **fields, "name": "Nome non salvato", "frequencies_khz": "[80000]",
+        }), "Frequenze FM non valide")
+        self.assertEqual(live_rows("fm"), first)
+        item.refresh_from_db()
+        self.assertEqual(item.name, "Test FM")

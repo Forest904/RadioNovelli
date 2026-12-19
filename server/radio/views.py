@@ -24,7 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .audd import recognize_clip
 from .catalog import encode
-from .models import Artifact, Device, Metric, Publication, Recording
+from .models import Artifact, CatalogHead, Device, Metric, Publication, Recording
 from .music import audio_slot, fingerprint, match, validate_clip
 from .observability import log
 from .support import exchange
@@ -70,47 +70,33 @@ def sync(request):
     if not request.GET.get("model") or not request.GET.get("app"):
         return HttpResponse(status=400)
     result = {"schema": 1, "catalogs": {}}
-    for kind in ["fm", "web", "release"]:
-        if request.GET.get("schema") != "1":
-            continue
-        pubs = Publication.objects.filter(kind=kind, active=True)
-        if kind == "release":
-            pubs = pubs.filter(model=request.GET["model"])
-        ordered = pubs.order_by("-pk")
-        if kind == "release":
-            cohort = request.GET.get("cohort", "")
-            number = int(cohort) if re.fullmatch("[0-9]{1,2}", cohort) else 100
-            pub = next(
-                (
-                    item
-                    for item in ordered.iterator()
-                    if request.GET["app"] in item.compatible_apps
-                    and item.version != request.GET["app"]
-                    and (item.rollout_percent == 100 or number < item.rollout_percent)
-                ),
-                None,
-            )
-        else:
-            pub = ordered.first()
-        if not pub:
-            continue
+    if request.GET.get("schema") == "1":
         from django.db.models.functions import Length
 
-        size = (
-            Artifact.objects.filter(pk=pub.artifact_id)
-            .annotate(n=Length("content"))
-            .values_list("n", flat=True)
-            .get()
-        )
-        info = {
-            "url": "/artifacts/" + pub.artifact_id,
-            "sha256": pub.artifact_id,
-            "size": size,
-        }
-        if kind == "release":
-            result["release"] = dict(info, version=pub.version)
-        else:
-            result["catalogs"][kind] = info
+        for kind, digest, size in CatalogHead.objects.annotate(
+            size=Length("artifact__content")
+        ).values_list("kind", "artifact_id", "size"):
+            result["catalogs"][kind] = {
+                "url": "/artifacts/" + digest, "sha256": digest, "size": size,
+            }
+        cohort = request.GET.get("cohort", "")
+        number = int(cohort) if re.fullmatch("[0-9]{1,2}", cohort) else 100
+        releases = Publication.objects.filter(
+            kind="release", active=True, model=request.GET["model"]
+        ).order_by("-pk")
+        pub = next((
+            item for item in releases.iterator()
+            if request.GET["app"] in item.compatible_apps and item.version != request.GET["app"]
+            and (item.rollout_percent == 100 or number < item.rollout_percent)
+        ), None)
+        if pub:
+            size = Artifact.objects.filter(pk=pub.artifact_id).annotate(
+                size=Length("content")
+            ).values_list("size", flat=True).get()
+            result["release"] = {
+                "url": "/artifacts/" + pub.artifact_id, "sha256": pub.artifact_id,
+                "size": size, "version": pub.version,
+            }
     body = encode(result)
     tag = '"' + hashlib.sha256(body).hexdigest() + '"'
     headers = {"ETag": tag, "Cache-Control": "no-cache"}
@@ -314,17 +300,11 @@ def support_report(request):
 
 @require_GET
 def health_sync(request):
-    # Reading the publication table also verifies migrations and DB connectivity.
     from django.db import DatabaseError
 
     try:
-        latest = {
-            kind: Publication.objects.filter(kind=kind, active=True)
-            .order_by("-pk")
-            .values_list("created_at", flat=True)
-            .first()
-            for kind in ("fm", "web")
-        }
+        latest = dict.fromkeys(("fm", "web"))
+        latest.update(CatalogHead.objects.values_list("kind", "updated_at"))
     except DatabaseError:
         return HttpResponse(status=503)
     return JsonResponse({"catalog_published_at": latest})

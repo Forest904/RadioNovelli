@@ -218,3 +218,25 @@ class AgcomEvent(models.Model):
 
 class AudDAttempts(models.Model):
     attempted = models.PositiveIntegerField(default=0)
+
+
+class OperatorPassword(models.Model):
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE, primary_key=True)
+    proof = models.CharField(max_length=64)
+
+
+class CatalogHead(models.Model):
+    kind = models.CharField(max_length=3, primary_key=True)
+    artifact = models.ForeignKey(Artifact, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class FavoriteStation(models.Model):
+    user = models.ForeignKey("auth.User", on_delete=models.CASCADE)
+    station_id = models.UUIDField()
+    name = models.CharField(max_length=180)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "station_id"], name="unique_user_favorite_station")
+        ]
