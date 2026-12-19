@@ -1,0 +1,34 @@
+{% extends "portal/base.html" %}
+{% block title %}Account · Radio4G{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Account</h1>
+  <p><strong>{{ user.get_username }}</strong> · {{ portal_role|title }}</p>
+  <div class="actions">
+    <a class="button" href="{% url 'portal_password' %}">Cambia password</a>
+    <form method="post" action="{% url 'portal_logout' %}">{% csrf_token %}<button type="submit">Esci</button></form>
+  </div>
+</section>
+{% if portal_role == "staff" or portal_role == "admin" %}
+<section class="results">
+  <h2>Redazione</h2>
+  <ul class="task-links">
+    <li><a href="{% url 'radio_admin:radio_station_changelist' %}">Stazioni e stream</a></li>
+    <li><a href="{% url 'radio_admin:radio_directorystation_changelist' %}">Revisione fonti web</a></li>
+    <li><a href="{% url 'radio_admin:station_review' 'web-directory' %}">Revisione catalogo Esplora</a></li>
+  </ul>
+</section>
+{% endif %}
+{% if portal_role == "admin" %}
+<section class="results">
+  <h2>Amministrazione</h2>
+  <ul class="task-links">
+    <li><a href="{% url 'radio_admin:auth_user_changelist' %}">Account e ruoli</a></li>
+    <li><a href="{% url 'radio_admin:radio_publication_changelist' %}">Pubblicazioni</a></li>
+    <li><a href="{% url 'radio_admin:radio_device_changelist' %}">Dispositivi</a></li>
+    <li><a href="{% url 'radio_admin:radio_supportreport_changelist' %}">Supporto</a></li>
+    <li><a href="{% url 'radio_admin:radio_agcomrun_changelist' %}">Catasto FM AGCOM</a></li>
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

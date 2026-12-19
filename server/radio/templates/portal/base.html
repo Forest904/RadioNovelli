@@ -1,0 +1,29 @@
+{% load static %}
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Radio4G{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'portal/portal.css' %}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip" href="#main">Vai al contenuto</a>
+  <header class="top">
+    <nav class="wrap navigation" aria-label="Navigazione principale">
+      <a class="brand" href="{% url 'portal_home' %}"><span class="signal" aria-hidden="true"></span>Radio4G</a>
+      <div class="navlinks">
+        <a href="{% url 'portal_home' %}">Stazioni</a>
+        {% if user.is_authenticated %}
+          <a href="{% url 'portal_account' %}">Account</a>
+        {% else %}
+          <a href="{% url 'portal_login' %}">Accedi</a>
+        {% endif %}
+      </div>
+    </nav>
+  </header>
+  <main class="wrap" id="main">{% block content %}{% endblock %}</main>
+  {% block footer %}{% endblock %}
+</body>
+</html>

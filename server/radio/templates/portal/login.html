@@ -1,0 +1,13 @@
+{% extends "portal/base.html" %}
+{% block title %}Accedi · Radio4G{% endblock %}
+{% block content %}
+<section class="panel account-form">
+  <h1>Accedi</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="primary" type="submit">Accedi</button>
+  </form>
+</section>
+{% endblock %}

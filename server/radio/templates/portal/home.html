@@ -1,0 +1,44 @@
+{% extends "portal/base.html" %}
+{% load static %}
+{% block title %}Stazioni web · Radio4G{% endblock %}
+{% block head %}<script defer src="{% static 'portal/catalog.js' %}"></script>{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="heading">
+  <h1 id="heading">Stazioni web</h1>
+  <form id="filters" role="search">
+    <label for="q">Cerca per nome</label>
+    <div class="searchline">
+      <input id="q" name="q" type="search" maxlength="100" placeholder="Nome della stazione">
+      <button class="primary" type="submit">Cerca</button>
+    </div>
+    <details>
+      <summary>Filtri</summary>
+      <div class="filters">
+        <label>Paese<select name="country"><option value="">Tutti</option></select></label>
+        <label>Regione<select name="region"><option value="">Tutte</option></select></label>
+        <label>Genere<select name="genre"><option value="">Tutti</option></select></label>
+      </div>
+    </details>
+  </form>
+  <noscript>Attiva JavaScript per consultare il catalogo e ascoltare le stazioni.</noscript>
+</section>
+<section class="results" aria-labelledby="results-heading">
+  <h2 id="results-heading">Catalogo</h2>
+  <p id="catalog-status" role="status"></p>
+  <ul id="stations" class="stations"></ul>
+  <button type="button" id="more" hidden>Carica altre stazioni</button>
+</section>
+{% endblock %}
+{% block footer %}
+<section class="player" aria-label="Player radio" hidden>
+  <div class="wrap player-inner">
+    <div><strong id="current"></strong><p id="stream-status" role="status"></p></div>
+    <div class="controls">
+      <button type="button" id="play">Play</button>
+      <button type="button" id="stop">Stop</button>
+      <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.75"></label>
+    </div>
+    <audio preload="none"></audio>
+  </div>
+</section>
+{% endblock %}

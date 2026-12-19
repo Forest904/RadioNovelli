@@ -76,3 +76,19 @@ LOGGING = {
 
 # An operator installs a profile only after verifying the public portal in staging.
 AGCOM_PROFILE = os.getenv("RADIO_AGCOM_PROFILE", "")
+
+
+AUDD_API_TOKEN = os.getenv("AUDD_API_TOKEN", "").strip()
+AUDD_MAX_ATTEMPTS = int(os.getenv("AUDD_MAX_ATTEMPTS", "300"))
+LOGIN_URL = "portal_login"
+
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": f"django.contrib.auth.password_validation.{validator}"}
+    for validator in (
+        "UserAttributeSimilarityValidator",
+        "MinimumLengthValidator",
+        "CommonPasswordValidator",
+        "NumericPasswordValidator",
+    )
+]

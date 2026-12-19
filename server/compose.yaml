@@ -58,6 +58,10 @@ services:
 
   music:
     <<: *app
+    environment:
+      <<: *app-env
+      AUDD_API_TOKEN: ${AUDD_API_TOKEN:-}
+      AUDD_MAX_ATTEMPTS: ${AUDD_MAX_ATTEMPTS:-300}
     command: ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "4", "radio.wsgi:application"]
     depends_on:
       migrate:

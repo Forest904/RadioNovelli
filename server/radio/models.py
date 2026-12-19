@@ -214,3 +214,7 @@ class AgcomEvent(models.Model):
     run = models.ForeignKey(AgcomRun, on_delete=models.PROTECT, related_name="events")
     at = models.DateTimeField(auto_now_add=True)
     detail = models.JSONField()
+
+
+class AudDAttempts(models.Model):
+    attempted = models.PositiveIntegerField(default=0)

@@ -224,6 +224,13 @@ radio. [FM e RDS](linux-6.18/fm.md)
 
 Il [pilota dei servizi connessi](../../server/README.md) risulta verificato lato host. Acquisizione dell'audio riprodotto per sorgente, ascolto continuo e ritorno dal player YouTube richiedono qualifica sul target.
 
+Il portale web con ruoli User, Staff e Admin è verificato offline con
+Django e Chromium, usando catalogo e stream di prova. AudD primario e
+fallback locale sono verificati con risposte simulate, incluso il limite
+di tentativi sotto concorrenza PostgreSQL. Il prossimo test è una clip
+autorizzata su AudD in staging con credito verificato. [Configurazione e contratti](../../server/README.md#identificazione-musicale)
+
+
 Pioneer Q609, 23 novembre: boot temporaneo L01-L04 dopo POR, probe e app
 in RAM. Disco da 10 tracce, Play 1, Espelli, secondo TOC e Play 6 con PCM
 sull'uscita interna. [Prova e limiti](linux-6.18/optical.md).

@@ -3,6 +3,9 @@ from io import BytesIO
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.forms import UserChangeForm
+from django.contrib.auth.models import Group, User
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -18,9 +21,94 @@ from PIL import Image
 from .agcom.admin import AgcomAdmin
 from .catalog import activate, prepare, review
 from .models import AgcomRun, Artifact, Device, DirectoryStation, Publication, Station, Stream, SupportReport
+from .roles import STAFF_GROUP, role
 from .support import request_report
 
-site = OTPAdminSite(name="radio_admin")
+class RadioAdminSite(OTPAdminSite):
+    site_header = "Radio4G · Operazioni"
+    site_title = "Radio4G"
+    index_title = "Operazioni"
+    site_url = "/account/"
+
+    def has_permission(self, request):
+        return super().has_permission(request) and role(request.user) in {"staff", "admin"}
+
+
+site = RadioAdminSite(name="radio_admin")
+
+
+class AdminOnly:
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
+class AccountForm(UserChangeForm):
+    portal_role = forms.ChoiceField(
+        label="Ruolo", choices=(("user", "User"), ("staff", "Staff"), ("admin", "Admin"))
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["portal_role"] = (
+            "admin" if self.instance.is_superuser else
+            "staff" if self.instance.is_staff and self.instance.groups.filter(name=STAFF_GROUP).exists()
+            else "user"
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        active_admins = list(
+            User.objects.select_for_update().filter(is_superuser=True, is_active=True)
+            .order_by("pk").values_list("pk", flat=True)
+        )
+        if active_admins == [self.instance.pk] and (
+            cleaned.get("portal_role") != "admin" or not cleaned.get("is_active")
+        ):
+            raise ValidationError("Deve rimanere almeno un amministratore attivo.")
+        return cleaned
+
+
+@admin.register(User, site=site)
+class AccountAdmin(AdminOnly, UserAdmin):
+    form = AccountForm
+    fieldsets = ((None, {"fields": ("username", "password", "is_active", "portal_role")}),)
+    add_fieldsets = ((None, {"fields": ("username", "password1", "password2")}),)
+    list_display = ("username", "account_role", "is_active")
+    list_filter = ("is_active",)
+    ordering = ("username",)
+
+    @admin.display(description="Ruolo")
+    def account_role(self, obj):
+        return role(obj) or "Disattivato"
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            selected = form.cleaned_data["portal_role"]
+            obj.is_staff = selected in {"staff", "admin"}
+            obj.is_superuser = selected == "admin"
+        super().save_model(request, obj, form, change)
+        if change:
+            group = Group.objects.get(name=STAFF_GROUP)
+            if selected == "staff":
+                obj.groups.add(group)
+            else:
+                obj.groups.remove(group)
+
 
 
 class StationForm(forms.ModelForm):
@@ -88,6 +176,8 @@ class StationAdmin(admin.ModelAdmin):
             raise Http404
         try:
             if request.method == "POST":
+                if not request.user.is_superuser:
+                    raise PermissionDenied
                 data = signing.loads(
                     request.POST.get("review_token", ""),
                     salt="catalog-review",
@@ -115,17 +205,20 @@ class StationAdmin(admin.ModelAdmin):
                 dict(
                     self.admin_site.each_context(request),
                     sections=[(kind, changes)],
-                    token=token,
+                    token=token if request.user.is_superuser else None,
                 ),
             )
         except (signing.BadSignature, ValidationError) as exc:
             self.message_user(request, str(exc), messages.ERROR)
             return redirect(reverse("radio_admin:radio_station_changelist"))
 
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
     search_fields = ("name",)
 
 
-class PublicationAdmin(admin.ModelAdmin):
+class PublicationAdmin(AdminOnly, admin.ModelAdmin):
     actions = (restore_catalog,)
 
     def get_readonly_fields(self, request, obj=None):
@@ -169,12 +262,12 @@ def enqueue_support(modeladmin, request, queryset):
         modeladmin.message_user(request, "Esiste già una richiesta attiva.", messages.WARNING)
 
 
-class DeviceAdmin(admin.ModelAdmin):
+class DeviceAdmin(AdminOnly, admin.ModelAdmin):
     actions = [enqueue_support]
     search_fields = ("^digest",)
 
 
-class SupportReportAdmin(admin.ModelAdmin):
+class SupportReportAdmin(AdminOnly, admin.ModelAdmin):
     list_display = ("id", "device", "operator", "requested_at", "expires_at", "received_at")
     readonly_fields = ("id", "device", "operator", "requested_at", "expires_at", "received_at", "report")
 

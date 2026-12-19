@@ -17,10 +17,33 @@ python manage.py migrate
 python manage.py test radio
 python manage.py createsuperuser
 python manage.py shell -c 'from django.contrib.auth import get_user_model; from django_otp.plugins.otp_totp.models import TOTPDevice; u = get_user_model().objects.get(username="NOME_ADMIN", is_superuser=True); d, _ = TOTPDevice.objects.get_or_create(user=u, name="admin-totp", defaults={"confirmed": True}); print(d.config_url)'
-python manage.py runserver
+python manage.py runserver --insecure
 ```
 
 Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLITE e configurare PGHOST, PGDATABASE, PGUSER e PGPASSWORD con credenziali specifiche per ambiente. Per servire HTTPS configurare RADIO_HOSTS e terminazione TLS con l'host originale. Eseguire collectstatic e servire STATIC_ROOT.
+
+## Portale web e ruoli
+
+La home pubblica permette di cercare, filtrare e ascoltare le stazioni web
+pubblicate. Il browser apre lo stream della stazione su richiesta dell'utente.
+La compatibilità dipende dal protocollo e dal formato dello stream.
+
+| Ruolo | Accesso |
+| --- | --- |
+| Visitatore | Catalogo e ascolto web |
+| User | Funzioni pubbliche, account e cambio password |
+| Staff | Funzioni User, bozze di stazioni e stream, revisione fonti e cataloghi |
+| Admin | Funzioni Staff, pubblicazione e ripristino, account, ruoli, dispositivi, supporto e Catasto FM AGCOM |
+
+Un Admin crea gli account dal pannello con TOTP, quindi assegna il ruolo
+dalla scheda dell'account. Staff e Admin accedono alle operazioni da
+`/account/` tramite il pannello OTP. Per ogni nuovo operatore, il gestore
+del server configura un TOTP con il comando di avvio locale, usando il
+suo username e rimuovendo il filtro `is_superuser=True`. Consegnare l'URI
+di configurazione tramite un canale riservato. Gli Admin preesistenti
+conservano il ruolo. Verificare gli operatori già marcati `is_staff` e
+assegnare esplicitamente Staff dal pannello. I token dispositivo
+continuano ad autorizzare le API radio in modo indipendente.
 
 ## Deploy Docker su VPS
 
@@ -286,7 +309,25 @@ python manage.py issue_device
 
 Il comando sync_acoustid scarica e applica il giorno successivo al checkpoint. Al primo avvio richiede --first-day YYYY-MM-DD. Pianificarlo giornalmente sul server. L'importatore applica ogni giorno intero in transazione, verifica la sequenza dei giorni successivi e pubblica una copia SQLite di sola lettura tramite rename atomico. Il file music.previous.sqlite3 conserva la precedente pubblicazione. Un giorno isolato può contenere collegamenti a impronte o metadati di giorni precedenti. Il matcher del pilota usa il titolo e il credito artista contribuiti in AcoustID e aggiunge il MusicBrainz recording ID quando univoco. Con import_musicbrainz FILE si caricano le entità recording dal dump JSONL MusicBrainz estratto. Quando il recording ID identifica una di queste entità, il server usa il credito completo per la card e il primo artista per la ricerca YouTube. In assenza di quel collegamento usa il credito AcoustID disponibile. Per il catalogo integrale occorre misurare spazio, tempi di ricostruzione e selettività dell'indice.
 
-POST /api/v1/music/recognize con Authorization: Bearer TOKEN, Content-Type: audio/wav e corpo WAV PCM 16 kHz mono signed 16 bit, da 8 a 20 secondi (12 consigliati). Il token viene mostrato una volta e può essere revocato dal pannello. Il matcher cerca allineamenti a offset libero con voti sulle parole e distanza binaria. Un risultato 200 contiene title, artist, album/year/musicbrainz_id se univoci e action di tipo youtube_search. Il mancato match o un risultato ambiguo produce 204 vuoto. Errori di formato/dimensione producono 400/415/413. Saturazione o indisponibilità producono 429/503. La radio deve scartare risposte a sessioni di ascolto superate. Il server non archivia clip o impronte delle richieste. Il rilevamento editoriale di spot e conduttori è sperimentazione futura. Una canzone in uno spot può ancora produrre un match.
+POST /api/v1/music/recognize con Authorization: Bearer TOKEN, Content-Type: audio/wav e corpo WAV PCM 16 kHz mono signed 16 bit, da 8 a 20 secondi (12 consigliati). Il token del dispositivo viene mostrato una volta e può essere revocato dal pannello.
+
+Il servizio usa AudD come primo tentativo quando configurato. La clip WAV
+validata viene inviata via HTTPS a [AudD Standard Recognition](https://docs.audd.io/).
+Timeout, errori, risultato assente e budget esaurito usano la pipeline
+locale. Il server non invia clip non valide.
+
+Impostare `AUDD_API_TOKEN` nel file d'ambiente protetto e ricreare il solo
+servizio `music` per applicare la modifica. `AUDD_MAX_ATTEMPTS` vale 300 di
+default. Impostarlo in base al credito disponibile, tenendo conto delle
+richieste effettuate fuori da Radio4G e della scadenza della prova.
+Il contatore nel database è cumulativo, condiviso tra i worker e aumenta
+prima dell'invio, anche se la richiesta va in timeout. Per disattivare
+AudD, svuotare il token o impostare il tetto a zero e ricreare `music`.
+Dopo il ripristino di un backup, verificare il credito prima di riattivare
+AudD perché il contatore salvato potrebbe essere precedente ai consumi
+effettivi.
+
+Il matcher cerca allineamenti a offset libero con voti sulle parole e distanza binaria. Un risultato 200 contiene title, artist, album/year/musicbrainz_id se univoci e action di tipo youtube_search. Il mancato match o un risultato ambiguo produce 204 vuoto. Errori di formato/dimensione producono 400/415/413. Saturazione o indisponibilità producono 429/503. La radio deve scartare risposte a sessioni di ascolto superate. Il server non archivia clip o impronte delle richieste. Il rilevamento editoriale di spot e conduttori è sperimentazione futura. Una canzone in uno spot può ancora produrre un match.
 
 ## YouTube e diagnostica
 

@@ -22,9 +22,10 @@ from django.utils.http import parse_etags
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
+from .audd import recognize_clip
 from .catalog import encode
 from .models import Artifact, Device, Metric, Publication, Recording
-from .music import audio_slot, extract, match
+from .music import audio_slot, fingerprint, match, validate_clip
 from .observability import log
 from .support import exchange
 
@@ -156,7 +157,11 @@ def recognize(request):
 
 def analyze_clip(body):
     try:
-        words = extract(body)
+        validate_clip(body)
+        song = recognize_clip(body)
+        if song:
+            return JsonResponse(song)
+        words = fingerprint(body)
         index = (settings.STATE / "music.sqlite3").as_uri() + "?mode=ro&immutable=1"
         with closing(sqlite3.connect(index, uri=True)) as db:
             song = match(

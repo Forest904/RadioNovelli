@@ -3,6 +3,7 @@ import tempfile
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -16,6 +17,7 @@ from .agcom.pipeline import (
 from .agcom.worker import acquire_run, exclusive_worker, next_run, recover_interrupted
 from .agcom.workbook import CountMismatch, InvalidExport, parse
 from .models import AgcomPlant, AgcomRevision, AgcomRun, Station
+from .roles import STAFF_GROUP
 
 
 def fixture(scope):
@@ -198,6 +200,7 @@ class PipelineTests(TestCase):
         users = get_user_model().objects
         superuser = users.create_superuser("root", password="password")
         staff = users.create_user("staff", password="password", is_staff=True)
+        staff.groups.add(Group.objects.get(name=STAFF_GROUP))
         overview = reverse("radio_admin:radio_agcomrun_changelist")
         self.assertEqual(self.client.get(overview).status_code, 302)
         self.client.force_login(superuser)

@@ -107,7 +107,7 @@ def import_day(state, folder, day):
             db.close()
 
 
-def extract(body):
+def validate_clip(body):
     try:
         with wave.open(io.BytesIO(body)) as stream:
             frames = stream.getnframes()
@@ -124,6 +124,14 @@ def extract(body):
                 raise ValueError("Durata")
     except (wave.Error, EOFError, struct.error) as exc:
         raise ValueError("WAV") from exc
+
+
+def extract(body):
+    validate_clip(body)
+    return fingerprint(body)
+
+
+def fingerprint(body):
     raw = subprocess.run(
         [
             "ffmpeg",
