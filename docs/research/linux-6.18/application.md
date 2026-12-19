@@ -134,8 +134,11 @@ seriale ha confermato `UI_READY`, il processo attivo dalla release
 quando trasmesso. La seriale conferma 98,7 MHz e sei campioni RDS validi
 con PI `5241` e nome `VIRGIN`. Un ciclo precedente riporta
 `PLAYER_RELEASE`; la cattura RDS è avvenuta durante un nuovo ascolto.
-Restano da confermare Stop dal pannello con verifica dei GPIO a riposo,
-rollback e avvio dopo un ciclo di alimentazione.
+L'utente conferma Stop FM e riproduzione e Stop Web. Dopo le prove
+la seriale registra `PLAYER_RELEASE`, `WEB_CLEANUP safe=1 failed=0
+cancelled=1`, mute attivo, amplificatore e alimentazione DAB spenti,
+fault alto, p4/p10 RO e `tainted=0`. Restano da verificare rollback
+e avvio dopo un ciclo di alimentazione.
 Evidenze in `RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/ota-consolidation-2/`.
 
 ## Secondo consolidamento architetturale offline del 19 dicembre 2026
