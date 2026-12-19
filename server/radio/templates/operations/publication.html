@@ -17,12 +17,14 @@
   <form method="post" class="ops-form">
     {% csrf_token %}
     <p><label for="rollout">Percentuale rollout</label><input id="rollout" type="number" name="rollout_percent" min="0" max="100" required value="{{ publication.rollout_percent }}"></p>
+    <p><label for="pilot_cohort">Coorte pilota esclusiva (facoltativa; rollout positivo abilita solo questa coorte)</label><input id="pilot_cohort" type="number" name="pilot_cohort" min="0" max="99" value="{{ publication.pilot_cohort|default_if_none:'' }}"></p>
     <p><label><input type="checkbox" name="active" {% if publication.active %}checked{% endif %}> Release attiva</label></p>
     <button class="primary" type="submit">Salva</button>
   </form>
   {% else %}
   <dl>
     <dt>Percentuale rollout</dt><dd>{{ publication.rollout_percent }}%</dd>
+    <dt>Coorte pilota esclusiva</dt><dd>{{ publication.pilot_cohort|default_if_none:"—" }}</dd>
     <dt>Stato</dt><dd>{% if publication.active %}Attiva{% else %}Sospesa{% endif %}</dd>
   </dl>
   {% endif %}

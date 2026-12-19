@@ -59,6 +59,9 @@ class Publication(models.Model):
     rollout_percent = models.PositiveSmallIntegerField(
         default=100, validators=[MaxValueValidator(100)]
     )
+    pilot_cohort = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(99)]
+    )
     compatible_apps = models.JSONField(default=list)
 
     author = models.CharField(max_length=150, blank=True)

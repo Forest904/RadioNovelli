@@ -344,6 +344,7 @@ def publications(request):
 
 class RolloutForm(forms.Form):
     rollout_percent = forms.IntegerField(min_value=0, max_value=100)
+    pilot_cohort = forms.IntegerField(min_value=0, max_value=99, required=False)
     active = forms.BooleanField(required=False)
 
 
@@ -358,11 +359,11 @@ def publication(request, pk):
     if request.method == "POST":
         form = RolloutForm(request.POST)
         if not form.is_valid():
-            messages.error(request, "Inserisci una percentuale tra 0 e 100.")
+            messages.error(request, "Inserisci una percentuale tra 0 e 100 e una coorte tra 0 e 99, se prevista.")
             return redirect("ops_publication", pk=pk)
         for field, value in form.cleaned_data.items():
             setattr(item, field, value)
-        item.save(update_fields=["rollout_percent", "active"])
+        item.save(update_fields=["rollout_percent", "pilot_cohort", "active"])
         messages.success(request, "Distribuzione della release aggiornata.")
         return redirect("ops_publications")
     return render(request, "operations/publication.html", {

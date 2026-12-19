@@ -17,5 +17,9 @@ def release_offer(model, running, cohort):
     return next((
         release for release in releases.iterator()
         if running in release.compatible_apps
-        and (release.rollout_percent == 100 or cohort < release.rollout_percent)
+        and (
+            release.rollout_percent > 0 and cohort == release.pilot_cohort
+            if release.pilot_cohort is not None
+            else release.rollout_percent == 100 or cohort < release.rollout_percent
+        )
     ), None)

@@ -14,7 +14,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
-from .catalog import publish
+from .catalog import artifact, publish
 from .models import Device, Metric, Publication, Station
 from .music import SCHEMA, extract, ingest, match
 
@@ -231,6 +231,21 @@ class Services(TestCase):
             self.assertNotIn(
                 "release", self.client.get("/api/v1/sync", args | change).json()
             )
+
+    def test_release_exclusive_pilot_cohort(self):
+        release = Publication.objects.create(
+            kind="release", model="Radio4G", version="pilot",
+            compatible_apps=["installed"], artifact=artifact(b"pilot", "application/json"),
+            rollout_percent=100, pilot_cohort=91,
+        )
+        args = {"schema": "1", "app": "installed", "model": "Radio4G"}
+        for cohort in (0, 90, 92, 99):
+            self.assertNotIn("release", self.client.get("/api/v1/sync", args | {"cohort": cohort}).json())
+        self.assertNotIn("release", self.client.get("/api/v1/sync", args).json())
+        self.assertEqual(self.client.get("/api/v1/sync", args | {"cohort": 91}).json()["release"]["version"], "pilot")
+        release.rollout_percent = 0
+        release.save(update_fields=["rollout_percent"])
+        self.assertNotIn("release", self.client.get("/api/v1/sync", args | {"cohort": 91}).json())
 
     def test_increment_retry_and_failure_preserve_snapshot(self):
         import gzip
