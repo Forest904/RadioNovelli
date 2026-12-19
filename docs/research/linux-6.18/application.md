@@ -142,9 +142,13 @@ fault alto, p4/p10 RO e `tainted=0`. Dopo arresto da pannello con
 dell'alimentazione ha prodotto `Reset cause: POR`. Il boot automatico
 ha caricato Linux 6.18 e verificato l'ELF. La seriale conferma
 `UI_READY`, SHA-256 `a2e19442…` del processo, p4/p10 RO,
-`tainted=0` e riconnessione Wi-Fi con route attiva. All'avvio l'RTC
-segnalava perdita di alimentazione; la fiducia HTTPS dopo questo POR
-non è stata misurata. La prova rollback è rinviata.
+`tainted=0` e riconnessione Wi-Fi con route attiva. Un secondo ciclo di alimentazione riferito dall'utente ha confermato
+la stessa release, p4/p10 RO e `tainted=0`. L'RTC inizialmente
+segnalava perdita di alimentazione e l'ora era al 1970. Dopo
+l'associazione Wi-Fi, il recupero automatico NTP è riuscito con
+`rtc_os_match=1 https_trusted=1`. Questo esito conferma il ripristino
+della fiducia HTTPS dopo il boot; la tenuta dell'RTC a radio spenta
+resta da qualificare. La prova rollback è rinviata.
 Evidenze in `RADIONOVELLI_BUILD_ROOT/consolidation-2-20261219/ota-consolidation-2/`.
 
 ## Secondo consolidamento architetturale offline del 19 dicembre 2026
