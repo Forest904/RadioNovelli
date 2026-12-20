@@ -57,7 +57,8 @@ function renderStation(station) {
     content.append(name);
     if (metadata.textContent) content.append(metadata);
     button.type = "button";
-    button.textContent = "Ascolta";
+    button.className = "icon-action";
+    button.append(controlIcon("play"), "Ascolta");
     button.setAttribute("aria-label", `Ascolta ${station.name}`);
     button.addEventListener("click", () => selectStation(station));
     const stationInfo = document.createElement("div");
@@ -238,10 +239,17 @@ audio.addEventListener("error", () => {
     if (audio.hasAttribute("src")) streamStatus.textContent = "Stream non riproducibile nel browser.";
 });
 
+function controlIcon(name) {
+    const icon = document.createElement("span");
+    icon.className = `icon icon-${name}`;
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+}
+
 function setFavoriteLabel(button, station, saved) {
     button.setAttribute("aria-label", `Preferiti per ${station.name}`);
     button.setAttribute("aria-pressed", String(saved));
-    button.textContent = saved ? "★" : "☆";
+    button.replaceChildren(controlIcon("favorite"));
     button.title = saved ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti";
 }
 

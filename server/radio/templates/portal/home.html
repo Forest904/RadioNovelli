@@ -5,15 +5,11 @@
 {% block content %}
 <section class="hero" aria-labelledby="heading">
   <h1 id="heading">{% if favorites_view %}Preferiti{% else %}Esplora{% endif %}</h1>
-  <nav class="actions" aria-label="Catalogo web">
-    <a href="{% url 'portal_home' %}"{% if not favorites_view %} aria-current="page"{% endif %}>Tutte le stazioni</a>
-    <a href="{% url 'portal_favorites' %}"{% if favorites_view %} aria-current="page"{% endif %}>Preferiti</a>
-  </nav>
-  <form id="filters" role="search"{% if favorites_view %} hidden{% endif %}>
+  <form id="filters" class="catalog-search" role="search" aria-label="Stazioni"{% if favorites_view %} hidden{% endif %}>
     <label for="q">Cerca per nome</label>
     <div class="searchline">
       <input id="q" name="q" type="search" maxlength="100" placeholder="Nome della stazione">
-      <button class="primary" type="submit">Cerca</button>
+      <button class="primary search-button" type="submit"><span class="icon icon-search" aria-hidden="true"></span>Cerca</button>
     </div>
     <details>
       <summary>Filtri</summary>
@@ -26,10 +22,11 @@
   </form>
   <noscript>Attiva JavaScript per consultare il catalogo e ascoltare le stazioni.</noscript>
 </section>
-<section class="results" aria-label="{% if favorites_view %}Stazioni preferite{% else %}Risultati del catalogo{% endif %}"
+<section class="results" aria-labelledby="results-heading"
    id="catalog-results" data-view="{% if favorites_view %}favorites{% else %}catalog{% endif %}"
    data-account="{% if user.is_authenticated %}1{% else %}0{% endif %}"
    data-can-edit="{% if portal_role == "staff" or portal_role == "admin" %}1{% else %}0{% endif %}">
+  <h2 id="results-heading">{% if favorites_view %}Stazioni salvate{% else %}Stazioni web{% endif %}</h2>
   {% if user.is_authenticated %}<form id="favorite-csrf" hidden>{% csrf_token %}</form>{% endif %}
   <p id="favorite-status" role="status"></p>
   <p id="catalog-status" role="status" tabindex="-1"></p>
@@ -40,10 +37,10 @@
 {% block footer %}
 <section class="player" aria-label="Player radio" hidden>
   <div class="wrap player-inner">
-    <div><strong id="current"></strong><p id="stream-status" role="status"></p></div>
+    <div class="player-status"><strong id="current"></strong><p id="stream-status" role="status"></p></div>
     <div class="controls">
-      <button type="button" id="play">Play</button>
-      <button type="button" id="stop">Stop</button>
+      <button type="button" id="play"><span class="icon icon-play" aria-hidden="true"></span>Riprendi</button>
+      <button type="button" id="stop"><span class="icon icon-stop" aria-hidden="true"></span>Stop</button>
       <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.75"></label>
     </div>
     <audio preload="none"></audio>

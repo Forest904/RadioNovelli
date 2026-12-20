@@ -11,25 +11,33 @@
 <body>
   <a class="skip" href="#main">Vai al contenuto</a>
   <header class="top">
-    <nav class="wrap navigation" aria-label="Navigazione principale">
+    <div class="wrap navigation">
       <a class="brand" href="{% url 'portal_home' %}"><span class="signal" aria-hidden="true"></span>Radio4G</a>
-      <div class="navlinks">
-        <a href="{% url 'portal_home' %}">Esplora</a>
-        {% if portal_role == "staff" or portal_role == "admin" %}
-          <a href="{% url 'ops_index' %}">Operazioni</a>
-        {% endif %}
+      {% with route=request.resolver_match.url_name %}
+      <nav class="navlinks" aria-label="Portale">
+        <a href="{% url 'portal_home' %}"{% if route == 'portal_home' %} aria-current="page"{% endif %}>Esplora</a>
+        <a href="{% url 'portal_favorites' %}"{% if route == 'portal_favorites' %} aria-current="page"{% endif %}><span class="icon icon-favorite" aria-hidden="true"></span>Preferiti</a>
         {% if user.is_authenticated %}
-          <a href="{% url 'portal_account' %}">Account</a>
+          <a href="{% url 'portal_account' %}"{% if route == 'portal_account' %} aria-current="page"{% elif route == 'portal_password' or route == 'portal_password_done' %} aria-current="location"{% endif %}>Account</a>
         {% else %}
-          <a href="{% url 'portal_login' %}">Accedi</a>
+          <a href="{% url 'portal_login' %}"{% if route == 'portal_login' %} aria-current="page"{% endif %}>Accedi</a>
         {% endif %}
-      </div>
-    </nav>
+      </nav>
+      {% if portal_role == "staff" or portal_role == "admin" %}
+      <nav class="navlinks staff-nav" aria-label="Staff">
+        <a href="{% url 'ops_index' %}"{% if route == 'ops_index' %} aria-current="page"{% elif route|slice:':4' == 'ops_' %} aria-current="location"{% endif %}>Operazioni</a>
+      </nav>
+      {% endif %}
+      {% endwith %}
+    </div>
   </header>
-  <main class="wrap" id="main">
+  <main class="wrap" id="main" tabindex="-1">
     {% if messages %}<ul class="notices" role="status">{% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}</ul>{% endif %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner"><span class="footer-brand">Radio4G</span><span>Catalogo e ascolto delle stazioni web</span><a href="{% url 'portal_account' %}">Il tuo account</a></div>
+  </footer>
   {% block footer %}{% endblock %}
 </body>
 </html>

@@ -26,6 +26,10 @@ Conservare la chiave Django tra avvii. Per PostgreSQL omettere RADIO_LOCAL_SQLIT
 La home pubblica permette di cercare, filtrare e ascoltare le stazioni web
 pubblicate. Il browser apre lo stream della stazione su richiesta dell'utente.
 La compatibilità dipende dal protocollo e dal formato dello stream.
+La navigazione del portale dà accesso a Esplora, Preferiti e Account.
+La sezione Operazioni ha una navigazione dedicata per gli operatori abilitati.
+Su desktop e mobile il player compare quando si sceglie una stazione e
+mantiene a disposizione Riprendi, Stop e Volume.
 La vista Preferiti salva le stazioni sul profilo dopo il login o nel
 browser per i visitatori. Le due liste restano distinte.
 

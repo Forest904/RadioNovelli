@@ -12,11 +12,11 @@
       {% for value, description in options %}<option value="{{ value }}"{% if selected == value %} selected{% endif %}>{{ description }}</option>{% endfor %}
     </select>
     {% endfor %}
-    <button type="submit">Cerca</button>
+    <button type="submit" class="search-button"><span class="icon icon-search" aria-hidden="true"></span>Cerca</button>
     {% if request.GET %}<a href="{{ request.path }}">Azzera</a>{% endif %}
   </form>
   {% endif %}
-  {% if create %}<a class="button primary" href="{{ create }}">Aggiungi</a>{% endif %}
+  {% if create %}<a class="button primary icon-action" href="{{ create }}"><span class="icon icon-add" aria-hidden="true"></span>Aggiungi</a>{% endif %}
 </div>
 <ul class="ops-list">
   {% for entry in entries %}
