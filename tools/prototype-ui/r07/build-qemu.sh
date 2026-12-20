@@ -52,7 +52,7 @@ for name in pcm-equalizer tuner-pcm; do
     sources=("$source_dir/tests/pcm_equalizer_test.c")
   else
     sources=("$source_dir/tests/tuner_pcm_test.c" "$source_dir/platform/tuner_pcm.c"
-      "$source_dir/platform/eq_settings.c")
+      "$source_dir/platform/eq_settings.c" "$source_dir/services/music_clip.c")
   fi
   arm-linux-gnueabihf-gcc "${common[@]}" -I"$media/include" \
     -I"${RADIO_TINYALSA_ROOT:-$HOME/radionovelli-6.18/tinyalsa}/include" \

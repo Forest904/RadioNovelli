@@ -433,7 +433,8 @@ void fm_linux_stop(fm_linux_t *f)
 void fm_linux_poll(fm_linux_t *f,uint32_t now)
 {
     if(f->sequence.status==FM_SEQUENCE_PLAYING && f->desired_output &&
-       (f->rerouting || f->endpoint!=f->desired_output(false))) {
+       (f->rerouting || f->endpoint!=f->desired_output(false) ||
+        (f->pcm_route_needed && f->pcm_route_needed(f->pcm_context)))) {
         f->volume_ready=false;
         if(!f->rerouting) { fm_board_begin(&f->board,safe,sizeof(safe)/sizeof(*safe)); f->rerouting=true; }
         fm_operation_result_t state=traced_board_poll(f,now);

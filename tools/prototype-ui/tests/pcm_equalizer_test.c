@@ -46,6 +46,9 @@ int main(void)
         }
         memset(curve.db,EQ_GAIN_LIMIT_DB,sizeof(curve.db));
         assert(response(rate,1000,curve)<0);
+        const double outside_bands=response(rate,25,curve);
+        assert(outside_bands>-13 && outside_bands<-6);
+        assert(response(rate,1000,curve)>outside_bands+5);
     }
     puts("PASS stereo bypass, five band centers and static headroom at 44100/48000 Hz");
 }

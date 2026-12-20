@@ -7,16 +7,51 @@ risultato YouTube confermati dal pannello. Da collaudare la correzione
 del riconoscimento CD, gli estremi EQ ±8 dB, il riconoscimento DAB e DVD.
 [Esiti e correzioni](linux-6.18/application.md#collaudo-audio-di-consolidation-3).
 
+## Diagnosi pre-OTA del 20 dicembre 2026
 
-## Secondo consolidamento offline del 19 dicembre 2026
+CD audio con riarmo Pioneer, FM e DAB confermati dal pannello.
+**70 80 90** avvia e si arresta, con interruzioni osservate prima
+del prebuffer adattivo. Quest'ultimo ha superato R07 offline.
+Il bundle app-only firmato è stato installato via OTA dalla coorte 91.
+Bluetooth confermato dall'utente con più sorgenti. **70 80 90** si avvia
+con interruzioni residue ed è stata ritirata dal catalogo pubblico.
+DVD, livelli EQ e riconoscimento per sorgente restano aperti.
+[Misure e stato del gate](linux-6.18/application.md#diagnosi-prima-del-prossimo-ota-20-dicembre-2026).
 
-Candidata `consolidation-2`, p10 da 2,5 GiB, R07 PASS, 108/108 test
-host, R06 61/61, due ELF ARM identici `a2e19442…`, payload identici.
-Annullamenti indipendenti, snapshot e intenzioni applicative per le
-viste, ciclo Browser/YouTube nel runtime e runner connessi separati.
-Audit scritture e budget R06 PASS. Qualifica hardware ancora da eseguire
-con autorizzazione esplicita.
-[Identità, risultati e prossimo test](linux-6.18/application.md#secondo-consolidamento-architetturale-offline-del-19-dicembre-2026).
+## Candidata offline successiva a consolidation-2
+
+Pagina Radio unica con carosello della sorgente selezionata, stelle
+per FM, DAB e Web e catalogo Web ufficiale.
+Corrette composizione della ricerca YouTube e gestione del margine EQ in
+PCM. Aggiunta cattura tuner su richiesta. Restano da verificare live
+livelli EQ, riconoscimento FM/DAB, stream **70 80 90** e inserimento CD/DVD.
+[Modifiche e prove aperte](linux-6.18/application.md#pagina-radio-e-correzioni-successive-a-consolidation-2).
+
+## Qualifica di consolidation-2 sulla radio di sviluppo
+
+`consolidation-2` installata via OTA da `openssl-pthread-2` sul CID
+`150100384753443452137c5b58fd3400`, p10 da 2,5 GiB. Su seriale
+verificati ELF `a2e19442…`, POR, riconnessione Wi-Fi, recupero NTP,
+partizioni RO e `tainted=0`. Gate offline R07 PASS, 108/108 host,
+61/61 R06, ELF ARM e payload riproducibili.
+
+- FM con RDS e Web con Stop confermati, con rilascio audio osservato
+  via seriale. DAB supera scansione e ascolto secondo il riscontro
+  utente. Preferiti FM, DAB e Web riusciti.
+- Confermati da pannello Display, Data e ora, Uscite audio, Wi-Fi,
+  Bluetooth, Diagnostica e Aggiornamenti. Camera e salvataggio
+  Microfono riusciti; salvataggio Camera percepito come rapido.
+- Eccezioni aperte: stream ufficiale **70 80 90** raggiungibile da
+  browser secondo l’utente ma segnalato non raggiungibile sulla radio,
+  espulsione immediata del CD, calo drastico di livello applicando EQ,
+  YouTube funzionante con rallentamenti, riconoscimento Web riuscito
+  con ricerca YouTube apparentemente per solo artista e azione di
+  riconoscimento assente in FM/DAB.
+- MicroSD e SIM non esercitate. Browser escluso da questo collaudo.
+  Rollback rinviato.
+
+[Dettaglio e verifiche aperte](linux-6.18/application.md#collaudo-funzionale-di-consolidation-2-sulla-radio-di-sviluppo) ·
+[Gate offline](linux-6.18/application.md#secondo-consolidamento-architetturale-offline-del-19-dicembre-2026).
 
 ## Consolidamento offline del 19 dicembre 2026
 
@@ -437,17 +472,17 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | MAX98089 | ALSA playback/capture 48 kHz, mixer speaker e cuffie | Solo route provate; cleanup bias microfono dopo FM/DAB aperto |
 | TPA3116D2 | Power/fault/unmute, ascolto e cleanup inverso | Potenza/distorsione strumentale |
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
-| Equalizzatore software | Cinque bande FFmpeg sui percorsi PCM; bypass e risposta verificabili offline | Su FM e DAB verificare programma riconoscibile attraverso ADC, EQ e DAC con ramo diretto spento. [Audio](linux-6.18/audio.md#equalizzazione-statica-dellapp) |
+| Equalizzatore software | Cinque bande FFmpeg sui percorsi PCM; bypass e risposta verificabili offline | Con `consolidation-2` l’utente segnala un forte calo di livello applicando un filtro. Restano da misurare risposta, gain e percorso FM/DAB. [Audio](linux-6.18/audio.md#equalizzazione-statica-dellapp) |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Tre cicli 0x00/0x40 misurati sulla nuova unità. L'utente ha confermato commutazione e ascolto con EQ2. [Cuffie](linux-6.18/headphones.md) |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |
-| FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo UI e transizioni non provate restano aperti; cache distinta dalla ricezione, SNR n/d |
-| RDS | Storico a 87,6 MHz: PI `0x5201`, PS `R1`. In ottobre PS NAK a 101,9 e 87,6 MHz. Offline verificati nome salvato/riletto e titolo effettivo della scheda LVGL con PS live, assente o di altra sintonia | Restano da correlare risposta PS di connected-7, commit e nome sul pannello della radio. [Diagnosi FM](linux-6.18/fm.md#diagnosi-offline-del-catalogo-fm-30-novembre-2026) |
-| DAB | Radio precedente: ricezione fresca fino a 57 servizi e Radio1 udibile. Nuova unita: app `76f8c59d...` installata; AutoSearch 0..40 con antenna estesa termina con 130 campioni e tre totali 0, enumerazione vuota; traccia 2207 eventi senza drop, poi FM udibile e Stop. Precedente `c5c717e2...`: Cancel durante Searching e Stop T4B sicuri | Misure al banco: 3,26 V sulle due rail da 3,3 V in FM e 1,20 V stabile sulla rail U70 durante scansione con zero servizi. In una prova successiva l’utente ha visto servizi DAB e ha segnalato un errore tornando a FM. Ascolto DAB e causa dell’errore FM da verificare. Il valore zero non distingue RF e stato interno tuner. La UI mostra un messaggio ambiguo dopo Cancel. [Prove](linux-6.18/dab.md) |
+| FM U10-U12 | Golden FM/speaker; R07: scansione completa 50 frequenze, commit 3/50, Cancel senza commit parziale, reload dopo POR, audio/volume/Stop e stop app RC0 | RDS positivo confermato con `consolidation-2`; altre transizioni da qualificare; cache distinta dalla ricezione, SNR n/d |
+| RDS | Riferimento storico 87,6 MHz PI `0x5201`, PS `R1`; su `consolidation-2` nome visibile e sei campioni validi a 98,7 MHz, PI `5241`, PS `VIRGIN` | Il riscontro vale per la sintonia osservata. [Diagnosi FM](linux-6.18/fm.md#diagnosi-offline-del-catalogo-fm-30-novembre-2026) |
+| DAB | Radio precedente: 57 servizi e Radio1 udibile. Nelle prove intermedie della seconda unità, `76f8c59d…` aveva enumerazione vuota. Sull’unità corrente con `consolidation-2` l’utente conferma scansione e ascolto | La sessione corrente non misura contatori RF e non ripete tutte le transizioni DAB→FM o Cancel. [Prove](linux-6.18/dab.md) |
 | Catalogo Web U14 | 1617 voci Italia/2 Roma, selezione, scroll e stati assente/vuoto/invalido | Roma non esaustiva; elenco non garantisce stream funzionanti |
-| Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Una stazione provata, non l'intero catalogo; HE-AAC con campioni finiti, HLS intermittente |
+| Web U15 | Nuova radio scroll7: stream MP3 decodificato 44,1→48 kHz, audio speaker e Stop confermati; `WEB_CLEANUP safe=1 failed=0`, con periodi di buffering; catalogo locale presente | Con `consolidation-2` confermati ascolto e Stop; la voce ufficiale **70 80 90** è da diagnosticare. I risultati non coprono l’intero catalogo |
 | Browser e YouTube | Audio speaker confermato. Dopo la prima prova CODA/DRM rallentata, la clip locale con H.264 software, YUYV e ALSA a 10 ms ha raggiunto 14,85 fps. Navigazione su host, p95 tocco-ricezione JPEG da 47,2 a 37,4 ms. Sul candidato p4-181e06c83f3661f0 con correzione in RAM per i service worker YouTube, superato il consenso e avviato mpv da touch. Video musicale pubblico abbastanza fluido e audio in sincrono secondo la conferma utente. [Prove Browser](linux-6.18/application.md#navigazione-browser-e-candidato-per-il-collaudo-sulla-radio) | Navigazione fino al video ancora lenta. Aperti prova di 30 minuti, Stop/Indietro e nuovo ascolto radio. Correzione da integrare nel pacchetto. |
-| CD U16/U17 | Ram11l MATSHITA qualificata; nuova unita scroll7 tracce 1/4; candidato Browser/MMC Pioneer: TOC 14, traccia 03 >=180 s, 01/08, pausa/ripresa, Next/Seek, Stop ed Eject riusciti | Ultimo collaudo CD, 23 novembre, L01-L04 in RAM: TOC 10, Play 1, Stop, Espelli, reinserimento e Play 6. Audio confermato. Da ripetere col disco da 14 tracce; CD->BT aperto. [Percorso collaudato](linux-6.18/optical.md) |
+| CD U16/U17 | Ram11l MATSHITA qualificata; nuova unita scroll7 tracce 1/4; candidato Browser/MMC Pioneer: TOC 14, traccia 03 >=180 s, 01/08, pausa/ripresa, Next/Seek, Stop ed Eject riusciti | Prova storica del 23 novembre, L01-L04 in RAM: TOC 10, Play 1, Stop, Espelli, reinserimento e Play 6. Audio confermato. Con `consolidation-2` il drive espelle subito il CD inserito; CD/DVD e transizioni CD→BT restano aperti. [Percorso collaudato](linux-6.18/optical.md) |
 | Web/CD->BT U22 | Beats Fit Pro: ascolto, volume/mute/Stop, perdita senza fallback e ripresa; Web anche con link durante Play | Switch CD speaker->BT durante Play non osservato; latenza/errori persistenti aperti; FM->BT richiede PCM T4B |
 
 Riesame offline del 5 novembre: recuperati i sorgenti DAB r9 e dell'app

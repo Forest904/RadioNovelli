@@ -1,5 +1,6 @@
 #include "platform/tuner_pcm.h"
 #include "platform/eq_settings.h"
+#include "services/music_clip.h"
 #include <tinyalsa/asoundlib.h>
 #include <assert.h>
 #include <errno.h>
@@ -43,6 +44,7 @@ int pcm_is_ready(const struct pcm *p) { return p->open; }
 int pcm_close(struct pcm *p) { assert(p->open); p->open=false; return 0; }
 bool fm_mixer_route(fm_mixer_t *m,bool enable) { (void)m; direct=enable; return true; }
 bool fm_mixer_pcm(fm_mixer_t *m,bool enable) { (void)m; assert(!direct); adc=enable; return true; }
+bool fm_mixer_capture(fm_mixer_t *m,bool enable) { (void)m; assert(direct); adc=enable; return true; }
 int pcm_readi(struct pcm *p,void *data,unsigned frames)
 {
     assert(p==&capture && p->open && adc);
@@ -85,6 +87,18 @@ int main(void)
     tuner_pcm_t stream={0};
     tuner_pcm_bind(&stream,&fm);
     assert(fm.pcm_route(&stream,&fm.mixer) && direct && !capture.open);
+    fm.sequence.status=FM_SEQUENCE_PLAYING;
+    assert(fm.pcm_step(&stream) && !capture.open);
+    assert(music_clip_begin(RADIO_FM));
+    assert(fm.pcm_step(&stream) && capture.open && adc && direct && !playback.open);
+    music_clip_cancel();
+    assert(fm.pcm_step(&stream) && !capture.open && !adc && direct);
+    fm.dab_mode=true;
+    assert(music_clip_begin(RADIO_DAB));
+    assert(fm.pcm_step(&stream) && capture.open && adc && direct);
+    assert(fm.pcm_close(&stream,&fm.mixer) && !capture.open && !adc && direct);
+    music_clip_cancel();
+    read_count=0;
     eq_preferences_t settings={0};
     settings.curve[EQ_INTERNAL].db[2]=-6;
     eq_settings_publish(settings);

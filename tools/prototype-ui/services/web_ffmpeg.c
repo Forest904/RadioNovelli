@@ -95,7 +95,7 @@ static int open_io(AVFormatContext *s,AVIOContext **pb,const char *url,int flags
 {
     if(strncmp(url,"http://",7) && strncmp(url,"https://",8)) return AVERROR_PROTOCOL_NOT_FOUND;
     av_dict_set(opts,"protocol_whitelist","http,https,tcp,tls",0);
-    av_dict_set(opts,"rw_timeout","5000000",0);
+    av_dict_set_int(opts,"rw_timeout",WEB_OPEN_IO_US,0);
     av_dict_set(opts,"tls_verify","1",0);
     av_dict_set(opts,"http_persistent","0",0);
     return avio_open2(pb,url,flags,&s->interrupt_callback,opts);
@@ -121,13 +121,14 @@ int web_decode(const char *url)
     AVPacket *pkt=av_packet_alloc(); AVFrame *frame=av_frame_alloc(); SwrContext *swr=NULL;
     AVDictionary *opts=NULL; int rc=AVERROR(ENOMEM),stream=-1;
     unsigned long long frames=0; int old_rate=0,old_format=-1; AVChannelLayout old_layout={0};
+    const char *phase="setup";
     float peak=0; unsigned long long clipped=0;
     if(!f || !pkt || !frame) goto done;
-    deadline=monotonic()+15; f->interrupt_callback=(AVIOInterruptCB){interrupt,NULL};
+    deadline=monotonic()+WEB_STARTUP_MS/1000; f->interrupt_callback=(AVIOInterruptCB){interrupt,NULL};
     f->io_open=open_io;
     av_dict_set(&opts,"protocol_whitelist","http,https,tcp,tls",0);
     av_dict_set(&opts,"format_whitelist","mp3,aac,mov,mpegts,hls",0);
-    av_dict_set(&opts,"rw_timeout","5000000",0);
+    av_dict_set_int(&opts,"rw_timeout",WEB_OPEN_IO_US,0);
     av_dict_set(&opts,"probesize","65536",0);
     av_dict_set(&opts,"analyzeduration","1000000",0);
     av_dict_set(&opts,"max_probe_packets","64",0);
@@ -139,10 +140,12 @@ int web_decode(const char *url)
     /* URLs may have opaque suffixes; transport and codec allowlists remain. */
     av_dict_set(&opts,"allowed_extensions","ALL",0);
     av_dict_set(&opts,"extension_picky","0",0);
+    phase="open";
     rc=avformat_open_input(&f,url,NULL,&opts); av_dict_free(&opts);
     if(rc<0) goto done;
     web_packet_t connected={WEB_PACKET_MAGIC,WEB_PACKET_CONNECTED,0,0};
     if(!output(&connected,sizeof(connected))) goto done;
+    phase="probe";
     rc=avformat_find_stream_info(f,NULL); if(rc<0) goto done;
     /* Lowest declared bandwidth when known, otherwise first supported audio.
      * Selection stays fixed: no adaptive switching or video decoding. */
@@ -161,10 +164,11 @@ int web_decode(const char *url)
     c=avcodec_alloc_context3(avcodec_find_decoder(f->streams[stream]->codecpar->codec_id));
     if(!c || avcodec_parameters_to_context(c,f->streams[stream]->codecpar)<0) goto done;
     c->thread_count=1;
+    phase="decode";
     rc=avcodec_open2(c,c->codec,NULL); if(rc<0) { failure=WEB_ERROR_FORMAT; goto done; }
     fprintf(stderr,"WEB_FORMAT container=%s codec=%s profile=%d stream=%d output=s16-stereo-48000\n",f->iformat->name,c->codec->name,c->profile,stream);
     while(1) {
-        deadline=monotonic()+8;
+        deadline=monotonic()+WEB_STREAM_IDLE_MS/1000;
         rc=av_read_frame(f,pkt); if(rc<0) break;
         if(pkt->stream_index!=stream) { av_packet_unref(pkt); continue; }
         rc=avcodec_send_packet(c,pkt); av_packet_unref(pkt);
@@ -211,6 +215,10 @@ done:
     if(!transport_failure && failure==WEB_ERROR_UNREACHABLE &&
        (rc==AVERROR_INVALIDDATA || rc==AVERROR_DECODER_NOT_FOUND || rc==AVERROR_DEMUXER_NOT_FOUND || rc==AVERROR_PROTOCOL_NOT_FOUND)) failure=WEB_ERROR_FORMAT;
     if(frames && failure==WEB_ERROR_UNREACHABLE) failure=WEB_ERROR_NETWORK;
+    char reason[AV_ERROR_MAX_STRING_SIZE];
+    const char *message=av_make_error_string(reason,sizeof(reason),rc);
+    fprintf(stderr,"WEB_DECODE_RESULT phase=%s status=%d frames=%llu reason=%s\n",
+            phase,failure,frames,message);
     web_packet_t error={WEB_PACKET_MAGIC,WEB_PACKET_ERROR,(unsigned)failure,0}; output(&error,sizeof(error));
     fprintf(stderr,"WEB_DECODE_END error=%d ffmpeg=%d frames=%llu peak=%.6f clipped=%llu gain=0.5\n",failure,rc,frames,peak,clipped);
     swr_free(&swr); av_channel_layout_uninit(&old_layout); av_frame_free(&frame); av_packet_free(&pkt);

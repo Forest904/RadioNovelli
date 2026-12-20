@@ -76,6 +76,15 @@ static void format_italy(time_t value,char *out,size_t size)
         snprintf(out,size,"ora assente");
     else snprintf(out+strlen(out),size-strlen(out)," %s",summer?"CEST":"CET");
 }
+void time_display_clock(char out[6])
+{
+    char local[40];
+    time_t now=time(NULL);
+    if(time_get_timezone()) format_utc(now,local,sizeof(local));
+    else format_italy(now,local,sizeof(local));
+    memcpy(out,strlen(local)>=16?local+11:"--:--",5);
+    out[5]=0;
+}
 static void boot_status(void)
 {
     FILE *f=fopen("/sys/class/rtc/rtc0/hctosys","r");
@@ -123,6 +132,7 @@ void time_status_read(time_status_t *s)
     /* U15 still requires an independently checked, per-boot time attestation. */
     if(marked) snprintf(s->validity,sizeof(s->validity),"Ora attestata per HTTPS (max 24 h dal controllo)");
     s->trusted=marked!=NULL;
+    s->display_valid=s->trusted || manual_valid || atomic_load(&network_valid) || boot_rtc_valid;
 }
 static bool time_set_epoch(long long epoch,time_status_t *s)
 {

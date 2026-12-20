@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <spawn.h>
 #include <unistd.h>
@@ -18,13 +19,25 @@
 #define STAGED "/tmp/radio4g-connected-update.elf"
 extern char **environ;
 
-static bool download_release(const connected_config_t *cfg,const connected_release_t *release,atomic_bool *cancel)
+typedef struct { connected_runner_t *runner; size_t total; } update_progress_t;
+
+static void update_progress(void *context,size_t bytes)
+{
+    update_progress_t *progress=context;
+    pthread_mutex_lock(&progress->runner->lock);
+    progress->runner->update.download_percent=(unsigned)((uint64_t)bytes*100/progress->total);
+    pthread_mutex_unlock(&progress->runner->lock);
+}
+
+static bool download_release(const connected_config_t *cfg,const connected_release_t *release,connected_runner_t *runner)
 {
     connected_artifact_t ref={.size=release->bytes};
     strcpy(ref.path,release->path); strcpy(ref.hash,release->sha256);
     if(!persist_has_space("/tmp",(uint64_t)ref.size+1048576)) return false;
     connected_reply_t reply={0};
-    bool ok=connected_artifact(cfg,&ref,64u*1024*1024,cancel,&reply) && reply.size>=52 &&
+    const atomic_bool *cancel=&runner->update_cancel;
+    update_progress_t progress={runner,ref.size};
+    bool ok=connected_artifact_progress(cfg,&ref,64u*1024*1024,cancel,&reply,update_progress,&progress) && reply.size>=52 &&
         !memcmp(reply.data,"\177ELF\1\1\1",7) && reply.data[18]==40 && reply.data[19]==0;
     char tmp[]=STAGED ".XXXXXX";
     int fd=ok?mkstemp(tmp):-1;
@@ -243,6 +256,8 @@ static void *music_work(void *context)
                 bool ok=connected_post(&cfg,"/api/v1/music/recognize","audio/wav",wav,MUSIC_WAV_BYTES,
                                        &r->cancel_music,&reply);
                 explicit_bzero(wav,MUSIC_WAV_BYTES); free(wav);
+                fprintf(stderr,"MUSIC_RECOGNIZE_RESULT generation=%u transport_ok=%u http=%ld\n",
+                        generation,ok,(long)reply.status);
                 char result[512]="Servizio non disponibile",query[256]="";
                 if(ok && reply.status==204) result[0]=0;
                 else if(ok && reply.status==200) {
@@ -250,12 +265,12 @@ static void *music_work(void *context)
                     const char *title=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(song,"title"));
                     const char *artist=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(song,"artist"));
                     const char *album=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(song,"album"));
-                    const cJSON *action=cJSON_GetObjectItemCaseSensitive(song,"action");
-                    const char *type=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(action,"type"));
-                    const char *q=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(action,"query"));
-                    if(title && artist) {
-                        snprintf(result,sizeof(result),"%s · %s%s%s",title,artist,album?" · ":"",album?album:"");
-                        if(q && type && !strcmp(type,"youtube_search") && strlen(q)<sizeof(query)) strcpy(query,q);
+                    if(title && !*title) title=NULL;
+                    if(artist && !*artist) artist=NULL;
+                    if(title || artist) {
+                        snprintf(result,sizeof(result),"%s%s%s%s%s",title?title:"",
+                            title && artist?" · ":"",artist?artist:"",album?" · ":"",album?album:"");
+                        music_search_query(query,sizeof(query),title,artist);
                     }
                     cJSON_Delete(song);
                 } else if(reply.status==429) strcpy(result,"Servizio occupato");
@@ -293,32 +308,45 @@ static void *update_work(void *context)
             }
             r->installer=0;
             r->update.busy=false;
+            r->update.installing=false;
             strcpy(r->update.notice,"Installazione non riuscita");
         }
-        if(r->update_queued) {
+        if(r->update_queued && (!r->update.installing || r->install_screen_ready)) {
             update_action_t action=r->update_action;
             r->update_queued=false;
             connected_release_t offered=r->update_offer;
             bool online=r->online;
+            char attempt[33];
+            strcpy(attempt,r->update_attempt);
             atomic_store(&r->update_cancel,!online);
             pthread_mutex_unlock(&r->lock);
             bool ok=false;
             pid_t installer=0;
             if(action==UPDATE_DOWNLOAD) {
-                ok=online && download_release(&cfg,&offered,&r->update_cancel);
+                ok=online && download_release(&cfg,&offered,r);
+                attempt[0]=0;
+                unsigned char random[16];
+                if(ok && getrandom(random,sizeof(random),0)==sizeof(random)) {
+                    for(unsigned i=0;i<sizeof(random);++i)
+                        snprintf(attempt+2*i,3,"%02x",(unsigned)random[i]);
+                    if(!connected_ota_record(attempt,offered.version))
+                        fprintf(stderr,"OTA_EVENT downloaded journal=failed\n");
+                }
             } else {
-                char *args[]={"radio4g-ui","--install-release",offered.sha256,NULL};
+                char *args[]={"radio4g-ui","--install-release",offered.sha256,
+                    attempt[0]?attempt:NULL,offered.version,NULL};
                 ok=posix_spawn(&installer,"/proc/self/exe",NULL,NULL,args,environ)==0;
             }
             pthread_mutex_lock(&r->lock);
             if(action==UPDATE_DOWNLOAD && ok) {
                 strcpy(r->staged_hash,offered.sha256);
+                strcpy(r->update_attempt,attempt);
                 strcpy(r->downloaded_version,offered.version);
                 ++r->downloaded_generation;
                 pthread_cond_signal(&r->changed);
             }
             if(action==UPDATE_INSTALL && ok) r->installer=installer;
-            else r->update.busy=false;
+            else { r->update.busy=false; r->update.installing=false; }
             strcpy(r->update.notice,ok?(action==UPDATE_DOWNLOAD?"Scaricato e verificato":"Installazione in corso"):
                 (action==UPDATE_DOWNLOAD?"Download non riuscito":"Installazione non riuscita"));
             continue;

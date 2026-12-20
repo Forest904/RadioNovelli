@@ -25,6 +25,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Location", "/finite")
                 self.end_headers()
                 return
+            if self.path == "/slow-start":
+                time.sleep(9)
             self.send_response(200)
             self.send_header("Content-Type", "audio/mpeg")
             if self.path == "/metadata":
@@ -44,6 +46,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if self.path == "/finite":
                 self.wfile.write(FRAME * 100)
+                return
+            if self.path == "/slow-start":
+                for _ in range(12):
+                    self.wfile.write(FRAME * 100)
+                    self.wfile.flush()
+                    time.sleep(2.4)
                 return
             if self.path == "/mono48":
                 self.wfile.write((bytes.fromhex("fffb94c0") + bytes(380)) * 100)
@@ -103,14 +111,14 @@ if __name__ == "__main__":
     assert p.returncode == 1 and packets(p.stdout, 48000) > 48000, p.stderr
     p = subprocess.run([decoder, base+"/unsupported32"], capture_output=True, timeout=decode_timeout)
     assert p.returncode == 1 and packets(p.stdout) > 48000, p.stderr
-    for path, mode in (("/hang", "stop-connect"), ("/buffer", "stop-buffer"),
-                       ("/live", "stop-play"), ("/404", "error"),
+    for path, mode in (("/hang", "stop-connect"), ("/slow-start", "slow-play"), ("/buffer", "stop-buffer"),
+                       ("/404", "error"),
                        ("/loss", "network-loss"), ("/live", "pcm-error"),
                        ("/live", "cleanup-error"),
                        ("/live", "bt-before"), ("/live", "bt-ramp"),
                        ("/live", "bt-switch"),
                        ("/live", "bt-loss"), ("/live", "bt-open-error")):
-        p = subprocess.run([worker, base+path, mode], capture_output=True, timeout=worker_timeout)
+        p = subprocess.run([worker, base+path, mode], capture_output=True, timeout=max(worker_timeout,25) if mode=="slow-play" else worker_timeout)
         assert p.returncode == 0, (path, mode, p.stdout, p.stderr)
         print(mode, "OK")
     server.shutdown()

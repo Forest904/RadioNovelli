@@ -36,7 +36,7 @@ static void publish(cd_audio_t *c,cd_state_t state)
         c->snapshot.disc_generation=atomic_fetch_add(&c->disc_generation,1)+1;
         c->snapshot.dvd_title=0;
     }
-    if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR || state==CD_WAITING) { c->snapshot.count=0; c->snapshot.track=0;
+    if(state==CD_ABSENT || state==CD_READING || state==CD_ERROR || state==CD_WAITING || state==CD_REARMING) { c->snapshot.count=0; c->snapshot.track=0;
         c->snapshot.elapsed=0; c->snapshot.duration=0; }
     c->snapshot.repeat=c->repeat; c->snapshot.shuffle=c->shuffle;
     ++c->snapshot.revision;
@@ -132,9 +132,11 @@ static bool open_drive(cd_audio_t *c)
             return false;
         }
         c->identified_while_not_ready=false;
+        c->pioneer_low=true;
         fprintf(stderr,"CD_DRIVE_OPEN ms=%u pioneer_q609=1 dvd_en=0\n",ticks());
         return true;
     }
+    c->pioneer_low=false;
     if(!pin(BOARD_DVD_POWER,1)) {
         fprintf(stderr,"CD_OPEN phase=power ok=0 ms=%u\n",ticks()); errno=EIO; return false;
     }
@@ -270,6 +272,8 @@ static bool toc(cd_audio_t *c,bool *media_wait,unsigned generation)
     if(!open_drive(c)) { publish(c,CD_DRIVE_ERROR); return false; }
     int status=ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
     uint32_t ready_at=ticks();
+    fprintf(stderr,"CD_MEDIA_PROBE phase=drive ms=%u status=%d errno=%d generation=%u\n",
+            ready_at,status,status<0?errno:0,generation);
     if(status==CDS_DRIVE_NOT_READY && !c->identified_while_not_ready &&
        !atomic_load(&c->cancel) && !atomic_load(&c->done)) {
         c->identified_while_not_ready=true;
@@ -303,6 +307,8 @@ static bool toc(cd_audio_t *c,bool *media_wait,unsigned generation)
         return false;
     }
     int disc=ioctl(c->fd,CDROM_DISC_STATUS,0);
+    fprintf(stderr,"CD_MEDIA_PROBE phase=disc ms=%u status=%d errno=%d generation=%u\n",
+            ticks(),disc,disc<0?errno:0,generation);
     if(disc==CDS_NO_DISC && media_wait && !atomic_load(&c->cancel)) {
         *media_wait=true;
         fprintf(stderr,"CD_MEDIA_WAIT phase=disc_status status=%d power_retained=1\n",disc);
@@ -487,6 +493,8 @@ static void *worker(void *arg)
     bool batch_supported=true;
     unsigned old_volume=101; bool old_mute=false,volume_retry=false;
     c->fd=-1;
+    uint32_t rearm_started=0;
+    bool rearming=false;
     while(!atomic_load(&c->done)) {
         cd_command_t command=CD_CMD_REFRESH; bool has=false;
         pthread_mutex_lock(&c->lock);
@@ -501,6 +509,15 @@ static void *worker(void *arg)
             pthread_mutex_lock(&c->lock); c->stopping=false; c->selected=false; c->releasing=true; pthread_mutex_unlock(&c->lock);
             atomic_store(&c->cancel,false);
             continue;
+        }
+        if(rearming) {
+            if(ticks()-rearm_started<CD_PIONEER_REARM_MS) {
+                sleep_ms(20);
+                continue;
+            }
+            rearming=false;
+            fprintf(stderr,"CD_REARM_COMPLETE ms=%u\n",ticks());
+            publish(c,CD_ABSENT);
         }
         if(has && command==CD_CMD_CHECK_DISC) {
             int status=c->fd<0?CDS_NO_INFO:ioctl(c->fd,CDROM_DRIVE_STATUS,CDSL_CURRENT);
@@ -520,7 +537,14 @@ static void *worker(void *arg)
             if(drive) fprintf(stderr,"CD_EJECT_REQUEST ms=%u\n",ticks());
             if(drive && ioctl(c->fd,CDROMEJECT,0)==0) {
                 c->identified_while_not_ready=false;
-                fprintf(stderr,"CD_EJECT ok=1\n"); publish(c,CD_ABSENT);
+                fprintf(stderr,"CD_EJECT ok=1\n");
+                if(c->pioneer_low) {
+                    rearm_started=ticks();
+                    rearming=true;
+                    fprintf(stderr,"CD_REARM_BEGIN ms=%u wait_ms=%u\n",
+                            rearm_started,CD_PIONEER_REARM_MS);
+                    publish(c,CD_REARMING);
+                } else publish(c,CD_ABSENT);
             } else { fprintf(stderr,"CD_EJECT ok=0 errno=%d\n",errno); publish(c,CD_ERROR); }
         } else if(has && command==CD_CMD_PAUSE && opened && !c->pause) {
             if(c->bt_mode ? !bt_output_close(&c->bt) :
@@ -747,7 +771,8 @@ static bool start(void *ctx,radio_source_t source,unsigned item,uint32_t request
     if(source!=RADIO_CD) return c->upstream.start(c->upstream.context,source,item,request,now);
     if(c->scan && !c->scan->running && !atomic_load(&c->scan->released)) return false;
     pthread_mutex_lock(&c->lock);
-    bool ok=c->running && c->snapshot.safe && !c->selected && !c->active;
+    bool ok=c->running && c->snapshot.safe && !c->selected && !c->active &&
+        c->snapshot.state!=CD_REARMING && c->snapshot.state!=CD_EJECTING;
     if(ok) { c->deferred=c->scan && c->scan->running;
         c->selected=true; c->active=!c->deferred; c->stopping=false; c->started=false;
         c->ended=false; c->failed=false; c->item=item; c->request=request; c->pause=false;
@@ -820,7 +845,8 @@ bool cd_audio_command(cd_audio_t *c,cd_command_t command)
     bool ok=c->running && c->snapshot.safe &&
         (!c->command_pending || command==CD_CMD_EJECT) &&
         (command!=CD_CMD_EJECT || !c->active || c->stopping) &&
-        (command!=CD_CMD_REFRESH || !c->active);
+        (command!=CD_CMD_REFRESH || !c->active) &&
+        c->snapshot.state!=CD_REARMING && c->snapshot.state!=CD_EJECTING;
     if(ok && command==CD_CMD_EJECT) atomic_fetch_add(&c->probe_generation,1);
     if(ok && command==CD_CMD_REFRESH) c->refresh_generation=atomic_load(&c->probe_generation);
     if(ok) { c->command=command; c->command_pending=true; }

@@ -177,6 +177,14 @@ le due vie dirette agli speaker con readback e riproduce dal DAC. Le modifiche
 successive al profilo sono applicate ai blocchi PCM. Stop rilascia cattura,
 playback e filtri. Il log `TUNER_PCM` registra la configurazione richiesta.
 
+Nella candidata successiva a `consolidation-2`, una curva non piatta
+seleziona PCM anche durante l'ascolto. Tornare alla curva piatta mantiene
+il percorso PCM fino alla fine della sessione o al cambio di uscita,
+consentendo il confronto fra curve sullo stesso percorso. Il margine
+digitale dipende dalla risposta combinata delle bande. Il riconoscimento
+dal ramo analogico apre temporaneamente solo gli ADC INB1/INB2. Queste
+transizioni restano da qualificare sull'unità.
+
 **Prova RAM discriminante.** Su ciascuna sorgente, confrontare un programma
 riconoscibile prima sul ramo storico e poi sul candidato, sullo stesso
 servizio, a T4B 2 e speaker al massimo raw 16. Sul candidato alternare

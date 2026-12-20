@@ -69,9 +69,11 @@ bool __wrap_web_directory_fetch(const connected_config_t *cfg,const atomic_bool 
     /* Deliberately return an obsolete success to exercise generation checking. */
     return true;
 }
-bool __wrap_connected_artifact(const connected_config_t *cfg,const connected_artifact_t *artifact,
-                               size_t limit,const atomic_bool *cancel,connected_reply_t *reply)
+bool __wrap_connected_artifact_progress(const connected_config_t *cfg,const connected_artifact_t *artifact,
+                               size_t limit,const atomic_bool *cancel,connected_reply_t *reply,
+                               void (*progress)(void *,size_t),void *context)
 {
+    if(progress) progress(context,artifact->size/2);
     (void)cfg; (void)artifact; (void)limit; (void)cancel;
     *reply=(connected_reply_t){0};
     atomic_store(&download_entered,true);

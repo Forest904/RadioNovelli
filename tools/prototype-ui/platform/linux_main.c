@@ -752,7 +752,8 @@ int main(int argc, char **argv)
     extern int connected_browser_launch(bool youtube);
     if(argc==2 && !strcmp(argv[1],"--connected-browser")) return connected_browser_launch(false);
     if(argc==2 && !strcmp(argv[1],"--connected-youtube")) return connected_browser_launch(true);
-    if(argc==3 && !strcmp(argv[1],"--install-release")) return connected_install_staged(argv[2]);
+    if((argc==3 || argc==5) && !strcmp(argv[1],"--install-release"))
+        return connected_install_staged(argv[2],argc==5?argv[3]:NULL,argc==5?argv[4]:NULL);
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
     if(argc==3 && !strcmp(argv[1],"--station-cache-info") &&
        (!strcmp(argv[2],"fm") || !strcmp(argv[2],"dab"))) {
@@ -1032,8 +1033,8 @@ int main(int argc, char **argv)
         const char *focus_id=getenv("RADIO_WEB_FOCUS_ID");
         for(unsigned i=0;focus_id && i<web.count;++i) if(!strcmp(focus_id,web.stations[i].id)) {
             (void)web_catalog_select(&web,false,i);
-            view.web_page[0]=i/WEB_PAGE_SIZE;
-            view.web_scroll[0]=(int32_t)(i%WEB_PAGE_SIZE)*60;
+            view.focus[RADIO_WEB]=i;
+            view.station_reveal[RADIO_WEB]=true;
             break;
         }
     }
@@ -1061,10 +1062,6 @@ int main(int argc, char **argv)
         application.ports.connected_context=&connected;
         application.ports.support_enable=connected_support_enable;
         application.ports.update_request=connected_update_request;
-        if(fm_real) {
-            application.ports.directory_play=web_audio_directory_station;
-            application.ports.directory_audio=&web_audio;
-        }
     }
     bool brightness_started=app_runner_start(&brightness_runner,brightness_dispatch,&display_policy);
     if(brightness_started) display_policy.brightness_runner=&brightness_runner;
@@ -1079,6 +1076,7 @@ int main(int argc, char **argv)
         (void)backlight_request(&display_policy,view.brightness); }
     fm_catalog_runner_start(&fm_runner,&application);
     uint32_t start=tick(),metrics_at=start,loop_max=0;
+    bool install_screen_presented=false;
     bool cd_page_visible=false; uint64_t cd_stop_generation=0;
     uint32_t time_refresh_at=0;
     int last_network_state=0;
@@ -1101,7 +1099,8 @@ int main(int argc, char **argv)
         if(atomic_load(&backlight_failed)) { stopping=1; break; }
         uint32_t loop_start=tick();
         network_snapshot_t observed_network=network_runner_snapshot(&network_runner);
-        if(music_request_id!=player.request || music_page!=view.page || music_source!=player.source) {
+        if(music_request_id!=player.request || music_page!=view.page || music_source!=player.source ||
+           (player.status!=PLAYER_PLAYING && (view.music_result[0] || view.music_query[0]))) {
             connected_music_cancel(&connected);
             view.music_result[0]=view.music_query[0]=0;
             music_request_id=player.request; music_page=view.page; music_source=player.source;
@@ -1128,24 +1127,10 @@ int main(int argc, char **argv)
             }
             update_status_t update={0};
             connected_update_snapshot(&connected,&update);
-            if(update.configured && !application.ports.directory_request) {
-                application.ports.directory_request=connected_directory_request;
-                view.dirty=true;
-            }
-            web_directory_page_t *directory_page=&view.directory_page;
-            if(connected_directory_take(&connected,directory_page)) {
-                lv_image_cache_drop(&view.station_image);
-                view.directory_busy=false;
-                view.directory_selected=0;
-                for(unsigned i=0;i<directory_page->count;++i)
-                    if(!strcmp(directory_page->query.logo_station,directory_page->stations[i].id)) {
-                        view.directory_selected=i; break;
-                    }
-                view.dirty=true;
-            }
             if(memcmp(&view.update,&update,sizeof(update))) {
+                bool install_changed=view.update.installing!=update.installing;
                 view.update=update;
-                if(view.page==PAGE_DETAIL) view.dirty=true;
+                if(view.page==PAGE_DETAIL || install_changed) view.dirty=true;
             }
             if(player.status==PLAYER_ERROR && player.request!=last_failed_request) {
                 last_failed_request=player.request;
@@ -1162,14 +1147,14 @@ int main(int argc, char **argv)
                                 incoming->has_selection=true; incoming->selected=i; break;
                             }
                     }
+                    radio_view_prepare_web_catalog_change(&view);
                     web_catalog_close(&web);
                     web=*incoming; *incoming=(web_catalog_t){0};
-                    lv_image_cache_drop(&view.station_image);
                     connected_catalog_free(connected_catalog);
                     connected_catalog=next;
                     application.ports.station_art=station_thumbnail; application.ports.art_context=next;
-                    view.web_page[0]=view.web_page[1]=0;
-                    view.web_scroll[0]=view.web_scroll[1]=0; view.dirty=true;
+                    view.focus[RADIO_WEB]=web.has_selection?web.selected:0;
+                    view.dirty=true;
                 }
             }
             if(time_auto_due(&auto_time,(uint64_t)monotonic.tv_sec*1000+monotonic.tv_nsec/1000000,uplink,network_state)) {
@@ -1204,6 +1189,8 @@ int main(int argc, char **argv)
                 if(view.page==PAGE_DETAIL && (view.detail==1 || view.detail==5)) view.dirty=true;
             }
         }
+        if(view.time_status.display_valid && !probing) time_display_clock(view.clock);
+        else view.clock[0]=0;
         lv_timer_handler();
         if(!probing) { linux_controls_poll(&keys); input_tick(&input,tick()); }
         struct timespec app_before,app_after;
@@ -1377,6 +1364,12 @@ int main(int argc, char **argv)
                 !microphone || view.microphone_status.safe);
             app_runtime_browser_flow_step(&application,radio_view_browser_environment(&view),tick());
             radio_view_refresh(&view);
+            if(!view.update.installing) install_screen_presented=false;
+            if(view.update.installing && !install_screen_presented && !view.dirty && controls.power==CONTROL_AWAKE) {
+                lv_refr_now(NULL);
+                connected_update_screen_ready(&connected);
+                install_screen_presented=true;
+            }
         }
         if(!probing && app_runtime_shutdown_notice_due(&application,tick())) {
             printf("UI_SHUTDOWN_DISPLAY message=Arresto_in_corso\n");

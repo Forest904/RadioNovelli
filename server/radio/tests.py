@@ -15,7 +15,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
 from .catalog import artifact, publish
-from .models import Device, Metric, Publication, Station
+from .models import Device, Metric, Publication, Station, UpdateEvent
 from .music import SCHEMA, extract, ingest, match
 
 
@@ -46,6 +46,19 @@ class Services(TestCase):
     def setUp(self):
         Device.objects.create(digest=hashlib.sha256(b"device").hexdigest())
         self.client.defaults["HTTP_AUTHORIZATION"] = "Bearer device"
+
+    def test_update_event_retry_and_legacy_status(self):
+        path = "/api/v1/device/status"
+        status = {"model": "Radio4G", "app": "v1", "cohort": 91, "downloaded": "v2"}
+        self.assertEqual(self.client.post(path, status, content_type="application/json").status_code, 204)
+        event = {"attempt": "ab" * 16, "from": "v1", "to": "v2", "at": 1797720000}
+        for phase in ("downloaded", "install_started", "running", "running"):
+            status["update_event"] = dict(event, phase=phase)
+            if phase == "running":
+                status["app"] = "v2"
+            self.assertEqual(self.client.post(path, status, content_type="application/json").status_code, 204)
+        self.assertEqual(UpdateEvent.objects.count(), 3)
+        self.assertEqual(Device.objects.get().running_version, "v2")
 
     def test_snapshot(self):
         station = Station.objects.create(

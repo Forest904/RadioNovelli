@@ -99,6 +99,21 @@ class Device(models.Model):
         return self.name or self.pk[:16]
 
 
+class UpdateEvent(models.Model):
+    device = models.ForeignKey(Device, on_delete=models.CASCADE)
+    attempt = models.UUIDField()
+    phase = models.CharField(max_length=16)
+    from_version = models.CharField(max_length=80)
+    target_version = models.CharField(max_length=80)
+    occurred_at = models.DateTimeField()
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["device", "attempt", "phase"], name="unique_update_event")
+        ]
+
+
 class SupportReport(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     device = models.ForeignKey(Device, on_delete=models.CASCADE)

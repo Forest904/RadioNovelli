@@ -8,12 +8,11 @@
 #include "core/controls.h"
 #include "lvgl.h"
 #include "ui/form.h"
-#include "ui/carousel.h"
+#include "ui/station_carousel.h"
 #include "core/wifi.h"
 #include "core/cellular.h"
 #include "core/bluetooth.h"
 #include "services/web_catalog.h"
-#include "services/web_directory.h"
 #include "services/sd_catalog_snapshot.h"
 #include "core/media_commands.h"
 #include "core/media_snapshots.h"
@@ -31,7 +30,8 @@ typedef app_save_state_t ui_save_state_t;
 #define UI_SAVE_RUNNING APP_SAVE_RUNNING
 #define UI_SAVE_CONFIRMED APP_SAVE_CONFIRMED
 #define UI_SAVE_UNCONFIRMED APP_SAVE_UNCONFIRMED
-typedef struct {
+typedef struct radio_view radio_view_t;
+struct radio_view {
     app_player_snapshot_t player;
     app_runtime_t *application;
     browser_view_t browser;
@@ -58,10 +58,10 @@ typedef struct {
     personal_t personal;
     const uint8_t (*dab_favorite_keys)[DAB_FINGERPRINT_SIZE];
     unsigned dab_favorite_count;
-    unsigned favorite_selection, preset_selection;
-    int32_t favorite_scroll, preset_scroll;
-    lv_obj_t *favorite_list, *preset_list;
-    bool favorites_open, favorites_edit, presets_edit;
+    unsigned preset_selection;
+    int32_t preset_scroll;
+    lv_obj_t *preset_list;
+    bool presets_edit;
     const char *favorite_notice, *preset_notice;
     eq_preferences_t eq;
     eq_output_t eq_profile;
@@ -91,7 +91,15 @@ typedef struct {
     bool bluetooth_forget_confirm;
     lv_obj_t *bluetooth_list;
     const web_catalog_t *web;
-    lv_image_dsc_t station_image;
+    station_carousel_t station_carousel;
+    radio_source_t carousel_source;
+    uint16_t station_order[WEB_MAX_STATIONS];
+    uint8_t favorite_by_index[WEB_MAX_STATIONS];
+    int32_t station_scroll[RADIO_WEB+1];
+    bool station_reveal[RADIO_WEB+1];
+    lv_obj_t *clock_label;
+    char clock[6];
+    bool fm_manual;
     const char *app_version;
     update_status_t update;
     char music_result[512],music_query[256];
@@ -112,18 +120,7 @@ typedef struct {
     uint32_t sd_render_at;
     bool web_real;
     unsigned output_state;
-    bool web_roma;
-    bool directory_open, directory_filters, directory_busy;
-    unsigned directory_selected, directory_filter;
-    bool directory_values;
-    web_directory_query_t directory_query;
-    web_directory_page_t directory_page;
-    char directory_playing[257];
-    unsigned web_page[2];
-    int32_t web_scroll[2];
-    lv_obj_t *web_list;
     ui_form_t form;
-    carousel_t carousel;
     lv_obj_t *fm_slider_label,*fm_slider;
     lv_obj_t *display_slider_label;
     cam_snapshot_t camera_status;
@@ -144,7 +141,8 @@ typedef struct {
     mic_snapshot_t microphone_status;
     unsigned microphone_source, microphone_boost, microphone_filter, microphone_selected;
     bool microphone_waiting;
-} radio_view_t;
+};
+void radio_view_prepare_web_catalog_change(radio_view_t *view);
 void radio_view_init(radio_view_t *view, app_runtime_t *application,
                      const radio_catalog_t *catalog);
 void radio_view_input(void *context, input_action_t action, int value, uint32_t now);

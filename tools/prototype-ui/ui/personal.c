@@ -1,20 +1,9 @@
 #include "ui/personal.h"
 #include "ui/theme.h"
-#include "application/radio_favorites.h"
 #include <stdio.h>
 #include <string.h>
 
-enum {
-    FAV_OPEN=1,FAV_CLOSE,FAV_SAVE,FAV_SAVE_PLAYING,FAV_EDIT,FAV_UP,FAV_DOWN,FAV_REMOVE,
-    PRESET_EDIT,PRESET_NEW,PRESET_REPLACE,PRESET_REMOVE,
-    FAV_ROW=32,PRESET_ROW=FAV_ROW+FAVORITES_MAX
-};
-
-static favorite_catalog_t catalogs(const radio_view_t *v)
-{
-    return (favorite_catalog_t){.radio=v->catalog,.web=v->web,.dab=v->dab_favorite_keys,
-        .dab_count=v->dab_favorite_count,.dab_verified=!v->dab_legacy_unverified};
-}
+enum { PRESET_EDIT=1,PRESET_NEW,PRESET_REPLACE,PRESET_REMOVE,PRESET_ROW=32 };
 
 static bool editable(const radio_view_t *v,personal_record_t kind)
 {
@@ -34,57 +23,6 @@ static const char *save_message(const radio_view_t *v,personal_record_t kind,con
     if(v->personal.status[kind]==PERSONAL_FAILED) return "Salvataggio non confermato";
     if(v->personal.status[kind]==PERSONAL_READONLY) return "Dati in sola lettura";
     return notice?notice:v->personal.status[kind]==PERSONAL_SAVED?"Salvato":"";
-}
-
-static bool capture(radio_view_t *v,bool playing,favorite_t *entry)
-{
-    radio_source_t source=v->radio_tab;
-    unsigned index=v->focus[source],khz=0;
-    const char *rds=NULL;
-    if(playing) {
-        const app_player_snapshot_t *p=&v->player;
-        if(p->status!=PLAYER_PLAYING || p->source!=source) return false;
-        index=p->item;
-        if(source==RADIO_FM) {
-            khz=p->fm_frequency;
-            if(!khz) return false;
-            index=v->catalog->sources[RADIO_FM].count;
-            for(unsigned i=0;i<index;++i)
-                if(v->catalog->sources[RADIO_FM].items[i].frequency_khz==khz) { index=i; break; }
-            if(v->fm_rds && v->fm_rds->valid && v->fm_rds->frequency==khz) rds=v->fm_rds->name;
-        } else if(source==RADIO_DAB && v->dab_legacy_unverified) return false;
-    } else if(source==RADIO_WEB) {
-        if(!v->web || !v->web->has_selection) return false;
-        index=v->web->selected;
-    }
-    return favorite_capture(catalogs(v),source,index,khz,rds,entry);
-}
-
-static void save_favorite(radio_view_t *v,bool playing)
-{
-    favorite_t entry;
-    if(!editable(v,PERSONAL_FAVORITES) || !capture(v,playing,&entry)) return;
-    switch(app_runtime_favorite_add(v->application,v->radio_tab,&entry)) {
-    case PERSONAL_ADDED: v->favorite_notice=NULL; edited(v,PERSONAL_FAVORITES); break;
-    case PERSONAL_DUPLICATE: v->favorite_notice="Già nei preferiti"; break;
-    case PERSONAL_FULL: v->favorite_notice="Lista piena. Rimuovi un preferito per aggiungerne uno."; break;
-    case PERSONAL_INVALID: break;
-    }
-}
-
-static void play_favorite(radio_view_t *v,const favorite_t *entry)
-{
-    const char *name;
-    unsigned item;
-    if(favorite_resolve(catalogs(v),v->radio_tab,entry,&item,&name)!=FAVORITE_AVAILABLE) return;
-    if(v->radio_tab==RADIO_WEB && v->web) {
-        (void)app_runtime_web_select_index(v->application,item);
-    }
-    bool accepted=app_runtime_play(v->application,v->radio_tab,item,lv_tick_get(),(app_play_guard_t){
-        .dab_legacy_unverified=v->dab_legacy_unverified,.dab_revision=app_runtime_dab_status(v->application).revision,
-        .web_network_busy=v->cellular_available &&
-            (v->cellular.busy || app_runtime_cellular_pending(v->application))});
-    v->favorite_notice=accepted?NULL:"Ascolto temporaneamente non disponibile";
 }
 
 static void preset_name(void *context,const char *name)
@@ -139,48 +77,12 @@ static void preset_action(radio_view_t *v,int action)
     }
 }
 
-static void favorite_action(radio_view_t *v,int action)
-{
-    favorite_list_t *list=&v->personal.favorites[v->radio_tab];
-    unsigned index=v->favorite_selection;
-    if(action>=FAV_ROW && (unsigned)(action-FAV_ROW)<list->count) {
-        index=(unsigned)(action-FAV_ROW);
-        if(v->favorites_edit) v->favorite_selection=index;
-        else play_favorite(v,&list->entries[index]);
-    } else if(action==FAV_OPEN || action==FAV_CLOSE) {
-        v->favorites_open=action==FAV_OPEN;
-        v->favorites_edit=false;
-        v->favorite_selection=0;
-        v->favorite_scroll=0;
-        v->favorite_notice=NULL;
-    } else if(action==FAV_EDIT) {
-        v->favorites_edit=!v->favorites_edit;
-        v->favorite_selection=0;
-    } else if(action==FAV_SAVE || action==FAV_SAVE_PLAYING) save_favorite(v,action==FAV_SAVE_PLAYING);
-    else if(editable(v,PERSONAL_FAVORITES)) {
-        if((action==FAV_UP || action==FAV_DOWN) && app_runtime_favorite_move(v->application,v->radio_tab,index,action==FAV_UP?-1:1)) {
-            v->favorite_selection=action==FAV_UP?index-1:index+1;
-            v->favorite_scroll=(int32_t)v->favorite_selection*52;
-            if(v->favorite_list)
-                lv_obj_scroll_to_y(v->favorite_list,v->favorite_scroll,LV_ANIM_OFF);
-            v->favorite_notice=NULL;
-            edited(v,PERSONAL_FAVORITES);
-        }
-        if(action==FAV_REMOVE && app_runtime_favorite_remove(v->application,v->radio_tab,index)) {
-            edited(v,PERSONAL_FAVORITES);
-            v->favorite_selection=index<list->count?index:list->count?list->count-1:0;
-            v->favorite_notice=NULL;
-        }
-    }
-}
-
 static void action_event(lv_event_t *event)
 {
     lv_obj_t *target=lv_event_get_target_obj(event);
     radio_view_t *v=lv_obj_get_user_data(lv_obj_get_screen(target));
     int action=(int)(intptr_t)lv_event_get_user_data(event);
-    if((action>=PRESET_EDIT && action<=PRESET_REMOVE) || action>=PRESET_ROW) preset_action(v,action);
-    else favorite_action(v,action);
+    preset_action(v,action);
     v->dirty=true;
 }
 
@@ -212,49 +114,6 @@ static void row(lv_obj_t *list,const char *name,int y,int width,int action,bool 
     lv_obj_set_height(label,lv_font_get_line_height(&radio_font_18));
     lv_obj_set_width(label,width-20);
     lv_obj_center(label);
-}
-
-void personal_favorite_controls(radio_view_t *v,lv_obj_t *body)
-{
-    bool web=v->radio_tab==RADIO_WEB;
-    int y=web?54:0;
-    favorite_t entry;
-    button(body,"Preferiti",web?784:456,y,web?184:158,46,FAV_OPEN,true,false);
-    button(body,"Salva selezione",web?596:624,web?234:0,174,46,FAV_SAVE,
-           editable(v,PERSONAL_FAVORITES) && capture(v,false,&entry),false);
-    button(body,"Salva in ascolto",web?782:812,web?234:0,180,46,FAV_SAVE_PLAYING,
-           editable(v,PERSONAL_FAVORITES) && capture(v,true,&entry),false);
-    if(web) ui_text(body,save_message(v,PERSONAL_FAVORITES,v->favorite_notice),596,282,360,&radio_font_18,UI_MUTED);
-    else ui_text(body,save_message(v,PERSONAL_FAVORITES,v->favorite_notice),455,49,520,&radio_font_18,UI_MUTED);
-}
-
-void personal_favorites_render(radio_view_t *v,lv_obj_t *body)
-{
-    const favorite_list_t *list=&v->personal.favorites[v->radio_tab];
-    button(body,"Catalogo",456,0,180,48,FAV_CLOSE,true,false);
-    button(body,v->favorites_edit?"Fine":"Modifica",648,0,180,48,FAV_EDIT,list->count>0,v->favorites_edit);
-    v->favorite_list=list_panel(body,0,65,976,v->favorites_edit?205:257);
-    if(!list->count) ui_text(v->favorite_list,"Nessun preferito",12,12,900,&radio_font_21,UI_MUTED);
-    favorite_catalog_t available=catalogs(v);
-    for(unsigned i=0;i<list->count;++i) {
-        unsigned item;
-        const char *name;
-        favorite_availability_t state=favorite_resolve(available,v->radio_tab,&list->entries[i],&item,&name);
-        char label[320];
-        snprintf(label,sizeof(label),"%s%s",name,state==FAVORITE_DAB_UNVERIFIED?
-            "  ·  Rileggi servizi DAB":state==FAVORITE_MISSING?"  ·  Non disponibile":"");
-        row(v->favorite_list,label,(int)i*52,950,FAV_ROW+(int)i,
-            v->favorites_edit || state==FAVORITE_AVAILABLE,v->favorites_edit && i==v->favorite_selection);
-    }
-    lv_obj_scroll_to_y(v->favorite_list,v->favorite_scroll,LV_ANIM_OFF);
-    if(v->favorites_edit) {
-        unsigned i=v->favorite_selection;
-        bool edit=editable(v,PERSONAL_FAVORITES) && i<list->count;
-        button(body,"Sposta su",0,277,170,48,FAV_UP,edit && i>0,false);
-        button(body,"Sposta giù",180,277,170,48,FAV_DOWN,edit && i+1<list->count,false);
-        button(body,"Rimuovi",360,277,170,48,FAV_REMOVE,edit,false);
-    }
-    ui_text(body,save_message(v,PERSONAL_FAVORITES,v->favorite_notice),0,330,976,&radio_font_18,UI_MUTED);
 }
 
 void personal_presets_render(radio_view_t *v,lv_obj_t *body)

@@ -10,6 +10,8 @@ typedef struct {
     size_t post_size, limit;
     long timeout_ms;
     const atomic_bool *cancel;
+    void (*download_progress)(void *,size_t);
+    void *progress_context;
     bool staging_loopback;
 } connected_request_t;
 typedef struct {

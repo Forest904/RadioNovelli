@@ -25,6 +25,8 @@ typedef struct {
 bool connected_config_read(const char *path,connected_config_t *cfg);
 bool connected_sync(const connected_config_t *,const char *etag,const atomic_bool *,
                     connected_offer_t *,connected_reply_t *);
+bool connected_artifact_progress(const connected_config_t *,const connected_artifact_t *,size_t,
+                                 const atomic_bool *,connected_reply_t *,void (*)(void *,size_t),void *);
 bool connected_artifact(const connected_config_t *,const connected_artifact_t *,
                         size_t limit,const atomic_bool *,connected_reply_t *);
 bool connected_descriptor(const void *json,connected_artifact_t *out);
@@ -32,6 +34,7 @@ bool connected_release_offer(const connected_config_t *,const connected_offer_t 
                              const atomic_bool *,connected_release_t *);
 bool connected_post(const connected_config_t *,const char *path,const char *type,
                     const void *,size_t,const atomic_bool *,connected_reply_t *);
+bool connected_update_event(const connected_config_t *,const char *event_json,const atomic_bool *);
 bool connected_device_status(const connected_config_t *,const char *downloaded,const atomic_bool *);
 bool connected_support_exchange(const connected_config_t *,const char *,const atomic_bool *,connected_reply_t *);
 youtube_search_result_t connected_youtube_search(const connected_config_t *,const char *,

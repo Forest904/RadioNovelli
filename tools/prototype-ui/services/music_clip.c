@@ -5,7 +5,8 @@
 
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static atomic_bool active;
-static radio_source_t selected;
+static atomic_int selected;
+static atomic_bool complete;
 static unsigned char clip[MUSIC_WAV_BYTES];
 static unsigned offset,phase,observations;
 static int64_t sum;
@@ -13,9 +14,9 @@ static void little(unsigned char *dst,unsigned value,unsigned bytes)
 { for(unsigned i=0;i<bytes;++i) dst[i]=(unsigned char)(value>>(i*8)); }
 bool music_clip_begin(radio_source_t source)
 {
-    if(source!=RADIO_WEB && source!=RADIO_SD && source!=RADIO_CD) return false;
+    if(source<RADIO_FM || source>RADIO_SD) return false;
     pthread_mutex_lock(&lock);
-    selected=source; offset=44; phase=observations=0; sum=0;
+    atomic_store(&selected,source); atomic_store(&complete,false); offset=44; phase=observations=0; sum=0;
     memcpy(clip,"RIFF",4); little(clip+4,MUSIC_WAV_BYTES-8,4);
     memcpy(clip+8,"WAVEfmt ",8); little(clip+16,16,4); little(clip+20,1,2);
     little(clip+22,1,2); little(clip+24,16000,4); little(clip+28,32000,4);
@@ -31,7 +32,7 @@ void music_clip_cancel(void)
 void music_clip_feed(radio_source_t source,const int16_t *pcm,unsigned frames,unsigned rate)
 {
     if(!atomic_load(&active) || (rate!=48000 && rate!=44100) || pthread_mutex_trylock(&lock)) return;
-    if(selected==source && atomic_load(&active))
+    if(atomic_load(&selected)==(int)source && atomic_load(&active))
         for(unsigned i=0;i<frames && offset<MUSIC_WAV_BYTES;++i) {
             sum+=(int32_t)pcm[i*2]+pcm[i*2+1]; ++observations; phase+=16000;
             if(phase>=rate) {
@@ -39,7 +40,40 @@ void music_clip_feed(radio_source_t source,const int16_t *pcm,unsigned frames,un
                 phase-=rate; sum=0; observations=0;
             }
         }
+    if(offset==MUSIC_WAV_BYTES) atomic_store(&complete,true);
     pthread_mutex_unlock(&lock);
+}
+bool music_clip_waiting(radio_source_t source)
+{
+    return atomic_load(&active) && atomic_load(&selected)==(int)source && !atomic_load(&complete);
+}
+static size_t query_prefix(const char *text,size_t limit)
+{
+    size_t length=strlen(text);
+    if(length<=limit) return length;
+    while(limit && ((unsigned char)text[limit]&0xc0)==0x80) --limit;
+    return limit;
+}
+void music_search_query(char *query,size_t size,const char *title,const char *artist)
+{
+    if(!size) return;
+    if(!title) title="";
+    if(!artist) artist="";
+    size_t available=size-1;
+    size_t a=strlen(title),b=strlen(artist);
+    if(a && b && available>=3) {
+        size_t limit=a+b+1>available && a>available/2 && b>available/2?
+            available/2:available-1-(b<available/2?b:available/2);
+        a=query_prefix(title,limit);
+        b=query_prefix(artist,available-a-1);
+    } else {
+        a=query_prefix(title,available);
+        b=a?0:query_prefix(artist,available);
+    }
+    memcpy(query,title,a);
+    if(a && b) query[a++]=' ';
+    memcpy(query+a,artist,b);
+    query[a+b]=0;
 }
 bool music_clip_take(unsigned char *wav)
 {

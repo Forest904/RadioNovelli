@@ -277,6 +277,16 @@ int main(int argc,char **argv)
         wait_state(&cd,CD_READY);
         assert(cd_audio_snapshot(&cd).count==2);
         assert(atomic_load(&drive_opens)==1 && !dvd_enabled_at);
+        send_command(&cd,CD_CMD_EJECT);
+        wait_state(&cd,CD_REARMING);
+        uint32_t began=now_ms();
+        assert(!cd_audio_command(&cd,CD_CMD_REFRESH));
+        assert(!port.start(port.context,RADIO_CD,0,1,0));
+        while(cd_audio_snapshot(&cd).state==CD_REARMING && now_ms()-began<CD_PIONEER_REARM_MS+1000)
+            usleep(10000);
+        assert(now_ms()-began>=CD_PIONEER_REARM_MS-100);
+        wait_state(&cd,CD_ABSENT);
+        assert(atomic_load(&drive_opens)==1 && atomic_load(&ejects)==1 && !dvd_enabled_at);
         assert(cd_audio_close(&cd));
         return 0;
     }

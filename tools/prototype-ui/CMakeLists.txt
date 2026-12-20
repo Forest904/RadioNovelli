@@ -164,7 +164,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/country-flags.bin
     ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c radio_flag_data
   DEPENDS ui/assets/country-flags.bin embed-web-ca.py)
-add_library(radio_view ui/country_flag.c ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c ui/view.c ui/personal.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c
+add_library(radio_view ui/country_flag.c ${CMAKE_CURRENT_BINARY_DIR}/country_flags.c ui/view.c ui/personal.c ui/camera_view.c ui/microphone_view.c ui/theme.c ui/touch_probe.c ui/form.c ui/carousel.c ui/station_carousel.c
   browser/view.c
   "${RADIO_DEPS_DIR}/radio_font_18.c"
   "${RADIO_DEPS_DIR}/radio_font_21.c"
@@ -279,7 +279,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
   target_link_options(connected-jobs-test PRIVATE
     -Wl,--wrap=connected_config_read,--wrap=connected_sync,--wrap=connected_release_offer
     -Wl,--wrap=connected_device_status,--wrap=connected_catalog_fetch,--wrap=web_directory_fetch
-    -Wl,--wrap=connected_artifact,--wrap=connected_post)
+    -Wl,--wrap=connected_artifact_progress,--wrap=connected_post)
   add_test(NAME connected-jobs-contract COMMAND connected-jobs-test)
   add_executable(support-report-test tests/support_report_test.c)
   target_link_libraries(support-report-test PRIVATE radio_connected radio_web_decode)
@@ -492,7 +492,7 @@ target_compile_options(bt-output-test PRIVATE -Wall -Wextra -Wpedantic -Werror -
 add_test(NAME bt-output-contract COMMAND bt-output-test)
 add_test(NAME web-stream-contract COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_stream_test.py $<TARGET_FILE:web-decode-probe> $<TARGET_FILE:web-linux-test>)
-set_tests_properties(web-stream-contract PROPERTIES TIMEOUT 60)
+set_tests_properties(web-stream-contract PROPERTIES TIMEOUT 75)
 find_program(RADIO_TEST_FFMPEG ffmpeg)
 find_program(RADIO_TEST_OPENSSL openssl)
 if(RADIO_TEST_FFMPEG AND RADIO_TEST_OPENSSL AND EXISTS "${RADIO_DEPS_DIR}/he-aac-v1.mp4")

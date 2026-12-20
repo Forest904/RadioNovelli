@@ -66,8 +66,10 @@ static size_t header(char *line,size_t unit,size_t count,void *opaque)
 }
 static int progress(void *opaque,curl_off_t total,curl_off_t current,curl_off_t uploaded,curl_off_t sent)
 {
-    (void)total; (void)current; (void)uploaded; (void)sent;
+    (void)total; (void)uploaded; (void)sent;
     const connected_request_t *r=opaque;
+    if(r->download_progress && current>=0 && (uint64_t)current<=r->limit)
+        r->download_progress(r->progress_context,(size_t)current);
     return r->cancel && atomic_load(r->cancel);
 }
 void connected_reply_close(connected_reply_t *r)

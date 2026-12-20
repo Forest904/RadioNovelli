@@ -27,10 +27,17 @@ static bool recognize(const connected_config_t *cfg,const char *filename,const c
 }
 static int capture_fixture(const char *input,const char *output)
 {
+    char query[256];
+    music_search_query(query,sizeof(query),"Lucky Man","The Verve");
+    CHECK(!strcmp(query,"Lucky Man The Verve"));
+    music_search_query(query,sizeof(query),"Once in a Lifetime","Talking Heads");
+    CHECK(!strcmp(query,"Once in a Lifetime Talking Heads"));
+    music_search_query(query,sizeof(query),NULL,"Talking Heads");
+    CHECK(!strcmp(query,"Talking Heads"));
     FILE *f=fopen(input,"rb"); CHECK(f);
     unsigned char *wav=malloc(MUSIC_WAV_BYTES); CHECK(wav);
     for(unsigned source=0;source<RADIO_SOURCE_COUNT;++source) {
-        bool supported=source==RADIO_WEB || source==RADIO_SD || source==RADIO_CD;
+        bool supported=source<=RADIO_SD;
         CHECK(music_clip_begin((radio_source_t)source)==supported);
         if(!supported) continue;
         rewind(f);

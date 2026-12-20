@@ -2,6 +2,7 @@
 #define RADIO_TIME_STATUS_H
 #include "core/time_policy.h"
 void time_status_read(time_status_t *status);
+void time_display_clock(char out[6]);
 bool time_set_manual(const char *input, time_status_t *status);
 bool time_set_local(const char *input, time_status_t *status);
 void time_set_timezone(unsigned zone); /* 0 Europe/Rome, 1 UTC */

@@ -17,6 +17,7 @@ typedef struct {
     void *pcm_context;
     bool (*pcm_route)(void *,fm_mixer_t *);
     bool (*pcm_step)(void *);
+    bool (*pcm_route_needed)(void *);
     bool (*pcm_close)(void *,fm_mixer_t *);
     t4b_uart_t uart;
     unsigned frequency,volume,query;

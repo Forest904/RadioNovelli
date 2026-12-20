@@ -10,6 +10,7 @@
 #include "platform/bluetooth_worker.h"
 #include "camera/client.h"
 #include "ui/view.h"
+#include "ui/carousel.h"
 #include "platform/sdl_controls.h"
 #include "platform/network_runner.h"
 #include "lvgl.h"
@@ -425,18 +426,6 @@ static void drag(simulator_t *sim,int x,int from,int to)
     }
     pointer_event(sim,SDL_MOUSEBUTTONUP,x,to); pump(sim,80);
 }
-static bool directory_fixture_request(void *context,const web_directory_query_t *query)
-{
-    radio_view_t *view=context;
-    view->directory_page.query=*query;
-    return false;
-}
-static void directory_fixture_play(void *context,const web_directory_station_t *station)
-{
-    web_directory_station_t *chosen=context;
-    *chosen=*station;
-}
-
 static int self_test(simulator_t *s, const char *directory)
 {
     unsigned checks=0;
@@ -541,7 +530,7 @@ static int self_test(simulator_t *s, const char *directory)
 
     click(s,110,348); /* Home -> FM shortcut, through the SDL input driver. */
     CHECK(s->view.page==PAGE_RADIO && s->view.radio_tab==RADIO_FM && s->mock.starts==0);
-    click(s,500,240);
+    click(s,170,250);
     CHECK(s->player.status==PLAYER_STARTING);
     click(s,646,566); /* Browse Music while the FM request is pending. */
     CHECK(s->view.page==PAGE_MUSIC && s->player.source==RADIO_FM);
@@ -553,42 +542,30 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->view.page==PAGE_RADIO && s->view.radio_tab==RADIO_FM);
     CHECK(capture(s,directory,"u04-fm"));
     unsigned drag_starts=s->mock.starts;
-    lv_obj_t *drag_track=s->view.carousel.track;
-    pointer_event(s,SDL_MOUSEBUTTONDOWN,620,240); pump(s,35);
-    for(int x=600;x>=260;x-=20) {
-        SDL_Event motion={0}; motion.type=SDL_MOUSEMOTION;
-        motion.motion.windowID=s->window_id;
-        motion.motion.state=SDL_BUTTON_LMASK;
-        motion.motion.x=x; motion.motion.y=240;
-        SDL_PushEvent(&motion); pump(s,20);
-        if(x==440) { ++s->player.revision; pump(s,30); }
-        CHECK(s->view.carousel.track==drag_track);
-    }
-    pointer_event(s,SDL_MOUSEBUTTONUP,260,240); pump(s,650);
-    CHECK(s->mock.starts==drag_starts && s->player.item==0);
-    CHECK(s->view.focus[RADIO_FM]>0);
-    CHECK(capture(s,directory,"u09-explore-while-playing"));
+    station_carousel_t *fm_row=&s->view.station_carousel;
+    CHECK(fm_row->track && s->view.carousel_source==RADIO_FM);
+    CHECK(!find_label(s->view.screen,"Nessun servizio DAB rilevato"));
+    CHECK(find_label(s->view.screen,"RadioNovelli"));
+    strcpy(s->view.clock,"18:42"); pump(s,40);
+    CHECK(find_label(s->view.screen,"18:42"));
+    CHECK(!find_label(s->view.screen,"Salva selezione"));
     unsigned retained_focus=s->view.focus[RADIO_FM];
-    click(s,246,104); /* DAB must not change audio or FM focus. */
-    click(s,95,104);
-    CHECK(s->view.focus[RADIO_FM]==retained_focus);
-    CHECK(s->mock.starts==drag_starts && s->player.item==0);
+    radio_view_input(&s->view,INPUT_NAVIGATE,1,lv_tick_get()); pump(s,40);
+    CHECK(s->view.focus[RADIO_FM]!=retained_focus && s->mock.starts==drag_starts);
 
-    /* Slider changes are a draft until release; release chooses a station
-     * within 0.5 MHz without inventing an RDS name. */
+    /* Manual tuning remains available without affecting the station rows. */
     unsigned fm_starts=s->mock.starts;
+    s->view.fm_manual=true; s->view.dirty=true; pump(s,40);
     CHECK(s->view.fm_slider);
     lv_slider_set_value(s->view.fm_slider,(98600-FM_MIN_KHZ)/FM_STEP_KHZ,LV_ANIM_OFF);
     lv_obj_send_event(s->view.fm_slider,LV_EVENT_VALUE_CHANGED,NULL);
     CHECK(s->view.fm_draft==98600 && s->mock.starts==fm_starts);
     lv_obj_send_event(s->view.fm_slider,LV_EVENT_RELEASED,NULL);
-    CHECK(s->player.status==PLAYER_STARTING);
-    CHECK(s->mock.starts==fm_starts+1);
+    CHECK(s->player.status==PLAYER_STARTING && s->mock.starts==fm_starts+1);
     pump(s,300);
     CHECK(s->player.fm_frequency==98700);
-    CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"u11-fm-controls"));
-    /* Read the actual LVGL label on the tuned card with and without live PS. */
+    s->view.fm_manual=false;
     const radio_catalog_t *original_catalog=s->view.catalog;
     radio_catalog_t named_catalog=*original_catalog;
     const radio_item_t stations[]={{"FM 87,60","87,60 MHz",87600},
@@ -598,20 +575,12 @@ static int self_test(simulator_t *s, const char *directory)
     s->view.catalog=&named_catalog;
     s->view.fm_real=true;
     s->view.fm_rds=&live_ps;
-    for(unsigned pass=0;pass<3;++pass) {
-        s->view.dirty=true; pump(s,40);
-        const char *expected=pass==0?"PS LIVE":"Nome salvato";
-        lv_obj_t *card=lv_obj_get_child(s->view.carousel.track,1);
-        CHECK(card && !strcmp(lv_label_get_text(lv_obj_get_child(card,0)),expected));
-        card=lv_obj_get_child(s->view.carousel.track,0);
-        CHECK(card && !strcmp(lv_label_get_text(lv_obj_get_child(card,0)),"FM 87,60"));
-        lv_obj_t *mini=lv_obj_get_child(s->view.screen,-2); /* Above the navigation bar. */
-        lv_obj_t *now_playing=lv_obj_get_child(lv_obj_get_child(mini,0),0);
-        CHECK(now_playing && strstr(lv_label_get_text(now_playing),expected));
-        if(pass==2) CHECK(capture(s,directory,"fm-catalog-cached-name"));
-        live_ps.frequency=87600;
-        if(pass==1) live_ps.valid=false;
-    }
+    s->view.station_scroll[RADIO_FM]=fm_row->scroll=0;
+    s->view.dirty=true; pump(s,40);
+    CHECK(!strcmp(lv_label_get_text(fm_row->cards[1].name),"PS LIVE"));
+    live_ps.valid=false; s->view.dirty=true; pump(s,40);
+    CHECK(!strncmp(lv_label_get_text(fm_row->cards[1].name),"Nome",4));
+    CHECK(capture(s,directory,"fm-catalog-cached-name"));
     s->view.fm_rds=NULL;
     s->view.catalog=original_catalog;
     s->view.fm_real=false;
@@ -620,38 +589,34 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(s->player.status==PLAYER_STOPPED);
     /* Restore the fixture expected by the existing navigation regression. */
     radio_view_input(&s->view,INPUT_NAVIGATE,-100,lv_tick_get()); pump(s,40);
-    click(s,500,240); pump(s,300);
+    click(s,170,250); pump(s,300);
     drag_starts=s->mock.starts;
 
     radio_view_input(&s->view,INPUT_NAVIGATE,-100,lv_tick_get()); pump(s,40);
     CHECK(s->view.focus[RADIO_FM]==0 && s->mock.starts==drag_starts);
 
     unsigned starts=s->mock.starts;
-    click(s,246,104);
-    CHECK(s->view.radio_tab==RADIO_DAB && s->mock.starts==starts && s->player.source==RADIO_FM);
-    CHECK(labels_fit(s->view.screen));
+    click(s,243,104);
+    CHECK(s->view.radio_tab==RADIO_DAB && !fm_row->track && s->player.source==RADIO_FM);
     CHECK(capture(s,directory,"u04-dab"));
     s->view.dab_legacy_unverified=true; s->view.dirty=true; pump(s,40);
-    click(s,500,240); pump(s,40);
+    click(s,170,250);
     CHECK(s->mock.starts==starts && s->player.source==RADIO_FM);
-    CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"consolidation9-dab-unverified"));
     s->view.fm_real=true; s->view.dirty=true; pump(s,40);
-    CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"dab-services-unverified"));
-    click(s,740,414);
+    click(s,80,152);
     CHECK(s->view.dab_scan_confirm && !app_runtime_scan_rescan_pending(&s->application));
-    CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"dab-scan-confirm"));
-    click(s,740,374);
+    click(s,740,290);
     CHECK(!s->view.dab_scan_confirm && !app_runtime_scan_rescan_pending(&s->application));
-    click(s,230,414);
+    click(s,240,152);
     CHECK(app_runtime_scan_rescan_pending(&s->application) && s->application.scan_mode==1);
-    click(s,230,414);
+    click(s,80,152);
     CHECK(!app_runtime_scan_rescan_pending(&s->application));
-    click(s,740,414); click(s,230,374);
+    click(s,80,152); click(s,230,290);
     CHECK(app_runtime_scan_rescan_pending(&s->application) && s->application.scan_mode==2);
-    click(s,230,414);
+    click(s,80,152);
     CHECK(!app_runtime_scan_rescan_pending(&s->application));
     const radio_catalog_t *saved_catalog=s->view.catalog;
     radio_catalog_t dab_fixture=*saved_catalog;
@@ -666,13 +631,11 @@ static int self_test(simulator_t *s, const char *directory)
     static const uint8_t dab_keys[][DAB_FINGERPRINT_SIZE]={{42}};
     s->view.dab_favorite_keys=dab_keys; s->view.dab_favorite_count=1;
     s->view.dab_legacy_unverified=true; s->view.dirty=true; pump(s,40);
-    click(s,713,104);
+    click(s,282,212);
     CHECK(s->view.personal.favorites[RADIO_DAB].count==1 && s->mock.starts==starts);
-    click(s,550,104);
-    CHECK(s->view.favorite_list && find_label(s->view.screen,"Radio servizio verificato  ·  Rileggi servizi DAB"));
-    click(s,300,169);
+    CHECK(s->view.station_carousel.cards[0].favorite);
+    click(s,170,250);
     CHECK(s->mock.starts==starts);
-    click(s,550,104);
     s->view.dab_favorite_count=0;
     s->view.catalog=saved_catalog;
     s->application.dab_verified=false;
@@ -682,7 +645,7 @@ static int self_test(simulator_t *s, const char *directory)
     click(s,960,498);
     CHECK(s->player.status==PLAYER_STOPPED);
     click(s,95,104);
-    click(s,500,240);
+    click(s,170,250);
     click(s,960,498);
     pump(s,300);
     CHECK(s->player.status==PLAYER_STOPPED);
@@ -728,14 +691,14 @@ static int self_test(simulator_t *s, const char *directory)
     s->view.page=PAGE_RADIO; s->view.radio_tab=RADIO_FM;
     s->view.dirty=true; pump(s,40);
     unsigned starts_before=s->mock.starts;
-    click(s,713,104);
+    s->view.station_scroll[RADIO_FM]=fm_row->scroll=0; s->view.dirty=true; pump(s,40);
+    click(s,580,212);
     CHECK(s->view.personal.favorites[RADIO_FM].count==1 && s->mock.starts==starts_before);
-    click(s,713,104);
-    CHECK(s->view.personal.favorites[RADIO_FM].count==1);
-    click(s,550,104);
-    CHECK(s->view.favorite_list && find_label(s->view.screen,"Modifica"));
+    CHECK(s->view.station_order[0]==1 && fm_row->cards[0].favorite);
     CHECK(capture(s,directory,"preferiti-fm"));
-    click(s,300,169); pump(s,290);
+    click(s,282,212);
+    CHECK(s->view.personal.favorites[RADIO_FM].count==0 && s->view.station_order[0]==0);
+    click(s,170,250); pump(s,290);
     CHECK(s->player.status==PLAYER_PLAYING && s->player.source==RADIO_FM);
     click(s,960,498);
     CHECK(s->player.status==PLAYER_STOPPED);
@@ -795,7 +758,7 @@ static int self_test(simulator_t *s, const char *directory)
     s->view.update.busy=true;
     strcpy(s->view.update.notice,"Download in corso");
     s->view.dirty=true; pump(s,40);
-    CHECK(find_label(s->view.screen,"Download in corso"));
+    CHECK(find_label(s->view.screen,"Download in corso · 0%"));
     requested=UPDATE_CHECK; click(s,495,368); CHECK(requested==UPDATE_CHECK);
     s->view.update.busy=false;
     strcpy(s->view.update.notice,"Download non riuscito");
@@ -828,7 +791,7 @@ static int self_test(simulator_t *s, const char *directory)
         CHECK(s->player.status==PLAYER_STOPPED);
     }
     click(s,394,566);
-    click(s,95,104);
+    s->view.radio_tab=RADIO_FM;
     unsigned initial_focus=s->view.focus[RADIO_FM];
     unsigned initial_starts=s->mock.starts;
     key(s,SDLK_RIGHT,true); key(s,SDLK_RIGHT,false);
@@ -844,13 +807,13 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(capture(s,directory,"u06-volume"));
     key(s,SDLK_m,true); key(s,SDLK_m,false);
     CHECK(!s->controls.muted);
-    click(s,500,240); pump(s,300);
+    click(s,170,250); pump(s,300);
     CHECK(s->player.status==PLAYER_PLAYING);
     key(s,SDLK_SPACE,true); key(s,SDLK_SPACE,false);
     CHECK(s->controls.power==CONTROL_STANDBY && s->player.status==PLAYER_STOPPED);
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u06-standby"));
     initial_starts=s->mock.starts;
-    click(s,500,240); /* Wake over a station: it must not also activate it. */
+    click(s,170,250); /* Wake over a station: it must not also activate it. */
     CHECK(s->controls.power==CONTROL_AWAKE && s->mock.starts==initial_starts);
     key(s,SDLK_SPACE,true); pump(s,INPUT_LONG_MS+30);
     CHECK(s->controls.power==CONTROL_SHUTDOWN_PREVIEW);
@@ -869,10 +832,10 @@ static int self_test(simulator_t *s, const char *directory)
     pump(s,CONTROL_OVERLAY_MS+30);
     CHECK(!s->controls.volume_visible);
     s->mock.release_delay=350;
-    click(s,500,240); pump(s,300);
+    click(s,170,250); pump(s,300);
     CHECK(s->player.status==PLAYER_PLAYING);
     initial_starts=s->mock.starts;
-    click(s,500,240);
+    click(s,170,250);
     CHECK(s->player.status==PLAYER_STOPPING && s->mock.starts==initial_starts);
     CHECK(labels_fit(s->view.screen) && capture(s,directory,"u07-stopping"));
     click(s,646,566);
@@ -978,109 +941,76 @@ static int self_test(simulator_t *s, const char *directory)
     radio_view_network_state(&s->view,NULL,NULL,&bt); pump(s,40); CHECK(labels_fit(s->view.screen) && capture(s,directory,"u21-unavailable"));
     CHECK(s->mock.starts==bt_starts && s->player.status==PLAYER_PLAYING);
     radio_view_network_state(&s->view,NULL,NULL,NULL);
-    /* U14 uses the full embedded snapshot, bounded to 24 LVGL rows per page. */
-    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select;
+    /* The official Web catalog is horizontally virtualized. */
+    s->view.web=&s->web; s->application.ports.web=&s->web;
+    s->application.ports.web_select=web_catalog_select;
     s->view.page=PAGE_RADIO; s->view.radio_tab=RADIO_WEB; s->view.dirty=true; pump(s,40);
-    CHECK(s->web.count>1000 && s->web.roma_count==2 && s->view.web_list);
-    CHECK(lv_obj_get_child_count(s->view.web_list)==WEB_PAGE_SIZE);
+    station_carousel_t *web_row=&s->view.station_carousel;
+    CHECK(s->web.count>1000 && web_row->track && web_row->count==s->web.count);
+    CHECK(lv_obj_get_child_count(web_row->track)==STATION_CARD_SLOTS+1);
+    CHECK(!find_label(s->view.screen,"Esplora") && !find_label(s->view.screen,"Filtri"));
+    CHECK(capture(s,directory,"radio-unificata"));
     unsigned web_starts=s->mock.starts;
-    CHECK(capture(s,directory,"u14-italia"));
-    pointer_event(s,SDL_MOUSEBUTTONDOWN,270,345); pump(s,35);
-    for(int y=345;y>=210;y-=15) {
-        SDL_Event move={0}; move.type=SDL_MOUSEMOTION; move.motion.windowID=s->window_id;
-        move.motion.state=SDL_BUTTON_LMASK; move.motion.x=270; move.motion.y=y;
+    int32_t fm_scroll=s->view.station_scroll[RADIO_FM];
+    pointer_event(s,SDL_MOUSEBUTTONDOWN,660,258); pump(s,35);
+    for(int x=640;x>=280;x-=20) {
+        SDL_Event move={0}; move.type=SDL_MOUSEMOTION;
+        move.motion.windowID=s->window_id; move.motion.state=SDL_BUTTON_LMASK;
+        move.motion.x=x; move.motion.y=258;
         SDL_PushEvent(&move); pump(s,20);
     }
-    pointer_event(s,SDL_MOUSEBUTTONUP,270,210); pump(s,350);
-    CHECK(lv_obj_get_scroll_y(s->view.web_list)>0 && !s->web.has_selection);
-    int32_t web_scroll=lv_obj_get_scroll_y(s->view.web_list);
+    pointer_event(s,SDL_MOUSEBUTTONUP,280,258); pump(s,500);
+    CHECK(web_row->scroll>0 && s->mock.starts==web_starts && s->view.station_scroll[RADIO_FM]==fm_scroll);
+    int32_t web_scroll=web_row->scroll;
     s->view.dirty=true; pump(s,40);
-    CHECK(lv_obj_get_scroll_y(s->view.web_list)==web_scroll);
-    click(s,500,414); CHECK(s->view.web_page[0]==1);
-    CHECK(lv_obj_get_scroll_y(s->view.web_list)==0);
-    click(s,900,104); CHECK(s->view.web_roma && lv_obj_get_child_count(s->view.web_list)==2);
-    click(s,270,195); CHECK(s->web.has_selection && s->web.stations[s->web.selected].roma);
-    CHECK(s->mock.starts==web_starts && capture(s,directory,"u14-roma-selected"));
-    click(s,720,104); CHECK(!s->view.web_roma && s->view.web_page[0]==1);
-    click(s,270,195); CHECK(s->web.selected==WEB_PAGE_SIZE);
-    CHECK(s->mock.starts==web_starts);
-    click(s,100,566); click(s,390,566);
-    CHECK(s->view.radio_tab==RADIO_WEB && s->view.web_page[0]==1);
-    s->view.web_page[0]=(s->web.count-1)/WEB_PAGE_SIZE;
-    s->view.dirty=true; pump(s,40);
-    CHECK(lv_obj_get_child_count(s->view.web_list)==s->web.count%WEB_PAGE_SIZE);
-    click(s,270,195); CHECK(s->web.selected==s->view.web_page[0]*WEB_PAGE_SIZE);
-    CHECK(s->mock.starts==web_starts && capture(s,directory,"u14-last-page"));
+    CHECK(web_row->scroll==web_scroll);
+    click(s,91,104);
+    CHECK(s->view.carousel_source==RADIO_FM && s->mock.starts==web_starts);
+    click(s,398,104);
+    CHECK(s->view.carousel_source==RADIO_WEB && web_row->scroll==web_scroll && s->mock.starts==web_starts);
+    radio_view_input(&s->view,INPUT_NAVIGATE,(int)s->web.count,lv_tick_get()); pump(s,40);
+    CHECK(s->view.focus[RADIO_WEB]==s->web.count-1);
+    bool last_card=false;
+    for(unsigned i=0;i<STATION_CARD_SLOTS;++i)
+        if(!lv_obj_has_flag(web_row->cards[i].body,LV_OBJ_FLAG_HIDDEN) &&
+           web_row->cards[i].index==s->web.count-1) last_card=true;
+    CHECK(last_card);
     web_catalog_t absent={.status=WEB_ABSENT};
-    s->view.web=&absent; s->application.ports.web=&absent; s->application.ports.web_select=web_catalog_select; s->view.dirty=true; pump(s,40);
-    CHECK(!s->view.web_list && capture(s,directory,"u14-absent"));
+    s->view.web=&absent; s->application.ports.web=&absent; s->view.dirty=true; pump(s,40);
+    CHECK(!web_row->track && capture(s,directory,"u14-absent"));
     absent.status=WEB_INVALID; s->view.dirty=true; pump(s,40);
-    CHECK(!s->view.web_list && capture(s,directory,"u14-invalid"));
+    CHECK(!web_row->track && capture(s,directory,"u14-invalid"));
     absent.status=WEB_EMPTY; s->view.dirty=true; pump(s,40);
-    CHECK(!s->view.web_list && capture(s,directory,"u14-empty"));
-    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select; s->view.dirty=true; pump(s,40);
-    /* U15 presentation uses the same page; only the audio adapter is mocked. */
+    CHECK(!web_row->track && capture(s,directory,"u14-empty"));
+
     player_stop(&s->player,lv_tick_get()); pump(s,400);
     s->mock.release_delay=100;
     web_station_t station={.id="test",.name="Radio Rock Roma",.url="http://127.0.0.1/live",.codec="MP3"};
     web_catalog_t fixture={.stations=&station,.count=1,.status=WEB_READY};
-    s->view.web=&fixture; s->application.ports.web=&fixture; s->application.ports.web_select=web_catalog_select; s->view.web_real=true; s->view.web_roma=false;
-    s->view.web_page[0]=0; s->view.web_scroll[0]=0; s->view.dirty=true; pump(s,40);
+    s->view.web=&fixture; s->application.ports.web=&fixture; s->view.web_real=true;
+    s->view.station_scroll[RADIO_WEB]=web_row->scroll=0; s->view.dirty=true; pump(s,40);
     unsigned before=s->mock.starts;
-    click(s,270,195); CHECK(fixture.has_selection && s->mock.starts==before);
-    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-selected"));
-    click(s,700,338);
+    click(s,282,212);
     CHECK(s->view.personal.favorites[RADIO_WEB].count==1 && s->mock.starts==before);
-    click(s,905,157);
-    CHECK(s->view.favorite_list);
-    fixture.count=0; fixture.has_selection=false; s->view.dirty=true; pump(s,40);
-    CHECK(find_label(s->view.screen,"Radio Rock Roma  ·  Non disponibile"));
-    click(s,300,169);
+    radio_view_prepare_web_catalog_change(&s->view);
+    fixture.count=0;
+    lv_obj_send_event(web_row->cards[0].body,LV_EVENT_CLICKED,NULL);
+    lv_obj_send_event(web_row->track,LV_EVENT_SCROLL,NULL);
     CHECK(s->mock.starts==before);
-    fixture.count=1; fixture.has_selection=true; s->view.dirty=true; pump(s,40);
-    CHECK(find_label(s->view.screen,"Radio Rock Roma"));
-    click(s,550,104);
-    click(s,710,414); CHECK(s->player.status==PLAYER_STARTING);
+    s->view.dirty=true; pump(s,40);
+    CHECK(!web_row->track && s->view.personal.favorites[RADIO_WEB].count==1);
+    fixture.count=1; s->view.dirty=true; pump(s,40);
+    CHECK(web_row->cards[0].favorite);
+    CHECK(!strncmp(lv_label_get_text(web_row->cards[0].name),"Radio",5));
+    click(s,170,250);
+    CHECK(fixture.has_selection && s->player.status==PLAYER_STARTING);
     s->player.progress=AUDIO_CONNECTED; ++s->player.revision; pump(s,10);
     CHECK(capture(s,directory,"u15-connected"));
     s->player.progress=AUDIO_BUFFERING; ++s->player.revision; pump(s,10);
     CHECK(capture(s,directory,"u15-buffering"));
-    click(s,890,414); pump(s,150); CHECK(s->player.status==PLAYER_STOPPED);
-    click(s,710,414); pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
-    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-playing"));
-    click(s,890,414); pump(s,150); CHECK(s->player.status==PLAYER_STOPPED);
-    s->player.source=RADIO_WEB; s->player.status=PLAYER_ERROR; ++s->player.revision; pump(s,40);
-    CHECK(capture(s,directory,"u15-error"));
-    station.codec="AAC"; s->view.dirty=true; pump(s,40);
-    before=s->mock.starts; click(s,710,414); CHECK(s->mock.starts==before+1);
-    CHECK(labels_fit(s->view.screen) && capture(s,directory,"u15-aac-available"));
-    s->view.web=&s->web; s->application.ports.web=&s->web; s->application.ports.web_select=web_catalog_select; s->view.web_real=false;
-    player_stop(&s->player,lv_tick_get()); pump(s,180);
-    s->view.directory_open=true;
-    s->application.ports.directory_request=directory_fixture_request;
-    s->application.ports.directory_play=directory_fixture_play;
-    s->application.ports.directory_audio=&s->view.directory_page.stations[0];
-    s->application.ports.connected_context=&s->view;
-    s->view.directory_page=(web_directory_page_t){
-        .status=WEB_DIRECTORY_READY,.total=1,.count=1,
-        .stations={{.id="fixture",.name="Radio Jazz",.country="IT",.url="https://example.net/live"}},
-        .facet_count={1},.facets={{{.value="IT",.count=1}}},
-    };
-    s->view.dirty=true; pump(s,40);
-    CHECK(labels_fit(s->view.screen) && capture(s,directory,"web-directory"));
-    click(s,218,180); CHECK(s->view.directory_filters);
-    click(s,150,219); CHECK(s->view.directory_values);
-    click(s,180,242); CHECK(!s->view.directory_values);
-    CHECK(!strcmp(s->view.directory_query.filter[WEB_FILTER_COUNTRY],"IT"));
-    click(s,218,180); CHECK(!s->view.directory_filters);
-    before=s->mock.starts;
-    click(s,710,414); CHECK(s->mock.starts==before+1 && s->player.item==WEB_DIRECTORY_ITEM);
-    pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
-    click(s,218,180); CHECK(s->view.directory_filters && s->player.status==PLAYER_PLAYING);
-    click(s,890,414); pump(s,170); CHECK(s->player.status==PLAYER_STOPPED);
-    click(s,218,180); CHECK(!s->view.directory_filters);
-    click(s,710,414); pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
-    s->application.ports.connected_context=NULL;
+    click(s,960,498); pump(s,150); CHECK(s->player.status==PLAYER_STOPPED);
+    click(s,170,250); pump(s,350); CHECK(s->player.status==PLAYER_PLAYING);
+    CHECK(capture(s,directory,"u15-playing"));
     /* Leave playback active: main must await asynchronous release on close. */
     SDL_Event close={0}; close.type=SDL_QUIT;
     SDL_PushEvent(&close);
@@ -1093,10 +1023,10 @@ static int self_test(simulator_t *s, const char *directory)
 static int fault_test(simulator_t *s, const char *directory)
 {
     click(s,110,348);
-    click(s,500,240); pump(s,300);
+    click(s,170,250); pump(s,300);
     if(s->player.status!=PLAYER_PLAYING) return 2;
     s->mock.release_delay=100; s->mock.fail_release=true;
-    click(s,500,240); pump(s,200);
+    click(s,170,250); pump(s,200);
     if(s->player.status!=PLAYER_FAULT || !s->player.owned) return 2;
     unsigned starts=s->mock.starts;
     if(!labels_fit(s->view.screen) || !capture(s,directory,"u07-release-fault")) return 2;

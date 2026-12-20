@@ -100,14 +100,21 @@ bool connected_sync(const connected_config_t *cfg,const char *etag,const atomic_
                       copy_text(offer->version,sizeof(offer->version),member(release,"version"))));
     cJSON_Delete(root); return ok;
 }
-bool connected_artifact(const connected_config_t *cfg,const connected_artifact_t *a,size_t limit,
-                        const atomic_bool *cancel,connected_reply_t *r)
+bool connected_artifact_progress(const connected_config_t *cfg,const connected_artifact_t *a,size_t limit,
+                                 const atomic_bool *cancel,connected_reply_t *r,
+                                 void (*progress)(void *,size_t),void *context)
 {
     if(!a->size || a->size>limit) return false;
-    connected_request_t q={.limit=a->size,.cancel=cancel};
+    connected_request_t q={.limit=a->size,.cancel=cancel,.download_progress=progress,.progress_context=context};
     return send_request(cfg,a->path,&q,r) && r->status==200 && r->size==a->size &&
            connected_bytes_match(r->data,r->size,a->hash);
 }
+bool connected_artifact(const connected_config_t *cfg,const connected_artifact_t *artifact,size_t limit,
+                        const atomic_bool *cancel,connected_reply_t *reply)
+{
+    return connected_artifact_progress(cfg,artifact,limit,cancel,reply,NULL,NULL);
+}
+
 bool connected_release_offer(const connected_config_t *cfg,const connected_offer_t *offer,
                              const atomic_bool *cancel,connected_release_t *release)
 {
@@ -126,7 +133,8 @@ bool connected_post(const connected_config_t *cfg,const char *path,const char *t
     return send_request(cfg,path,&q,r);
 }
 
-bool connected_device_status(const connected_config_t *cfg,const char *downloaded,const atomic_bool *cancel)
+static bool device_status(const connected_config_t *cfg,const char *downloaded,
+                          const char *event_json,const atomic_bool *cancel)
 {
     cJSON *status=cJSON_CreateObject();
     char *body=NULL;
@@ -134,7 +142,8 @@ bool connected_device_status(const connected_config_t *cfg,const char *downloade
        cJSON_AddStringToObject(status,"app",RADIO_CONNECTED_VERSION) &&
        cJSON_AddNumberToObject(status,"cohort",cfg->cohort) &&
        (!downloaded[0] || cJSON_AddStringToObject(status,"downloaded",downloaded)))
-        body=cJSON_PrintUnformatted(status);
+        if(!event_json || cJSON_AddRawToObject(status,"update_event",event_json))
+            body=cJSON_PrintUnformatted(status);
     cJSON_Delete(status);
     if(!body) return false;
     connected_request_t request={.bearer=cfg->token,.content_type="application/json",
@@ -144,6 +153,16 @@ bool connected_device_status(const connected_config_t *cfg,const char *downloade
     free(body);
     connected_reply_close(&reply);
     return sent;
+}
+
+bool connected_device_status(const connected_config_t *cfg,const char *downloaded,const atomic_bool *cancel)
+{
+    return device_status(cfg,downloaded,NULL,cancel);
+}
+
+bool connected_update_event(const connected_config_t *cfg,const char *event_json,const atomic_bool *cancel)
+{
+    return device_status(cfg,"",event_json,cancel);
 }
 
 youtube_search_result_t connected_youtube_search(const connected_config_t *cfg,const char *query,

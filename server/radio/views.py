@@ -6,7 +6,8 @@ import sqlite3
 import subprocess
 import time
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 from functools import wraps
 from urllib.error import URLError
 from urllib.parse import urlencode
@@ -25,7 +26,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .audd import recognize_clip
 from .catalog import encode
 from .devices import release_offer
-from .models import Artifact, CatalogHead, Device, Metric, Recording
+from .models import Artifact, CatalogHead, Device, Metric, Recording, UpdateEvent
 from .music import audio_slot, fingerprint, match, validate_clip
 from .observability import log
 from .support import exchange
@@ -115,7 +116,7 @@ def device_status(request):
         data = json.loads(body)
     except (ValueError, UnicodeError):
         return HttpResponse(status=400)
-    if not isinstance(data, dict) or set(data) - {"model", "app", "cohort", "downloaded"}:
+    if not isinstance(data, dict) or set(data) - {"model", "app", "cohort", "downloaded", "update_event"}:
         return HttpResponse(status=400)
     fields = [data.get("model"), data.get("app")]
     if "downloaded" in data:
@@ -131,8 +132,30 @@ def device_status(request):
     }
     if "downloaded" in data:
         update.update(downloaded_version=data["downloaded"], downloaded_at=now)
-    if not Device.objects.filter(pk=request.device.pk, enabled=True).update(**update):
-        return HttpResponse(status=401)
+    event = data.get("update_event")
+    if "update_event" in data:
+        if not isinstance(event, dict) or set(event) != {"attempt", "phase", "from", "to", "at"}:
+            return HttpResponse(status=400)
+        phase, source, target, at = (event[k] for k in ("phase", "from", "to", "at"))
+        if (
+            phase not in ("downloaded", "install_started", "running")
+            or any(not isinstance(v, str) or not DEVICE_VERSION.fullmatch(v) for v in (source, target))
+            or type(at) is not int or not 0 <= at <= 4102444800
+        ):
+            return HttpResponse(status=400)
+        try:
+            attempt = UUID(event["attempt"])
+        except (ValueError, TypeError, AttributeError):
+            return HttpResponse(status=400)
+    with transaction.atomic():
+        if not Device.objects.filter(pk=request.device.pk, enabled=True).update(**update):
+            return HttpResponse(status=401)
+        if event is not None:
+            UpdateEvent.objects.get_or_create(
+                device=request.device, attempt=attempt, phase=phase,
+                defaults=dict(from_version=source, target_version=target,
+                              occurred_at=datetime.fromtimestamp(at, UTC)),
+            )
     return HttpResponse(status=204)
 
 

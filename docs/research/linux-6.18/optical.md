@@ -9,6 +9,62 @@ Bluetooth. La prova con un brano noto resta da fare.
 [Diagnosi del servizio di riconoscimento](application.md#collaudo-audio-di-consolidation-3).
 
 
+## Espulsione riferita con consolidation-2
+
+Il collaudo del 19 dicembre riporta l'espulsione immediata del CD. La
+candidata offline registra `CD_MEDIA_PROBE` per presenza, tipo e
+generazione e `CD_EJECT_REQUEST` per il comando esplicito. Ripetere con
+un CD audio e un DVD verificati su un secondo lettore, allineando
+inserimento, tracce seriali e stato del drive. Le prove precedenti hanno
+osservato espulsioni anche con UI inattiva e senza richieste SCSI.
+Se il drive espelle ancora senza comandi host, la prova discriminante
+resta la misura del ramo J8 durante la presa o il confronto del drive su
+un banco indipendente.
+[Collaudo consolidation-2](application.md#collaudo-funzionale-di-consolidation-2-sulla-radio-di-sviluppo).
+
+### Sessione seriale del 20 dicembre 2026
+
+Con `consolidation-2` il Pioneer DVR-K06 Q609 era enumerato come
+`/dev/sr0`. Il CD noto leggibile è stato espulso dalla Home mentre
+`iorequest_cnt` è rimasto a `0x10e`. La UI aveva ancora il descrittore
+aperto da una visita precedente, con polling fermo. Aprendo CD/DVD il
+contatore ha ripreso a crescere. Il reinserimento è stato respinto e
+la traccia ha ripetuto `02/3A/00`, supporto assente, senza TOC né
+`CD_EJECT_REQUEST` nella finestra. La sessione individua un rigetto che
+può avvenire senza richieste dell'host. Alimentazione e meccanica non
+sono state misurate e il DVD non è stato esercitato.
+
+### Ripresa seriale del 20 dicembre: intervallo dopo espulsione
+
+La prova storica del 23 novembre (CID precedente) e quella del 4 dicembre
+sulla configurazione video usavano DVD_EN basso e identificazione
+anticipata: questi percorsi sono già presenti in consolidation-2. Sulla
+radio di sviluppo corrente il riavvio pulito della sola app ha recuperato
+la lettura del CD da 11 tracce. La seriale conferma tipo audio dopo
+14,613 s, TOC e Play sulle tracce 1, 4 e 11, cleanup sicuro ed espulsione
+esplicita. L'utente conferma Pausa, Stop, Skip, Repeat, Random e Stop durante
+caricamento. Un reinserimento è riuscito, mentre un tentativo ravvicinato
+è stato respinto. Con attesa di almeno 20 s dall'espulsione successive
+prove hanno trattenuto e letto lo stesso CD. La causa meccanica precisa
+del rigetto non è misurata.
+
+La candidata per il Pioneer Q609 aperto con DVD_EN basso introduce uno
+stato di riarmo di 20 s dopo CDROMEJECT riuscito. In questo intervallo
+il fd e il livello DVD_EN sono conservati, i probe sono sospesi e la
+UI invita ad attendere. Stop e shutdown restano indipendenti dal timer.
+Il fixture Pioneer verifica riarmo senza nuove aperture o espulsioni.
+Cattura `RADIONOVELLI_BUILD_ROOT/diagnosi-pre-ota-20261220/optical-followup.log`.
+Il riconoscimento durante il CD ha restituito «Servizio non disponibile»;
+servono stato HTTP e prova candidata.
+
+Il candidato `d60a9961…` è stato avviato da RAM sulla radio. Il riarmo
+è stato osservato a 17452,750–17472,755 s e il reinserimento successivo
+ha dato TOC 11 e Play. L'utente riferisce anche ritenzione inserendo
+prima del termine e lettura dopo l'attesa; ulteriore ciclo verso Home,
+reinserimento e Play riusciti. CD audio collaudato dal pannello per
+questa sequenza; DVD ancora senza supporto di prova. R07 PASS sullo
+snapshot del riarmo (108/108 host, 61/61 R06, ARM e payload riproducibili).
+
 ## Prova DVD al banco del 4 dicembre 2026
 
 Con `local-video-1` il Pioneer DVR-K06 Q609 era enumerato su

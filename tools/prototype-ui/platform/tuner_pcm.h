@@ -9,7 +9,7 @@ typedef struct {
     pcm_equalizer_t *filter;
     unsigned offset,pending;
     int16_t samples[2048];
-    bool configured,jack,bluetooth;
+    bool configured,jack,bluetooth,clip_failed;
     fm_linux_t *owner;
     uint64_t last_write_ms;
 } tuner_pcm_t;

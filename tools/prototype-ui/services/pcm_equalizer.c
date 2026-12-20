@@ -3,6 +3,7 @@
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavutil/bprint.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,9 +25,48 @@ void pcm_equalizer_close(pcm_equalizer_t **owner)
     *owner=NULL;
 }
 
+static const unsigned centers[EQ_BANDS]={80,250,1000,4000,10000};
+
+/* Each peaking filter is monotone from its center to either endpoint.
+ * Sum per-band upper bounds over small intervals to account for actual
+ * overlap without charging the full boost of every separated band. */
+static double headroom(unsigned rate,eq_curve_t curve)
+{
+    const double pi=3.14159265358979323846;
+    double center[EQ_BANDS],gain[EQ_BANDS],alpha[EQ_BANDS];
+    for(unsigned i=0;i<EQ_BANDS;++i) {
+        double w=2*pi*centers[i]/rate;
+        center[i]=cos(w);
+        gain[i]=pow(10,curve.db[i]/40.0);
+        alpha[i]=sin(w)*sinh(log(2.0)*w/(2*sin(w)));
+    }
+    double peak=0,previous=1;
+    for(unsigned bin=1;bin<=1024;++bin) {
+        double fraction=(double)bin/1024;
+        double edge=cos(pi*fraction*fraction);
+        double upper=0;
+        for(unsigned i=0;i<EQ_BANDS;++i) {
+            if(!curve.db[i]) continue;
+            if(curve.db[i]>0 && center[i]>=edge && center[i]<=previous) {
+                upper+=curve.db[i];
+                continue;
+            }
+            double x0=previous-center[i],x1=edge-center[i];
+            double y0=alpha[i]*sqrt(fmax(0,1-previous*previous)),
+                y1=alpha[i]*sqrt(fmax(0,1-edge*edge));
+            double a=gain[i]*gain[i];
+            double h0=(x0*x0+a*y0*y0)/(x0*x0+y0*y0/a);
+            double h1=(x1*x1+a*y1*y1)/(x1*x1+y1*y1/a);
+            upper+=10*log10(fmax(h0,h1));
+        }
+        peak=fmax(peak,upper);
+        previous=edge;
+    }
+    return peak;
+}
+
 static pcm_equalizer_t *create(unsigned rate, eq_curve_t curve)
 {
-    static const unsigned hz[EQ_BANDS]={80,250,1000,4000,10000};
     pcm_equalizer_t *eq=calloc(1,sizeof(*eq));
     if(!eq) return NULL;
     eq->rate=rate;
@@ -39,11 +79,10 @@ static pcm_equalizer_t *create(unsigned rate, eq_curve_t curve)
     av_bprint_init(&chain,512,AV_BPRINT_SIZE_AUTOMATIC);
     av_bprintf(&chain,"abuffer=sample_rate=%u:sample_fmt=s16:channel_layout=stereo:time_base=1/%u,"
                "aformat=sample_fmts=fltp",rate,rate);
-    int margin=0;
-    for(unsigned i=0;i<EQ_BANDS;++i) if(curve.db[i]>0) margin+=curve.db[i];
-    if(margin) av_bprintf(&chain,",volume=-%ddB",margin);
+    double margin=headroom(rate,curve);
+    if(margin>0) av_bprintf(&chain,",volume=%.5fdB",-ceil(margin*100000)/100000);
     for(unsigned i=0;i<EQ_BANDS;++i) if(curve.db[i])
-        av_bprintf(&chain,",equalizer=f=%u:t=o:w=1:g=%d",hz[i],curve.db[i]);
+        av_bprintf(&chain,",equalizer=f=%u:t=o:w=1:g=%d",centers[i],curve.db[i]);
     av_bprintf(&chain,",aformat=sample_fmts=s16,abuffersink");
     AVFilterInOut *inputs=NULL,*outputs=NULL;
     int rc=av_bprint_is_complete(&chain)?

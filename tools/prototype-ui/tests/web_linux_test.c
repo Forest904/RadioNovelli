@@ -91,7 +91,8 @@ int main(int argc,char **argv)
     uint32_t start=clock_ms(),cancel_at=0;
     bool cancelled=false,heard=false,buffered=false;
     bool lost=false,returned=false,saw_bt_error=false;
-    while(w.running && clock_ms()-start<16000) {
+    uint32_t first_listening=0;
+    while(w.running && clock_ms()-start<WEB_STARTUP_MS+5000) {
         if(raw_case) {
             ssize_t n=write(raw_pipe[1],raw_samples,sizeof(raw_samples));
             if(n>0) raw_bytes+=(unsigned)n;
@@ -102,7 +103,11 @@ int main(int argc,char **argv)
             if(clock_ms()-start>=5500) bt_output_publish(NULL);
         }
         int phase=atomic_load(&w.phase);
-        if(phase==WEB_LISTENING) heard=true;
+        if(phase==WEB_LISTENING) {
+            heard=true;
+            if(!first_listening) first_listening=clock_ms();
+        }
+        if(!strcmp(mode,"slow-play") && first_listening && !cancelled) assert(phase==WEB_LISTENING);
         if(phase==WEB_BUFFERING) buffered=true;
         if(bt_output_state()==AUDIO_OUTPUT_BT_ERROR) saw_bt_error=true;
         if(!strcmp(mode,"bt-switch") && writes>5 && !atomic_load(&bt_link))
@@ -115,7 +120,8 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-loss") && lost && !returned && writes>2) {
             bt_output_publish("F0:D3:1F:3D:29:F7"); returned=true;
         }
-        bool stop=(raw_case && clock_ms()-start>6500) ||(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
+        bool stop=(!strcmp(mode,"slow-play") && first_listening && clock_ms()-first_listening>=4000) ||
+            (raw_case && clock_ms()-start>6500) ||(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
             (!strcmp(mode,"stop-buffer") && phase==WEB_BUFFERING) ||
             ((!strcmp(mode,"stop-play") || fail_cleanup) && phase==WEB_LISTENING) ||
             (fail_bt_open && saw_bt_error) ||
@@ -130,7 +136,7 @@ int main(int argc,char **argv)
     assert(!levels[BOARD_AMP_UNMUTE] && levels[BOARD_AMP_FAULT]);
     if(!strcmp(mode,"stop-connect") || !strcmp(mode,"stop-buffer")) assert(!unmutes && !writes);
     if(!strcmp(mode,"stop-buffer")) assert(buffered);
-    if(!strcmp(mode,"stop-play")) assert(heard && writes);
+    if(!strcmp(mode,"stop-play") || !strcmp(mode,"slow-play")) assert(heard && writes);
     if(!strcmp(mode,"network-loss")) assert(heard && buffered && w.failed);
     if(fail_bt_open) assert(saw_bt_error && !unmutes && !writes && !bt_writes);
     if(bt_case && !fail_bt_open) {

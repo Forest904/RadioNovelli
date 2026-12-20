@@ -29,6 +29,7 @@ typedef struct {
     unsigned item;
     output_endpoint_t endpoint;
     int fd;
+    bool pioneer_low;
     bool identified_while_not_ready; /* Owned by the CD worker. */
     int start_lba[CD_MAX_TRACKS], end_lba[CD_MAX_TRACKS];
     unsigned cursor, sector;

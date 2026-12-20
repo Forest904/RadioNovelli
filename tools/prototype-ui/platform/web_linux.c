@@ -79,8 +79,8 @@ static void *run(void *context)
     pcm_equalizer_t *eq=NULL;
     web_linux_t *w=context;
     int fd=-1; pid_t child=0;
-    enum { CAPACITY=96000 };
-    int16_t *buffer=calloc(CAPACITY,4);
+    const unsigned capacity=w->raw_fd>=0?96000:288000;
+    int16_t *buffer=calloc(capacity,4);
     unsigned head=0,count=0,rate=0,filtered=0;
     unsigned char wire[sizeof(web_packet_t)+1152*4]; size_t used=0;
     bool connected=false,opened=false,powered=false,playing=false;
@@ -90,7 +90,8 @@ static void *run(void *context)
     bool failed=true;
     uint32_t last=ms(),started=last;
     unsigned old_volume=101; bool old_mute=false,volume_retry=false;
-    uint64_t total=0;
+    uint64_t total=0,received=0;
+    unsigned prebuffer_seconds=1,web_gaps=0;
     const char *stage="preflight";
     if(!buffer || !safe_gpio() || atomic_load(&w->cancel)) goto cleanup;
     if(w->raw_fd>=0) {
@@ -111,7 +112,7 @@ static void *run(void *context)
             if(bt.fd>=0 && !bt_output_close(&bt)) goto cleanup;
             bt_output_lock_target(NULL);
             opened=powered=playing=false;
-            if(filtered) { head=(head+filtered)%CAPACITY; count-=filtered; filtered=0; }
+            if(filtered) { head=(head+filtered)%capacity; count-=filtered; filtered=0; }
             pcm_equalizer_close(&eq);
             endpoint=next;
             bt_mode=next==OUTPUT_BLUETOOTH;
@@ -134,11 +135,11 @@ static void *run(void *context)
             else if(n<0 && errno!=EAGAIN && errno!=EINTR) goto cleanup;
             unsigned frames=(unsigned)(used/4);
             for(unsigned i=0;i<frames;++i)
-                memcpy(buffer+2*((head+count+i)%CAPACITY),wire+i*4,4);
+                memcpy(buffer+2*((head+count+i)%capacity),wire+i*4,4);
             count+=frames;
             raw_credit-=(uint64_t)frames*1000;
             if(frames) { last=ms(); used-=frames*4; memmove(wire,wire+frames*4,used); }
-        } else if(!raw && count<=CAPACITY-1152) {
+        } else if(!raw && count<=capacity-1152) {
             size_t target=sizeof(web_packet_t);
             web_packet_t packet;
             if(used>=sizeof(packet)) {
@@ -163,16 +164,30 @@ static void *run(void *context)
                 } else if(packet.kind==WEB_PACKET_PCM && used==sizeof(packet)+packet.frames*4) {
                     if(!connected || !packet.frames || (packet.rate!=44100 && packet.rate!=48000) ||
                        (rate && rate!=packet.rate)) goto cleanup;
+                    if(!rate && ms()-started>=WEB_STREAM_IDLE_MS) prebuffer_seconds=3;
                     rate=packet.rate;
+                    received+=packet.frames;
                     for(unsigned i=0;i<packet.frames;++i)
-                        memcpy(buffer+2*((head+count+i)%CAPACITY),wire+sizeof(packet)+i*4,4);
+                        memcpy(buffer+2*((head+count+i)%capacity),wire+sizeof(packet)+i*4,4);
                     count+=packet.frames; used=0; last=ms();
                     if(!playing) phase(w,WEB_BUFFERING);
                 }
             }
         }
-        if(!raw && (ms()-last>8000 || (!playing && !powered && !bt_mode && ms()-started>20000))) goto cleanup;
-        if(!playing && rate && count>=(raw?rate/10:rate)) {
+        if(!raw) {
+            uint32_t now=ms();
+            if(rate && now-last>WEB_STREAM_IDLE_MS) {
+                stage="pcm-idle-timeout";
+                goto cleanup;
+            }
+            if((!rate || (!playing && !powered && !bt_mode)) && now-started>WEB_STARTUP_MS) {
+                stage=connected?"first-audio-timeout":"connect-timeout";
+                goto cleanup;
+            }
+        }
+        if(!playing && rate && count>=(raw?rate/10:rate*prebuffer_seconds)) {
+            if(!raw) fprintf(stderr,"WEB_BUFFER_RESUME ms=%u queued=%u threshold=%u received=%llu written=%llu\n",
+                            ms(),count,rate*prebuffer_seconds,(unsigned long long)received,(unsigned long long)total);
             stage="pcm-open-route";
             if(bt_mode) {
                 if(!linked) { head=count=filtered=0; pcm_equalizer_close(&eq); continue; }
@@ -220,6 +235,11 @@ static void *run(void *context)
                 fprintf(stderr,"WEB_VOLUME percent=%u muted=%u\n",volume,muted);
             }
             if(!count) {
+                if(!raw) {
+                    if(prebuffer_seconds<4) ++prebuffer_seconds;
+                    fprintf(stderr,"WEB_BUFFER_EMPTY ms=%u gaps=%u next_seconds=%u received=%llu written=%llu\n",
+                            ms(),++web_gaps,prebuffer_seconds,(unsigned long long)received,(unsigned long long)total);
+                }
                 if(w->youtube_pcm && total && !pcm_gap_start) {
                     pcm_gap_start=ms();
                     ++pcm_gaps;
@@ -230,7 +250,7 @@ static void *run(void *context)
                 playing=false; phase(w,WEB_BUFFERING);
             } else {
                 unsigned frames=count<1024?count:1024;
-                if(frames>CAPACITY-head) frames=CAPACITY-head;
+                if(frames>capacity-head) frames=capacity-head;
                 if(atomic_load(&w->cancel)) goto cleanup;
                 if(!filtered && !raw) {
                     eq_output_t output=output_curve(endpoint);
@@ -262,7 +282,7 @@ static void *run(void *context)
                     }
                     if(!raw) music_clip_feed(RADIO_WEB,buffer+head*2,(unsigned)n,rate);
                     if(!raw) filtered-=(unsigned)n;
-                    head=(head+(unsigned)n)%CAPACITY; count-=(unsigned)n; total+=(unsigned)n;
+                    head=(head+(unsigned)n)%capacity; count-=(unsigned)n; total+=(unsigned)n;
                     phase(w,WEB_LISTENING);
                 }
             }
