@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 from unittest.mock import patch
 
+from django.conf import settings
 from django.test import TestCase, override_settings
 
 from .models import AudDAttempts, Device
@@ -25,8 +26,8 @@ class AudDTests(TestCase):
 
     @patch("radio.audd.upload")
     @patch("radio.views.match", return_value={"title": "Locale", "artist": "Test"})
-    @patch("radio.views.sqlite3.connect")
-    def test_primary_fallback_and_budget(self, connect, match, upload):
+    def test_primary_fallback_and_budget(self, match, upload):
+        (settings.STATE / "music.sqlite3").touch()
         upload.side_effect = [
             {"status": "success", "result": {
                 "title": "Brano", "artist": "Artista", "album": "Disco",
@@ -42,11 +43,19 @@ class AudDTests(TestCase):
             "action": {"type": "youtube_search", "query": "Artista"},
         })
         match.assert_not_called()
-        self.assertEqual(self.client.post(self.path, self.body, "audio/wav").json()["title"], "Locale")
+        result = self.client.post(self.path, self.body, "audio/wav")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["title"], "Locale")
         match.return_value = None
         self.assertEqual(self.client.post(self.path, self.body, "audio/wav").status_code, 204)
         self.assertEqual(upload.call_count, 2)
         self.assertEqual(AudDAttempts.objects.get(pk=1).attempted, 2)
+
+    @patch("radio.audd.upload", return_value={"status": "success", "result": None})
+    def test_no_match_without_local_index(self, upload):
+        response = self.client.post(self.path, self.body, "audio/wav")
+        self.assertEqual(response.status_code, 204)
+        upload.assert_called_once_with(self.body, "offline-token")
 
     @patch("radio.audd.upload", side_effect=subprocess.TimeoutExpired("curl", 4))
     def test_timeout_without_local_index(self, upload):
