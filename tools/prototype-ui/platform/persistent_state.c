@@ -150,7 +150,7 @@ static bool eq_valid(const eq_preferences_t *eq)
     if(eq->route>3) return false;
     for(unsigned i=0;i<EQ_OUTPUT_COUNT;++i)
         for(unsigned j=0;j<EQ_BANDS;++j)
-            if(eq->curve[i].db[j]<-6 || eq->curve[i].db[j]>6) return false;
+            if(eq->curve[i].db[j]<-EQ_GAIN_LIMIT_DB || eq->curve[i].db[j]>EQ_GAIN_LIMIT_DB) return false;
     return true;
 }
 _Static_assert(sizeof(eq_preferences_t)==16,"fixed width equalizer record");

@@ -38,13 +38,13 @@ int main(void)
         eq_curve_t curve={0};
         assert(response(rate,1000,curve)==0);
         for(unsigned i=0;i<EQ_BANDS;++i) {
-            curve.db[i]=-6;
-            assert(fabs(response(rate,centers[i],curve)+6)<0.1);
-            curve.db[i]=6;
+            curve.db[i]=-EQ_GAIN_LIMIT_DB;
+            assert(fabs(response(rate,centers[i],curve)+EQ_GAIN_LIMIT_DB)<0.1);
+            curve.db[i]=EQ_GAIN_LIMIT_DB;
             assert(fabs(response(rate,centers[i],curve))<0.1);
             curve.db[i]=0;
         }
-        memset(curve.db,6,sizeof(curve.db));
+        memset(curve.db,EQ_GAIN_LIMIT_DB,sizeof(curve.db));
         assert(response(rate,1000,curve)<0);
     }
     puts("PASS stereo bypass, five band centers and static headroom at 44100/48000 Hz");

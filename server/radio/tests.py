@@ -68,6 +68,17 @@ class Services(TestCase):
             304,
         )
 
+    def test_audio_provider_no_match_without_local_index(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            override_settings(STATE=Path(folder)),
+            patch("radio.views.recognize_clip", return_value=(None, True)),
+            patch("radio.views.fingerprint") as fingerprint,
+        ):
+            response = self.client.post("/api/v1/music/recognize", clip(), "audio/wav")
+        self.assertEqual((response.status_code, response.content), (204, b""))
+        fingerprint.assert_not_called()
+
     def test_audio(self):
         path = "/api/v1/music/recognize"
         with (

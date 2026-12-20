@@ -175,11 +175,14 @@ def recognize(request):
 def analyze_clip(body):
     try:
         validate_clip(body)
-        song = recognize_clip(body)
+        song, provider_no_match = recognize_clip(body)
         if song:
             return JsonResponse(song)
+        index_path = settings.STATE / "music.sqlite3"
+        if provider_no_match and not index_path.exists():
+            return HttpResponse(status=204)
         words = fingerprint(body)
-        index = (settings.STATE / "music.sqlite3").as_uri() + "?mode=ro&immutable=1"
+        index = index_path.as_uri() + "?mode=ro&immutable=1"
         with closing(sqlite3.connect(index, uri=True)) as db:
             song = match(
                 db,

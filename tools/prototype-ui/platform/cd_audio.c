@@ -482,6 +482,7 @@ static void *worker(void *arg)
 
     _Alignas(int16_t) unsigned char read_buffer[CD_READ_BATCH*CD_FRAMESIZE_RAW];
     int16_t bt_data[640*2];
+    int16_t clip_data[CD_FRAMESIZE_RAW/sizeof(int16_t)];
     unsigned pending=0,buffered=0,buffer_index=0;
     bool batch_supported=true;
     unsigned old_volume=101; bool old_mute=false,volume_retry=false;
@@ -674,6 +675,7 @@ static void *worker(void *arg)
                 unsigned char *data=read_buffer+buffer_index*CD_FRAMESIZE_RAW;
                 for(unsigned i=0;i<CD_FRAMESIZE_RAW;i+=2) {
                     int16_t sample=(int16_t)((uint16_t)data[i]|((uint16_t)data[i+1]<<8));
+                    clip_data[i/2]=sample;
                     sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
                 }
                 if(!pcm_equalizer_process(&eq,44100,eq_settings_snapshot().curve[output_curve(c->endpoint)],data,588)) {
@@ -711,8 +713,12 @@ static void *worker(void *arg)
                 sleep_ms(500); continue;
             }
             if(n<0 || (unsigned)n>pending) { cleanup(c,true); opened=false; pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue; }
-            if(n) music_clip_feed(RADIO_CD,c->bt_mode?bt_data+(640-pending)*2:
-                (const int16_t *)(data+(588-pending)*4),(unsigned)n,c->bt_mode?48000:44100);
+            if(n) {
+                unsigned output_frames=c->bt_mode?640:588;
+                unsigned start=(output_frames-pending)*588/output_frames;
+                unsigned end=(output_frames-pending+(unsigned)n)*588/output_frames;
+                music_clip_feed(RADIO_CD,clip_data+start*2,end-start,44100);
+            }
             pending-=(unsigned)n;
             if(!pending) {
                 ++c->sector; ++buffer_index; --buffered;

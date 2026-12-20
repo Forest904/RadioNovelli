@@ -65,7 +65,7 @@ bool eq_preset_valid(const eq_preset_t *preset)
        form_validate(FORM_NAME,preset->name)!=FORM_VALID) return false;
     for(unsigned i=0;i<EQ_OUTPUT_COUNT;++i)
         for(unsigned j=0;j<EQ_BANDS;++j)
-            if(preset->curve[i].db[j]<-6 || preset->curve[i].db[j]>6) return false;
+            if(preset->curve[i].db[j]<-EQ_GAIN_LIMIT_DB || preset->curve[i].db[j]>EQ_GAIN_LIMIT_DB) return false;
     return true;
 }
 

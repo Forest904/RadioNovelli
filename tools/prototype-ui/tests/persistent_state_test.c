@@ -21,7 +21,7 @@ int main(void)
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&defaults,&loaded,sizeof(defaults)));
     radio_preferences_t changed=defaults; changed.volume=57; changed.timezone=1;
-    changed.eq.curve[EQ_INTERNAL].db[2]=-6; changed.eq.curve[EQ_BLUETOOTH].db[0]=5;
+    changed.eq.curve[EQ_INTERNAL].db[2]=-8; changed.eq.curve[EQ_BLUETOOTH].db[0]=8;
     changed.eq.route=2;
     changed.music_tab=4; /* microSD is a valid music tab */
     assert(radio_preferences_save_main(directory,&changed));
@@ -34,7 +34,7 @@ int main(void)
     struct stat legacy;
     assert(!stat(legacy_path,&legacy) && legacy.st_size==16+36);
     radio_preferences_t bad_curve=changed;
-    bad_curve.eq.curve[EQ_WIRED].db[3]=7;
+    bad_curve.eq.curve[EQ_WIRED].db[3]=EQ_GAIN_LIMIT_DB+1;
     assert(!radio_preferences_save_eq(directory,&bad_curve.eq));
     pid_t child=fork(); assert(child>=0);
     if(!child) {

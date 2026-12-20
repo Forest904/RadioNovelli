@@ -9,7 +9,7 @@ static inline output_endpoint_t output_resolve(unsigned speaker,int jack,int blu
     if(bluetooth) return OUTPUT_BLUETOOTH;
     return speaker==3?OUTPUT_EXTERNAL:OUTPUT_INTERNAL;
 }
-enum { EQ_BANDS=5 };
+enum { EQ_BANDS=5, EQ_GAIN_LIMIT_DB=8 };
 typedef enum { EQ_INTERNAL, EQ_WIRED, EQ_BLUETOOTH, EQ_OUTPUT_COUNT } eq_output_t;
 typedef struct { int8_t db[EQ_BANDS]; } eq_curve_t;
 typedef struct {

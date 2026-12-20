@@ -56,9 +56,10 @@ def normalize(payload):
 
 
 def recognize_clip(body):
+    """Return a match and whether AudD definitively returned no match."""
     token = settings.AUDD_API_TOKEN
     if not token or settings.AUDD_MAX_ATTEMPTS <= 0:
-        return None
+        return None, False
     started = time.monotonic()
     outcome = "error"
     try:
@@ -67,11 +68,11 @@ def recognize_clip(body):
             pk=1, attempted__lt=settings.AUDD_MAX_ATTEMPTS
         ).update(attempted=F("attempted") + 1):
             outcome = "budget_unavailable"
-            return None
+            return None, False
         song = normalize(upload(body, token))
         outcome = "match" if song else "no_match"
-        return song
+        return song, song is None
     except (DatabaseError, OSError, subprocess.SubprocessError, ValueError):
-        return None
+        return None, False
     finally:
         log.info("audd outcome=%s duration_ms=%d", outcome, (time.monotonic() - started) * 1000)

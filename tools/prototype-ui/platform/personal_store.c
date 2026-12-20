@@ -7,6 +7,7 @@ static const char *const names[]={"favorites.v1","eq-presets.v1"};
 enum {
     FM_WIDTH=4, DAB_WIDTH=DAB_FINGERPRINT_SIZE, WEB_WIDTH=FAVORITE_ID_SIZE,
     FAVORITES_SIZE=3+FAVORITES_MAX*(FM_WIDTH+DAB_WIDTH+WEB_WIDTH+3*FAVORITE_LABEL_SIZE),
+    PRESET_GAIN_BIAS=6, /* Keep existing v1 gain bytes; negative overflow uses 254–255. */
     PRESETS_SIZE=1+EQ_PRESETS_MAX*(EQ_PRESET_NAME_SIZE+EQ_OUTPUT_COUNT*EQ_BANDS)
 };
 static const unsigned key_width[]={FM_WIDTH,DAB_WIDTH,WEB_WIDTH};
@@ -65,7 +66,7 @@ static bool presets_write(unsigned char *p,const eq_preset_list_t *list)
         memcpy(p,preset->name,strlen(preset->name)+1);
         p+=EQ_PRESET_NAME_SIZE;
         for(unsigned j=0;j<EQ_OUTPUT_COUNT;++j)
-            for(unsigned k=0;k<EQ_BANDS;++k) *p++=(unsigned char)(preset->curve[j].db[k]+6);
+            for(unsigned k=0;k<EQ_BANDS;++k) *p++=(unsigned char)(preset->curve[j].db[k]+PRESET_GAIN_BIAS);
     }
     return true;
 }
@@ -80,8 +81,10 @@ static bool presets_read(const unsigned char *p,eq_preset_list_t *list)
         p+=EQ_PRESET_NAME_SIZE;
         for(unsigned j=0;j<EQ_OUTPUT_COUNT;++j)
             for(unsigned k=0;k<EQ_BANDS;++k) {
-                if(*p>12) return false;
-                preset.curve[j].db[k]=(int8_t)((int)*p++-6);
+                int encoded=*p++;
+                int gain=(encoded>=254?encoded-256:encoded)-PRESET_GAIN_BIAS;
+                if(gain < -EQ_GAIN_LIMIT_DB || gain > EQ_GAIN_LIMIT_DB) return false;
+                preset.curve[j].db[k]=(int8_t)gain;
             }
         if(eq_preset_add(list,&preset)!=PERSONAL_ADDED) return false;
     }

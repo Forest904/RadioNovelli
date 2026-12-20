@@ -68,7 +68,7 @@ bool pcm_equalizer_process(pcm_equalizer_t **owner,unsigned rate,eq_curve_t curv
 {
     const eq_curve_t flat={0};
     if(!owner || !samples || !frames || frames>8192 || (rate!=44100 && rate!=48000)) return false;
-    for(unsigned i=0;i<EQ_BANDS;++i) if(curve.db[i]<-6 || curve.db[i]>6) return false;
+    for(unsigned i=0;i<EQ_BANDS;++i) if(curve.db[i]<-EQ_GAIN_LIMIT_DB || curve.db[i]>EQ_GAIN_LIMIT_DB) return false;
     if(!memcmp(&curve,&flat,sizeof(curve))) {
         pcm_equalizer_close(owner);
         return true;

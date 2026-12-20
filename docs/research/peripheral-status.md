@@ -1,5 +1,13 @@
 # Stato delle periferiche
 
+## Collaudo audio della release pilota
+
+CD audio, equalizzazione e riconoscimento FM con riproduzione del
+risultato YouTube confermati dal pannello. Da collaudare la correzione
+del riconoscimento CD, gli estremi EQ ±8 dB, il riconoscimento DAB e DVD.
+[Esiti e correzioni](linux-6.18/application.md#collaudo-audio-di-consolidation-3).
+
+
 ## Secondo consolidamento offline del 19 dicembre 2026
 
 Candidata `consolidation-2`, p10 da 2,5 GiB, R07 PASS, 108/108 test

@@ -1,5 +1,21 @@
 # Sistema e applicazione Radio4G
 
+## Collaudo audio di consolidation-3
+
+Sul pannello sono stati confermati lettura e comandi del CD audio,
+equalizzazione con effetto percepito come lieve e riconoscimento FM.
+La ricerca YouTube ha composto «titolo artista» e riprodotto il video
+atteso. DAB come sorgente di riconoscimento e DVD restano da verificare.
+
+Per il CD la seriale ha registrato HTTP 503. Nei log del servizio
+AudD ha restituito un esito senza corrispondenza e l'indice locale
+era assente. La correzione risponde 204 in questa combinazione e
+acquisisce il PCM CD prima dell'attenuazione e dell'EQ di uscita.
+Il range EQ della candidata passa a ±8 dB, mantenendo la lettura
+delle curve e dei preset esistenti. Riconoscimento CD con un brano
+noto e nuovi estremi EQ restano da verificare sulla radio.
+
+
 ## Prima identificazione dell'unità di sviluppo del 19 dicembre 2026
 
 Autoboot fermato via seriale. U-Boot identifica la scheda LINK con

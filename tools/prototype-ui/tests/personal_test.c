@@ -177,6 +177,9 @@ static void persistence(void)
     assert(favorite_add(&value.favorites[RADIO_WEB],RADIO_WEB,&web)==PERSONAL_ADDED);
     eq_preset_t preset={.name="Test",.curve={{{-6,1,2,3,4}},{{5}},{{6}}}};
     assert(eq_preset_add(&value.presets,&preset)==PERSONAL_ADDED);
+    strcpy(preset.name,"Estremi");
+    preset.curve[0]=(eq_curve_t){{-8,-7,0,7,8}};
+    assert(eq_preset_add(&value.presets,&preset)==PERSONAL_ADDED);
     assert(personal_store_save(directory,PERSONAL_FAVORITES,&value));
     assert(personal_store_save(directory,PERSONAL_PRESETS,&value));
     /* Reopen the legacy formats, then confirm that the new records survive
@@ -190,7 +193,7 @@ static void persistence(void)
     assert(loaded.favorites[RADIO_DAB].entries[0].dab[0]==92);
     assert(!strcmp(loaded.favorites[RADIO_WEB].entries[0].web,"stable-id"));
     assert(personal_store_load(directory,PERSONAL_PRESETS,&loaded)==PERSIST_READ_VALID);
-    assert(!memcmp(loaded.presets.entries[0].curve,preset.curve,sizeof(preset.curve)));
+    assert(!memcmp(loaded.presets.entries[1].curve,preset.curve,sizeof(preset.curve)));
 
     char file[128];
     snprintf(file,sizeof(file),"%s/eq-presets.v1",directory);

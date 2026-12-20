@@ -1,5 +1,14 @@
 # Lettore ottico CD/DVD
 
+## CD audio dopo l'OTA consolidation-3
+
+Lettura e comandi di riproduzione confermati sul pannello. Per il
+riconoscimento la candidata acquisisce il PCM CD a 44,1 kHz prima
+dell'attenuazione e dell'equalizzatore, anche quando l'uscita è
+Bluetooth. La prova con un brano noto resta da fare.
+[Diagnosi del servizio di riconoscimento](application.md#collaudo-audio-di-consolidation-3).
+
+
 ## Prova DVD al banco del 4 dicembre 2026
 
 Con `local-video-1` il Pioneer DVR-K06 Q609 era enumerato su
