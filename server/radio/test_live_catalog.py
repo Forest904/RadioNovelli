@@ -164,6 +164,22 @@ class LiveCatalogTests(TestCase):
         self.assertEqual([row["id"] for row in live_rows("web")[1]], [str(unrelated.pk)])
 
 
+    def test_staff_cards_keep_filters_and_avoid_duplicate_radio_in_logo_search(self):
+        self.client.force_login(self.editor)
+        station = Station.objects.create(name="RADIO A & B", kind="web")
+        query = "?q=RADIO&page=1"
+        listing = self.client.get(reverse("ops_stations") + query)
+        self.assertContains(listing, 'id="view-switch"')
+        self.assertContains(listing, "1 risultato")
+        self.assertContains(listing, "Logo assente")
+        path = reverse("ops_station", args=[station.pk])
+        self.assertContains(listing, path + "?q=RADIO&amp;page=1#logo-stazione")
+        detail = self.client.get(path + query)
+        self.assertEqual(detail.context["back"], reverse("ops_stations") + query)
+        self.assertContains(detail, "google.com/search?q=RADIO%20A%20%26%20B%20icon%20jpg")
+        self.assertContains(self.client.get(reverse("ops_sources")), 'id="view-switch"')
+        self.assertNotContains(self.client.get(reverse("ops_publications")), 'id="view-switch"')
+
     def test_review_defaults_and_logo_search_do_not_approve_source(self):
         path = reverse("ops_source", args=[self.source.pk])
         self.client.force_login(self.editor)
@@ -171,7 +187,7 @@ class LiveCatalogTests(TestCase):
         fields = response.context["form"].initial
         self.assertTrue(fields["confirm_review"])
         self.assertEqual(fields["review"], "fluid")
-        self.assertContains(response, "https://www.google.com/search?q=Fonte%20verificata%20icon%20jpg")
+        self.assertContains(response, "https://www.google.com/search?q=Fonte%20verificata%20radio%20icon%20jpg")
         self.source.refresh_from_db()
         self.assertFalse(self.source.review)
 

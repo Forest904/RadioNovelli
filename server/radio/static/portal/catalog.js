@@ -44,6 +44,19 @@ function renderFacets(facets, selection) {
     }
 }
 
+function stationArt(station) {
+    const art = document.createElement("span");
+    if (/^\/artifacts\/[0-9a-f]{64}$/.test(station.logo?.url || "")) {
+        const image = document.createElement("img");
+        image.src = station.logo.url;
+        image.alt = "";
+        image.loading = "lazy";
+        art.append(image);
+    }
+    decorateArt(art, station.name);
+    return art;
+}
+
 function renderStation(station) {
     const row = document.createElement("li");
     const content = document.createElement("div");
@@ -57,21 +70,19 @@ function renderStation(station) {
     content.append(name);
     if (metadata.textContent) content.append(metadata);
     button.type = "button";
-    button.className = "icon-action";
-    button.append(controlIcon("play"), "Ascolta");
+    button.className = "listen";
+    button.append(controlIcon("play"));
     button.setAttribute("aria-label", `Ascolta ${station.name}`);
     button.addEventListener("click", () => selectStation(station));
     const stationInfo = document.createElement("div");
     stationInfo.className = "station-info";
-    if (/^\/artifacts\/[0-9a-f]{64}$/.test(station.logo?.url || "")) {
-        const image = document.createElement("img");
-        image.src = station.logo.url;
-        image.alt = "";
-        image.loading = "lazy";
-        image.width = image.height = 43;
-        image.addEventListener("error", () => image.remove(), {once: true});
-        stationInfo.append(image);
-    }
+    row.className = "tile";
+    row.dataset.id = station.id;
+    row.classList.toggle("listening", playingId === station.id);
+    const cover = document.createElement("div");
+    cover.className = "cover";
+    cover.append(stationArt(station));
+    row.append(cover);
     stationInfo.append(content);
     const actions = document.createElement("div");
     actions.className = "station-actions";
@@ -79,7 +90,7 @@ function renderStation(station) {
         metadata.textContent = "Stazione non più nel catalogo";
         content.append(metadata);
     } else {
-        actions.append(button);
+        cover.append(button);
     }
     const favorite = document.createElement("button");
     favorite.type = "button";
@@ -102,6 +113,9 @@ function renderStation(station) {
 }
 
 async function load(append = false) {
+    document.querySelector("#reset-search").hidden = !filters.size;
+    const count = filterNames.filter(name => filters.has(name)).length;
+    document.querySelector("#filter-count").textContent = count ? `(${count})` : "";
     request?.abort();
     const controller = new AbortController();
     request = controller;
@@ -132,7 +146,7 @@ async function load(append = false) {
         cursor = data.cursor;
         more.hidden = !cursor;
         if (data.count) {
-            statusLine.textContent = `${list.children.length} di ${data.count} stazioni`;
+            statusLine.textContent = data.count === 1 ? "1 stazione" : `${list.children.length} di ${data.count} stazioni`;
         } else if (data.status === "pending") {
             statusLine.textContent = "Catalogo del paese in aggiornamento. Riprova tra poco.";
         } else if (data.status === "unavailable") {
@@ -184,10 +198,22 @@ const current = document.querySelector("#current");
 const streamStatus = document.querySelector("#stream-status");
 const volume = document.querySelector("#volume");
 let selectedStream;
+let selectedId;
+let playingId;
+
+function markPlaying(id) {
+    playingId = id;
+    for (const row of list.children) row.classList.toggle("listening", row.dataset.id === id);
+}
+
+for (const event of ["pause", "ended", "error", "waiting"]) {
+    audio.addEventListener(event, () => markPlaying(null));
+}
 let playback = 0;
 audio.volume = Number(volume.value);
 
 function stopPlayback() {
+    markPlaying(null);
     playback += 1;
     audio.pause();
     audio.removeAttribute("src");
@@ -209,6 +235,8 @@ async function playStream() {
 
 function selectStation(station) {
     stopPlayback();
+    selectedId = station.id;
+    document.querySelector("#playing-art").replaceChildren(stationArt(station));
     current.textContent = station.name;
     player.hidden = false;
     document.body.classList.add("with-player");
@@ -233,7 +261,10 @@ audio.addEventListener("waiting", () => {
     if (!audio.paused) streamStatus.textContent = "Connessione alla stazione…";
 });
 audio.addEventListener("playing", () => {
-    if (!audio.paused) streamStatus.textContent = "In ascolto";
+    if (!audio.paused) {
+        streamStatus.textContent = "In ascolto";
+        markPlaying(selectedId);
+    }
 });
 audio.addEventListener("error", () => {
     if (audio.hasAttribute("src")) streamStatus.textContent = "Stream non riproducibile nel browser.";

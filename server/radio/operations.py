@@ -1,4 +1,5 @@
 import base64
+import re
 
 from django import forms
 from django.contrib import messages
@@ -35,7 +36,7 @@ def index(request):
     return render(request, "operations/index.html")
 
 
-def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=()):
+def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=(), cards=False):
     query = request.GET.get("q", "").strip()[:180]
     if filter_by and query:
         lookups = (filter_by,) if isinstance(filter_by, str) else filter_by
@@ -50,7 +51,7 @@ def listing(request, title, rows, entry, *, create=None, filter_by=None, filters
     query_params = request.GET.copy()
     query_params.pop("page", None)
     return render(request, "operations/list.html", {
-        "title": title, "entries": [entry(row) for row in page], "page_obj": page,
+        "title": title, "cards": cards, "entries": [entry(row) for row in page], "page_obj": page,
         "create": create, "search": filter_by, "query": query, "filters": fields,
         "page_params": query_params.urlencode(),
     })
@@ -59,9 +60,32 @@ def listing(request, title, rows, entry, *, create=None, filter_by=None, filters
 @operation("staff", "admin")
 @require_GET
 def stations(request):
+    published, _ = public_web_index()
+    suffix = station_query(request)
+
+    def entry(row):
+        return {
+            "name": row.name, "url": reverse("ops_station", args=[row.pk]) + suffix,
+            "info": " · ".join(filter(None, (row.get_kind_display(), row.city or row.region, row.country))),
+            "logo": logo_preview(row), "editable_logo": row.kind == "web",
+            "published": str(row.pk) in published,
+        }
+
     return listing(request, "Stazioni e stream", Station.objects.order_by("name", "pk"),
-                   lambda row: (row.name, row.get_kind_display(), reverse("ops_station", args=[row.pk])),
-                   create=reverse("ops_station_add"), filter_by="name__icontains")
+                   entry, cards=True, create=reverse("ops_station_add"), filter_by="name__icontains")
+
+
+def station_query(request):
+    params = request.GET.copy()
+    for key in list(params):
+        if key not in ("q", "page"):
+            del params[key]
+    return "?" + params.urlencode() if params else ""
+
+
+def logo_query(name):
+    suffix = " icon jpg" if re.search(r"\bradio\b", name, re.I) else " radio icon jpg"
+    return name + suffix
 
 
 def logo_preview(station):
@@ -112,7 +136,7 @@ def station(request, pk=None):
         update_catalog(remove=[(kind, item.pk) for kind in ("fm", "web")])
         item.delete()
         messages.success(request, "Stazione rimossa dal catalogo.")
-        return redirect("ops_stations")
+        return redirect(reverse("ops_stations") + station_query(request))
     supports_logo = bool(pk) and item.kind == "web"
     logo_post = data is not None and data.get("action") == "logo"
     if logo_post and not supports_logo:
@@ -126,7 +150,7 @@ def station(request, pk=None):
             item.refresh_from_db(fields=["logo"])
         else:
             messages.success(request, "Logo aggiornato in Esplora." if online else "Logo salvato per la pubblicazione.")
-            return redirect(reverse("ops_station", args=[pk]) + "#logo-stazione")
+            return redirect(reverse("ops_station", args=[pk]) + station_query(request) + "#logo-stazione")
     changes = None if logo_post else data
     transmitter, initial = agcom_station_input(request, item if pk else None)
     if transmitter and data is None and not pk:
@@ -151,11 +175,12 @@ def station(request, pk=None):
             form.add_error(None, exc)
         else:
             messages.success(request, "Catalogo aggiornato.")
-            return redirect("ops_station", pk=item.pk)
+            return redirect(reverse("ops_station", args=[item.pk]) + station_query(request))
     return render(request, "operations/edit.html", {
         "title": item.name if pk else "Nuova stazione", "form": form, "streams": streams,
         "logo": logo_preview(item), "logo_form": logo_form if supports_logo else None,
-        "logo_name": item.name, "back": reverse("ops_stations"), "delete": bool(pk),
+        "logo_name": item.name, "logo_query": logo_query(item.name),
+        "back": reverse("ops_stations") + station_query(request), "delete": bool(pk),
         "transmitter": transmitter,
     })
 
@@ -172,10 +197,18 @@ def directory(request):
         status = row.get_review_display() or "Da ascoltare"
         url = reverse("ops_source", args=[row.pk])
         href = f"{url}?{query}" if query else url
-        return row.name, f"{row.country} · {status}", href, matches
+        single = matches[0] if len(matches) == 1 else None
+        linked = row.station if not matches or (single and single["id"] == str(row.station_id)) else None
+        return {
+            "name": row.name, "url": href, "matches": matches, "published": bool(matches),
+            "info": " · ".join(filter(None, (row.region, row.country))),
+            "status": status, "review": row.review, "logo": logo_preview(linked),
+            "artifact": (single.get("logo") or {}).get("url") if single else None,
+            "editable_logo": len(matches) <= 1 and (not linked or linked.kind == "web"),
+        }
 
-    return listing(request, "Fonti web", DirectoryStation.objects.order_by("name", "pk"),
-                   entry, filter_by="name__icontains", filters=(
+    return listing(request, "Fonti web", DirectoryStation.objects.select_related("station").order_by("name", "pk"),
+                   entry, cards=True, filter_by="name__icontains", filters=(
                        ("country", "Paese", [(country, country) for country in countries]),
                        ("review", "Esito", DirectoryStation._meta.get_field("review").choices),
                    ))
@@ -325,6 +358,7 @@ def source(request, pk):
     response = render(request, "operations/source.html", {
         "title": item.name, "form": form, "source": item, "back": back, "urls": urls, "here": here,
         "logo_form": logo_form if logo_allowed else None, "logo": logo_preview(logo_station),
+        "logo_query": logo_query(logo_station.name if logo_station else item.name),
         "logo_name": logo_station.name if logo_station else item.name,
         "observed": signing.dumps([str(item.pk), item.url, item.resolved_url], salt="directory-listen"),
         "matches": matches, "conflict": any(row["id"] != str(item.station_id) for row in matches),

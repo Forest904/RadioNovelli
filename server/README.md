@@ -33,6 +33,13 @@ mantiene a disposizione Riprendi, Stop e Volume.
 La vista Preferiti salva le stazioni sul profilo dopo il login o nel
 browser per i visitatori. Le due liste restano distinte.
 
+Esplora e Preferiti mostrano schede con logo o iniziali, pulsante di ascolto
+e cuore per i preferiti. In Operazioni, Stazioni e Fonti web condividono la
+scelta Griglia/Lista, salvata nel browser. Il nome apre la scheda e il menu
+Azioni raccoglie i collegamenti al logo e le eventuali rimozioni da Esplora.
+La ricerca Google del logo aggiunge «radio» se la parola manca nel nome,
+seguita da «icon jpg». La ricerca si apre solo su richiesta.
+
 | Ruolo | Accesso |
 | --- | --- |
 | Visitatore | Catalogo e ascolto web |

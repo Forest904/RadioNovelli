@@ -18,19 +18,46 @@
   {% endif %}
   {% if create %}<a class="button primary icon-action" href="{{ create }}"><span class="icon icon-add" aria-hidden="true"></span>Aggiungi</a>{% endif %}
 </div>
+{% if cards %}
+<div class="collection-bar">
+  <span>{{ page_obj.paginator.count }} risultat{{ page_obj.paginator.count|pluralize:"o,i" }}</span>
+  <div id="view-switch" role="group" aria-label="Visualizzazione" hidden>
+    <button type="button" aria-pressed="true" data-mode="grid">Griglia</button>
+    <button type="button" aria-pressed="false" data-mode="list">Lista</button>
+  </div>
+</div>
+<ul class="collection" id="staff-stations">
+  {% for entry in entries %}
+  <li class="tile">
+    <a class="open-card" href="{{ entry.url }}">
+      <span class="art" data-name="{{ entry.name }}">
+        {% if entry.logo %}<img loading="lazy" alt="" src="data:image/png;base64,{{ entry.logo }}">
+        {% elif entry.artifact %}<img loading="lazy" alt="" src="{{ entry.artifact }}">{% endif %}
+      </span>
+      <span><strong>{{ entry.name }}</strong><small>{{ entry.info }}</small></span>
+    </a>
+    <div class="tags">
+      {% if entry.published %}<span class="fluid">In Esplora</span>{% endif %}
+      {% if entry.status %}<span class="{{ entry.review }}">{{ entry.status }}</span>{% endif %}
+      {% if not entry.logo and not entry.artifact %}<span>Logo assente</span>{% endif %}
+    </div>
+    <details>
+      <summary aria-label="Azioni per {{ entry.name }}">Azioni</summary>
+      <a href="{{ entry.url }}">Apri scheda</a>
+      {% if entry.editable_logo %}<a href="{{ entry.url }}#logo-stazione">Gestisci logo</a>{% endif %}
+      {% for match in entry.matches %}
+        {% include "operations/remove_source_badge.html" with action_url=entry.url return_to="list" match_count=entry.matches|length %}
+      {% endfor %}
+    </details>
+  </li>
+  {% empty %}<li>Nessun risultato. Prova a cambiare i filtri.</li>{% endfor %}
+</ul>
+{% else %}
 <ul class="ops-list">
   {% for entry in entries %}
-  <li{% if entry.3 %} class="source-row"{% endif %}>
-    <div><a href="{{ entry.2 }}">{{ entry.0 }}</a> <span>{{ entry.1 }}</span></div>
-    {% if entry.3 %}
-    <div class="source-badges">
-      {% for match in entry.3 %}
-      {% include "operations/remove_source_badge.html" with action_url=entry.2 return_to="list" match_count=entry.3|length %}
-      {% endfor %}
-    </div>
-    {% endif %}
-  </li>
+  <li><div><a href="{{ entry.2 }}">{{ entry.0 }}</a> <span>{{ entry.1 }}</span></div></li>
   {% empty %}<li>Nessun risultato.</li>{% endfor %}
 </ul>
+{% endif %}
 {% include "operations/pagination.html" %}
 {% endblock %}

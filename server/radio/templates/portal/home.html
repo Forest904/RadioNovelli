@@ -12,13 +12,14 @@
       <button class="primary search-button" type="submit"><span class="icon icon-search" aria-hidden="true"></span>Cerca</button>
     </div>
     <details>
-      <summary>Filtri</summary>
+      <summary>Filtri <span id="filter-count"></span></summary>
       <div class="filters">
         <label>Paese<select name="country"><option value="">Tutti</option></select></label>
         <label>Regione<select name="region"><option value="">Tutte</option></select></label>
         <label>Genere<select name="genre"><option value="">Tutti</option></select></label>
       </div>
     </details>
+    <a id="reset-search" href="{% url 'portal_home' %}" hidden>Azzera ricerca e filtri</a>
   </form>
   <noscript>Attiva JavaScript per consultare il catalogo e ascoltare le stazioni.</noscript>
 </section>
@@ -30,13 +31,14 @@
   {% if user.is_authenticated %}<form id="favorite-csrf" hidden>{% csrf_token %}</form>{% endif %}
   <p id="favorite-status" role="status"></p>
   <p id="catalog-status" role="status" tabindex="-1"></p>
-  <ul id="stations" class="stations"></ul>
+  <ul id="stations" class="stations collection"></ul>
   <button type="button" id="more" hidden>Carica altre stazioni</button>
 </section>
 {% endblock %}
 {% block footer %}
 <section class="player" aria-label="Player radio" hidden>
   <div class="wrap player-inner">
+    <div id="playing-art"></div>
     <div class="player-status"><strong id="current"></strong><p id="stream-status" role="status"></p></div>
     <div class="controls">
       <button type="button" id="play"><span class="icon icon-play" aria-hidden="true"></span>Riprendi</button>
