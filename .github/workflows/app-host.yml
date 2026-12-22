@@ -1,0 +1,20 @@
+name: Radio4G app host
+on:
+  push:
+    paths: ['tools/prototype-ui/**', '.github/workflows/app-host.yml']
+  pull_request:
+    paths: ['tools/prototype-ui/**', '.github/workflows/app-host.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run standalone host regressions
+        env:
+          RADIONOVELLI_BUILD_ROOT: ${{ runner.temp }}
+        run: bash tools/prototype-ui/test-host-contracts.sh

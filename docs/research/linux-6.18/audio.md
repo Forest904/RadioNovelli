@@ -3,7 +3,12 @@
 ## Equalizzatore del pilota
 
 Su `consolidation-3` l'utente percepisce un effetto lieve. La candidata
-estende il range a ±8 dB. Confrontare bypass, livelli e distorsione
+`stabilization-1` mantiene temporaneamente ±6 dB su tutte le uscite,
+in UI, DSP e scritture v1. Curve e preset sperimentali con valori
+±7 o ±8 vengono limitati in memoria e normalizzati al successivo
+salvataggio esplicito del record. Valori oltre ±8 restano invalidi.
+Prima del rollback a un lettore limitato a ±6 verificare anche i record
+sperimentali ancora su disco. Confrontare bypass, livelli e distorsione
 agli estremi sulla stessa sorgente. Verificare anche la rilettura dei
 preset esistenti. [Prove CD ed EQ](application.md#collaudo-audio-di-consolidation-3).
 

@@ -14,7 +14,7 @@ import tempfile
 def check(source):
     code = source.read_text()
     # Stop immediately before Camera/UI startup, after the Browser contract.
-    prefix = code.split('    if [ -x /usr/bin/radio4g-camera-service ]; then', 1)[0]
+    prefix = code.split('    if [ -x /usr/bin/radio4g-camera-service ]; then\n', 1)[0]
     assert prefix != code
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -26,6 +26,7 @@ def check(source):
         for name, body in {
             'radio4g-browser-launch': '[ "$1" = --idle ] || exit 2\necho idle >> "$EVENTS"\nexit "${BUSY:-0}"',
             'radio4g-browser-runtime': '[ "$1" = start ] || exit 2\necho runtime-start >> "$EVENTS"\nexit "${RUNTIME_FAIL:-0}"',
+            'mount': 'echo "/dev/mmcblk2p10 on /persist type ext4 (ro,relatime)"',
             'pidof': '[ "$1" = boardctl ] && echo 123',
         }.items():
             path = root/name
@@ -40,6 +41,8 @@ def check(source):
         prefix = prefix.replace('/sys/kernel/debug/gpio',str(root/'gpio'))
         prefix = prefix.replace('/usr/bin/radio4g-browser-',str(root/'radio4g-browser-'))
         prefix = prefix.replace('/run/radio4g-browser-runtime.log',str(root/'runtime.log'))
+        prefix = prefix.replace('/run/radio4g-',str(root/'radio4g-'))
+        prefix = prefix.replace('7</persist','7<'+str(root))
         script = root/'service'
         script.write_text(prefix+'    echo LOCAL_START\n    ;;\n*) exit 2;;\nesac\n')
         for fault, values in [('ok',{}),('mount',{'RUNTIME_FAIL':'1'}),

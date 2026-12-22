@@ -1,5 +1,13 @@
 # Bluetooth
 
+## Uscita PCM in stabilization-1
+
+Un unico proprietario per processo protegge il figlio audio fra sorgenti.
+Se la chiusura scade, PID ed errore restano registrati. Apertura e
+arresto pulito richiedono conferma della terminazione. La generazione
+impedisce a una vecchia sessione di chiudere quella nuova. Verificare
+separatamente la riconnessione su hardware.
+
 ## Riavvio dopo OTA del 20 dicembre
 
 Il supervisore ha segnalato un errore di riconnessione all'avvio.

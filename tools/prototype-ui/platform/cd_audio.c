@@ -449,7 +449,7 @@ static bool route(cd_audio_t *c)
 static void cleanup(cd_audio_t *c,bool opened)
 {
     bool safe=safe_audio();
-    if(c->bt.fd>=0 && !bt_output_close(&c->bt)) safe=false;
+    if(bt_output_owned(&c->bt) && !bt_output_close(&c->bt)) safe=false;
     if((opened || c->sink || c->mixer) && !cd_pcm_close(c)) safe=false;
     c->bt_mode=false;
     bt_output_set_state(AUDIO_OUTPUT_NONE);
@@ -578,7 +578,7 @@ static void *worker(void *arg)
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             }
-            if(opened && c->bt_mode && c->bt.fd>=0 && !bt_output_close(&c->bt)) {
+            if(opened && c->bt_mode && bt_output_owned(&c->bt) && !bt_output_close(&c->bt)) {
                 cleanup(c,true); opened=false;
                 pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
             }
@@ -604,7 +604,7 @@ static void *worker(void *arg)
             char address[18]; bool linked=bt_output_target(address);
             if(output_requested(linked)!=c->endpoint && !c->pause) {
                 bool safe=safe_audio();
-                if(c->bt.fd>=0 && !bt_output_close(&c->bt)) safe=false;
+                if(bt_output_owned(&c->bt) && !bt_output_close(&c->bt)) safe=false;
                 if(!cd_pcm_close(c)) safe=false;
                 pending=buffered=0;
                 pcm_equalizer_close(&eq);
@@ -731,7 +731,12 @@ static void *worker(void *arg)
             if(write_elapsed>25) fprintf(stderr,"CD_WRITE_SLOW sector=%u elapsed_ms=%u frames=%u rc=%d\n",
                 c->sector,write_elapsed,pending,n);
             if(c->bt_mode && n<0) {
-                (void)bt_output_close(&c->bt); pending=0;
+                pending=buffered=0;
+                if(!bt_output_close(&c->bt)) {
+                    cleanup(c,true); opened=false;
+                    pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock);
+                    continue;
+                }
                 bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
                 fprintf(stderr,"CD_OUTPUT bluetooth write_failed=1 sector=%u\n",c->sector);
                 sleep_ms(500); continue;

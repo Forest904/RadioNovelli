@@ -97,7 +97,7 @@ static void operations(void)
 
 static void remove_fixture(const char *directory)
 {
-    static const char *const files[]={"favorites.v1","favorites.v1.previous","eq-presets.v1",
+    static const char *const files[]={"favorites.v1","favorites.v1.previous","eq-presets.v1","eq-presets.v1.previous",
         "preferences.v1","preferences.v1.previous","equalizer.v1","equalizer.v1.previous"};
     int dir=open(directory,O_DIRECTORY|O_RDONLY);
     assert(dir>=0);
@@ -178,7 +178,7 @@ static void persistence(void)
     eq_preset_t preset={.name="Test",.curve={{{-6,1,2,3,4}},{{5}},{{6}}}};
     assert(eq_preset_add(&value.presets,&preset)==PERSONAL_ADDED);
     strcpy(preset.name,"Estremi");
-    preset.curve[0]=(eq_curve_t){{-8,-7,0,7,8}};
+    preset.curve[0]=(eq_curve_t){{-6,-6,0,6,6}};
     assert(eq_preset_add(&value.presets,&preset)==PERSONAL_ADDED);
     assert(personal_store_save(directory,PERSONAL_FAVORITES,&value));
     assert(personal_store_save(directory,PERSONAL_PRESETS,&value));
@@ -194,6 +194,17 @@ static void persistence(void)
     assert(!strcmp(loaded.favorites[RADIO_WEB].entries[0].web,"stable-id"));
     assert(personal_store_load(directory,PERSONAL_PRESETS,&loaded)==PERSIST_READ_VALID);
     assert(!memcmp(loaded.presets.entries[1].curve,preset.curve,sizeof(preset.curve)));
+
+    unsigned char raw[1+EQ_PRESETS_MAX*(EQ_PRESET_NAME_SIZE+EQ_OUTPUT_COUNT*EQ_BANDS)];
+    assert(persist_record_read(directory,"eq-presets.v1",raw,sizeof(raw))==PERSIST_READ_VALID);
+    unsigned char *band=raw+1+2*EQ_PRESET_NAME_SIZE+EQ_OUTPUT_COUNT*EQ_BANDS;
+    memcpy(band,(unsigned char[]){254,255,6,13,14},5);
+    assert(persist_record_write(directory,"eq-presets.v1",raw,sizeof(raw),true));
+    assert(personal_store_load(directory,PERSONAL_PRESETS,&loaded)==PERSIST_READ_VALID);
+    assert(!memcmp(&loaded.presets,&value.presets,sizeof(value.presets)));
+    assert(personal_store_save(directory,PERSONAL_PRESETS,&loaded));
+    assert(persist_record_read(directory,"eq-presets.v1",raw,sizeof(raw))==PERSIST_READ_VALID);
+    assert(!memcmp(band,(unsigned char[]){0,0,6,12,12},5));
 
     char file[128];
     snprintf(file,sizeof(file),"%s/eq-presets.v1",directory);

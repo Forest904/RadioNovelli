@@ -109,7 +109,7 @@ static void *run(void *context)
         if(next!=endpoint || (bt.fd>=0 && strcmp(bt.address,address))) {
             if(!safe_gpio()) goto cleanup;
             if(opened && !web_pcm_close()) goto cleanup;
-            if(bt.fd>=0 && !bt_output_close(&bt)) goto cleanup;
+            if(bt_output_owned(&bt) && !bt_output_close(&bt)) goto cleanup;
             bt_output_lock_target(NULL);
             opened=powered=playing=false;
             if(filtered) { head=(head+filtered)%capacity; count-=filtered; filtered=0; }
@@ -262,7 +262,8 @@ static void *run(void *context)
                 int n=bt_mode?bt_output_write(&bt,buffer+head*2,frames,volume,muted):
                     web_pcm_write(buffer+head*2,frames);
                 if(bt_mode && n<0) {
-                    (void)bt_output_close(&bt); playing=false; head=count=filtered=0; pcm_equalizer_close(&eq);
+                    if(!bt_output_close(&bt)) goto cleanup;
+                    playing=false; head=count=filtered=0; pcm_equalizer_close(&eq);
                     bt_output_set_state(AUDIO_OUTPUT_BT_ERROR);
                     phase(w,WEB_BUFFERING); pause_ms(500); continue;
                 }
@@ -298,7 +299,7 @@ cleanup:
     /* Mute and power down before stopping PCM/decoder; attempt every cleanup. */
     w->safe=safe_gpio();
     if(opened && !web_pcm_close()) w->safe=false;
-    if(bt.fd>=0 && !bt_output_close(&bt)) w->safe=false;
+    if(bt_output_owned(&bt) && !bt_output_close(&bt)) w->safe=false;
     if(bt_mode) bt_output_lock_target(NULL);
     bt_output_set_state(AUDIO_OUTPUT_NONE);
     if(child>0) {

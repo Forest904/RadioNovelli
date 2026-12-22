@@ -95,7 +95,7 @@ def main():
         "Recheck every manifest preflight item on the actual unit. A mismatch blocks update.\n"
         "radio4g-app in this archive is a RAM-only manager with early failed-exit reporting.\n"
         "Do NOT replace /usr/bin/radio4g-app or change the initramfs.\n"
-        "After authorization, use the verified RAM manager for stop/update/start.\n"
+        "The RAM manager requires the matching radio4g-recover sync-app helper for writes.\n"
         "A failed exit returns early but retains its lock and refuses update.\n"
         "The installed manager remains unchanged and can still wait six minutes on failure.\n"
         f"Verify boot {args.expected_boot} and installed ELF {args.expected_installed_sha256}.\n"

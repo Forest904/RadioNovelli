@@ -22,7 +22,6 @@ static char target[18];
 static char preferred[18];
 static atomic_int output_state;
 void bt_output_set_state(audio_output_state_t state) { atomic_store(&output_state,state); }
-audio_output_state_t bt_output_state(void) { return (audio_output_state_t)atomic_load(&output_state); }
 static bool mac(const char *s)
 {
     if(!s || strlen(s)!=17) return false;
@@ -59,11 +58,38 @@ bool bt_output_preferred(char address[18])
     pthread_mutex_unlock(&target_lock);
     return address[0]!=0;
 }
-static bool reap(pid_t pid)
+/* One aplay owner per process, independent of the lifetime of a stream.
+ * Never retain a pointer into a worker's stack. Only that worker uses its fd. */
+typedef enum { BT_CLOSED, BT_ACTIVE, BT_CLOSING, BT_UNCERTAIN } bt_phase_t;
+static pthread_mutex_t owner_lock=PTHREAD_MUTEX_INITIALIZER;
+static _Atomic bt_phase_t phase;
+audio_output_state_t bt_output_state(void)
+{ return phase==BT_UNCERTAIN ? AUDIO_OUTPUT_BT_ERROR : atomic_load(&output_state); }
+static pid_t retained;
+static uint64_t generation;
+
+static bool idle_locked(void)
 {
-    return child_reap(&pid,false,1000,750);
+    if(phase==BT_UNCERTAIN) {
+        pid_t observed;
+        do { observed=waitpid(retained,NULL,WNOHANG); } while(observed<0 && errno==EINTR);
+        if(observed==retained || (observed<0 && errno==ECHILD)) {
+            retained=0;
+            phase=BT_CLOSED;
+        }
+    }
+    return phase==BT_CLOSED;
 }
-bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
+
+bool bt_output_idle(void)
+{
+    if(pthread_mutex_trylock(&owner_lock)) return false;
+    bool ok=idle_locked();
+    pthread_mutex_unlock(&owner_lock);
+    return ok;
+}
+
+static bool spawn_output(bt_output_t *b,const char address[18],unsigned rate)
 {
     *b=(bt_output_t){.fd=-1};
     if(!mac(address) || (rate!=44100 && rate!=48000)) return false;
@@ -79,16 +105,28 @@ bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
     snprintf(device,sizeof(device),"bluealsa:DEV=%s,PROFILE=a2dp,VOL=100,SOFTVOL=yes",address);
     snprintf(frequency,sizeof(frequency),"%u",rate);
     char *args[]={"aplay","-q","-D",device,"-t","raw","-f","S16_LE","-c","2","-r",frequency,"-",NULL};
+    if(ok) ok=fcntl(pipefd[1],F_SETFL,O_NONBLOCK)==0;
     pid_t pid=0;
     if(ok) ok=posix_spawn(&pid,RADIO_APLAY_PATH,&actions,NULL,args,environ)==0;
     posix_spawn_file_actions_destroy(&actions); close(pipefd[0]);
     if(!ok) { close(pipefd[1]); return false; }
-    if(fcntl(pipefd[1],F_SETFL,O_NONBLOCK)<0) { close(pipefd[1]); (void)reap(pid); return false; }
     b->fd=pipefd[1]; b->pid=pid; b->rate=rate;
     memcpy(b->address,address,sizeof(b->address));
     fprintf(stderr,"BT_AUDIO_OPEN device=%s input=%u/S16_LE/stereo conversion=alsa-plug\n",address,rate);
     return true;
 }
+bool bt_output_open(bt_output_t *b,const char address[18],unsigned rate)
+{
+    if(pthread_mutex_trylock(&owner_lock)) return false;
+    bool ok=idle_locked() && !bt_output_owned(b) && spawn_output(b,address,rate);
+    if(ok) {
+        b->generation=++generation;
+        phase=BT_ACTIVE;
+    }
+    pthread_mutex_unlock(&owner_lock);
+    return ok;
+}
+
 int bt_output_write(bt_output_t *b,const int16_t *data,unsigned frames,unsigned volume,bool muted)
 {
     if(b->fd<0 || !b->pid || frames>1152) return -1;
@@ -110,10 +148,23 @@ int bt_output_write(bt_output_t *b,const int16_t *data,unsigned frames,unsigned 
 }
 bool bt_output_close(bt_output_t *b)
 {
-    if(b->fd>=0) close(b->fd);
-    b->fd=-1;
-    bool ok=child_reap(&b->pid,false,1000,750);
-    if(ok) b->address[0]=0;
-    fprintf(stderr,"BT_AUDIO_CLOSE safe=%u\n",ok);
+    if(!bt_output_owned(b)) return true;
+    pthread_mutex_lock(&owner_lock);
+    bool ok=true;
+    if(b->generation==generation && phase==BT_ACTIVE) {
+        phase=BT_CLOSING;
+        if(b->fd>=0) close(b->fd);
+        b->fd=-1;
+        retained=b->pid;
+        ok=child_reap(&retained,false,1000,750);
+        phase=ok?BT_CLOSED:BT_UNCERTAIN;
+        if(!ok) atomic_store(&output_state,AUDIO_OUTPUT_BT_ERROR);
+    } else if(b->generation==generation) {
+        ok=idle_locked();
+    }
+    /* A newer generation could only start after this child was observed. */
+    if(ok) *b=(bt_output_t){.fd=-1};
+    pthread_mutex_unlock(&owner_lock);
+    fprintf(stderr,"BT_AUDIO_CLOSE safe=%u pid=%ld\n",ok,(long)b->pid);
     return ok;
 }

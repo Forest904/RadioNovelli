@@ -1,5 +1,13 @@
 # Stato delle periferiche
 
+La candidata offline [stabilization-1](linux-6.18/application.md) introduce
+il recupero della selezione OTA e il blocco della riapertura Bluetooth
+con figlio in chiusura. Restano aperti il collaudo di interruzione su
+eMMC e il cambio sorgente su dispositivo reale.
+Per questa candidata R07 e R06 sono passati offline con 109/109 test host.
+Report locale in `$RADIONOVELLI_BUILD_ROOT/stab.k2LlSq/gate/report.json`.
+Gli otto test essenziali sono passati anche in copia senza firmware privato.
+
 ## Qualifica del prodotto
 
 Revisione del 22 dicembre 2026. **C3** indica `consolidation-3`, ultima
@@ -23,7 +31,7 @@ Nessuna riga attesta da sola l'idoneità alla distribuzione generale.
 | [CD audio](linux-6.18/optical.md) | Riarmo Pioneer | n.d. | C3 lettura e comandi | n.d. | Pilota · ripetere inserimento ed espulsione |
 | [DVD](linux-6.18/optical.md) | Player locale | n.d. | C3 da provare | n.d. | Aperta · Play, seek, Stop ed espulsione |
 | [microSD](linux-6.18/microsd.md) | Audio e video | n.d. | Audio e rimozione in prove precedenti | n.d. | Aperta · ripetere audio e video con rimozione |
-| [EQ](linux-6.18/audio.md) | ±8 dB in candidata | n.d. per nuovi estremi | Effetto lieve su C3 | n.d. | Aperta · misurare livelli e bypass |
+| [EQ](linux-6.18/audio.md) | ±6 dB in stabilization-1 | v1 bidirezionale con c60f4fa | Effetto lieve su C3 | n.d. | Aperta · misurare livelli e bypass |
 | [Riconoscimento](#collaudo-audio-della-release-pilota) | PCM CD corretto in candidata | AudD simulato e fallback locale | C3 FM riuscito, CD 503, DAB da provare | n.d. | Aperta · brano noto e caso senza risultato |
 | [YouTube e browser](#youtube-con-ricerca-nativa) | Ricerca e player | n.d. per C3 | C3 video atteso da FM | n.d. | Pilota · verificare ritorno e rilascio audio |
 | [Bluetooth](linux-6.18/bluetooth.md) | Uscita audio | n.d. | C3 più sorgenti, errore alla riconnessione | n.d. | Pilota · ripetere riavvio con cuffie associate |
@@ -48,7 +56,7 @@ riportano il dettaglio per periferica.
 
 CD audio, equalizzazione e riconoscimento FM con riproduzione del
 risultato YouTube confermati dal pannello. Da collaudare la correzione
-del riconoscimento CD, gli estremi EQ ±8 dB, il riconoscimento DAB e DVD.
+del riconoscimento CD, il bypass EQ a ±6 dB, il riconoscimento DAB e DVD.
 [Esiti e correzioni](linux-6.18/application.md#collaudo-audio-di-consolidation-3).
 
 ## Diagnosi pre-OTA del 20 dicembre 2026

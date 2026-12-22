@@ -332,7 +332,7 @@ restart:
         output_endpoint_t next=output_requested(bt_output_target(address));
         if(next!=endpoint || (bt.fd>=0 && strcmp(bt.address,address))) {
             if(!safe() || (opened && !web_pcm_close()) ||
-               (bt.fd>=0 && !bt_output_close(&bt))) { failed=true; break; }
+               (bt_output_owned(&bt) && !bt_output_close(&bt))) { failed=true; break; }
             opened=powered=unmuted=false;
             head=(head+filtered)%capacity; count-=filtered; filtered=0;
             pcm_equalizer_close(&eq);
@@ -403,7 +403,7 @@ restart:
         sleep_ms(2);
     }
 done:
-    if(bt.fd>=0 && !bt_output_close(&bt)) cleanup_ok=false;
+    if(bt_output_owned(&bt) && !bt_output_close(&bt)) cleanup_ok=false;
     bt_output_set_state(AUDIO_OUTPUT_NONE);
     pcm_equalizer_close(&eq);
     if(!safe()) cleanup_ok=false;

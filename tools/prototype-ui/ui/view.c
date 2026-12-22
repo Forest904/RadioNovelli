@@ -600,7 +600,7 @@ static void eq_slider_event(lv_event_t *event)
     radio_view_t *v=lv_event_get_user_data(event);
     lv_obj_t *slider=lv_event_get_target_obj(event);
     for(unsigned i=0;i<EQ_BANDS;++i) if(v->eq_sliders[i]==slider) {
-        int gain=lv_slider_get_value(slider)-EQ_GAIN_LIMIT_DB;
+        int gain=eq_slider_gain(lv_slider_get_value(slider));
         v->eq.curve[v->eq_profile].db[i]=(int8_t)gain;
         lv_label_set_text_fmt(v->eq_labels[i],"%d dB",gain);
         app_runtime_equalizer(v->application,v->eq);
@@ -649,7 +649,7 @@ static void equalizer_settings(radio_view_t *v,lv_obj_t *body)
         ui_text(body,names[i],x,104,90,&radio_font_18,UI_INK);
         int gain=v->eq.curve[v->eq_profile].db[i];
         lv_obj_t *slider=radio_slider(body,140,2*EQ_GAIN_LIMIT_DB,
-            gain+EQ_GAIN_LIMIT_DB,eq_slider_event,v);
+            eq_slider_position(gain),eq_slider_event,v);
         lv_obj_set_pos(slider,x+23,140);
         lv_obj_set_size(slider,20,115);
         v->eq_sliders[i]=slider;

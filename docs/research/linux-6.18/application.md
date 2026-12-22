@@ -1,5 +1,25 @@
 # Sistema e applicazione Radio4G
 
+## stabilization-1 · candidata offline
+
+La radio resta alla versione documentata sotto. Il gestore conserva
+`selection.v1` con checksum e riferimenti prima e dopo l'operazione.
+Con i lock acquisiti, update e rollback sincronizzano il registro,
+poi `previous`, infine `current`. Quest'ultimo decide il commit.
+All'avvio o prima della prossima operazione il gestore ripristina
+`previous` secondo il valore osservato di `current`. Registro incoerente,
+hash errato o errore di sincronizzazione bloccano l'operazione.
+Il registro resta disponibile anche dopo il ritorno in sola lettura.
+
+La correzione richiede gestore e `radio4g-recover sync-app` abbinati
+nell'initramfs. Il solo payload applicativo lascia il gestore installato
+invariato. Restano da qualificare interruzione di alimentazione e durata eMMC.
+
+Per ogni modifica ai dati persistenti verificare lettura e riscrittura
+in entrambe le direzioni con la release di rollback. Se un formato non
+è rappresentabile, bloccare la promozione fino a una migrazione reversibile
+o al mantenimento separato dei dati. Vedi [curve e preset](audio.md).
+
 Per la versione installata e quella di recupero consultare [identità dell'unità](#orientamento-e-identita-corrente).
 Le modifiche CD ed EQ descritte sotto sono successive all'ultima OTA documentata.
 
@@ -14,9 +34,8 @@ Per il CD la seriale ha registrato HTTP 503. Nei log del servizio
 AudD ha restituito un esito senza corrispondenza e l'indice locale
 era assente. La correzione risponde 204 in questa combinazione e
 acquisisce il PCM CD prima dell'attenuazione e dell'EQ di uscita.
-Il range EQ della candidata passa a ±8 dB, mantenendo la lettura
-delle curve e dei preset esistenti. Riconoscimento CD con un brano
-noto e nuovi estremi EQ restano da verificare sulla radio.
+La prova intermedia a ±8 dB è stata ritirata. Resta da verificare il
+riconoscimento CD con un brano noto sulla radio.
 
 Per lo stato delle periferiche consultare la [matrice](../peripheral-status.md);
 per priorità e gate la [roadmap](../prototype-roadmap.md). I percorsi nella

@@ -583,7 +583,7 @@ static bool linux_shutdown_audio_work(void *context)
         if(!s->sd_catalog_safe) safe=false;
         if(!cd_audio_close(s->cd_audio)) safe=false;
     }
-    return safe && s->scanner_hardware_safe && s->microphone_safe;
+    return safe && bt_output_idle() && s->scanner_hardware_safe && s->microphone_safe;
 }
 
 static bool linux_shutdown_camera_work(void *context)

@@ -40,7 +40,7 @@ int main(int argc,char **argv)
     for(unsigned rate=44100;rate<=48000;rate+=3900) {
         controls_init(&knob_controls); input_t input; input_init(&input,knob,NULL);
         input_rotate(&input,INPUT_RIGHT,25,0); assert(knob_controls.volume==50);
-        bt_output_t b; assert(bt_output_open(&b,"F0:D3:1F:3D:29:F7",rate));
+        bt_output_t b={.fd=-1}; assert(bt_output_open(&b,"F0:D3:1F:3D:29:F7",rate));
         for(unsigned i=0;i<100 && bt_output_write(&b,samples,4,knob_controls.volume,knob_controls.muted)==0;++i) delay();
         input_rotate(&input,INPUT_RIGHT,-25,1); assert(knob_controls.volume==25);
         assert(bt_output_write(&b,samples,4,knob_controls.volume,knob_controls.muted)==4);

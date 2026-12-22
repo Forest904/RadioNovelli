@@ -52,7 +52,7 @@ static bool release(void *context,fm_mixer_t *mixer)
     tuner_pcm_t *stream=context;
     atomic_store(&applied_output,AUDIO_OUTPUT_NONE);
     bool ok=true;
-    if(stream->bt.fd>=0 && !bt_output_close(&stream->bt)) ok=false;
+    if(bt_output_owned(&stream->bt) && !bt_output_close(&stream->bt)) ok=false;
     if(stream->jack && !fm_mixer_headphones(mixer,false,false)) ok=false;
     stream->jack=false;
     if(!stream->configured) {
@@ -64,7 +64,7 @@ static bool release(void *context,fm_mixer_t *mixer)
     if(stream->capture && pcm_close(stream->capture)) ok=false;
     pcm_equalizer_close(&stream->filter);
     atomic_store(&active,false);
-    *stream=(tuner_pcm_t){.owner=stream->owner,.bt={.fd=-1}};
+    *stream=(tuner_pcm_t){.owner=stream->owner,.bt=stream->bt};
     return ok;
 }
 
@@ -86,6 +86,7 @@ static bool route(void *context,fm_mixer_t *mixer)
 {
     tuner_pcm_t *stream=context;
     const eq_curve_t flat={0};
+    if(bt_output_owned(&stream->bt)) return false;
     stream->jack=stream->owner->endpoint==OUTPUT_JACK;
     stream->bluetooth=stream->owner->endpoint==OUTPUT_BLUETOOTH;
     eq_curve_t curve=eq_settings_snapshot().curve[output_profile(stream->owner->endpoint)];
@@ -98,7 +99,6 @@ static bool route(void *context,fm_mixer_t *mixer)
        (!stream->bluetooth && (!stream->playback || !pcm_is_ready(stream->playback)))) return false;
     if(stream->bluetooth) {
         char address[18];
-        stream->bt.fd=-1;
         if(!bt_output_target(address) || !bt_output_open(&stream->bt,address,48000)) return false;
     }
     /* hw_params may change bias. Read back both direct switches off before DAC on. */

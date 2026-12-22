@@ -1,9 +1,23 @@
+#define _GNU_SOURCE
 #include "platform/persist_recovery.h"
+#include <unistd.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
 
 int main(int argc,char **argv)
 {
+    /* The manager keeps the directory open across the entire transaction
+     * so syncfs reports writeback errors since the preceding barrier. */
+    if(argc==2 && !strcmp(argv[1],"sync-app")) {
+        struct stat fd,path;
+        if(fstat(7,&fd) || stat("/persist",&path) || !S_ISDIR(fd.st_mode) ||
+           fd.st_dev!=path.st_dev || fd.st_ino!=path.st_ino || syncfs(7)) {
+            fprintf(stderr,"APP_SYNC_UNCONFIRMED\n");
+            return 1;
+        }
+        return 0;
+    }
     static const char *names[]={"preferences","wifi","fm-cache","dab-cache",
         "camera-temp","camera-delete","mic-wav","mic-hash","mic-report",
         "preferences-backup","fm-cache-backup","dab-cache-backup","equalizer","equalizer-backup"};

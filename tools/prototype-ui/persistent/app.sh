@@ -35,16 +35,130 @@ compatible() {
     [ "$(radio4g-microphone --device-identity)" = "$identity" ] || return 1
     [ "$("$1" --device-identity)" = "$identity" ]
 }
-finish_readonly() { sync; mount -o remount,ro /persist; }
+# A single durable record describes both possible pairs. current is the
+# commit point. Keep the last record on RO storage until the next operation.
+journal=$root/selection.v1
+readonly_mount() {
+    mount | grep -q '^/dev/mmcblk2p10 on /persist type ext4 (ro,'
+}
+finish_readonly() {
+    rc=0
+    radio4g-recover sync-app || rc=1
+    mount -o remount,ro /persist || rc=1
+    readonly_mount || rc=1
+    if [ "$rc" != 0 ]; then
+        echo 'OTA uncertain: sync or read-only remount failed' >&2
+        return 1
+    fi
+}
+begin_write() {
+    readonly_mount
+    radio4g-recover sync-app
+    mount -o remount,rw /persist
+    trap 'finish_readonly || exit 1' EXIT
+}
+end_write() {
+    trap - EXIT
+    finish_readonly
+}
+check_release() {
+    case "$1" in releases/*) ;; *) return 1;; esac
+    digest=${1#releases/}
+    case "$digest" in *[!0-9a-f]*) return 1;; esac
+    [ "${#digest}" -eq 64 ]
+    [ ! -L "$root/$1" ] && [ ! -L "$root/$1/radio4g-ui" ] || return 1
+    verify "$root/$1"
+    echo "$digest  $root/$1/radio4g-ui" | sha256sum -c -
+}
+previous_ref() {
+    if [ -L "$root/previous" ]; then readlink "$root/previous"
+    elif [ ! -e "$root/previous" ]; then echo -
+    else return 1
+    fi
+}
+replace_link() {
+    if [ "$2" = - ]; then
+        [ "$1" = previous ]
+        rm -f "$root/previous"
+    else
+        ln -sfn "$2" "$root/$1.new"
+        mv -Tf "$root/$1.new" "$root/$1"
+    fi
+    radio4g-recover sync-app
+}
+record_selection() {
+    body="v1 $root $1 $old $prior $next"
+    sum=$(printf '%s\n' "$body" | sha256sum)
+    tmp=$(mktemp "$root/.selection.XXXXXX")
+    printf '%s %s\n' "$body" "${sum%% *}" > "$tmp"
+    radio4g-recover sync-app
+    mv -Tf "$tmp" "$journal"
+    radio4g-recover sync-app
+}
+recover_selection() {
+    [ ! -L "$journal" ]
+    [ -e "$journal" ] || return 0
+    [ -f "$journal" ]
+    read -r schema slot op before backup after checksum < "$journal"
+    [ "$schema" = v1 ] && [ "$slot" = "$root" ] || return 1
+    case "$op" in update) ;; rollback) [ "$backup" = "$after" ];; *) return 1;; esac
+    body="v1 $slot $op $before $backup $after"
+    sum=$(printf '%s\n' "$body" | sha256sum)
+    [ "${sum%% *}" = "$checksum" ]
+    printf '%s %s\n' "$body" "$checksum" | cmp - "$journal"
+    [ "$before" != "$after" ]
+    actual=$(readlink "$root/current")
+    observed=$(previous_ref)
+    if [ "$actual" = "$before" ]; then expected=$backup
+    elif [ "$actual" = "$after" ]; then expected=$before
+    else echo 'Selection journal disagrees with current' >&2; return 1
+    fi
+    check_release "$actual"
+    if [ -x /usr/bin/radio4g-camera-service ]; then compatible "$root/$actual/radio4g-ui"; fi
+    if [ "$observed" = "$expected" ]; then return 0; fi
+    [ "$observed" = "$before" ] || [ "$observed" = "$backup" ] || return 1
+    if [ "$expected" != - ]; then
+        check_release "$expected"
+        if [ -x /usr/bin/radio4g-camera-service ]; then compatible "$root/$expected/radio4g-ui"; fi
+    fi
+    begin_write
+    replace_link previous "$expected"
+    end_write
+    [ "$(previous_ref)" = "$expected" ]
+}
+lock_manager() {
+    exec 9>/run/radio4g-selection.lock
+    flock -n 9
+}
+lock_data() {
+    exec 7</persist
+    exec 8>/run/radio4g-data.lock
+    flock -n 8
+    readonly_mount
+    [ ! -L "$root" ] && [ ! -L "$root/releases" ] || return 1
+}
+select_release() {
+    record_selection "$1"
+    replace_link previous "$old"
+    replace_link current "$next"
+    [ "$(readlink "$root/current")" = "$next" ]
+    [ "$(previous_ref)" = "$old" ]
+    end_write
+}
 case "${1:-}" in
 start)
+    lock_manager
     safe
+    [ ! -e "$lock" ]
+    lock_data
+    recover_selection
+    exec 7<&- 8>&-
     verify "$root/current"
     if [ -x /usr/bin/radio4g-browser-runtime ]; then
         [ "$("$root/current/radio4g-ui" --browser-api)" = radio4g-browser-v2 ]
         # Optional runtime failure must not prevent local radio use. Preserve
         # startup diagnostics in RAM; the launcher requires this verified mount.
-        if /usr/bin/radio4g-browser-runtime start > /run/radio4g-browser-runtime.log 2>&1; then
+        if /usr/bin/radio4g-browser-runtime start 9>&- > /run/radio4g-browser-runtime.log 2>&1; then
             echo 'BROWSER_RUNTIME_START confirmed=1'
         else
             echo 'BROWSER_RUNTIME_START confirmed=0'
@@ -53,7 +167,7 @@ start)
     if [ -x /usr/bin/radio4g-camera-service ]; then
         compatible "$root/current/radio4g-ui"
         if mount | grep -q '^/dev/mmcblk2p4 on /data type ext4 (ro,' &&
-           [ -d /data/radio4g/v1/camera ] && radio4g-camera-service start --persistent; then
+           [ -d /data/radio4g/v1/camera ] && radio4g-camera-service start --persistent 9>&-; then
             export RADIO_CAMERA_C2=1
         else
             export RADIO_CAMERA_UNAVAILABLE=1
@@ -72,6 +186,7 @@ start)
         [ ! -w "$entry" ] || echo 8 > "$entry"
     done
     mkdir "$lock"
+    exec 9>&-
     if ! RADIO_BT_START_CONTEXT=app-start RADIO_U21_RUNNER="$root/current/radio4g-ui" /usr/bin/radio4g-bluetooth start > /run/radio4g-bluetooth-start.log 2>&1; then
         echo 'U27_BLUETOOTH_START failed=1; UI continues without reconnect' >/dev/console 2>/dev/null || :
     fi
@@ -160,54 +275,57 @@ stop)
     safe
     if [ -x /usr/bin/radio4g-camera-service ]; then radio4g-camera-service idle; fi
     ;;
-update)
-    # Input is a separately hash-verified ELF in RAM; no untrusted tar extraction.
-    file=${2:?RAM executable required}; hash=${3:?SHA256 required}
-    case "$file" in /tmp/*) ;; *) exit 1;; esac
-    case "$hash" in *[!a-f0-9]*|'') exit 1;; esac
-    [ "${#hash}" -eq 64 ]
-    echo "$hash  $file" | sha256sum -c -
-    if [ -x /usr/bin/radio4g-camera-service ]; then
-        compatible "$file"
+update|rollback)
+    lock_manager
+    if [ "$1" = update ]; then
+        file=${2:?RAM executable required}; hash=${3:?SHA256 required}
+        case "$file" in /tmp/*) ;; *) exit 1;; esac
+        case "$hash" in *[!a-f0-9]*|'') exit 1;; esac
+        [ "${#hash}" -eq 64 ]
+        echo "$hash  $file" | sha256sum -c -
+        if [ -x /usr/bin/radio4g-camera-service ]; then compatible "$file"; fi
     fi
     "$0" stop
-    mount -o remount,rw /persist
-    trap finish_readonly EXIT
+    lock_data
+    recover_selection
     old=$(readlink "$root/current")
-    [ "$old" != "releases/$hash" ] || exit 0
-    if [ -e "$root/releases/$hash" ]; then
-        verify "$root/releases/$hash"
-        echo "$hash  $root/releases/$hash/radio4g-ui" | sha256sum -c -
+    prior=$(previous_ref)
+    check_release "$old"
+    if [ "$prior" != - ]; then check_release "$prior"; fi
+    if [ "$1" = rollback ]; then
+        [ "$prior" != - ] && [ "$prior" != "$old" ] || {
+            echo 'No distinct rollback release' >&2; exit 1;
+        }
+        next=$prior
+        if [ -x /usr/bin/radio4g-camera-service ]; then compatible "$root/$next/radio4g-ui"; fi
     else
+        next=releases/$hash
+        [ "$old" != "$next" ] || exit 0
+        [ ! -L "$root/$next" ]
+    fi
+    need=1024
+    if [ ! -e "$root/$next" ]; then
+        need=$((need + $(wc -c < "$file") / 1024 + 1))
+    fi
+    available=$(df -k /persist | tail -1 | awk '{print $4}')
+    [ "$available" -ge "$need" ]
+    begin_write
+    if [ ! -e "$root/$next" ]; then
         stage="$root/releases/.$hash.staging"
+        [ ! -L "$stage" ]
         mkdir -p "$stage"
+        rm -f "$stage/radio4g-ui" "$stage/SHA256SUMS"
         cp "$file" "$stage/radio4g-ui"
         echo "$hash  radio4g-ui" > "$stage/SHA256SUMS"
         verify "$stage"
         chmod 755 "$stage/radio4g-ui"
-        mv -T "$stage" "$root/releases/$hash"
+        mv -T "$stage" "$root/$next"
     fi
-    verify "$root/releases/$hash"
-    ln -sfn "$old" "$root/previous.new"
-    mv -Tf "$root/previous.new" "$root/previous"
-    sync
-    ln -sfn "releases/$hash" "$root/current.new"
-    mv -Tf "$root/current.new" "$root/current"
-    ;;
-rollback)
-    "$0" stop
-    verify "$root/previous"
-    if [ -x /usr/bin/radio4g-camera-service ]; then
-        compatible "$root/previous/radio4g-ui" || {
-            echo 'Previous app requires coordinated system rollback'; exit 1;
-        }
-    fi
-    mount -o remount,rw /persist
-    trap finish_readonly EXIT
-    ln -sfn "$(readlink "$root/previous")" "$root/current.new"
-    mv -Tf "$root/current.new" "$root/current"
+    check_release "$next"
+    select_release "$1"
     ;;
 shutdown)
+    lock_manager
     # Never pin a persistent volume with this service's own working directory.
     cd /
     # Reconnect is a system-owned worker, outside UI cleanup. Its owner must

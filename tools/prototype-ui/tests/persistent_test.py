@@ -20,18 +20,19 @@ class PersistenceTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        for name in ('persist/app/releases/old', 'run', 'tmp', 'proc/sys/kernel', 'sys/kernel/debug', 'bin'):
+        oldhash = hashlib.sha256(b'old executable').hexdigest()
+        self.old = 'releases/' + oldhash
+        for name in ('persist/app/' + self.old, 'run', 'tmp', 'proc/sys/kernel', 'sys/kernel/debug', 'bin'):
             (self.root / name).mkdir(parents=True, exist_ok=True)
         (self.root / 'proc/sys/kernel/tainted').write_text('0\n')
         self.gpio = self.root / 'sys/kernel/debug/gpio'
         self.gpio.write_text('ram-amp_unmute out lo\nram-amp_fault out hi\nram-amp_power out lo\nram-dab_power out lo\n')
         self.app = self.root / 'persist/app'
         (self.root / 'mounted').write_text('1')
-        (self.app / 'releases/old/radio4g-ui').write_bytes(b'old executable')
-        oldhash = hashlib.sha256(b'old executable').hexdigest()
-        (self.app / 'releases/old/SHA256SUMS').write_text(f'{oldhash}  radio4g-ui\n')
-        (self.app / 'current').symlink_to('releases/old')
-        for name, body in [('pidof', '[ "$1" = boardctl ] && echo 123'), ('mount', 'echo "$*" >> "$TEST_MOUNTS"; if [ "$#" -eq 0 ] && [ -e "' + str(self.root) + '/mounted" ]; then echo "/dev/mmcblk2p10 on ' + str(self.root) + '/persist type ext4 (ro,nosuid,nodev)"; fi'), ('umount', 'echo "umount $*" >> "$TEST_MOUNTS"; rm -f "' + str(self.root) + '/mounted"'), ('sync', ':')]:
+        (self.app / self.old / 'radio4g-ui').write_bytes(b'old executable')
+        (self.app / self.old / 'SHA256SUMS').write_text(f'{oldhash}  radio4g-ui\n')
+        (self.app / 'current').symlink_to(self.old)
+        for name, body in [('pidof', '[ "$1" = boardctl ] && echo 123'), ('mount', 'if [ "$#" -gt 0 ]; then echo "$*" >> "$TEST_MOUNTS"; fi; if [ "$#" -eq 0 ] && [ -e "' + str(self.root) + '/mounted" ]; then echo "/dev/mmcblk2p10 on ' + str(self.root) + '/persist type ext4 (ro,nosuid,nodev)"; fi'), ('umount', 'echo "umount $*" >> "$TEST_MOUNTS"; rm -f "' + str(self.root) + '/mounted"'), ('sync', ':'), ('radio4g-recover', '[ "$1" = sync-app ] && [ -d /proc/self/fd/7 ]')]:
             p = self.root / 'bin' / name
             p.write_text('#!/bin/sh\n' + body + '\n')
             p.chmod(0o755)
@@ -56,11 +57,98 @@ class PersistenceTest(unittest.TestCase):
     def run_service(self, *args):
         return subprocess.run([str(self.script), *map(str, args)], env=self.env, capture_output=True, text=True)
 
+    def install(self, data):
+        self.new.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        result = self.run_service('update', self.new, digest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return 'releases/' + digest
+
+    def links(self):
+        return tuple(os.readlink(self.app / name) for name in ('current', 'previous'))
+
+    def inject(self, name, body):
+        path = self.root / 'bin' / name
+        path.write_text('#!/bin/sh\n' + body + '\n')
+        path.chmod(0o755)
+        return path
+
+    def test_interrupted_selection(self):
+        # A fresh service process sees only disk state after each fault.
+        for operation in ('update', 'rollback'):
+            for dest in ('selection.v1', 'previous', 'current'):
+                for after in (False, True):
+                    with self.subTest(operation=operation, dest=dest, after=after):
+                        current = self.install(os.urandom(24))
+                        before = self.links()
+                        self.new.write_bytes(os.urandom(24))
+                        digest = hashlib.sha256(self.new.read_bytes()).hexdigest()
+                        target = before[1] if operation == 'rollback' else 'releases/' + digest
+                        move = self.inject('mv', f'''
+if [ "$3" = "{self.app}/{dest}" ]; then
+    {('/usr/bin/mv "$@" || exit 2' if after else ':')}
+    exit 1
+fi
+exec /usr/bin/mv "$@"''')
+                        result = self.run_service(operation, self.new, digest)
+                        self.assertNotEqual(result.returncode, 0)
+                        move.unlink()
+                        expected = (target, current) if dest == 'current' and after else before
+                        # Retry with the selected binary, which must be idempotent.
+                        for _ in range(2):
+                            self.install((self.app / expected[0] / 'radio4g-ui').read_bytes())
+                            self.assertEqual(self.links(), expected)
+                        self.assertEqual(self.run_service('rollback').returncode, 0)
+                        self.assertEqual(self.links(), expected[::-1])
+
+    def test_recover_on_start(self):
+        current = self.install(b'second')
+        self.new.write_bytes(b'third')
+        move = self.inject('mv', 'case "$2" in */current.new) exit 1;; esac\nexec /usr/bin/mv "$@"')
+        self.assertNotEqual(self.run_service('update', self.new, hashlib.sha256(b'third').hexdigest()).returncode, 0)
+        self.assertEqual(self.links(), (current, current))
+        move.unlink()
+        # No fake touch device: start stops after recovery, before launch.
+        self.assertNotEqual(self.run_service('start').returncode, 0)
+        self.assertEqual(self.links(), (current, self.old))
+
+    def test_refuse_ambiguous_or_damaged_selection(self):
+        (self.app / 'previous').symlink_to(self.old)
+        self.assertNotEqual(self.run_service('rollback').returncode, 0)
+        self.install(b'second')
+        before = self.links()
+        path = self.app / 'selection.v1'
+        path.write_bytes(path.read_bytes()[:-5])
+        self.assertNotEqual(self.run_service('rollback').returncode, 0)
+        self.assertEqual(self.links(), before)
+
+    def test_no_space_or_busy_writer(self):
+        import fcntl
+        with (self.root / 'run/radio4g-data.lock').open('w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
+        self.inject('df', 'echo "mock 1 1 0 100% /"')
+        self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
+        self.assertFalse((self.root / 'mounts').exists())
+
+    def test_sync_failure_still_attempts_ro(self):
+        self.inject('radio4g-recover', 'if [ -e "$TEST_MOUNTS" ]; then exit 1; fi')
+        self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
+        self.assertIn('remount,ro', (self.root / 'mounts').read_text())
+        self.assertEqual(os.readlink(self.app / 'current'), self.old)
+
+    def test_failed_ro_keeps_journal(self):
+        with (self.root / 'bin/mount').open('a') as f:
+            f.write('if [ "$2" = remount,ro ]; then exit 1; fi\n')
+        self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
+        self.assertTrue((self.app / 'selection.v1').exists())
+        self.assertEqual(self.links(), ('releases/' + self.sha, self.old))
+
     def test_update_and_rollback(self):
         result = self.run_service('update', self.new, self.sha)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(os.readlink(self.app / 'current'), f'releases/{self.sha}')
-        self.assertEqual(os.readlink(self.app / 'previous'), 'releases/old')
+        self.assertEqual(os.readlink(self.app / 'previous'), self.old)
         self.assertEqual((self.app / 'current/radio4g-ui').read_bytes(), b'new executable')
         self.assertIn('remount,ro', (self.root / 'mounts').read_text())
         personal = self.root / 'persist/radio4g-data/v1'
@@ -70,7 +158,7 @@ class PersistenceTest(unittest.TestCase):
             (personal / name).write_bytes(body)
         result = self.run_service('rollback')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+        self.assertEqual(os.readlink(self.app / 'current'), self.old)
         result = self.run_service('update', self.new, self.sha)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(os.readlink(self.app / 'current'), f'releases/{self.sha}')
@@ -88,7 +176,7 @@ class PersistenceTest(unittest.TestCase):
     def test_bad_hash_no_write(self):
         self.assertNotEqual(self.run_service('update', self.new, '0' * 64).returncode, 0)
         self.assertFalse((self.root / 'mounts').exists())
-        self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+        self.assertEqual(os.readlink(self.app / 'current'), self.old)
 
     def test_retry_interrupted_copy_and_activation_in_lte_slot(self):
         slot = self.root / 'persist/bundles/p4-bb4720d565220646/app'
@@ -98,8 +186,8 @@ class PersistenceTest(unittest.TestCase):
         stage = slot / 'releases' / f'.{self.sha}.staging'
         stage.mkdir()
         (stage / 'radio4g-ui').write_bytes(b'truncated')
-        (slot / 'previous.new').symlink_to('releases/old')
-        (slot / 'current.new').symlink_to('releases/old')
+        (slot / 'previous.new').symlink_to(self.old)
+        (slot / 'current.new').symlink_to(self.old)
         result = self.run_service('update', self.new, self.sha)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(stage.exists())
@@ -114,7 +202,7 @@ class PersistenceTest(unittest.TestCase):
         copy.chmod(0o755)
         self.assertNotEqual(self.run_service('update', self.new, self.sha).returncode, 0)
         self.assertFalse((self.app / 'releases' / self.sha).exists())
-        self.assertEqual(os.readlink(self.app / 'current'), 'releases/old')
+        self.assertEqual(os.readlink(self.app / 'current'), self.old)
         self.assertIn('remount,ro', (self.root / 'mounts').read_text())
         copy.unlink()
         self.assertEqual(self.run_service('update', self.new, self.sha).returncode, 0)
@@ -153,7 +241,7 @@ class PersistenceTest(unittest.TestCase):
         self.assertFalse((self.root / 'mounts').exists())
 
     def stopped_process(self, confirmed):
-        executable = self.app / 'releases/old/radio4g-ui'
+        executable = self.app / self.old / 'radio4g-ui'
         shutil.copyfile('/bin/sleep', executable)
         executable.chmod(0o755)
         child = subprocess.Popen([str(executable), '30'])
@@ -195,8 +283,8 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_corrupt_rollback_no_write(self):
-        (self.app / 'previous').symlink_to('releases/old')
-        (self.app / 'releases/old/radio4g-ui').write_bytes(b'corrupted')
+        (self.app / 'previous').symlink_to(self.old)
+        (self.app / self.old / 'radio4g-ui').write_bytes(b'corrupted')
         self.assertNotEqual(self.run_service('rollback').returncode, 0)
         self.assertFalse((self.root / 'mounts').exists())
 

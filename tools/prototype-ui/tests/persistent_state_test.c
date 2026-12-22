@@ -21,11 +21,20 @@ int main(void)
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&defaults,&loaded,sizeof(defaults)));
     radio_preferences_t changed=defaults; changed.volume=57; changed.timezone=1;
-    changed.eq.curve[EQ_INTERNAL].db[2]=-8; changed.eq.curve[EQ_BLUETOOTH].db[0]=8;
+    changed.eq.curve[EQ_INTERNAL].db[2]=-6; changed.eq.curve[EQ_BLUETOOTH].db[0]=6;
+    assert(eq_slider_gain(0)==-6 && eq_slider_gain(12)==6);
+    for(int db=-6;db<=6;++db) assert(eq_slider_gain(eq_slider_position(db))==db);
     changed.eq.route=2;
     changed.music_tab=4; /* microSD is a valid music tab */
     assert(radio_preferences_save_main(directory,&changed));
-    assert(radio_preferences_save_eq(directory,&changed.eq));
+    eq_preferences_t experimental=changed.eq;
+    experimental.curve[EQ_INTERNAL].db[2]=-8;
+    experimental.curve[EQ_BLUETOOTH].db[0]=7;
+    assert(persist_record_write(directory,"equalizer.v1",(unsigned char *)&experimental,sizeof(experimental),false));
+    assert(radio_preferences_load(directory,&loaded));
+    assert(!memcmp(&loaded.eq,&changed.eq,sizeof(changed.eq)));
+    assert(radio_preferences_save_eq(directory,&loaded.eq)==PERSIST_RECORD_SAVED);
+    assert(radio_preferences_save_eq(directory,&loaded.eq)==PERSIST_RECORD_UNCHANGED);
     memset(&loaded,0,sizeof(loaded));
     assert(radio_preferences_load(directory,&loaded));
     assert(!memcmp(&changed,&loaded,sizeof(changed)));

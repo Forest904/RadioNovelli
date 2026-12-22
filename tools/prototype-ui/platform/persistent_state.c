@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "platform/persistent_state.h"
 #include "platform/persist_file.h"
+#include "platform/eq_v1.h"
 #include "platform/persist_lock.h"
 #include "device_identity.h"
 #include <errno.h>
@@ -145,12 +146,12 @@ bool persist_record_write(const char *directory,const char *name,const unsigned 
 }
 void radio_preferences_default(radio_preferences_t *v)
 { *v=(radio_preferences_t){.volume=33,.brightness=80,.timeout_seconds=60,.timezone=0}; }
-static bool eq_valid(const eq_preferences_t *eq)
+static bool decode_eq(eq_preferences_t *eq)
 {
     if(eq->route>3) return false;
     for(unsigned i=0;i<EQ_OUTPUT_COUNT;++i)
         for(unsigned j=0;j<EQ_BANDS;++j)
-            if(eq->curve[i].db[j]<-EQ_GAIN_LIMIT_DB || eq->curve[i].db[j]>EQ_GAIN_LIMIT_DB) return false;
+            if(!eq_v1_decode(eq->curve[i].db[j],&eq->curve[i].db[j])) return false;
     return true;
 }
 _Static_assert(sizeof(eq_preferences_t)==16,"fixed width equalizer record");
@@ -178,10 +179,10 @@ persist_read_status_t radio_preferences_load_status(const char *directory,radio_
         if(preferences_valid(&copy)) {
             eq_preferences_t eq={0};
             persist_read_status_t eq_status=persist_record_read(directory,"equalizer.v1",(unsigned char *)&eq,sizeof(eq));
-            if(eq_status==PERSIST_READ_VALID && eq_valid(&eq)) copy.eq=eq;
+            if(eq_status==PERSIST_READ_VALID && decode_eq(&eq)) copy.eq=eq;
             else if(eq_status==PERSIST_READ_CORRUPT || eq_status==PERSIST_READ_VALID) {
                 if(persist_record_read(directory,"equalizer.v1.previous",(unsigned char *)&eq,sizeof(eq))==PERSIST_READ_VALID &&
-                   eq_valid(&eq)) copy.eq=eq;
+                   decode_eq(&eq)) copy.eq=eq;
             }
             *v=copy;
             return generation?PERSIST_READ_PREVIOUS:PERSIST_READ_VALID;
@@ -205,10 +206,12 @@ persist_record_result_t radio_preferences_save_main(const char *directory,const 
 }
 persist_record_result_t radio_preferences_save_eq(const char *directory,const eq_preferences_t *eq)
 {
-    if(!eq_valid(eq)) return PERSIST_RECORD_ABORTED;
+    eq_preferences_t checked=*eq;
+    if(!decode_eq(&checked) || memcmp(&checked,eq,sizeof(checked))) return PERSIST_RECORD_ABORTED;
     eq_preferences_t old={0};
     persist_read_status_t status=persist_record_read(directory,"equalizer.v1",(unsigned char *)&old,sizeof(old));
-    if(status!=PERSIST_READ_MISSING && (status!=PERSIST_READ_VALID || !eq_valid(&old))) return PERSIST_RECORD_ABORTED;
+    checked=old;
+    if(status!=PERSIST_READ_MISSING && (status!=PERSIST_READ_VALID || !decode_eq(&checked))) return PERSIST_RECORD_ABORTED;
     return !memcmp(&old,eq,sizeof(old))?PERSIST_RECORD_UNCHANGED:
         write_record(directory,"equalizer.v1",(const unsigned char *)eq,sizeof(*eq),true);
 }

@@ -712,7 +712,7 @@ static int self_test(simulator_t *s, const char *directory)
     CHECK(labels_fit(s->view.screen));
     CHECK(capture(s,directory,"equalizzatore"));
     lv_obj_t *slider=s->view.eq_sliders[2];
-    lv_slider_set_value(slider,9,LV_ANIM_OFF);
+    lv_slider_set_value(slider,eq_slider_position(3),LV_ANIM_OFF);
     lv_obj_send_event(slider,LV_EVENT_VALUE_CHANGED,NULL);
     CHECK(s->view.eq.curve[EQ_INTERNAL].db[2]==3);
     lv_area_t area;

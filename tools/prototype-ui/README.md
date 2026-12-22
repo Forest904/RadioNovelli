@@ -1,5 +1,15 @@
 # Applicazione Radio4G
 
+## Regressione essenziale
+
+Da root con `RADIONOVELLI_BUILD_ROOT` esterna esistente eseguire
+`bash tools/prototype-ui/test-host-contracts.sh`. Il workflow
+`app-host.yml` usa Ubuntu 24.04 per push e PR che toccano app o workflow.
+Copre ciclo di vita, risorse, player, persistenza, Bluetooth e selezione OTA
+senza firmware privato. Sul banco offline eseguire anche l'intera suite
+host e R07 con ARM, QEMU e R06 prima della promozione.
+Per i requisiti del gestore di stabilization-1 vedere [sistema e app](../../docs/research/linux-6.18/application.md).
+
 Per iniziare leggere i [confini del sorgente](#confini-del-sorgente) e i
 [comandi principali](#comandi-principali). Per scegliere i test usare la
 [matrice di qualifica](../../docs/research/peripheral-status.md#qualifica-del-prodotto).
