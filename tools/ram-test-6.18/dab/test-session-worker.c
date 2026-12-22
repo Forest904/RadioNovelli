@@ -1,8 +1,8 @@
 /* A standalone real scanner process for the concurrent-owners PTY test. */
 #define _GNU_SOURCE
-#include "platform/fm_scan.h"
-#include "platform/board_port.h"
-#include "platform/t4b_uart.h"
+#include "src/platform/tuner/fm_scan.h"
+#include "src/platform/linux/board_port.h"
+#include "src/platform/tuner/t4b_uart.h"
 #include <assert.h>
 #include <signal.h>
 #include <stdio.h>

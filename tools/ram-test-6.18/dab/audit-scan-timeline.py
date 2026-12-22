@@ -22,7 +22,7 @@ import time
 import traceback
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT/'tools/prototype-ui'
+APP = ROOT/'app'
 CASES = ('clean', 'empty', 'late-ack', 'stale-ack', 'stale-searching',
          'stale-searching-immediate',
          'stale-searching-flush', 'wrong-serial', 'wrong-opcode', 'wrong-length',
@@ -250,11 +250,11 @@ def main():
     def save():
         (out/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     sources = [Path(__file__).with_name('test-scan-timeline.c'),
-               *[APP/p for p in ('platform/fm_scan.c', 'platform/t4b_uart.c',
-                  'services/t4b_frame.c', 'services/t4b_transaction.c', 'services/fm_rds.c',
-                  'core/resources.c')]]
+               *[APP/p for p in ('src/platform/tuner/fm_scan.c', 'src/platform/tuner/t4b_uart.c',
+                  'src/services/protocols/t4b_frame.c', 'src/services/protocols/t4b_transaction.c', 'src/services/radio/fm_rds.c',
+                  'src/core/resources/resources.c')]]
     snapshot = [Path(__file__), Path(__file__).with_name('dab-diagnostic.c'), *sources,
-                *APP.glob('platform/*.h'), *APP.glob('services/*.h'), *APP.glob('core/*.h')]
+                *APP.glob('src/platform/**/*.h'), *APP.glob('src/services/**/*.h'), *APP.glob('src/core/**/*.h')]
     report['sources'] = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in snapshot}
     for p in snapshot:
         dest = out/'sources'/p.relative_to(ROOT)
@@ -297,8 +297,8 @@ def main():
         cases = CASES
         if label.startswith('r9-'):
             selected_sources = [Path(__file__).with_name('dab-diagnostic.c'),
-                                APP/'platform/t4b_uart.c', APP/'services/t4b_frame.c',
-                                APP/'services/t4b_transaction.c']
+                                APP/'src/platform/tuner/t4b_uart.c', APP/'src/services/protocols/t4b_frame.c',
+                                APP/'src/services/protocols/t4b_transaction.c']
             extra = ['-DDAB_TEST']
             cases = ('clean', 'empty', 'stale-ack', 'stale-searching',
                      'stale-searching-immediate', 'wrong-serial')

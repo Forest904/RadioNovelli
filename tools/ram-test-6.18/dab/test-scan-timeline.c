@@ -1,10 +1,10 @@
 /* PTY-only driver: real scanner/transport/clock, no RF or board access.
  * The independent Python peer owns the wire codec and device timeline. */
 #define _GNU_SOURCE
-#include "platform/fm_scan.h"
-#include "platform/board_port.h"
-#include "platform/t4b_uart.h"
-#include "core/resources.h"
+#include "src/platform/tuner/fm_scan.h"
+#include "src/platform/linux/board_port.h"
+#include "src/platform/tuner/t4b_uart.h"
+#include "src/core/resources/resources.h"
 #include <assert.h>
 #include <signal.h>
 #include <stdio.h>

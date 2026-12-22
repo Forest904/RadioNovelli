@@ -14,7 +14,7 @@ import zlib
 
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 INSTALLED = '76f8c59dd97d73a2592eb7e25e0fca9ac9bb7f0cd69d0b529bd49acb1b50312b'
 
 
@@ -56,14 +56,14 @@ def main():
     runtime_hash = file_hash(runtime)
     for script in ('bridge.py', 'cdp.py', 'video_player.py'):
         data = subprocess.check_output(['unsquashfs', '-cat', runtime, 'opt/bridge/'+script])
-        check(data == (APP/'browser'/script).read_bytes(), 'runtime script differs: ' + script)
+        check(data == (APP/'components/browser'/script).read_bytes(), 'runtime script differs: ' + script)
     ka, kb = args.kernel_a, args.kernel_b
     for name in ('arch/arm/boot/zImage', '.config', 'firmware/vpu_fw_imx6d.bin', 'camera-module/ov5640.ko'):
         check(file_hash(ka/name) == file_hash(kb/name), 'kernel inputs differ: ' + name)
     rollback = ROOT/'firmware/ui-prototype/r07-tuner-observability-20261105-01-delivery/app-update/radio4g-ui'
     check(file_hash(rollback) == INSTALLED, 'unexpected rollback app')
-    parse = runpy.run_path(str(APP/'package-persistent.py'))['entries']
-    archive = runpy.run_path(str(APP/'microphone/package.py'))['archive']
+    parse = runpy.run_path(str(APP/'packaging/package-persistent.py'))['entries']
+    archive = runpy.run_path(str(APP/'components/microphone/package.py'))['archive']
     before = parse(base/'system/initramfs.cpio.gz')
     entries = before.copy()
     out.mkdir()
@@ -78,7 +78,7 @@ def main():
     old_id = old['id']
     replace('usr/bin/radio4g-ui', ui)
     for name in ('bridge.py', 'cdp.py', 'url.py', 'asound.conf'):
-        replace('usr/share/radio4g-browser/'+name, (APP/'browser'/name).read_bytes())
+        replace('usr/share/radio4g-browser/'+name, (APP/'components/browser'/name).read_bytes())
     for name in ('radio4g-browser-launch', 'radio4g-browser-launch-diag'):
         binary = (gate/'arm-a'/name).read_bytes()
         check(digest(binary) == file_hash(gate/'arm-b'/name), 'launcher builds differ: '+name)
@@ -117,7 +117,7 @@ def main():
     for name in release['components']:
         path = out/name.replace('boot/', 'system/', 1)
         release['components'][name] = dict(sha256=file_hash(path), bytes=path.stat().st_size)
-    manager = runpy.run_path(str(APP/'persistent/releases/manager.py'))['Store']
+    manager = runpy.run_path(str(APP/'packaging/persistent/releases/manager.py'))['Store']
     manager.validate_manifest(None, release, dict(identity=old['identity'], layout=old['layout']))
     contract = json.loads((base/'rollback-contract.json').read_text())
     reference = work/'firmware/ui-prototype/r07-gate-20261023-02/payload-a/release-manifest.json'

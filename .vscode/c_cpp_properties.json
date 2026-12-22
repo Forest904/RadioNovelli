@@ -8,8 +8,8 @@
             "cStandard": "c11",
             "cppStandard": "c++17",
             "compileCommands": "${workspaceFolder}/firmware/ui-prototype/editor/compile_commands-host.json",
-            "includePath": ["${workspaceFolder}/tools/prototype-ui"],
-            "browse": { "path": ["${workspaceFolder}/tools"], "limitSymbolsToIncludedHeaders": true }
+            "includePath": ["${workspaceFolder}/app"],
+            "browse": { "path": ["${workspaceFolder}/app", "${workspaceFolder}/tools"], "limitSymbolsToIncludedHeaders": true }
         },
         {
             "name": "Radio4G - Radio ARM (WSL)",
@@ -18,8 +18,8 @@
             "cStandard": "c11",
             "cppStandard": "c++17",
             "compileCommands": "${workspaceFolder}/firmware/ui-prototype/editor/compile_commands-arm.json",
-            "includePath": ["${workspaceFolder}/tools/prototype-ui"],
-            "browse": { "path": ["${workspaceFolder}/tools"], "limitSymbolsToIncludedHeaders": true }
+            "includePath": ["${workspaceFolder}/app"],
+            "browse": { "path": ["${workspaceFolder}/app", "${workspaceFolder}/tools"], "limitSymbolsToIncludedHeaders": true }
         }
     ]
 }

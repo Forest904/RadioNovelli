@@ -2,7 +2,7 @@
  * startup ACKs. A PTY injects a serial-0 ACK before the first Reset TX.
  * Build with the production UART/frame/transaction sources; no GPIO access. */
 #define _DEFAULT_SOURCE
-#include "platform/t4b_uart.h"
+#include "src/platform/tuner/t4b_uart.h"
 #include <assert.h>
 #include <pty.h>
 #include <stdio.h>

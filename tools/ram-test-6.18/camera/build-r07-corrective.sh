@@ -14,10 +14,10 @@ python3 "$HERE/test-runtime-pm.py" "$WORK/linux-microphone-r4" > "$OUT/pm-contra
 for variant in a b; do
     RADIONOVELLI_BUILD_ROOT="$WORK" RADIO_BROWSER_KERNEL_SOURCE="$OUT/source" \
       RADIO_BROWSER_KERNEL_BUILD="$OUT/build-$variant" \
-      bash "$REPO/tools/prototype-ui/browser/configure-kernel.sh" > "$OUT/configure-$variant.log" 2>&1
+      bash "$REPO/app/components/browser/configure-kernel.sh" > "$OUT/configure-$variant.log" 2>&1
     RADIONOVELLI_BUILD_ROOT="$WORK" RADIO_BROWSER_KERNEL_SOURCE="$OUT/source" \
       RADIO_BROWSER_KERNEL_BUILD="$OUT/build-$variant" JOBS=6 \
-      bash "$REPO/tools/prototype-ui/browser/build-kernel.sh"
+      bash "$REPO/app/components/browser/build-kernel.sh"
 done
 for name in arch/arm/boot/zImage drivers/media/i2c/ov5640.ko .config; do
     cmp "$OUT/build-a/$name" "$OUT/build-b/$name"

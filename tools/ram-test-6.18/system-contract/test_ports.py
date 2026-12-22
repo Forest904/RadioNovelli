@@ -12,7 +12,7 @@ class Ports(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); sysfs = root / 'sys/class/tty'; sysfs.mkdir(parents=True)
             run = root / 'run'; run.mkdir()
-            source = ROOT / 'tools/prototype-ui/persistent/cellular-common.sh'
+            source = ROOT / 'app/packaging/persistent/cellular-common.sh'
             script = root / 'common.sh'
             script.write_text(source.read_text().replace('/sys/class/tty/', str(sysfs) + '/'))
 

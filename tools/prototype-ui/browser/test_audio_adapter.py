@@ -1,17 +1,11 @@
-"""Compile the production adapter against a controlled PCM worker, no hardware."""
+#!/usr/bin/env python3
+"""Compatibility entrypoint. The implementation lives in app/."""
 from pathlib import Path
-import subprocess
-import tempfile
-source=Path(__file__).resolve().parent
-with tempfile.TemporaryDirectory() as temporary:
-    root=Path(temporary)
-    executable=root/'adapter-test'
-    subprocess.run(['cc','-std=c11','-D_POSIX_C_SOURCE=200809L',
-        '-Wall','-Wextra','-Werror','-UNDEBUG',
-        '-I'+str(source.parent),'-DBROWSER_PCM_DIRECTORY="'+str(root/'pcm-owner')+'"',
-        str(source/'audio.c'),str(source.parent/'platform/web_audio.c'),
-        str(source.parent/'core/player.c'),str(source.parent/'core/resources.c'),
-        str(source.parent/'application/diagnostics.c'),
-        str(source/'test_audio_adapter.c'),'-Wl,--wrap=chown','-Wl,--wrap=fstat',
-        '-o',str(executable)],check=True)
-    subprocess.run([str(executable)],check=True)
+import runpy
+import sys
+_target = (Path(__file__).resolve().parent / "../../../app/components/browser/test_audio_adapter.py").resolve()
+sys.path.insert(0, str(_target.parent))
+try:
+    globals().update(runpy.run_path(str(_target), run_name=__name__))
+finally:
+    sys.path.remove(str(_target.parent))

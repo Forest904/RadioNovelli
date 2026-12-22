@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     repo = source.parents[2]
-    ui = repo / 'tools/prototype-ui'
+    ui = repo / 'app'
     base = repo / 'firmware/ui-prototype/evidence-u27/bundle-r16/system'
     expected = {
         'zImage': 'e5476c7bb34261ea1286e6dc144d155e40de0ac3e4d5a9dd97b50dc643e58d92',
@@ -36,8 +36,8 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     bins = out / 'overlay/usr/bin'
     bins.mkdir(parents=True)
-    sources = [source / 'dab-diagnostic.c', ui / 'platform/t4b_uart.c',
-               ui / 'services/t4b_transaction.c', ui / 'services/t4b_frame.c']
+    sources = [source / 'dab-diagnostic.c', ui / 'src/platform/tuner/t4b_uart.c',
+               ui / 'src/services/protocols/t4b_transaction.c', ui / 'src/services/protocols/t4b_frame.c']
     subprocess.run(['arm-linux-gnueabihf-gcc', '-std=c11', '-O2', '-Wall', '-Wextra',
                     '-Werror', '-static', '-I', str(ui), *map(str, sources),
                     '-o', str(bins / 'dab-diagnostic')], check=True)
@@ -52,7 +52,7 @@ def main():
     subprocess.run(['sh', '-n', str(bins / 'dab-test.sh')], check=True)
     subprocess.run(['sh', '-n', str(bins / 'dab-audio-test.sh')], check=True)
     subprocess.run(['sh', '-n', str(bins / 'dab-ui-test.sh')], check=True)
-    spec = importlib.util.spec_from_file_location('package', ui / 'package-persistent.py')
+    spec = importlib.util.spec_from_file_location('package', ui / 'packaging/package-persistent.py')
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)
     before = package.entries(base / 'initramfs.cpio.gz')
@@ -87,13 +87,13 @@ def main():
               'added_entries': sorted(set(after) - set(before)), 'preserved_entries': len(before)-1,
               'installed': False, 'live_validated': False, 'uart5_pio': True,
               'source_sha256': {str(p.relative_to(repo)): sha(p) for p in sources +
-                               [ui / 'platform/t4b_uart.h', ui / 'services/t4b_transaction.h',
-                                ui / 'services/t4b_frame.h', source / 'dab-test.sh', source / 'dab-fifo.c',
+                               [ui / 'src/platform/tuner/t4b_uart.h', ui / 'src/services/protocols/t4b_transaction.h',
+                                ui / 'src/services/protocols/t4b_frame.h', source / 'dab-test.sh', source / 'dab-fifo.c',
                                 source / 'dab-audio-test.sh', source / 'dab-ui-test.sh',
-                                ui / 'platform/dab_catalog.c', ui / 'platform/dab_catalog.h',
-                                ui / 'platform/linux_main.c', ui / 'platform/linux_audio.c',
-                                ui / 'platform/fm_linux.c', ui / 'services/fm_sequence.c',
-                                ui / 'ui/view.c', ui / 'core/player.c', ui / 'CMakeLists.txt',
+                                ui / 'src/platform/tuner/dab_catalog.c', ui / 'src/platform/tuner/dab_catalog.h',
+                                ui / 'src/platform/linux_main.c', ui / 'src/platform/audio/linux_audio.c',
+                                ui / 'src/platform/tuner/fm_linux.c', ui / 'src/services/radio/fm_sequence.c',
+                                ui / 'src/ui/view.c', ui / 'src/core/player/player.c', ui / 'CMakeLists.txt',
                                 source / 'test-diagnostic.py', source / 'test-harness.py', source / 'test-fifo.py',
                                 source.parent / 'common/repack-initramfs.py', Path(__file__).resolve()]}}
     (out / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')

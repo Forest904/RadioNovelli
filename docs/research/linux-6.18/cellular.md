@@ -274,7 +274,7 @@ INA226/LTC2944 restano aperte, escluse da questo intervento.
   considerare quindi la vecchia candidata ram14 gia pronta per i dati.
 
 Sorgenti app: `platform/cellular_linux.c`, `persistent/cellular.sh` e
-`persistent/cellular-control.c` sotto `tools/prototype-ui/`. La procedura
+`persistent/cellular-control.c` sotto `app/`. La procedura
 RAM sotto resta congelata: non eseguire contemporaneamente harness e UI.
 Test sintetici coprono esclusione rete, APN/PIN, cancellazione, roaming,
 perdita collegamento, ownership e fallimenti cleanup; test shell verificano

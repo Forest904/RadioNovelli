@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 ROOT=Path(__file__).resolve().parents[3]
-APP=ROOT/'tools/prototype-ui'
+APP=ROOT/'app'
 DAB=Path(__file__).parent
 
 
@@ -34,10 +34,10 @@ def main():
         assert os.geteuid()!=0
         out.mkdir(parents=True,exist_ok=False)
         report={'status':'INCOMPLETE','synthetic_only':True,'live_cause_proven':False,'steps':{}}
-        paths=[*APP.glob('platform/*.h'),*APP.glob('services/*.h'),*APP.glob('core/*.h'),
-               *[APP/n for n in ('platform/t4b_uart.c','platform/fm_scan.c','platform/fm_linux.c',
-                                'platform/fm_board.c','services/fm_sequence.c','services/t4b_frame.c',
-                                'services/t4b_transaction.c','services/fm_rds.c')],
+        paths=[*APP.glob('src/platform/**/*.h'),*APP.glob('src/services/**/*.h'),*APP.glob('src/core/**/*.h'),
+               *[APP/n for n in ('src/platform/tuner/t4b_uart.c','src/platform/tuner/fm_scan.c','src/platform/tuner/fm_linux.c',
+                                'src/platform/tuner/fm_board.c','src/services/radio/fm_sequence.c','src/services/protocols/t4b_frame.c',
+                                'src/services/protocols/t4b_transaction.c','src/services/radio/fm_rds.c')],
                Path(__file__),DAB/'test-session-ownership.c',DAB/'test-session-worker.c',
                DAB/'test-concurrent-workers.py']
         report['sources']={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
@@ -60,12 +60,12 @@ def main():
         ('arm','arm-linux-gnueabihf-gcc',['-static'],['qemu-arm'])):
         binary=out/('ownership-'+label); worker=out/('worker-'+label)
         if not args.privileged:
-            common=[APP/n for n in ('platform/t4b_uart.c','platform/fm_scan.c','services/t4b_frame.c',
-                                    'services/t4b_transaction.c','services/fm_rds.c')]
+            common=[APP/n for n in ('src/platform/tuner/t4b_uart.c','src/platform/tuner/fm_scan.c','src/services/protocols/t4b_frame.c',
+                                    'src/services/protocols/t4b_transaction.c','src/services/radio/fm_rds.c')]
             for kind,target,test,wraps in (
                 ('ownership',binary,'test-session-ownership.c',['open','tcgetattr','t4b_uart_open','t4b_uart_acquire']),
                 ('worker',worker,'test-session-worker.c',['t4b_uart_open'])):
-                extra=[APP/n for n in ('platform/fm_linux.c','platform/fm_board.c','services/fm_sequence.c')] if kind=='ownership' else []
+                extra=[APP/n for n in ('src/platform/tuner/fm_linux.c','src/platform/tuner/fm_board.c','src/services/radio/fm_sequence.c')] if kind=='ownership' else []
                 command=[compiler,'-std=c11','-O2','-g','-Wall','-Wextra','-Werror','-I'+str(APP),
                          *flags,DAB/test,*common,*extra,'-pthread','-lutil',
                          *['-Wl,--wrap='+w for w in wraps],'-o',target]

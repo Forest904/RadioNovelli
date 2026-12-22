@@ -10,7 +10,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT/'tools/prototype-ui'
+APP = ROOT/'app'
 
 
 def main():
@@ -35,11 +35,12 @@ def main():
         return report['steps'][label]['seconds']
     baseline=base/'r07-dab-audit-20261104-01'
     hashes=json.loads((baseline/'source-hashes.json').read_text())
-    product={n:h for n,h in hashes.items() if n.startswith('tools/prototype-ui/') and not n.endswith('.md')}
+    product={n:h for n,h in hashes.items() if n.startswith(('app/','tools/prototype-ui/')) and not n.endswith('.md')}
+    assert product, 'Missing baseline sources'
     report['baseline_differences']=[n for n,h in product.items()
-        if hashlib.sha256((ROOT/n).read_bytes()).hexdigest()!=h]
+        if not (ROOT/n).is_file() or hashlib.sha256((ROOT/n).read_bytes()).hexdigest()!=h]
     save()
-    assert all(hashlib.sha256((ROOT/n).read_bytes()).hexdigest()==h for n,h in product.items())
+    assert not report['baseline_differences'], 'Run preservation audit on matching historical checkout'
     report['unchanged_product_files']=len(product)
     gate=json.loads((baseline/'report.json').read_text())
     assert gate['status']=='PASS' and all(s['exit']==0 for s in gate['steps'].values())
@@ -50,14 +51,14 @@ def main():
         run(name,['qemu-arm',qemu/name])
     run('host-scan',['ctest','--test-dir',baseline/'host','-R','scan','--output-on-failure'])
     run('host-t4b',['ctest','--test-dir',baseline/'host','-R','t4b','--output-on-failure'])
-    run('boundaries',['python3',APP/'r01/check-boundaries.py'])
+    run('boundaries',['python3',APP/'verification/boundaries/check-boundaries.py'])
     for label, compiler, flags, runner in (
         ('host','gcc',[],[]),
         ('sanitizer','gcc',['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie'],[]),
         ('arm','arm-linux-gnueabihf-gcc',['-static'],['qemu-arm'])):
         binary=out/('buffer-'+label)
         sources=[ROOT/'tools/ram-test-6.18/dab/test-startup-buffer.c',
-                 APP/'platform/t4b_uart.c', APP/'services/t4b_transaction.c',APP/'services/t4b_frame.c']
+                 APP/'src/platform/tuner/t4b_uart.c', APP/'src/services/protocols/t4b_transaction.c',APP/'src/services/protocols/t4b_frame.c']
         run('buffer-build-'+label,[compiler,'-std=c11','-O2','-Wall','-Wextra','-Werror',
             '-I'+str(APP),*flags,*sources,'-lutil','-o',binary])
         run('buffer-'+label,[*runner,binary])

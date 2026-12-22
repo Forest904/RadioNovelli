@@ -1,10 +1,10 @@
 /* Real Linux PTYs/syscalls. Wrapping open only synchronizes two successful
  * opens BEFORE either caller claims exclusivity; it does not fake ioctl. */
 #define _GNU_SOURCE
-#include "platform/t4b_uart.h"
-#include "platform/fm_scan.h"
-#include "platform/fm_linux.h"
-#include "platform/board_port.h"
+#include "src/platform/tuner/t4b_uart.h"
+#include "src/platform/tuner/fm_scan.h"
+#include "src/platform/tuner/fm_linux.h"
+#include "src/platform/linux/board_port.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>

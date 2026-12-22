@@ -29,7 +29,7 @@ def main():
             continue  # external runtime is explicitly recorded below
         if sha(data) != entry['sha256'] or len(data) != entry['bytes']:
             raise ValueError('component mismatch: ' + name)
-    spec = importlib.util.spec_from_file_location('cpio', ROOT / 'tools/prototype-ui/package-persistent.py')
+    spec = importlib.util.spec_from_file_location('cpio', ROOT / 'app/packaging/package-persistent.py')
     cpio = importlib.util.module_from_spec(spec); spec.loader.exec_module(cpio)
     entries = cpio.entries(bundle / 'system/initramfs.cpio.gz')
     files = {name: {'mode': mode, 'bytes': len(data), 'sha256': sha(data)}

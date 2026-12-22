@@ -21,7 +21,7 @@ import time
 import traceback
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 DAB = Path(__file__).parent
 CASES = ('clean', 'empty', 'cancel-ack', 'cancel-timeout-reset',
          'cancel-timeout-ready', 'cancel-timeout-version', 'cancel-timeout-ack',
@@ -246,9 +246,9 @@ def main():
     out = args.output.resolve()
     assert Path(os.environ['RADIONOVELLI_BUILD_ROOT']).resolve() in out.parents
     out.mkdir(parents=True, exist_ok=False)
-    sources = [DAB/'test-scan-timeline.c', *[APP/p for p in ('platform/fm_scan.c', 'platform/t4b_uart.c',
-        'services/t4b_transaction.c', 'services/t4b_frame.c', 'services/fm_rds.c', 'core/resources.c')]]
-    paths = [Path(__file__), *sources, *APP.glob('platform/*.h'), *APP.glob('services/*.h'), *APP.glob('core/*.h')]
+    sources = [DAB/'test-scan-timeline.c', *[APP/p for p in ('src/platform/tuner/fm_scan.c', 'src/platform/tuner/t4b_uart.c',
+        'src/services/protocols/t4b_transaction.c', 'src/services/protocols/t4b_frame.c', 'src/services/radio/fm_rds.c', 'src/core/resources/resources.c')]]
+    paths = [Path(__file__), *sources, *APP.glob('src/platform/**/*.h'), *APP.glob('src/services/**/*.h'), *APP.glob('src/core/**/*.h')]
     report = dict(status='INCOMPLETE', synthetic_only=True, live_cause_proven=False, steps={}, sources={})
     report['revision'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     (out/'working.diff').write_bytes(subprocess.check_output(['git', '-c', 'core.safecrlf=false',

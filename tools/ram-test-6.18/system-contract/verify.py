@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 
 
 def digest(path):
@@ -63,10 +63,10 @@ def main():
         return code == 0
 
     for name, files in {
-        'energy-policy': ['tests/system_contract_test.c', 'core/system_contract.c'],
-        'backlight': ['tests/backlight_test.c', 'platform/backlight.c'],
-        'energy-io': ['tests/energy_linux_test.c', 'platform/energy_linux.c'],
-        'rtc-fault': ['tests/rtc_fault_test.c', 'platform/time_status.c', 'core/time_policy.c'],
+        'energy-policy': ['tests/unit/system_contract_test.c', 'src/core/system/system_contract.c'],
+        'backlight': ['tests/unit/backlight_test.c', 'src/platform/linux/backlight.c'],
+        'energy-io': ['tests/integration/energy_linux_test.c', 'src/platform/linux/energy_linux.c'],
+        'rtc-fault': ['tests/integration/rtc_fault_test.c', 'src/platform/workers/time_status.c', 'src/core/system/time_policy.c'],
     }.items():
         for variant, compiler, flags in (
             ('host', 'gcc', []),
@@ -83,9 +83,9 @@ def main():
             if run(binary.name + '-build', command):
                 run(binary.name, ['qemu-arm', binary] if variant == 'arm' else [binary])
     for name, script in (
-        ('cellular-shell', 'tests/cellular_shell_test.py'),
-        ('shutdown-manager', 'tests/persistent_test.py'),
-        ('boundaries', 'r01/check-boundaries.py'),
+        ('cellular-shell', 'tests/integration/cellular_shell_test.py'),
+        ('shutdown-manager', 'tests/contracts/persistent_test.py'),
+        ('boundaries', 'verification/boundaries/check-boundaries.py'),
     ):
         run(name, [sys.executable, APP / script])
     run('manifest', [sys.executable, Path(__file__).with_name('test_manifest.py')])
@@ -95,20 +95,20 @@ def main():
     for variant, compiler, flags in [('host', 'gcc', []), ('arm', 'arm-linux-gnueabihf-gcc', ['-static'])]:
         at = output / ('cellular-at-' + variant)
         if run(at.name + '-build', [compiler, '-D_DEFAULT_SOURCE', '-Wall', '-Wextra', '-Werror',
-                                    *flags, APP / 'persistent/cellular-at.c', '-o', at]):
+                                    *flags, APP / 'packaging/persistent/cellular-at.c', '-o', at]):
             run(at.name + '-pty', [sys.executable, Path(__file__).with_name('test_at_pty.py'),
                                   *(['qemu-arm'] if variant == 'arm' else []), at])
         probe = output / ('system-probe-' + variant)
         if run(probe.name + '-build', [compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                '-I', APP, *flags, APP / 'platform/system_probe.c',
-                APP / 'platform/energy_linux.c', APP / 'core/system_contract.c', '-o', probe]):
+                '-I', APP, *flags, APP / 'src/platform/linux/system_probe.c',
+                APP / 'src/platform/linux/energy_linux.c', APP / 'src/core/system/system_contract.c', '-o', probe]):
             run(probe.name + '-contract', [*(['qemu-arm'] if variant == 'arm' else []), probe, '--contract'])
     helper = output / 'cellular-ppp-test-helper'
     if run('cellular-ppp-build', ['gcc', '-Wall', '-Wextra', '-Werror', '-DPPP_TESTING',
-                                APP / 'persistent/cellular-ppp.c', '-o', helper]):
-        run('cellular-ppp', [sys.executable, APP / 'tests/cellular_ppp_test.py', helper])
+                                APP / 'packaging/persistent/cellular-ppp.c', '-o', helper]):
+        run('cellular-ppp', [sys.executable, APP / 'tests/integration/cellular_ppp_test.py', helper])
     if args.full:
-        run('r07-r06', [sys.executable, APP / 'r07/verify.py', output / 'r07',
+        run('r07-r06', [sys.executable, APP / 'verification/r07/verify.py', output / 'r07',
                        '--chromium', args.chromium], timeout=14400)
     stable = initial == source_hashes()
     report['steps']['source-stable'] = {'exit': 0 if stable else 1}

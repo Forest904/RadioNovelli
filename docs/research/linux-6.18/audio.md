@@ -1,5 +1,13 @@
 # Audio: MAX98089 e percorso condiviso
 
+## Sessioni audio di stabilization-1
+
+CD, microSD, Web e tuner usano una sessione per worker con filtro e
+uscita Bluetooth. Il test di stress usa il player reale e un adattatore
+simulato. Copre 1.000 cambi sorgente, eventi tardivi e Stop, con controllo
+dei descrittori e dei figli a ogni ciclo. Non misura continuità del PCM
+né durata dell'amplificatore. Restano da provare le transizioni fisiche.
+
 ## Equalizzatore del pilota
 
 Su `consolidation-3` l'utente percepisce un effetto lieve. La candidata

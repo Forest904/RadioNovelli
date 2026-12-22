@@ -16,7 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <signal.h>
-#include "platform/t4b_uart.h"
+#include "src/platform/tuner/t4b_uart.h"
 
 #ifdef DAB_TEST
 #define UART getenv("DAB_TEST_UART")

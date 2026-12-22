@@ -11,17 +11,17 @@
 
 - Partire da [README](README.md), [indice ricerca](docs/research/README.md) e [matrice periferiche](docs/research/peripheral-status.md).
 - Per identita, geometria, installato/candidato e recupero: [sistema/UI](docs/research/linux-6.18/application.md); non dedurli dal nome del bundle.
-- Per sviluppo: [app e comandi](tools/prototype-ui/README.md); per hardware: [indice Linux](docs/research/linux-6.18/README.md) e documento del modulo.
+- Per sviluppo: [app e comandi](app/README.md); per hardware: [indice Linux](docs/research/linux-6.18/README.md) e documento del modulo.
 - `hardware/` e invariato; `firmware/` contiene firmware, dipendenze, build, identificativi e catture fuori Git. Non alterarlo senza uno scopo esplicito.
 - Per il [server](server/README.md) usare stato e credenziali di test separati. Verificare compatibilità con i client installati, risposte vuote, errori e indisponibilità. Non includere segreti, token o registrazioni personali nelle evidenze.
 
 ## Architettura e metodo
 
-- Linux: `tools/ram-test-6.18/` e integrazione persistente; app: `tools/prototype-ui/`; server: `server/`. Conservare i percorsi finche una migrazione aggiorna builder e packager.
-- Nell'app: `core/` dominio, `application/` coordinamento, `services/` protocolli, `platform/` adattatori/runner, `ui/` viste. Separazione logica, senza obbligo di processi distinti o API di rete.
+- Linux: `tools/ram-test-6.18/` e integrazione persistente; app: `app/`; server: `server/`. Il codice applicativo vive solo in `app/`. Generare i comandi storici tramite `python3 app/verification/legacy_commands.py --write` e verificare con `python3 app/verification/check-layout.py`.
+- In `app/src/`: `core/` dominio, `application/` coordinamento, `services/` protocolli, `platform/` adattatori/runner, `ui/` viste. Separazione logica, senza obbligo di processi distinti o API di rete.
 - UI: intenzioni e snapshot, niente I/O hardware/storage o join. Dominio/coordinamento indipendenti da LVGL/piattaforma; `linux_main.c` compone senza accentrare policy.
 - Ownership, generation, Stop/cancel e cleanup comuni; distinguere accettazione, completamento, commit e rilascio. Timeout non significa worker terminato.
-- Migrare un percorso alla volta, separando refactoring e feature; attribuire i difetti al livello corretto e preservare i comportamenti validati.
+- Seguire [architettura e migrazione](app/ARCHITECTURE.md). Migrare un percorso alla volta, separando refactoring e feature; attribuire i difetti al livello corretto e preservare i comportamenti validati.
 - Usare Ubuntu 24.04, builder canonici e `RADIONOVELLI_BUILD_ROOT`; per il checkout nativo seguire [la guida di trasferimento](docs/trasferimento-windows-ubuntu.md). Test pertinenti, confini, host/ARM/QEMU e fault transazionali secondo il rischio.
 - UI 1024x600: Home silenziosa, focus distinto dall'ascolto, Stop prioritario, wake senza autoplay. Test offline/probe/bundle non qualificano hardware o durabilita.
 

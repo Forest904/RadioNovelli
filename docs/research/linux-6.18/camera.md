@@ -212,8 +212,8 @@ visiva di una nuova foto dopo POR resta da fare. Cattura e manifesto in
 
 ## Bundle e prove conservate
 
-Build: `bash tools/prototype-ui/camera/build-bundle.sh /percorso/output-nuovo`.
-Sorgenti: `tools/prototype-ui/camera/` e `tools/prototype-ui/ui/camera_view.c`.
+Build: `bash app/components/camera/build-bundle.sh /percorso/output-nuovo`.
+Sorgenti: `app/components/camera/` e `app/src/ui/screens/camera_view.c`.
 Kernel, modulo OV5640, DTB, initramfs e app devono essere coerenti.
 R16: `firmware/ui-prototype/camera-r16-complete/bundle/`, riproduzione
 byte per byte in `repro/`; `ALL-SHA256SUMS` include archivio sorgenti.

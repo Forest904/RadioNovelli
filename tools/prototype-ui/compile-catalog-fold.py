@@ -1,12 +1,11 @@
-"""Generate the publisher's Unicode casefold and split-whitespace mappings."""
+#!/usr/bin/env python3
+"""Compatibility entrypoint. The implementation lives in app/."""
 from pathlib import Path
+import runpy
 import sys
-
-rows = []
-for cp in range(0x110000):
-    ch = chr(cp)
-    folded = " " if ch.isspace() else ch.casefold()
-    if folded != ch:
-        encoded = ", ".join(str(b) for b in folded.encode("utf-8"))
-        rows.append(f"    {{{cp}, {{{encoded}}}}},\n")
-Path(sys.argv[1]).write_text("".join(rows))
+_target = (Path(__file__).resolve().parent / "../../app/scripts/build/compile-catalog-fold.py").resolve()
+sys.path.insert(0, str(_target.parent))
+try:
+    globals().update(runpy.run_path(str(_target), run_name=__name__))
+finally:
+    sys.path.remove(str(_target.parent))

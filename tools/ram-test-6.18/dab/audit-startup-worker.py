@@ -10,7 +10,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 CASES = ['clean', 'stale', 'stale-ready', 'stale-no-ready', 'coalesced', 'fragment',
          'late-reset', 'nak', 'bad-version', 'timeout-state', 'cancel-gpio',
          'cancel-reset', 'cancel-ready', 'cancel-version', 'cancel-search',
@@ -27,9 +27,9 @@ def main():
     def save():
         (out/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     sources = [ROOT/'tools/ram-test-6.18/dab/test-startup-worker.c',
-               *[APP/p for p in ('platform/fm_scan.c', 'platform/t4b_uart.c',
-                  'services/t4b_frame.c', 'services/t4b_transaction.c', 'services/fm_rds.c',
-                  'core/resources.c')]]
+               *[APP/p for p in ('src/platform/tuner/fm_scan.c', 'src/platform/tuner/t4b_uart.c',
+                  'src/services/protocols/t4b_frame.c', 'src/services/protocols/t4b_transaction.c', 'src/services/radio/fm_rds.c',
+                  'src/core/resources/resources.c')]]
     snapshot = sources + [Path(__file__), ROOT/'tools/ram-test-6.18/dab/trace-link.c']
     report['sources'] = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in snapshot}

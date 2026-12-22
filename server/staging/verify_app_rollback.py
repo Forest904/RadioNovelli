@@ -19,7 +19,7 @@ def main():
     expected = "4244b133cec55307ab61999fbdda1da27f5ccd326bbb3bd5152afb621960048a"
     assert digest(args.eq2) == expected
     assert len({expected, digest(args.candidate), digest(args.successor)}) == 3
-    fixture = Path(__file__).resolve().parents[2] / "tools/prototype-ui/tests/persistent_test.py"
+    fixture = Path(__file__).resolve().parents[2] / "app/tests/contracts/persistent_test.py"
     spec = importlib.util.spec_from_file_location("persistent_test", fixture)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

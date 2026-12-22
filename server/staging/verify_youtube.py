@@ -22,7 +22,7 @@ from wsgiref.simple_server import make_server
 from verify_connected_client import QuietHandler
 
 SERVER = Path(__file__).resolve().parents[1]
-BROWSER = SERVER.parent / "tools/prototype-ui/browser"
+BROWSER = SERVER.parent / "app/components/browser"
 sys.path.insert(0, str(SERVER))
 sys.path.insert(0, str(BROWSER))
 from test_youtube_feed import FAKE_API, FAKE_IFRAME

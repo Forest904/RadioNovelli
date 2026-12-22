@@ -3,9 +3,9 @@
  * added. RX timestamps are read completion, NOT electrical arrival times.
  * Fixed memory, no trace file I/O until normal process exit. */
 #define _GNU_SOURCE
-#include "platform/t4b_uart.h"
-#include "platform/board_port.h"
-#include "core/resources.h"
+#include "src/platform/tuner/t4b_uart.h"
+#include "src/platform/linux/board_port.h"
+#include "src/core/resources/resources.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

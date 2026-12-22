@@ -4,9 +4,12 @@ La candidata offline [stabilization-1](linux-6.18/application.md) introduce
 il recupero della selezione OTA e il blocco della riapertura Bluetooth
 con figlio in chiusura. Restano aperti il collaudo di interruzione su
 eMMC e il cambio sorgente su dispositivo reale.
-Per questa candidata R07 e R06 sono passati offline con 109/109 test host.
+Prima della migrazione R07 e R06 sono passati offline con 109/109 test host.
 Report locale in `$RADIONOVELLI_BUILD_ROOT/stab.k2LlSq/gate/report.json`.
-Gli otto test essenziali sono passati anche in copia senza firmware privato.
+[S10](linux-6.18/application.md) ha superato R07 offline, inclusi R06,
+110/110 test host e ARM/QEMU. La qualifica sul dispositivo resta invariata.
+La versione riorganizzata aggiunge ai contratti host lo [stress del player](linux-6.18/audio.md).
+I nove controlli essenziali e la compatibilità v1 sono passati offline.
 
 ## Qualifica del prodotto
 

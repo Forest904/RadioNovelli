@@ -42,7 +42,7 @@ stato delle alimentazioni dopo l’arresto.
 ## Implicazioni offline della misura su R656
 
 Lo standby applicativo richiede `backlight_request(..., 0)` in
-`tools/prototype-ui/platform/linux_main.c`. La misura di 0 V su R656 nello
+`app/src/platform/linux_main.c`. La misura di 0 V su R656 nello
 standby e la luce residua mostrano che la sola richiesta di livello zero non
 soddisfa il requisito fisico. Il livello manuale 0/4 deve invece continuare
 a lasciare lo schermo appena visibile. L'adattatore attuale scrive soltanto

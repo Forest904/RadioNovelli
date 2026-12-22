@@ -2,6 +2,20 @@
 
 ## stabilization-1 · candidata offline
 
+Il riferimento prima della riorganizzazione è `bf2bf31` con 109 test host.
+Il sorgente canonico è [app](../../../app/ARCHITECTURE.md). R07 registra
+anche gli ingressi storici e controlla i sorgenti compilati per host e ARM.
+La prova bidirezionale con `c60f4fa` e `bf2bf31` ha verificato volume,
+curve e preset sui 13 guadagni v1. Le prove isolate dei servizi comprendono
+59 test Django, browser, YouTube e OTA HTTPS su loopback.
+
+S10 ha superato R07 e R06, con 110/110 test host e prove ARM/QEMU.
+Evidenze locali in `$RADIONOVELLI_BUILD_ROOT/stab.k2LlSq/refactor/s10/report.json`
+e `r06/report.json` nella stessa directory. SHA-256 di `radio4g-ui`
+`801570054373a2647a8eb098496e3d5b60ccb1f910f59bac88d412d2abde5ce5`.
+Verificati archivio e manifest della sola app con i parametri storici EQ2
+come dati di test. Nessuna pubblicazione o installazione.
+
 La radio resta alla versione documentata sotto. Il gestore conserva
 `selection.v1` con checksum e riferimenti prima e dopo l'operazione.
 Con i lock acquisiti, update e rollback sincronizzano il registro,
@@ -939,7 +953,7 @@ scheda non avvia audio; selezione touch esplicita. Manopola destra volume e
 mute; sinistra navigazione/sintonia, pressione breve standby e lunga arresto
 senza eseguire anche l'azione breve. Dopo timeout il primo touch risveglia.
 
-Riferimento operativo: componenti e tema LVGL in `tools/prototype-ui/ui/`,
+Riferimento operativo: componenti e tema LVGL in `app/src/ui/`,
 verificati nel simulatore 1024x600. I criteri visivi da conservare sono:
 Fondo/superficie/selezione `#faf6ef/#fffcf7/#f2d4bc`, testo `#35312d`,
 secondario `#6f675e`, focus `#805334`, errore `#8b392b`. Titolo 28 px,
@@ -973,7 +987,7 @@ reconnect Bluetooth hanno prove R07 dedicate, non derivano dal polishing.
 Su Windows, le Task VS Code `Radio4G: simulatore (compila e avvia)` e
 `Radio4G: simulatore (compila e testa)` usano Ubuntu-24.04/WSL e una build
 host dedicata per workspace. L'avvio GUI segue il superamento di CTest;
-comandi e prerequisiti nel [README app](../../../tools/prototype-ui/README.md).
+comandi e prerequisiti nel [README app](../../../app/README.md).
 Questo accesso al simulatore non estende la copertura hardware o i gate live.
 L'editing C/C++ usa VS Code in WSL con profili host/ARM e database CMake
 generati dalla Task `Radio4G: prepara IntelliSense (WSL)`. Include e macro
@@ -983,17 +997,17 @@ Thread LVGL senza attese hardware: richieste asincrone identificate,
 stato osservato separato da quello desiderato e un solo proprietario audio.
 Stop prioritario; cleanup non confermato blocca una nuova attivazione.
 Esplorare il catalogo non cambia ascolto; nessun autoplay dopo errore o boot.
-Password e chiavi non vanno nei log. Sorgenti in `tools/prototype-ui/`.
+Password e chiavi non vanno nei log. Sorgenti in `app/`.
 
 Da WSL/Linux, con dipendenze predisposte:
 
 ```sh
-bash tools/prototype-ui/build-web-media.sh host
-bash tools/prototype-ui/build-web-media.sh arm
-bash tools/prototype-ui/build-bluetooth-client.sh host
-bash tools/prototype-ui/build-bluetooth-client.sh arm
-bash tools/prototype-ui/build.sh
-bash tools/prototype-ui/build-linux.sh
+bash app/scripts/build-web-media.sh host
+bash app/scripts/build-web-media.sh arm
+bash app/scripts/build/build-bluetooth-client.sh host
+bash app/scripts/build/build-bluetooth-client.sh arm
+bash app/scripts/build/build.sh
+bash app/scripts/build/build-linux.sh
 ```
 
 `build.sh` esegue CTest; `run.sh` avvia il simulatore. `RADIO_UI_BUILD_DIR`

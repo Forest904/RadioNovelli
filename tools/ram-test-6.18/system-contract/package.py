@@ -17,7 +17,7 @@ import zlib
 import manifest
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 
 
 def load(name, path):
@@ -65,8 +65,8 @@ def main():
     for name, expected in target['previous_system'].items():
         if manifest.sha(rollback / 'system' / name) != expected:
             raise ValueError('rollback does not match recorded saved boot: ' + name)
-    parse = load('system_cpio', APP / 'package-persistent.py')
-    writer = load('system_archive', APP / 'microphone/package.py')
+    parse = load('system_cpio', APP / 'packaging/package-persistent.py')
+    writer = load('system_archive', APP / 'components/microphone/package.py')
     entries = parse.entries(baseline / 'system/initramfs.cpio.gz')
     before = dict(entries)
     replacements = {}
@@ -76,8 +76,8 @@ def main():
         if left != (args.gate / 'arm-b' / name).read_bytes():
             raise ValueError('non-reproducible component: ' + name)
         replacements['usr/bin/' + name] = left
-    replacements['usr/bin/radio4g-cellular'] = (APP / 'persistent/cellular.sh').read_bytes().replace(b'\r\n', b'\n')
-    replacements['usr/bin/cellular-common.sh'] = (APP / 'persistent/cellular-common.sh').read_bytes().replace(b'\r\n', b'\n')
+    replacements['usr/bin/radio4g-cellular'] = (APP / 'packaging/persistent/cellular.sh').read_bytes().replace(b'\r\n', b'\n')
+    replacements['usr/bin/cellular-common.sh'] = (APP / 'packaging/persistent/cellular-common.sh').read_bytes().replace(b'\r\n', b'\n')
     bid = 'p4-' + sha(encoded({n: sha(b) for n, b in sorted(replacements.items())}) +
                       (baseline / 'system/initramfs.cpio.gz').read_bytes())[:16]
     boot = entries['usr/bin/radio4g-boot'][1]
@@ -122,7 +122,7 @@ def main():
         release['components']['boot/' + name] = {'sha256': sha(data), 'bytes': len(data)}
     release['components']['app/radio4g-ui'] = {'sha256': sha(ui), 'bytes': len(ui)}
     release['system'] = {n: manifest.sha(output / 'system' / n) for n in ('zImage', 'board.dtb', 'initramfs.cpio.gz')}
-    manager = load('system_release_manager', APP / 'persistent/releases/manager.py')
+    manager = load('system_release_manager', APP / 'packaging/persistent/releases/manager.py')
     manager.Store.validate_manifest(None, release, {'identity': release['identity'], 'layout': release['layout']})
     manager.Store.compatible(previous, {**release, 'predecessor': previous['id']})
     manager.Store.validate_manifest(None, rollback_release,

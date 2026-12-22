@@ -1,0 +1,36 @@
+# The ownership fault test also runs in the full host suite.
+add_executable(bt-owner-test tests/contracts/bt_owner_test.c src/platform/audio/bt_output.c)
+target_include_directories(bt-owner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(bt-owner-test PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+target_link_options(bt-owner-test PRIVATE -Wl,--wrap=posix_spawn,--wrap=waitpid)
+target_link_libraries(bt-owner-test PRIVATE pthread)
+add_test(NAME bt-owner-contract COMMAND bt-owner-test)
+
+add_executable(playback-stress tests/stress/playback.c src/core/player/player.c src/core/resources/resources.c)
+target_include_directories(playback-stress PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(playback-stress PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+add_test(NAME playback-stress COMMAND playback-stress)
+
+if(NOT RADIO_HOST_CONTRACTS_ONLY)
+  return()
+endif()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+function(host_contract name)
+  add_executable(${name} tests/contracts/${name}_test.c ${ARGN})
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  target_link_libraries(${name} PRIVATE pthread)
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+host_contract(lifecycle src/application/lifecycle/lifecycle.c)
+host_contract(resources src/core/resources/resources.c src/core/player/player.c)
+host_contract(player_async src/core/player/player.c src/core/resources/resources.c)
+host_contract(persistent_state ${RADIO_STORE_SOURCES})
+host_contract(personal src/platform/storage/personal_store.c ${RADIO_STORE_SOURCES}
+  src/core/preferences/personal.c src/core/system/form.c src/core/connectivity/cellular.c src/core/system/time_policy.c src/application/persistence/radio_favorites.c)
+target_link_options(personal PRIVATE -Wl,--wrap=fsync,--wrap=write)
+host_contract(bt_output src/platform/audio/bt_output.c src/platform/workers/child_reap.c src/core/system/controls.c
+  src/core/system/input.c src/core/player/player.c src/core/resources/resources.c)
+target_compile_definitions(bt_output PRIVATE RADIO_APLAY_PATH="/proc/self/exe")
+add_test(NAME ota-selection COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/persistent_test.py)

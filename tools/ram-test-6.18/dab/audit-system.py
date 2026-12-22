@@ -20,7 +20,7 @@ def main():
     out = Path(sys.argv[1]).resolve()
     assert Path(os.environ['RADIONOVELLI_BUILD_ROOT']).resolve() in out.parents
     out.mkdir(parents=True, exist_ok=False)
-    spec = importlib.util.spec_from_file_location('package', ROOT/'tools/prototype-ui/package-persistent.py')
+    spec = importlib.util.spec_from_file_location('package', ROOT/'app/packaging/package-persistent.py')
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)
     roots = {'r9': ROOT/'firmware/ram-test-6.18/artifacts-dab-r9-final/system',

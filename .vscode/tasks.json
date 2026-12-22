@@ -5,10 +5,10 @@
             "label": "Radio4G: simulatore (compila e avvia)",
             "type": "process",
             "command": "powershell.exe",
-            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/prototype-ui/simulator.ps1", "-Action", "Run"],
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/app/scripts/development/simulator.ps1", "-Action", "Run"],
             "linux": {
                 "command": "bash",
-                "args": ["${workspaceFolder}/tools/prototype-ui/simulator-task.sh", "${workspaceFolder}", "Run"]
+                "args": ["${workspaceFolder}/app/scripts/development/simulator-task.sh", "${workspaceFolder}", "Run"]
             },
             "problemMatcher": [],
             "presentation": { "reveal": "always", "panel": "dedicated" },
@@ -18,10 +18,10 @@
             "label": "Radio4G: simulatore (compila e testa)",
             "type": "process",
             "command": "powershell.exe",
-            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/prototype-ui/simulator.ps1", "-Action", "Test"],
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/app/scripts/development/simulator.ps1", "-Action", "Test"],
             "linux": {
                 "command": "bash",
-                "args": ["${workspaceFolder}/tools/prototype-ui/simulator-task.sh", "${workspaceFolder}", "Test"]
+                "args": ["${workspaceFolder}/app/scripts/development/simulator-task.sh", "${workspaceFolder}", "Test"]
             },
             "problemMatcher": [],
             "group": "test",
@@ -32,10 +32,10 @@
             "label": "Radio4G: prepara IntelliSense (WSL)",
             "type": "process",
             "command": "powershell.exe",
-            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/prototype-ui/editor.ps1"],
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/app/scripts/development/editor.ps1"],
             "linux": {
                 "command": "python3",
-                "args": ["${workspaceFolder}/tools/prototype-ui/prepare-editor.py", "--check"]
+                "args": ["${workspaceFolder}/app/scripts/development/prepare-editor.py", "--check"]
             },
             "problemMatcher": [],
             "presentation": { "reveal": "always", "panel": "dedicated" },

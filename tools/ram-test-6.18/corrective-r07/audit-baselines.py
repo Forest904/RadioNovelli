@@ -11,9 +11,9 @@ import tarfile
 import tempfile
 
 ROOT=Path(__file__).resolve().parents[3]
-APP=ROOT/'tools/prototype-ui'
+APP=ROOT/'app'
 WORK=Path(os.environ['RADIONOVELLI_BUILD_ROOT'])
-spec=importlib.util.spec_from_file_location('cpio',APP/'package-persistent.py')
+spec=importlib.util.spec_from_file_location('cpio',APP/'packaging/package-persistent.py')
 cpio=importlib.util.module_from_spec(spec); spec.loader.exec_module(cpio)
 bundles={
     'scroll7':ROOT/'firmware/ui-prototype/v1-browser-r8-scroll7',
@@ -39,7 +39,7 @@ for name,bundle in bundles.items():
     if name=='corrective':
         with tempfile.TemporaryDirectory() as directory:
             script=Path(directory)/'service.sh'; script.write_bytes(service)
-            result=subprocess.run(['python3',str(APP/'browser/test_service_start.py'),str(script)],capture_output=True,text=True)
+            result=subprocess.run(['python3',str(APP/'components/browser/test_service_start.py'),str(script)],capture_output=True,text=True)
             assert result.returncode!=0, 'regression test must detect the shipped defect'
             report['bundles'][name]['new_service_contract']='EXPECTED_FAIL'
 assert all(report['bundles'][name]['runtime_start'] for name in ('scroll7','R07'))
@@ -56,7 +56,7 @@ for name in ('r07-collective-live-20261103-01','r07-collective-live-20261103-01b
         count+=1
     report['captures'][name]={'verified_files':count}
 old=subprocess.check_output(['git','show','1631b2b:tools/prototype-ui/platform/cd_audio.c'],cwd=ROOT).decode()
-new=(APP/'platform/cd_audio.c').read_text()
+new=(APP/'src/platform/media/cd_audio.c').read_text()
 old=old.replace('\r\n','\n')
 assert old.split('static bool toc(')[0].replace('state==CD_ERROR)', 'state==CD_ERROR || state==CD_WAITING)')==new.split('static bool toc(')[0]
 assert old.split('static bool cd_volume(')[1].split('static void *worker(')[0]==new.split('static bool cd_volume(')[1].split('static void *worker(')[0]

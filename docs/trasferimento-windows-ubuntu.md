@@ -137,15 +137,15 @@ Esegui dalla root del clone, con la radio scollegata:
 
 ```bash
 for arch in host arm; do
-    bash tools/prototype-ui/build-web-media.sh "$arch"
-    bash tools/prototype-ui/build-bluetooth-client.sh "$arch"
+    bash app/scripts/build-web-media.sh "$arch"
+    bash app/scripts/build/build-bluetooth-client.sh "$arch"
 done
-bash tools/prototype-ui/build.sh
-bash tools/prototype-ui/run.sh
+bash app/scripts/build/build.sh
+bash app/scripts/development/run.sh
 # Chiudi la finestra, poi continua con ARM e IntelliSense.
-bash tools/prototype-ui/build-linux.sh
+bash app/scripts/build/build-linux.sh
 file "$RADIONOVELLI_BUILD_ROOT/firmware/ui-prototype/build-u05-arm/radio4g-ui"
-python3 tools/prototype-ui/prepare-editor.py --check
+python3 app/scripts/development/prepare-editor.py --check
 ```
 
 `build.sh` include CTest. Il risultato atteso è CTest verde, simulatore
@@ -160,7 +160,7 @@ primo errore e dal builder corrispondente. Questo passaggio verifica il
 flusso di sviluppo offline. Per kernel, bundle e hardware segui le
 procedure dei rispettivi moduli.
 
-- [Comandi canonici dell'app e configurazione editor](../tools/prototype-ui/README.md)
+- [Comandi canonici dell'app e configurazione editor](../app/README.md)
 - [Inventario e documentazione di ricerca](research/README.md)
 
 ## Ambiente Ubuntu nativo dopo il trasferimento

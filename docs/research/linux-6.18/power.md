@@ -138,7 +138,7 @@ incompleto: non inventare controllo di spegnimento.
 ## Analisi offline delle misure del 7 dicembre e interventi candidati
 
 Il percorso applicativo installato termina con `poweroff -f` dopo cleanup,
-sync e smontaggi (`tools/prototype-ui/persistent/app.sh`). Il kernel riferisce
+sync e smontaggi (`app/packaging/persistent/app.sh`). Il kernel riferisce
 `Power off not available: System halted instead`. Il comando software da solo
 non produce il distacco elettrico osservabile. Sul foglio 3 U4 LTC2955 ha
 l'ingresso KILL collegato a `#KILL_POWER` attraverso R381. Lo schema annota
@@ -218,7 +218,7 @@ Cattura `serial-demo-GktojbIz/readable.log` nella build root locale.
 
 ## Fonti
 
-`tools/prototype-ui/platform/shutdown_runner.*`, [contratti R03](application.md#r03-coordinamento-e-ui-chiusa-solo-offline),
+`app/src/platform/workers/shutdown_runner.*`, [contratti R03](application.md#r03-coordinamento-e-ui-chiusa-solo-offline),
 [prove U23/U24](application.md#display-standby-ora-e-arresto), catture `u23-*`,
 `u24-*` e scroll7 in `firmware/evidence/serial/`. Per rails condivise e ordine
 di cleanup usare i documenti [audio](audio.md), [Camera](camera.md),

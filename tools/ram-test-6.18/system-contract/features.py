@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     work = Path(os.environ['RADIONOVELLI_BUILD_ROOT'])
     media = work / 'firmware/ui-prototype/media-arm/install'
-    subprocess.run([sys.executable, ROOT / 'tools/prototype-ui/web-media-manifest.py', 'verify', media], check=True)
+    subprocess.run([sys.executable, ROOT / 'app/scripts/web-media-manifest.py', 'verify', media], check=True)
     config = (media / 'config_components.h').read_text()
     enabled = set(re.findall(r'^#define (CONFIG_\w+) 1$', config, re.M))
     inv = json.loads(args.inventory.read_text()); files = inv['files']

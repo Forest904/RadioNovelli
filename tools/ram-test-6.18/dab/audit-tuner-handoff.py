@@ -10,20 +10,20 @@ import subprocess
 import traceback
 
 ROOT=Path(__file__).resolve().parents[3]
-APP=ROOT/'tools/prototype-ui'
+APP=ROOT/'app'
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path)
     args=parser.parse_args();out=args.output.resolve()
     assert Path(os.environ['RADIONOVELLI_BUILD_ROOT']).resolve() in out.parents
     out.mkdir(parents=True,exist_ok=False)
-    paths=['tests/fm_scan_pty_test.c','platform/fm_scan.c','platform/linux_audio.c',
-           'platform/fm_linux.c','platform/fm_board.c','services/fm_sequence.c',
-           'services/fm_rds.c','services/mock_audio.c','services/mock_catalog.c',
-           'platform/t4b_uart.c','services/t4b_transaction.c','services/t4b_frame.c',
-           'core/player.c','core/resources.c']
+    paths=['tests/integration/fm_scan_pty_test.c','src/platform/tuner/fm_scan.c','src/platform/audio/linux_audio.c',
+           'src/platform/tuner/fm_linux.c','src/platform/tuner/fm_board.c','src/services/radio/fm_sequence.c',
+           'src/services/radio/fm_rds.c','src/services/simulation/mock_audio.c','src/services/simulation/mock_catalog.c',
+           'src/platform/tuner/t4b_uart.c','src/services/protocols/t4b_transaction.c','src/services/protocols/t4b_frame.c',
+           'src/core/player/player.c','src/core/resources/resources.c']
     sources=[APP/p for p in paths]
-    snapshot=[*sources,*APP.glob('platform/*.h'),*APP.glob('core/*.h'),*APP.glob('services/*.h'),Path(__file__)]
+    snapshot=[*sources,*APP.glob('src/platform/**/*.h'),*APP.glob('src/core/**/*.h'),*APP.glob('src/services/**/*.h'),Path(__file__)]
     report={'status':'INCOMPLETE','offline_only':True,'steps':{},'sources':{}}
     for p in snapshot:
         name=p.relative_to(ROOT);target=out/'sources'/name

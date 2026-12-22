@@ -12,7 +12,7 @@ import tarfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 CURRENT = 'd7e47784b0c2234c7763e105a22523deebb06dd6e74f01697184c36030a6f338'
 PREVIOUS = 'f3bad9e78e5a90c6aff6e81300a14f9985142f48da2446b5931edfbf0b119c84'
 R07 = 'p4-3f959fb2970a4564'
@@ -44,16 +44,18 @@ def main():
     assert not args.output.exists(), 'immutable output required'
     work = Path(os.environ['RADIONOVELLI_BUILD_ROOT'])
     baseline = work / 'firmware/ui-prototype/r07-gate-20261023-03/payload-a'
-    triage = load('r07_template', APP/'browser/package-triage8.py')
-    cpio = load('r07_cpio', APP/'package-persistent.py')
-    pack = load('r07_archive', APP/'microphone/package.py')
-    tar = load('r07_tar', APP/'package-v1.py')
+    triage = load('r07_template', APP/'components/browser/package-triage8.py')
+    cpio = load('r07_cpio', APP/'packaging/package-persistent.py')
+    pack = load('r07_archive', APP/'components/microphone/package.py')
+    tar = load('r07_tar', APP/'packaging/package-v1.py')
     triage.base.check_manifest(baseline)
     assert json.loads((baseline/'release-manifest.json').read_text())['id'] == R07
     gate = json.loads((args.gate/'report.json').read_text())
     assert gate['status']=='PASS' and not gate['failures']
-    for name, expected in json.loads((args.gate/'source-hashes.json').read_text()).items():
-        if name.startswith('tools/prototype-ui/'):
+    inventory=json.loads((args.gate/'source-hashes.json').read_text())
+    assert 'app/CMakeLists.txt' in inventory, 'Run the migrated gate before packaging'
+    for name, expected in inventory.items():
+        if name.startswith(('app/', 'tools/prototype-ui/')):
             assert sha((ROOT/name).read_bytes())==expected, name
     ui = (args.gate/'arm-a/radio4g-ui').read_bytes()
     assert ui == (args.gate/'arm-b/radio4g-ui').read_bytes()
@@ -79,9 +81,9 @@ def main():
     entries = dict(before)
     replacement = {
         'modules/ov5640.ko': module,
-        'usr/bin/radio4g-app': (APP/'persistent/app.sh').read_bytes().replace(b'\r\n',b'\n'),
-        'usr/bin/radio4g-bluetooth': (APP/'persistent/bluetooth-services.sh').read_bytes().replace(b'\r\n',b'\n'),
-        'usr/bin/radio4g-browser-runtime': (APP/'browser/runtime.sh').read_bytes().replace(b'\r\n',b'\n'),
+        'usr/bin/radio4g-app': (APP/'packaging/persistent/app.sh').read_bytes().replace(b'\r\n',b'\n'),
+        'usr/bin/radio4g-bluetooth': (APP/'packaging/persistent/bluetooth-services.sh').read_bytes().replace(b'\r\n',b'\n'),
+        'usr/bin/radio4g-browser-runtime': (APP/'components/browser/runtime.sh').read_bytes().replace(b'\r\n',b'\n'),
         'usr/bin/radio4g-ui': ui,
         'usr/bin/radio4g-microphone': microphone,
     }
@@ -116,7 +118,7 @@ def main():
     # corrective lost the Browser hooks injected by the historical r8 packager.
     service_check=args.output/'service-check.sh'
     service_check.write_bytes(entries['usr/bin/radio4g-app'][1])
-    subprocess.run(['python3',str(APP/'browser/test_service_start.py'),str(service_check)],check=True)
+    subprocess.run(['python3',str(APP/'components/browser/test_service_start.py'),str(service_check)],check=True)
     service_check.unlink()
     old_release=json.loads((baseline/'release-manifest.json').read_text())
     release={**old_release,'id':bid,'predecessor':R07,
@@ -126,7 +128,7 @@ def main():
         release['components']['boot/'+name]={'sha256':sha(data),'bytes':len(data)}
     release['components']['app/radio4g-ui']={'sha256':sha(ui),'bytes':len(ui)}
     release['system']={n:sha(files['system/'+n]) for n in ('zImage','board.dtb','initramfs.cpio.gz')}
-    manager=load('r07_manager',APP/'persistent/releases/manager.py')
+    manager=load('r07_manager',APP/'packaging/persistent/releases/manager.py')
     manager.Store.validate_manifest(None,release,{'identity':release['identity'],'layout':release['layout']})
     manager.Store.compatible(old_release,release)
     files['release-manifest.json']=encoded(release)
@@ -172,7 +174,7 @@ run bootcmd_radio4g
         rollback_bundle=R07,rollback_boot='/bundles/'+ACTIVE_SLOT+'/boot',
         scroll7_boot='/bundles/'+R07+'/boot',recovery_bridge_bundle=triage.base.BRIDGE_ID)
     files['target.json']=encoded(target)
-    files['diagnostics/dab-plan-v1.json']=(APP/'services/dab-plan-v1.json').read_bytes()
+    files['diagnostics/dab-plan-v1.json']=(APP/'src/services/dab-plan-v1.json').read_bytes()
     files['preflight-requirements.json']=encoded({
         'schema':'radio4g-offline-preflight-v1','live_checks_completed':False,
         'identity_and_layout':'target.json and release-manifest.json; reconfirm on target',
@@ -241,7 +243,7 @@ run bootcmd_radio4g
     for variant in ('a','b'):
         (args.output/('optical-'+variant)).unlink()
     source_paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','--',
-        'tools/prototype-ui','tools/ram-test-6.18/camera','tools/ram-test-6.18/corrective-r07',
+        'app','tools/ram-test-6.18/camera','tools/ram-test-6.18/corrective-r07',
         'tools/ram-test-6.18/storage-media/optical-control.c','docs/research','README.md'],cwd=ROOT).split(b'\0')
     sources={os.fsdecode(n):(ROOT/os.fsdecode(n)).read_bytes() for n in sorted(set(source_paths)) if n and (ROOT/os.fsdecode(n)).is_file()}
     files['sources.tar.gz']=tar.tar_bytes(sources)

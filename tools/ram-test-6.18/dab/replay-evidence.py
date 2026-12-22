@@ -17,7 +17,7 @@ import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'tools/prototype-ui'
+APP = ROOT / 'app'
 SESSIONS = ('2026-10-07T-dab-r5-live', '2026-10-07T-dab-r5-live-reconnect',
             '2026-10-09T-dab-r8-r9-live', '2026-10-09T-dab-r9-ui-repeat',
             'r07-pending-live-20261104-01-console',
@@ -84,7 +84,7 @@ def gpio_table(data):
 
 
 HARNESS = r'''
-#include "services/t4b_transaction.h"
+#include "src/services/protocols/t4b_transaction.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -121,6 +121,10 @@ int main(int argc,char **argv) {
 }
 '''
 
+
+def historical_bytes(path):
+    # The migration changed only include paths in these pinned sources.
+    return re.sub(rb'(?m)^#include "src/([a-z]+)/[a-z]+/', rb'#include "\1/', path.read_bytes())
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -167,19 +171,24 @@ def main():
         report['earlier_artifacts'][label] = {'manifest':verified,
             'diagnostic_sha256':sha(directory/'overlay/usr/bin/dab-diagnostic'),
             'source_sha256':provenance['source_sha256']}
-        for name in ('platform/t4b_uart.c', 'services/t4b_transaction.c', 'services/t4b_frame.c'):
-            assert sha(APP/name) == provenance['source_sha256']['tools/prototype-ui/'+name]
+        for name in ('src/platform/tuner/t4b_uart.c', 'src/services/protocols/t4b_transaction.c', 'src/services/protocols/t4b_frame.c'):
+            historical='tools/prototype-ui/'+name.split('/')[1]+'/'+Path(name).name
+            previous=subprocess.check_output(['git','show','bf2bf31:'+historical],cwd=ROOT)
+            assert hashlib.sha256(previous).hexdigest()==provenance['source_sha256'][historical]
+            assert previous==historical_bytes(APP/name)
     original = json.loads((old/'verification.json').read_text())['source_sha256']
     report['source_comparison'] = {}
     for name, expected in original.items():
         path = ROOT/name
+        if name.startswith('tools/prototype-ui/'):
+            path, = (APP/'src').rglob(Path(name).name)
         raw = sha(path)
         normalized = hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
         report['source_comparison'][name] = {'r9':expected, 'current':raw,
             'lf_current':normalized, 'same_as_r9':expected in (raw, normalized)}
     # Use the exact compile/strip recipe in the canonical historical builder.
     diagnostic_sources = [ROOT/'tools/ram-test-6.18/dab/dab-diagnostic.c',
-        APP/'platform/t4b_uart.c', APP/'services/t4b_transaction.c', APP/'services/t4b_frame.c']
+        APP/'src/platform/tuner/t4b_uart.c', APP/'src/services/protocols/t4b_transaction.c', APP/'src/services/protocols/t4b_frame.c']
     binaries = []
     for variant in ('a', 'b'):
         binary = out/('dab-diagnostic-'+variant)
@@ -195,17 +204,17 @@ def main():
     report['candidate_manifest'] = manifest(candidate)
     report['candidate_sources'] = {}
     with tarfile.open(candidate/'sources.tar.gz') as archive:
-        for suffix in ('platform/fm_scan.c', 'platform/t4b_uart.c',
-                       'services/t4b_transaction.c', 'services/t4b_frame.c',
-                       'platform/board_port.c', 'platform/fm_catalog_runner.c'):
-            name = 'tools/prototype-ui/'+suffix
+        for suffix in ('src/platform/tuner/fm_scan.c', 'src/platform/tuner/t4b_uart.c',
+                       'src/services/protocols/t4b_transaction.c', 'src/services/protocols/t4b_frame.c',
+                       'src/platform/linux/board_port.c', 'src/platform/tuner/fm_catalog_runner.c'):
+            name = 'tools/prototype-ui/'+suffix.split('/')[1]+'/'+Path(suffix).name
             entries = [p for p in archive.getnames() if p.endswith(name)]
             assert len(entries) == 1, name
             data = archive.extractfile(entries[0]).read()
-            assert data.replace(b'\r\n', b'\n') == (ROOT/name).read_bytes().replace(b'\r\n', b'\n'), name
+            assert data.replace(b'\r\n', b'\n') == historical_bytes(APP/suffix).replace(b'\r\n', b'\n'), name
             report['candidate_sources'][name] = hashlib.sha256(data).hexdigest()
     report['system_comparison'] = {}
-    spec = importlib.util.spec_from_file_location('persistent_package', APP/'package-persistent.py')
+    spec = importlib.util.spec_from_file_location('persistent_package', APP/'packaging/package-persistent.py')
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)
     for label, directory in (('r9', old/'system'), ('candidate', candidate/'system')):
@@ -224,7 +233,7 @@ def main():
     for field in ('resolved_pin_groups', 'boardctl_tuner_controls'):
         assert report['system_comparison']['r9'][field] == report['system_comparison']['candidate'][field], field
     (out/'replay.c').write_text(HARNESS)
-    sources = [str(out/'replay.c'), str(APP/'services/t4b_frame.c'), str(APP/'services/t4b_transaction.c')]
+    sources = [str(out/'replay.c'), str(APP/'src/services/protocols/t4b_frame.c'), str(APP/'src/services/protocols/t4b_transaction.c')]
     for label, compiler, flags, runner in (
         ('host', 'gcc', [], []),
         ('sanitizer', 'gcc', ['-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-no-pie'], []),

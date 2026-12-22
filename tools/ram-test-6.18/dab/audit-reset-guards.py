@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT/'tools/prototype-ui'
+APP = ROOT/'app'
 DAB = Path(__file__).parent
 
 
@@ -22,7 +22,7 @@ def main():
     assert Path(os.environ['RADIONOVELLI_BUILD_ROOT']).resolve() in out.parents
     out.mkdir(parents=True, exist_ok=False)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    paths = [APP/'platform/fm_scan.c', APP/'tests/dab_scan_test.c', DAB/'test-startup-worker.c']
+    paths = [APP/'src/platform/tuner/fm_scan.c', APP/'tests/unit/dab_scan_test.c', DAB/'test-startup-worker.c']
     report = dict(status='INCOMPLETE', live_executed=False, steps={}, sources={})
     for p in paths:
         dest = out/'sources'/p.relative_to(ROOT)
@@ -34,16 +34,16 @@ def main():
     save()
     for mode in (0, 1, 2):
         overlay = out/str(mode)
-        (overlay/'platform').mkdir(parents=True)
+        (overlay/'src/platform/tuner').mkdir(parents=True)
         text = paths[0].read_text()
         assert text.count('const uint8_t reset=0,volume=2,forward=1;') == 1
-        (overlay/'platform/fm_scan.c').write_text(text.replace('reset=0,volume=2', f'reset={mode},volume=2'))
+        (overlay/'src/platform/tuner/fm_scan.c').write_text(text.replace('reset=0,volume=2', f'reset={mode},volume=2'))
         for kind in ('mock', 'pty'):
             binary = overlay/kind
-            sources = [paths[1], APP/'services/fm_rds.c'] if kind == 'mock' else [
-                paths[2], overlay/'platform/fm_scan.c', *[APP/p for p in (
-                    'platform/t4b_uart.c', 'services/t4b_frame.c',
-                    'services/t4b_transaction.c', 'services/fm_rds.c', 'core/resources.c')]]
+            sources = [paths[1], APP/'src/services/radio/fm_rds.c'] if kind == 'mock' else [
+                paths[2], overlay/'src/platform/tuner/fm_scan.c', *[APP/p for p in (
+                    'src/platform/tuner/t4b_uart.c', 'src/services/protocols/t4b_frame.c',
+                    'src/services/protocols/t4b_transaction.c', 'src/services/radio/fm_rds.c', 'src/core/resources/resources.c')]]
             command = ['gcc', '-std=c11', '-O2', '-g', '-Wall', '-Wextra', '-Werror',
                        '-I'+str(overlay), '-I'+str(APP), *map(str, sources), '-pthread', '-lutil',
                        *(['-Wl,--wrap=t4b_uart_open'] if kind == 'pty' else []), '-o', str(binary)]

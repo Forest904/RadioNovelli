@@ -2,9 +2,11 @@
 
 ## Come leggere lo stato del pilota
 
+Per intervenire sul codice consultare [architettura e comandi compatibili](../../app/ARCHITECTURE.md).
+
 1. Consultare la [qualifica del prodotto](peripheral-status.md#qualifica-del-prodotto) per funzione.
 2. Verificare [unità, slot e applicazione](linux-6.18/application.md#orientamento-e-identita-corrente) prima di confrontare due prove. A dicembre sono documentati CID diversi.
-3. Usare le [priorità del pilota](prototype-roadmap.md#priorita-del-pilota) per pianificare le verifiche. Per i comandi consultare le guide [app](../../tools/prototype-ui/README.md) e [server](../../server/README.md).
+3. Usare le [priorità del pilota](prototype-roadmap.md#priorita-del-pilota) per pianificare le verifiche. Per i comandi consultare le guide [app](../../app/README.md) e [server](../../server/README.md).
 
 Le scansioni DAB vuote di novembre e il successivo ascolto confermato
 riguardano sessioni diverse. Conservare entrambe le evidenze nel

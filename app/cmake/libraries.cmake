@@ -1,0 +1,62 @@
+add_library(radio_core src/core/preferences/personal.c src/core/player/player.c src/core/resources/resources.c src/core/system/input.c src/core/system/controls.c src/core/system/form.c src/core/connectivity/cellular.c src/core/connectivity/wifi.c src/core/system/time_policy.c src/core/system/system_contract.c)
+add_library(radio_time_linux src/platform/workers/time_status.c)
+target_include_directories(radio_time_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(radio_time_linux PUBLIC radio_core pthread)
+target_compile_options(radio_time_linux PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_library(radio_application src/application/persistence/radio_favorites.c src/application/playback/coordinator.c src/application/diagnostics/diagnostics.c src/application/runtime.c
+    src/application/persistence/preferences.c
+    src/application/runtime/media.c
+    src/application/runtime/connectivity.c
+    src/application/runtime/capture.c
+    src/application/runtime/scan.c
+    src/application/runtime/transport.c src/application/connectivity/browser_port.c src/application/lifecycle/lifecycle.c)
+target_include_directories(radio_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(radio_application PUBLIC radio_core)
+target_compile_options(radio_application PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_library(radio_app_runners src/platform/workers/app_runner.c src/platform/audio/async_audio.c)
+target_include_directories(radio_app_runners PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(radio_app_runners PUBLIC radio_application pthread)
+target_compile_options(radio_app_runners PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_library(radio_browser_session src/platform/media/browser_session.c components/browser/client.c components/browser/frame_decode.c)
+target_include_directories(radio_browser_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(radio_browser_session PUBLIC radio_application pthread)
+target_link_libraries(radio_browser_session PRIVATE lvgl radio_connected)
+target_compile_definitions(radio_browser_session PRIVATE RADIO_BROWSER_RGB565=1)
+set(RADIO_JPEG_TURBO_PREFIX "" CACHE PATH "Optional verified static libjpeg-turbo for the YouTube comparator")
+if(RADIO_JPEG_TURBO_PREFIX)
+  find_library(RADIO_BROWSER_JPEG_ARCHIVE NAMES libjpeg.a
+    PATHS "${RADIO_JPEG_TURBO_PREFIX}/lib" "${RADIO_JPEG_TURBO_PREFIX}/lib64"
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  target_include_directories(radio_browser_session SYSTEM PRIVATE "${RADIO_JPEG_TURBO_PREFIX}/include")
+  target_link_libraries(radio_browser_session PRIVATE "${RADIO_BROWSER_JPEG_ARCHIVE}")
+  target_compile_definitions(radio_browser_session PRIVATE RADIO_BROWSER_JPEG_TURBO=1)
+endif()
+add_executable(youtube-jpeg-probe EXCLUDE_FROM_ALL components/browser/probe_jpeg.c)
+target_link_libraries(youtube-jpeg-probe PRIVATE radio_browser_session)
+target_compile_options(youtube-jpeg-probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+if(RADIO_UI_LINUX)
+  target_link_options(youtube-jpeg-probe PRIVATE -static)
+endif()
+target_compile_options(radio_browser_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_library(radio_sd_catalog src/services/catalogs/sd_catalog.c)
+target_include_directories(radio_sd_catalog PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(radio_sd_catalog PUBLIC pthread)
+target_compile_options(radio_sd_catalog PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_include_directories(radio_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE "${RADIO_MEDIA_ROOT}/include")
+target_link_libraries(radio_core PUBLIC "${RADIO_MEDIA_ROOT}/lib/libmbedcrypto.a")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(RADIO_WEB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../firmware/ui-prototype/catalog-web/radio-browser-it.json" CACHE FILEPATH "Local Radio Browser snapshot")
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/web_catalog_data.c
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/build/compile-web-catalog.py
+    ${RADIO_WEB_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/resources/catalog-roma.json ${CMAKE_CURRENT_BINARY_DIR}/web_catalog_data.c
+  DEPENDS ${RADIO_WEB_SOURCE} resources/catalog-roma.json scripts/build/compile-web-catalog.py scripts/dependencies/prepare-web-catalog.py)
+add_library(radio_web src/services/catalogs/web_catalog.c ${CMAKE_CURRENT_BINARY_DIR}/web_catalog_data.c)
+add_executable(connected-probe EXCLUDE_FROM_ALL tests/unit/connected_probe.c)
+target_link_libraries(connected-probe PRIVATE radio_connected radio_web_decode)
+if(CMAKE_CROSSCOMPILING)
+  target_link_options(connected-probe PRIVATE -static)
+endif()
+target_include_directories(radio_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(radio_web PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_library(radio_mock src/services/simulation/mock_audio.c src/services/simulation/mock_catalog.c)
+target_link_libraries(radio_mock PUBLIC radio_core)

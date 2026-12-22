@@ -69,7 +69,7 @@ Nessuna scrittura, fsck correttivo, resize o modifica U-Boot implicita.
 
 ## Sorgenti e prove
 
-`tools/prototype-ui/persistent/`; [sistema e recupero](application.md#sistema-persistente-e-recupero),
+`app/packaging/persistent/`; [sistema e recupero](application.md#sistema-persistente-e-recupero),
 [U27](application.md#persistenza-e-connessioni-u27),
 [scroll7](application.md#youtube6-con-barra-laterale-scroll7-offline).
 Questi record conservano comandi, SHA, catture e transazioni specifiche;

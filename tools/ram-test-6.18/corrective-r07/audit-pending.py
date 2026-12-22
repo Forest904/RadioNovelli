@@ -13,7 +13,7 @@ report={'baseline':'p4-2437d4cf858088d6','live':'NON ESEGUITO','captures':{},'pr
 vendor=ROOT/'firmware/reference/keystone/demo-source/Form1.vb'
 table=vendor.read_text().split('    Private freqindex() As Double = _')[1].split('}')[0]
 frequencies=[round(float(n)*1000) for n in re.findall(r'\d+\.\d+',table)]
-plan=json.loads((ROOT/'tools/prototype-ui/services/dab-plan-v1.json').read_text())
+plan=json.loads((ROOT/'app/src/services/dab-plan-v1.json').read_text())
 for block,index in plan['t4b_adapter']['vendor_table_indices'].items():
     assert frequencies[index]==plan['blocks_khz'][block],(block,index)
 report['vendor_table']={'source_sha256':sha(vendor.read_bytes()),'band_iii_indices':frequencies[:41],
@@ -36,14 +36,14 @@ assert any('fresh_dab_total=57' in line for line in old)
 assert any('status=1' in line for line in old) and any('status=0' in line for line in old)
 assert any('count=0 rf_scan=1' in line for line in report['captures']['r07-collective-live-20261103-01b']['observed_lines'])
 with tarfile.open(base/'sources.tar.gz') as archive:
-    for name in ('platform/fm_linux.c','services/fm_sequence.c','platform/fm_board.c',
-                 'platform/t4b_uart.c','platform/cd_audio.c','camera/daemon.c',
-                 'microphone/hardware.c','browser/runtime.sh'):
-        suffix='tools/prototype-ui/'+name
+    for name in ('src/platform/tuner/fm_linux.c','src/services/radio/fm_sequence.c','src/platform/tuner/fm_board.c',
+                 'src/platform/tuner/t4b_uart.c','src/platform/media/cd_audio.c','components/camera/daemon.c',
+                 'components/microphone/hardware.c','components/browser/runtime.sh'):
+        suffix='tools/prototype-ui/'+name.split('/')[1]+'/'+Path(name).name
         matches=[n for n in archive.getnames() if n.endswith(suffix)]
         assert len(matches)==1,(name,matches)
         data=archive.extractfile(matches[0]).read().replace(b'\r\n',b'\n')
-        assert data==(ROOT/suffix).read_bytes().replace(b'\r\n',b'\n'),name
+        assert data==(ROOT/'app'/name).read_bytes().replace(b'\r\n',b'\n'),name
         report['preserved_sources'][name]=sha(data)
 report['conclusion']='Historical fresh reception and new-unit empty DB are different contexts. Root cause remains unproven; no RF or codec claim from offline fixtures.'
 print(json.dumps(report,indent=2))

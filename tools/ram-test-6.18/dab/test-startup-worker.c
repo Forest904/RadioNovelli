@@ -3,10 +3,10 @@
  * Every successful peer returns the SAME positive database regardless of
  * startup injection: an obsolete ACK must not manufacture a zero result. */
 #define _GNU_SOURCE
-#include "platform/fm_scan.h"
-#include "platform/board_port.h"
-#include "platform/t4b_uart.h"
-#include "core/resources.h"
+#include "src/platform/tuner/fm_scan.h"
+#include "src/platform/linux/board_port.h"
+#include "src/platform/tuner/t4b_uart.h"
+#include "src/core/resources/resources.h"
 #include <assert.h>
 #include <errno.h>
 #include <poll.h>

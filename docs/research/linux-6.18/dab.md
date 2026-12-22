@@ -150,8 +150,8 @@ un successore offline, non un payload gia collaudato.
 
 ### Dati registrati e lettura
 
-Il [worker](../../../tools/prototype-ui/platform/fm_scan.c) usa il
-[recorder](../../../tools/prototype-ui/platform/t4b_trace.h) solo per DAB
+Il [worker](../../../app/src/platform/tuner/fm_scan.c) usa il
+[recorder](../../../app/src/platform/tuner/t4b_trace.h) solo per DAB
 (ricerca e rilettura). Il trasporto alimenta l'osservatore opzionale delle
 transazioni, senza cambiare la scelta delle risposte accettate.
 
@@ -799,7 +799,7 @@ strumento nuovo, non un FAIL-prima/PASS-dopo della ricezione DAB. Il giro
 interrotti per Git LFS WSL assente, formato entry cpio e confronto iniziale
 che includeva README gia cambiati sono conservati e non contati come PASS.
 
-I 437 file non Markdown sotto `tools/prototype-ui` coincidono con lo snapshot
+I 437 file non Markdown sotto `app` coincidono con lo snapshot
 del gate R07 precedente. I suoi 89/89 host, R06/61, fault transazionali,
 sanitizer e doppio ARM restano qualifiche di **quello** snapshot; non vengono
 presentati come un nuovo gate integrale. Le nuove prove mirate includono
@@ -994,7 +994,7 @@ identita stabile e non viene rimappato implicitamente dopo riordino.
 
 Allegato valutato: `DAB_DABplus_Italia_specifica_agente_sviluppo.md` v1.0,
 SHA-256 `272b65af1292f37f6aaf1fb69ee975fb59e51ee04050c31ccab81b49f5e9d758`.
-Il [piano versionato](../../../tools/prototype-ui/services/dab-plan-v1.json)
+Il [piano versionato](../../../app/src/services/dab-plan-v1.json)
 conserva 32 centri 5A-12D e suggerimenti Roma come dati forniti, non nuove
 assegnazioni normative verificate indipendentemente o ricezione. Nessuna
 stazione viene precaricata. Roma non e nel dominio; senza profilo/rete/GPS

@@ -73,17 +73,17 @@ def verify(work, chrome):
         home = work / "browser-home"
         os.environ["HOME"] = str(home)
         from runpy import run_path
-        trust = run_path(str(ROOT / "tools/prototype-ui/browser/staging_trust.py"))
+        trust = run_path(str(ROOT / "app/components/browser/staging_trust.py"))
         trust["install_staging_cert"](ssl.PEM_cert_to_DER_cert(cert.read_text()))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"https://127.0.0.1:{server.server_port}"
         with urlopen(Request(origin + "/youtube/", headers={"Authorization": "Bearer " + token}),
                      context=ssl.create_default_context(cafile=cert)) as res:
             cookie = next(s.split(";", 1)[0].split("=", 1)[1] for s in res.headers.get_all("Set-Cookie") if s.startswith("sessionid="))
-        scope = {"__file__": str(ROOT / "tools/prototype-ui/browser/cdp.py")}
+        scope = {"__file__": str(ROOT / "app/components/browser/cdp.py")}
         exec(installed_cdp(), scope)
         scope.update(_radio_origin=origin, _radio_cookie=cookie)
-        source = (ROOT / "tools/prototype-ui/browser/connected_launch.c").read_text()
+        source = (ROOT / "app/components/browser/connected_launch.c").read_text()
         literal = source.split("static const char bridge_extension[]=", 1)[1].split("static bool copy_control", 1)[0].strip().rstrip(";")
         exec("".join(ast.literal_eval(s.strip()) for s in literal.splitlines()), scope)
         views.resolve = lambda query: origin + "/fixture-player?test=1"

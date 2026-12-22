@@ -43,7 +43,7 @@ Nessun reset dell'RTC o set automatico per nascondere un dato invalido.
 
 `tools/ram-test-6.18/common/rtc-probe.sh` offre read/set/sync; set modifica
 l'RTC e sync l'ora Linux, quindi non sono letture innocue. L'app usa
-`tools/prototype-ui/platform/time_status.c` e policy nel core.
+`app/src/platform/workers/time_status.c` e policy nel core.
 Catture `rtc-*`, `u25-*` sotto `firmware/evidence/serial/`; contesto in
 [ora e arresto](application.md#display-standby-ora-e-arresto).
 Nessun artefatto autonomo RTC completamente qualificato per retention.

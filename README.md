@@ -25,7 +25,7 @@ resta aperta.
 
 | Percorso | Cosa contiene |
 | --- | --- |
-| [`tools/prototype-ui/`](tools/prototype-ui/README.md) | Applicazione, test, builder e strumenti per gli aggiornamenti della sola app |
+| [`app/`](app/README.md) | Applicazione, test, builder e packaging. [Architettura e migrazione](app/ARCHITECTURE.md) |
 | [`tools/ram-test-6.18/`](tools/ram-test-6.18/README.md) | Kernel, initramfs e prove Linux in RAM |
 | `tools/serial/` | Cattura della console e trasferimento degli artefatti |
 | [`server/`](server/README.md) | Servizi Python per cataloghi, pubblicazioni e funzioni connesse |
@@ -37,7 +37,7 @@ resta aperta.
 
 - Per orientarti nel progetto, leggi l'[indice della ricerca](docs/research/README.md) e la [roadmap](docs/research/prototype-roadmap.md).
 - Per vedere quali periferiche sono state provate, consulta la [matrice dello stato](docs/research/peripheral-status.md). Ogni modulo rimanda alle proprie prove.
-- Per lavorare sull'app, parti dalla [guida di sviluppo](tools/prototype-ui/README.md); per Linux e hardware dall'[indice dei moduli](docs/research/linux-6.18/README.md).
+- Per lavorare sull'app, parti dalla [guida di sviluppo](app/README.md); per Linux e hardware dall'[indice dei moduli](docs/research/linux-6.18/README.md).
 - Prima di intervenire sulla radio, leggi [identità, installazione e recupero](docs/research/linux-6.18/application.md). I test offline non sostituiscono il collaudo sul pannello.
 
 Le build si fanno su Ubuntu 24.04 con i builder del progetto e

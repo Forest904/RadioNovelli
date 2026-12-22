@@ -8,6 +8,10 @@ R01–R07 sono chiusi offline. Linux, app e servizi Django sono già integrati
 per parte dei percorsi. La [matrice](peripheral-status.md#qualifica-del-prodotto)
 indica le prove mancanti. L'ordine proposto per il consolidamento è il seguente.
 
+La riorganizzazione di `stabilization-1` parte da `bf2bf31`. Prima del
+collaudo fisico eseguire le [verifiche di migrazione](../../app/ARCHITECTURE.md)
+e i gate R06/R07 sullo stesso sorgente. La matrice separa prove simulate e live.
+
 1. **Fissare il riferimento**. Confrontare [installato e candidata](linux-6.18/application.md#orientamento-e-identita-corrente), eseguire l'audit offline e associare ogni difetto a versione, livello e prova riproducibile.
 2. **Chiudere le regressioni audio**. Verificare riconoscimento CD e DAB, EQ, DVD e interruzioni Web. Separare errori del servizio, assenza di risultati e problemi PCM.
 3. **Verificare la continuità**. Ripetere cambi sorgente, Stop, perdita rete e indisponibilità server. Registrare durata, memoria, processi, errori e ritorno allo stato sicuro sulla stessa build.
@@ -183,7 +187,7 @@ corrente sopra e dalle [prove per candidato](linux-6.18/application.md).
 Contratti permanenti: cataloghi senza autoplay, cache distinta da ricezione,
 identita verificata prima di Play, Stop prioritario, nessuna falsa conferma
 di cleanup/commit. Prove host e bundle riproducibili non qualificano hardware.
-Le procedure di sviluppo restano nel [README app](../../tools/prototype-ui/README.md).
+Le procedure di sviluppo restano nel [README app](../../app/README.md).
 
 ## Metodo e ordine delle milestone
 

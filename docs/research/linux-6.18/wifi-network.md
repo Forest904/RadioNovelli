@@ -313,7 +313,7 @@ poi v2. Non viene mai salvato il nuovo profilo se l'annullamento e gia
 osservato prima del commit. DNS assente non impedisce di salvare una rete
 locale con IP. Limite otto profili; formati e permessi privati verificati.
 
-Certificati: preparazione PC con `tools/prototype-ui/wifi/prepare-certificates.py`,
+Certificati: preparazione PC con `app/components/wifi/prepare-certificates.py`,
 trasferimento seriale privato e importazione su p10 tramite
 `radio4g-wifi-certificates`. CA e dominio server obbligatori; EAP-TLS usa
 certificato client e chiave PEM non cifrata. Archivio 0700/0600, senza

@@ -154,7 +154,7 @@ non chiamarlo 200 Hz. INAEN, bypass, mux e AGC vanno controllati.
 Bundle `firmware/ui-prototype/microphone-bundle-r4/bundle/` con manifesti
 e `boot-ram.txt`; CRC kernel `ffde9e30`, initramfs `598634bf`, DTB `aa56399d`.
 Kernel SHA-256 `eb11745e6b52d87773d2589e029b608a4ad1c133dd9f6ba0a34200facb8773bb`.
-Sorgenti `tools/prototype-ui/microphone/`, `patch-codec.py`,
+Sorgenti `app/components/microphone/`, `patch-codec.py`,
 `build-codec-kernel.sh`, `build-bundle.sh`, pagina `ui/microphone_view.c`.
 
 Archivio RAM `/tmp/radio4g-microphone`, massimo 24 WAV, circa 46 MB;
@@ -221,7 +221,7 @@ Esportare prima di spegnere:
 radio4g-microphone list
 radio4g-microphone-export NOME.wav
 radio4g-microphone-check final
-python tools/prototype-ui/microphone/analyze.py RX_CAPTURE NUOVA_CARTELLA --serial-name NOME.wav
+python app/components/microphone/analyze.py RX_CAPTURE NUOVA_CARTELLA --serial-name NOME.wav
 ```
 
 Usare il nome reale. Il parser verifica lunghezza/hash e conserva originali

@@ -1,5 +1,5 @@
 {
-    "cmake.sourceDirectory": "${workspaceFolder}/tools/prototype-ui",
+    "cmake.sourceDirectory": "${workspaceFolder}/app",
     "cmake.autoDetectSourceDirectory": false,
     "cmake.configureOnOpen": false,
     "C_Cpp.default.configurationProvider": "",
