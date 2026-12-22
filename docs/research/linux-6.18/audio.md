@@ -10,6 +10,46 @@ né durata dell'amplificatore. Restano da provare le transizioni fisiche.
 
 ## Equalizzatore del pilota
 
+### equalizer-1
+
+Il calo di volume e il poco contrasto sono stati riferiti su Web con speaker
+interni. Il confronto del filtro senza attenuazione a monte con `aa22fc9` comprende 1188 misure
+(9 curve, 2 frequenze di campionamento, 66 toni per curva e frequenza).
+Scarto massimo dal modello indipendente 0,0143 dB, dalla versione precedente
+0,0051 dB. Il margine statico riduce anche le frequenze non enfatizzate.
+Non è emerso un errore di livello stazionario del filtro che spieghi da solo
+il sintomo. Restano da misurare decoder, mixer e resa acustica insieme.
+Il CD mantiene la riduzione di due bit prima del filtro e il ricampionamento
+Bluetooth. Lo speaker esterno condivide il profilo interno.
+
+Il decoder Web applica già un fattore 0,5 e CD e microSD audio 0,25.
+Per evitare di sommare interamente le attenuazioni, il calcolo del
+pre-guadagno recupera fino a 3 dB sul Web e 6 dB su CD e file audio.
+Restano circa 3 e 6 dB rispettivamente per picchi e ricampionamento.
+Video locale, DVD e tuner conservano tutto il margine, Browser escluso.
+Il test locale MP3 a 80 Hz con decoder e worker Web reali e uscita simulata
+ha misurato 0, +2,987, −5,175 e 0 dB alternando Naturale, Bassi profondi,
+Voce e parlato e Naturale. Le scritture corte verificano anche il riuso
+del blocco già elaborato. Queste misure precedono il mixer.
+
+Le tre scale di ingresso sono state confrontate su host con ASan/UBSan
+e su ARM/QEMU. Tutte le 3564 risposte coincidono a cinque decimali in dB.
+Scarto massimo dal modello sotto 0,015 dB. Prova di 1000 cambi per frequenza
+e transizioni fra preset con conferma di fine dissolvenza. Il simulatore ha
+verificato il richiamo e la rimozione confermata dei vecchi preset.
+Confronto interattivo locale in `$RADIONOVELLI_BUILD_ROOT/eq1/equalizer-1.html`.
+
+Il DSP usa biquad stereo a doppia precisione e transizioni di 30 ms.
+Il test con rumore rosa, multitono e impulso a livello ridotto controlla
+i limiti S16. Con onde quadre a fondo scala alcune curve raggiungono
+gli estremi S16 anche con il margine statico. Il test conta i campioni
+agli estremi, inclusi quelli già a fondo scala in ingresso. Nessun limiter.
+Sul dispositivo confrontare Web sullo stesso estratto a volume invariato,
+Naturale e Bassi profondi, poi voce, jack, Bluetooth e transizioni FM/DAB.
+Verificare pressione sonora, distorsione, interruzioni e costo CPU sul target.
+
+### Versioni precedenti
+
 Su `consolidation-3` l'utente percepisce un effetto lieve. La candidata
 `stabilization-1` mantiene temporaneamente ±6 dB su tutte le uscite,
 in UI, DSP e scritture v1. Curve e preset sperimentali con valori

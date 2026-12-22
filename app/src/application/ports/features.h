@@ -41,6 +41,7 @@ typedef struct {
     wifi_port_t wifi;
     cellular_port_t cellular;
     void (*jack_change)(int);
+    eq_state_t (*eq_state)(void);
     void (*eq_change)(eq_preferences_t);
     void (*display_change)(void *,unsigned,unsigned);
     void *display_context;

@@ -262,6 +262,7 @@ int main(int argc, char **argv)
         view.eq_profile=EQ_INTERNAL;
         application.ports.jack_change=output_manual_jack;
         application.ports.eq_change=eq_settings_publish;
+        application.ports.eq_state=eq_settings_state;
         eq_settings_publish(view.eq);
         if(persistent) {
             view.brightness=preferences.brightness; view.timeout_seconds=preferences.timeout_seconds;

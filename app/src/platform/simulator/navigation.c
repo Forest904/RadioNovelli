@@ -1,3 +1,4 @@
+#include "src/core/audio/presets.h"
 #include "src/platform/simulator/internal.h"
 
 typedef struct { unsigned calls; wifi_action_t action; char password[WIFI_SECRET_SIZE]; wifi_network_t network; } wifi_fixture_t;
@@ -306,15 +307,39 @@ int simulator_self_test(simulator_t *s, const char *directory)
     lv_area_t area;
     lv_obj_get_coords(slider,&area);
     CHECK(area.y2-area.y1>area.x2-area.x1);
-    simulator_click(s,744,369);
-    CHECK(s->view.form.root);
-    lv_textarea_set_text(s->view.form.field,"Ascolto");
-    lv_obj_send_event(lv_obj_get_child(s->view.form.root,-1),LV_EVENT_READY,NULL); simulator_pump(s,40);
-    CHECK(s->view.personal.presets.count==1);
-    simulator_click(s,110,388);
-    CHECK(s->view.eq.curve[EQ_INTERNAL].db[2]==0);
-    simulator_click(s,725,205);
+    eq_preset_t legacy={.name="Ascolto"};
+    memcpy(legacy.curve,s->view.eq.curve,sizeof(legacy.curve));
+    CHECK(app_runtime_preset_add(&s->application,&legacy)==PERSONAL_ADDED);
+    simulator_pump(s,40);
+    for(unsigned id=0;id<EQ_CUSTOM;++id) {
+        lv_obj_t *name=simulator_find_label(s->view.screen,eq_factory(id)->name);
+        CHECK(name);
+        lv_obj_send_event(lv_obj_get_parent(name),LV_EVENT_CLICKED,NULL);
+        simulator_pump(s,40);
+        CHECK(eq_identify(&s->view.eq)==id && !s->view.form.root);
+    }
+    radio_view_input(&s->view,INPUT_NAVIGATE,-1,SDL_GetTicks());
+    simulator_pump(s,40);
+    CHECK(eq_identify(&s->view.eq)==EQ_BRIGHT);
+    const char *choices[]={"Ripristina","I miei preset","Ascolto"};
+    for(unsigned i=0;i<3;i++) {
+        lv_obj_t *button=simulator_find_label(s->view.screen,choices[i]);
+        CHECK(button);
+        lv_obj_send_event(lv_obj_get_parent(button),LV_EVENT_CLICKED,NULL);
+        simulator_pump(s,40);
+        if(!i) CHECK(eq_identify(&s->view.eq)==EQ_NATURAL);
+    }
     CHECK(s->view.eq.curve[EQ_INTERNAL].db[2]==3 && s->mock.starts==starts_before+1);
+    CHECK(eq_identify(&s->view.eq)==EQ_CUSTOM);
+    const char *remove[]={"Elimina…","Ascolto","Annulla","Elimina…","Ascolto","Conferma"};
+    for(unsigned i=0;i<6;i++) {
+        CHECK(s->view.personal.presets.count==1);
+        lv_obj_t *button=simulator_find_label(s->view.screen,remove[i]);
+        CHECK(button);
+        lv_obj_send_event(lv_obj_get_parent(button),LV_EVENT_CLICKED,NULL);
+        simulator_pump(s,40);
+    }
+    CHECK(!s->view.personal.presets.count && s->view.eq.curve[EQ_INTERNAL].db[2]==3);
     simulator_click(s,46,30);
     s->view.settings_focus=0; s->view.dirty=true; simulator_pump(s,40);
     if(s->view.settings_list) lv_obj_scroll_to_y(s->view.settings_list,0,LV_ANIM_OFF);

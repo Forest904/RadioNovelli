@@ -1,6 +1,11 @@
 # Stato delle periferiche
 
-La candidata offline [stabilization-1](linux-6.18/application.md) introduce
+La candidata offline [equalizer-1](linux-6.18/application.md) ha superato
+13/13 controlli essenziali, R07 con 115/115 test host, ARM/QEMU e R06.
+Compatibilità v1 verificata anche con `aa22fc9`. Il prossimo confronto
+sugli speaker interni è descritto nelle [prove EQ](linux-6.18/audio.md#equalizzatore-del-pilota).
+
+La versione precedente [stabilization-1](linux-6.18/application.md) introduce
 il recupero della selezione OTA e il blocco della riapertura Bluetooth
 con figlio in chiusura. Restano aperti il collaudo di interruzione su
 eMMC e il cambio sorgente su dispositivo reale.
@@ -526,7 +531,7 @@ Riferimenti: [sistema/UI e recupero](linux-6.18/application.md),
 | MAX98089 | ALSA playback/capture 48 kHz, mixer speaker e cuffie | Solo route provate; cleanup bias microfono dopo FM/DAB aperto |
 | TPA3116D2 | Power/fault/unmute, ascolto e cleanup inverso | Potenza/distorsione strumentale |
 | Speaker interni | Toni e FM, CD/Web/DAB nei rispettivi gate | Separazione stereo con sorgente adatta |
-| Equalizzatore software | Cinque bande FFmpeg sui percorsi PCM; bypass e risposta verificabili offline | Con `consolidation-2` l’utente segnala un forte calo di livello applicando un filtro. Restano da misurare risposta, gain e percorso FM/DAB. [Audio](linux-6.18/audio.md#equalizzazione-statica-dellapp) |
+| Equalizzatore software | `equalizer-1` offline, nove preset e cinque bande ±6 dB. [Misure PCM](linux-6.18/audio.md#equalizzatore-del-pilota) | Web su speaker interni, calo di livello ed effetto lieve segnalati. Da qualificare sul dispositivo con le altre sorgenti e uscite. |
 | Speaker esterni | RL2/J34 sinistro e RL1/J33 destro separati | Coppie UI non automaticamente qualificate |
 | Cuffie cablate | Scale L/R e T4B INB1/INB2 udibile | Tre cicli 0x00/0x40 misurati sulla nuova unità. L'utente ha confermato commutazione e ascolto con EQ2. [Cuffie](linux-6.18/headphones.md) |
 | Microfoni | Nuova radio scroll7: duale J18+J19 registra WAV stereo 48 kHz di 10 s su p4, sidecar SHA concorde, playback udibile dagli speaker; WAV riascoltato dopo POR con UI reattiva | Bias dopo FM/DAB e lati fisici da verificare |

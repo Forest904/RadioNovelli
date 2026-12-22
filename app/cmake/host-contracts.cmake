@@ -1,3 +1,24 @@
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+foreach(test IN ITEMS eq_switch eq_response)
+  add_executable(${test} tests/unit/${test}.c src/services/media/pcm_equalizer.c src/platform/audio/eq_settings.c)
+  target_include_directories(${test} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_options(${test} PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  target_link_libraries(${test} PRIVATE m pthread)
+  if(test STREQUAL "eq_response")
+    add_test(NAME eq_response COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/verification/eq-report.py"
+        "$<TARGET_FILE:eq_response>" "${CMAKE_CURRENT_BINARY_DIR}/eq-report")
+    foreach(level IN ITEMS web disc)
+      add_test(NAME eq_response_${level} COMMAND "${Python3_EXECUTABLE}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/verification/eq-report.py"
+          "$<TARGET_FILE:eq_response>" "${CMAKE_CURRENT_BINARY_DIR}/eq-report-${level}"
+          --input ${level})
+    endforeach()
+  else()
+    add_test(NAME ${test} COMMAND ${test})
+  endif()
+endforeach()
+
 # The ownership fault test also runs in the full host suite.
 add_executable(bt-owner-test tests/contracts/bt_owner_test.c src/platform/audio/bt_output.c)
 target_include_directories(bt-owner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -15,7 +36,6 @@ if(NOT RADIO_HOST_CONTRACTS_ONLY)
   return()
 endif()
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 function(host_contract name)
   add_executable(${name} tests/contracts/${name}_test.c ${ARGN})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

@@ -9,6 +9,7 @@ static inline output_endpoint_t output_resolve(unsigned speaker,int jack,int blu
     if(bluetooth) return OUTPUT_BLUETOOTH;
     return speaker==3?OUTPUT_EXTERNAL:OUTPUT_INTERNAL;
 }
+typedef enum { EQ_WAITING, EQ_RUNNING, EQ_FAILED } eq_state_t;
 enum { EQ_BANDS=5, EQ_GAIN_LIMIT_DB=6 };
 static inline int eq_slider_gain(int position) { return position-EQ_GAIN_LIMIT_DB; }
 static inline int eq_slider_position(int gain) { return gain+EQ_GAIN_LIMIT_DB; }

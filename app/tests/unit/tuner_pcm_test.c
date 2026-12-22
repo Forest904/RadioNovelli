@@ -112,6 +112,7 @@ int main(void)
     eq_settings_publish(settings);
     assert(fm.pcm_route(&stream,&fm.mixer) && !direct && adc);
     assert(fm.pcm_step(&stream) && stream.pending==1012);
+    assert(eq_settings_state()==EQ_RUNNING);
     assert(fm.pcm_step(&stream) && !stream.pending && read_count==1);
     read_error=true;
     assert(!fm.pcm_step(&stream));

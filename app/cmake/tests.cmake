@@ -247,6 +247,12 @@ add_test(NAME web-stream-contract COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/web_stream_test.py $<TARGET_FILE:web-decode-probe> $<TARGET_FILE:web-linux-test>)
 set_tests_properties(web-stream-contract PROPERTIES TIMEOUT 75)
 find_program(RADIO_TEST_FFMPEG ffmpeg)
+if(RADIO_TEST_FFMPEG)
+  add_test(NAME web-eq-contract COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/web_eq_test.py
+    ${RADIO_TEST_FFMPEG} $<TARGET_FILE:web-linux-test>)
+  set_tests_properties(web-eq-contract PROPERTIES TIMEOUT 35)
+endif()
 find_program(RADIO_TEST_OPENSSL openssl)
 if(RADIO_TEST_FFMPEG AND RADIO_TEST_OPENSSL AND EXISTS "${RADIO_DEPS_DIR}/he-aac-v1.mp4")
   add_test(NAME web-media-contract COMMAND ${Python3_EXECUTABLE}

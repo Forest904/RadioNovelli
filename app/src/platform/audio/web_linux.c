@@ -252,7 +252,7 @@ static void *run(void *context)
                 if(frames>capacity-head) frames=capacity-head;
                 if(atomic_load(&w->cancel)) goto cleanup;
                 if(!filtered && !raw) {
-                    if(!audio_pipeline_process(&session,rate,endpoint,
+                    if(!audio_pipeline_process(&session,rate,PCM_HALF,endpoint,
                                               buffer+head*2,frames)) goto cleanup;
                     filtered=frames;
                 }

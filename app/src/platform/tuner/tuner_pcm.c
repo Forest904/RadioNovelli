@@ -143,7 +143,7 @@ static bool step(void *context)
         if(frames>1024) return false;
         if(stream->owner->sequence.status==FM_SEQUENCE_PLAYING)
             music_clip_feed(source,stream->samples,(unsigned)frames,48000);
-        if(!audio_pipeline_process(&stream->session,48000,stream->owner->endpoint,stream->samples,(unsigned)frames)) return false;
+        if(!audio_pipeline_process(&stream->session,48000,PCM_UNSCALED,stream->owner->endpoint,stream->samples,(unsigned)frames)) return false;
         stream->offset=0;
         stream->pending=(unsigned)frames;
     }

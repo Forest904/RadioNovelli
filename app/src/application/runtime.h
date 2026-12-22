@@ -105,6 +105,7 @@ typedef struct {
         uint32_t cd_probe_at,sd_observed_at;
     } media;
     app_feature_ports_t ports;
+    bool eq_compare;
     radio_preferences_t preferences;
     personal_t personal;
     bool personal_persistent;
@@ -192,6 +193,10 @@ bool app_runtime_wifi_intent(app_runtime_t *,wifi_action_t,const wifi_network_t 
 bool app_runtime_cellular_intent(app_runtime_t *,cellular_action_t,const char *);
 bool app_runtime_cellular_switch(app_runtime_t *,cellular_action_t,uint32_t);
 void app_runtime_jack(app_runtime_t *,bool);
+bool app_runtime_factory(app_runtime_t *,unsigned id);
+void app_runtime_compare(app_runtime_t *,bool enabled);
+bool app_runtime_comparing(const app_runtime_t *);
+eq_state_t app_runtime_eq_state(const app_runtime_t *);
 void app_runtime_equalizer(app_runtime_t *,eq_preferences_t);
 void app_runtime_display(app_runtime_t *,unsigned,unsigned);
 void app_runtime_support(app_runtime_t *,bool);

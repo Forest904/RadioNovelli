@@ -1,4 +1,5 @@
 #include "src/application/runtime/internal.h"
+#include "src/core/audio/presets.h"
 
 bool runtime_finish_lease(resource_arbiter_t *resources,resource_service_t service,
                          uint64_t token,bool confirmed)
@@ -56,7 +57,31 @@ bool app_runtime_cellular_switch(app_runtime_t *r,cellular_action_t action,uint3
 void app_runtime_jack(app_runtime_t *r,bool enabled)
 { if(r->ports.jack_change) r->ports.jack_change(enabled); }
 void app_runtime_equalizer(app_runtime_t *r,eq_preferences_t eq)
-{ r->preferences.eq=eq; if(r->ports.eq_change) r->ports.eq_change(eq); }
+{
+    r->eq_compare=false;
+    r->preferences.eq=eq;
+    if(r->ports.eq_change) r->ports.eq_change(eq);
+}
+bool app_runtime_factory(app_runtime_t *r,unsigned id)
+{
+    const eq_factory_t *preset=eq_factory(id);
+    if(!preset) return false;
+    eq_preferences_t eq=r->preferences.eq;
+    for(unsigned i=0;i<EQ_OUTPUT_COUNT;i++) eq.curve[i]=preset->curve;
+    app_runtime_equalizer(r,eq);
+    return true;
+}
+void app_runtime_compare(app_runtime_t *r,bool enabled)
+{
+    if(r->eq_compare==enabled) return;
+    r->eq_compare=enabled;
+    eq_preferences_t live=r->preferences.eq;
+    if(enabled) memset(live.curve,0,sizeof(live.curve));
+    if(r->ports.eq_change) r->ports.eq_change(live);
+}
+bool app_runtime_comparing(const app_runtime_t *r) { return r->eq_compare; }
+eq_state_t app_runtime_eq_state(const app_runtime_t *r)
+{ return r->ports.eq_state?r->ports.eq_state():EQ_WAITING; }
 void app_runtime_display(app_runtime_t *r,unsigned brightness,unsigned timeout)
 {
     r->preferences.brightness=brightness; r->preferences.timeout_seconds=timeout;
@@ -167,6 +192,7 @@ bool app_runtime_play(app_runtime_t *runtime,radio_source_t source,unsigned item
 void app_runtime_stop(app_runtime_t *runtime,uint32_t now_ms)
 {
     if(runtime) {
+        app_runtime_compare(runtime,false);
         runtime->media.cd_insertion_armed=false;
         app_runtime_capture_cancel(runtime,SERVICE_CAMERA);
         app_runtime_capture_cancel(runtime,SERVICE_MICROPHONE);

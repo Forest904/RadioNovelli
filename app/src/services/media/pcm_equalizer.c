@@ -1,27 +1,27 @@
 #include "src/services/media/pcm_equalizer.h"
-#include <libavfilter/avfilter.h>
-#include <libavfilter/buffersink.h>
-#include <libavfilter/buffersrc.h>
-#include <libavutil/bprint.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-struct pcm_equalizer {
-    AVFilterGraph *graph;
-    AVFilterContext *source, *sink;
-    AVFrame *frame;
-    unsigned rate;
+/* Two bounded stereo cascades, owned by a single playback worker. */
+typedef struct {
+    double b0,b1,b2,a2,z1[2],z2[2];
+} section_t;
+typedef struct {
+    section_t band[EQ_BANDS];
+    unsigned count;
     eq_curve_t curve;
+    double scale;
+} bank_t;
+struct pcm_equalizer {
+    unsigned rate,remaining;
+    pcm_level_t level;
+    bank_t active,next;
 };
 
 void pcm_equalizer_close(pcm_equalizer_t **owner)
 {
-    pcm_equalizer_t *eq=*owner;
-    if(!eq) return;
-    av_frame_free(&eq->frame);
-    avfilter_graph_free(&eq->graph);
-    free(eq);
+    free(*owner);
     *owner=NULL;
 }
 
@@ -65,73 +65,94 @@ static double headroom(unsigned rate,eq_curve_t curve)
     return peak;
 }
 
-static pcm_equalizer_t *create(unsigned rate, eq_curve_t curve)
+static bank_t prepare(unsigned rate,pcm_level_t level,eq_curve_t curve)
 {
-    pcm_equalizer_t *eq=calloc(1,sizeof(*eq));
-    if(!eq) return NULL;
-    eq->rate=rate;
-    eq->curve=curve;
-    eq->graph=avfilter_graph_alloc();
-    eq->frame=av_frame_alloc();
-    if(!eq->graph || !eq->frame) goto failed;
-    eq->graph->nb_threads=1;
-    AVBPrint chain;
-    av_bprint_init(&chain,512,AV_BPRINT_SIZE_AUTOMATIC);
-    av_bprintf(&chain,"abuffer=sample_rate=%u:sample_fmt=s16:channel_layout=stereo:time_base=1/%u,"
-               "aformat=sample_fmts=fltp",rate,rate);
-    double margin=headroom(rate,curve);
-    if(margin>0) av_bprintf(&chain,",volume=%.5fdB",-ceil(margin*100000)/100000);
-    for(unsigned i=0;i<EQ_BANDS;++i) if(curve.db[i])
-        av_bprintf(&chain,",equalizer=f=%u:t=o:w=1:g=%d",centers[i],curve.db[i]);
-    av_bprintf(&chain,",aformat=sample_fmts=s16,abuffersink");
-    AVFilterInOut *inputs=NULL,*outputs=NULL;
-    int rc=av_bprint_is_complete(&chain)?
-        avfilter_graph_parse2(eq->graph,chain.str,&inputs,&outputs):-1;
-    av_bprint_finalize(&chain,NULL);
-    avfilter_inout_free(&inputs);
-    avfilter_inout_free(&outputs);
-    if(rc<0 || avfilter_graph_config(eq->graph,NULL)<0) goto failed;
-    for(unsigned i=0;i<eq->graph->nb_filters;++i) {
-        AVFilterContext *filter=eq->graph->filters[i];
-        if(!strcmp(filter->filter->name,"abuffer")) eq->source=filter;
-        if(!strcmp(filter->filter->name,"abuffersink")) eq->sink=filter;
+    bank_t bank={.curve=curve,.scale=1};
+    for(unsigned i=0;i<EQ_BANDS;i++) {
+        if(!curve.db[i]) continue;
+        double w=6.283185307179586*centers[i]/rate;
+        double a=pow(10,curve.db[i]/40.);
+        double alpha=sin(w)*sinh(log(2.)*w/(2*sin(w)));
+        double d=1+alpha/a;
+        bank.band[bank.count++]=(section_t){
+            .b0=(1+alpha*a)/d,.b1=-2*cos(w)/d,
+            .b2=(1-alpha*a)/d,.a2=(1-alpha/a)/d
+        };
     }
-    if(eq->source && eq->sink) return eq;
-failed:
-    pcm_equalizer_close(&eq);
-    return NULL;
+    /* Spend at most half the decoder attenuation on EQ. Keep the rest
+     * for codec overshoot, resampling and non-sinusoidal peaks. */
+    double allowance=level==PCM_HALF?3.:level==PCM_QUARTER?6.:0.;
+    if(bank.count) bank.scale=pow(10,-fmax(0,headroom(rate,curve)-allowance)/20);
+    return bank;
+}
+
+/* Transposed direct form II. The numerator and denominator share b1. */
+static double process(bank_t *bank,unsigned ch,double input)
+{
+    double x=input*bank->scale;
+    for(unsigned i=0;i<bank->count;i++) {
+        section_t *s=&bank->band[i];
+        double y=s->b0*x+s->z1[ch];
+        s->z1[ch]=s->b1*(x-y)+s->z2[ch];
+        s->z2[ch]=s->b2*x-s->a2*y;
+        x=y;
+    }
+    return x;
+}
+
+bool pcm_equalizer_settled(const pcm_equalizer_t *eq,eq_curve_t curve)
+{
+    return eq && !eq->remaining && !memcmp(&eq->active.curve,&curve,sizeof(curve));
+}
+
+bool pcm_equalizer_input(pcm_equalizer_t **owner,unsigned rate,pcm_level_t level,eq_curve_t curve,
+                           void *samples,unsigned frames)
+{
+    if((unsigned)level>PCM_QUARTER || !owner || !samples || !frames || frames>8192 || (rate!=44100 && rate!=48000)) return false;
+    for(unsigned i=0;i<EQ_BANDS;++i)
+        if(curve.db[i]<-EQ_GAIN_LIMIT_DB || curve.db[i]>EQ_GAIN_LIMIT_DB) return false;
+    if(!*owner) {
+        *owner=calloc(1,sizeof(**owner));
+        if(!*owner) return false;
+    }
+    pcm_equalizer_t *eq=*owner;
+    unsigned duration=rate*30/1000;
+    if(eq->rate!=rate || eq->level!=level) {
+        eq->level=level;
+        eq->rate=rate;
+        eq->remaining=0;
+        eq->active=prepare(rate,level,curve);
+    }
+    /* Finish the current fade before sampling the latest slider value. */
+    unsigned char *data=samples;
+    unsigned check_at=eq->remaining;
+    for(unsigned i=0;i<frames;i++) {
+        if(i==check_at) {
+            if(!pcm_equalizer_settled(eq,curve)) {
+                eq->next=prepare(rate,level,curve);
+                eq->remaining=duration;
+                check_at=i+duration;
+            } else if(!eq->active.count) return true;
+        }
+        for(unsigned ch=0;ch<2;ch++) {
+            int16_t sample;
+            memcpy(&sample,data,sizeof(sample));
+            double y=process(&eq->active,ch,sample);
+            if(eq->remaining) {
+                double mix=(double)(duration+1-eq->remaining)/duration;
+                y+=mix*(process(&eq->next,ch,sample)-y);
+            }
+            sample=(int16_t)lrint(fmin(32767,fmax(-32768,y)));
+            memcpy(data,&sample,sizeof(sample));
+            data+=sizeof(sample);
+        }
+        if(eq->remaining && !--eq->remaining) eq->active=eq->next;
+    }
+    return true;
 }
 
 bool pcm_equalizer_process(pcm_equalizer_t **owner,unsigned rate,eq_curve_t curve,
                            void *samples,unsigned frames)
 {
-    const eq_curve_t flat={0};
-    if(!owner || !samples || !frames || frames>8192 || (rate!=44100 && rate!=48000)) return false;
-    for(unsigned i=0;i<EQ_BANDS;++i) if(curve.db[i]<-EQ_GAIN_LIMIT_DB || curve.db[i]>EQ_GAIN_LIMIT_DB) return false;
-    if(!memcmp(&curve,&flat,sizeof(curve))) {
-        pcm_equalizer_close(owner);
-        return true;
-    }
-    pcm_equalizer_t *eq=*owner;
-    if(!eq || eq->rate!=rate || memcmp(&eq->curve,&curve,sizeof(curve))) {
-        eq=create(rate,curve);
-        if(!eq) return false;
-        pcm_equalizer_close(owner);
-        *owner=eq;
-    }
-    AVFrame *frame=eq->frame;
-    frame->format=AV_SAMPLE_FMT_S16;
-    frame->sample_rate=(int)rate;
-    frame->nb_samples=(int)frames;
-    av_channel_layout_default(&frame->ch_layout,2);
-    if(av_frame_get_buffer(frame,0)<0) goto failed;
-    memcpy(frame->data[0],samples,frames*4);
-    if(av_buffersrc_add_frame(eq->source,frame)<0 ||
-       av_buffersink_get_frame(eq->sink,frame)<0 || frame->nb_samples!=(int)frames) goto failed;
-    memcpy(samples,frame->data[0],frames*4);
-    av_frame_unref(frame);
-    return true;
-failed:
-    pcm_equalizer_close(owner);
-    return false;
+    return pcm_equalizer_input(owner,rate,PCM_UNSCALED,curve,samples,frames);
 }

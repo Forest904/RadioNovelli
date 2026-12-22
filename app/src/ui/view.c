@@ -36,6 +36,16 @@ void radio_view_input(void *context, input_action_t action, int value, uint32_t 
     if(v->controls.power!=CONTROL_AWAKE) ui_form_close(&v->form);
     if(v->form.root) return;
     if(action!=INPUT_NAVIGATE || v->controls.power!=CONTROL_AWAKE) return;
+    if(v->page==PAGE_DETAIL && v->detail==EQUALIZER_DETAIL && !v->legacy_presets) {
+        int id=eq_identify(&v->eq);
+        int64_t next=(id==EQ_CUSTOM?0:id)+(int64_t)value;
+        id=next<0?0:next>=EQ_CUSTOM?EQ_CUSTOM-1:(int)next;
+        app_runtime_factory(v->application,(unsigned)id);
+        v->preset_list=NULL;
+        v->preset_scroll=id>2?(id-2)*52:0;
+        v->dirty=true;
+        return;
+    }
     if(v->page==PAGE_RADIO && v->station_carousel.track) {
         unsigned count=v->station_carousel.count;
         if(count) {
@@ -119,6 +129,16 @@ void radio_view_refresh(radio_view_t *v)
     update_header_clock(v);
     v->player=app_runtime_player_snapshot(v->application);
     v->controls=app_runtime_controls_snapshot(v->application);
+    bool page_eq=v->page==PAGE_DETAIL && v->detail==EQUALIZER_DETAIL;
+    if(!page_eq || v->controls.power!=CONTROL_AWAKE || v->player.status!=PLAYER_PLAYING)
+        app_runtime_compare(v->application,false);
+    if(page_eq) {
+        bool comparing=app_runtime_comparing(v->application);
+        eq_state_t state=app_runtime_eq_state(v->application);
+        if(comparing!=v->eq_comparing || state!=v->eq_state) v->dirty=true;
+        v->eq_comparing=comparing;
+        v->eq_state=state;
+    }
     radio_preferences_t preferences=app_runtime_preferences_snapshot(v->application);
     if(memcmp(&preferences.eq,&v->eq,sizeof(v->eq)) || preferences.brightness!=v->brightness ||
        preferences.timeout_seconds!=v->timeout_seconds || preferences.timezone!=v->timezone) {
@@ -241,7 +261,7 @@ void radio_view_refresh(radio_view_t *v)
     lv_obj_set_style_bg_color(v->screen,lv_color_hex(UI_PAPER),0);
     lv_obj_remove_flag(v->screen,LV_OBJ_FLAG_SCROLLABLE);
     const char *title=v->page==PAGE_HOME || v->page==PAGE_RADIO?"RadioNovelli":
-        v->page==PAGE_MUSIC?"Musica":"Impostazioni";
+        v->page==PAGE_MUSIC?"Musica":page_eq?"Equalizzatore":"Impostazioni";
     ui_text(v->screen,title,(v->page==PAGE_DETAIL || v->page>=PAGE_CAMERA)?88:24,17,420,&radio_font_28,UI_INK);
     if(v->page==PAGE_DETAIL || v->page>=PAGE_CAMERA) screen_btn(v->screen,"‹",24,8,48,48,false,GO_BACK);
     v->clock_label=ui_text(v->screen,"",918,23,82,&radio_font_18,UI_MUTED);

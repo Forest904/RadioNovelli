@@ -364,7 +364,7 @@ restart:
             }
             unsigned frames=count<1024?count:1024; if(frames>capacity-head) frames=capacity-head;
             if(!filtered) {
-                if(!audio_pipeline_process(&session,48000,endpoint,
+                if(!audio_pipeline_process(&session,48000,video?PCM_UNSCALED:PCM_QUARTER,endpoint,
                                           buffer+head*2,frames)) { failed=true; break; }
                 filtered=frames;
             }

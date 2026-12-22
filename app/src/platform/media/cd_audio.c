@@ -701,7 +701,7 @@ static void *worker(void *arg)
                     clip_data[i/2]=sample;
                     sample=(int16_t)(sample>>2); data[i]=(unsigned char)sample; data[i+1]=(unsigned char)((uint16_t)sample>>8);
                 }
-                if(!audio_pipeline_process(&c->session,44100,c->endpoint,data,588)) {
+                if(!audio_pipeline_process(&c->session,44100,PCM_QUARTER,c->endpoint,data,588)) {
                     cleanup(c,true); opened=false;
                     pthread_mutex_lock(&c->lock); c->failed=true; pthread_mutex_unlock(&c->lock); continue;
                 }

@@ -13,6 +13,7 @@
 typedef struct {
     bt_output_t output;
     pcm_equalizer_t *filter;
+    uint64_t eq_revision;
     radio_error_t error;
 } audio_session_t;
 #define AUDIO_SESSION_INIT { .output={.fd=-1} }
@@ -37,11 +38,18 @@ static inline bool audio_session_close_bt(audio_session_t *s)
     return ok;
 }
 static inline bool audio_pipeline_process(audio_session_t *s,unsigned rate,
-    output_endpoint_t endpoint,void *samples,unsigned frames)
+    pcm_level_t level,output_endpoint_t endpoint,void *samples,unsigned frames)
 {
-    eq_curve_t curve=eq_settings_snapshot().curve[output_curve(endpoint)];
-    return pcm_equalizer_process(&s->filter,rate,curve,samples,frames);
+    eq_curve_t curve=eq_settings_request(output_curve(endpoint),&s->eq_revision);
+    bool ok=pcm_equalizer_input(&s->filter,rate,level,curve,samples,frames);
+    eq_settings_report(s->eq_revision,!ok?EQ_FAILED:
+        pcm_equalizer_settled(s->filter,curve)?EQ_RUNNING:EQ_WAITING);
+    return ok;
 }
 static inline void audio_pipeline_reset(audio_session_t *s)
-{ pcm_equalizer_close(&s->filter); }
+{
+    eq_settings_report(s->eq_revision,EQ_WAITING);
+    pcm_equalizer_close(&s->filter);
+    s->eq_revision=0;
+}
 #endif

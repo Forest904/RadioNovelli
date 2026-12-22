@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "src/platform/audio/eq_settings.h"
 #include "src/platform/media/cd_audio.h"
 #include "src/platform/media/local_video.h"
 #include "src/platform/audio/web_audio.h"
@@ -130,6 +131,7 @@ int pcm_prepare(struct pcm *p) { assert(p==&fake_pcm); return 0; }
 int pcm_writei(struct pcm *p,const void *data,unsigned frames)
 {
     assert(p==&fake_pcm && frames==588);
+    assert(eq_settings_state()==EQ_RUNNING);
     const unsigned char *bytes=data;
     assert(bytes[0]==0x8d && bytes[1]==0x04); /* 0x1234 >> 2, no byte swap. */
     ++writes; usleep(12000); return (int)frames;

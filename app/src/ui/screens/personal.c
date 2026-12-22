@@ -1,9 +1,9 @@
 #include "src/ui/screens/personal.h"
 #include "src/ui/theme/theme.h"
-#include <stdio.h>
+#include "src/core/audio/presets.h"
 #include <string.h>
 
-enum { PRESET_EDIT=1,PRESET_NEW,PRESET_REPLACE,PRESET_REMOVE,PRESET_ROW=32 };
+enum { PRESET_EDIT=1,PRESET_TOGGLE,PRESET_REMOVE,PRESET_FACTORY=8,PRESET_ROW=32 };
 
 static bool editable(const radio_view_t *v,personal_record_t kind)
 {
@@ -19,61 +19,39 @@ static void edited(radio_view_t *v,personal_record_t kind)
 
 static const char *save_message(const radio_view_t *v,personal_record_t kind,const char *notice)
 {
+    if(notice) return notice;
     if(v->personal.status[kind]==PERSONAL_PENDING) return "Salvataggio in corso…";
     if(v->personal.status[kind]==PERSONAL_FAILED) return "Salvataggio non confermato";
     if(v->personal.status[kind]==PERSONAL_READONLY) return "Dati in sola lettura";
-    return notice?notice:v->personal.status[kind]==PERSONAL_SAVED?"Salvato":"";
-}
-
-static void preset_name(void *context,const char *name)
-{
-    radio_view_t *v=context;
-    if(!editable(v,PERSONAL_PRESETS)) return;
-    eq_preset_t preset={0};
-    if(strlen(name)>=sizeof(preset.name)) {
-        v->preset_notice="Nome troppo lungo (massimo 64 byte)";
-    } else {
-        strcpy(preset.name,name);
-        memcpy(preset.curve,v->eq.curve,sizeof(preset.curve));
-        switch(app_runtime_preset_add(v->application,&preset)) {
-        case PERSONAL_ADDED: v->preset_notice=NULL; edited(v,PERSONAL_PRESETS); break;
-        case PERSONAL_DUPLICATE: v->preset_notice="Nome già usato. Seleziona il preset da sostituire."; break;
-        case PERSONAL_FULL: v->preset_notice="Elenco pieno. Sostituisci o rimuovi un preset."; break;
-        case PERSONAL_INVALID: v->preset_notice="Nome non valido"; break;
-        }
-    }
-    v->dirty=true;
+    return v->personal.status[kind]==PERSONAL_SAVED?"Salvato":"";
 }
 
 static void preset_action(radio_view_t *v,int action)
 {
-    eq_preset_list_t *list=&v->personal.presets;
-    unsigned index=v->preset_selection;
-    if(action>=PRESET_ROW && (unsigned)(action-PRESET_ROW)<list->count) {
-        index=(unsigned)(action-PRESET_ROW);
-        if(v->presets_edit) v->preset_selection=index;
-        else {
-            (void)app_runtime_preset_apply(v->application,index);
-            v->eq=app_runtime_preferences_snapshot(v->application).eq;
-            v->preset_notice="Preset applicato";
-        }
+    const eq_preset_list_t *list=&v->personal.presets;
+    v->preset_notice=NULL;
+    if(action==PRESET_TOGGLE) {
+        v->legacy_presets=!v->legacy_presets;
+        v->presets_edit=false;
+        v->preset_scroll=0;
+        v->preset_list=NULL;
     } else if(action==PRESET_EDIT) {
         v->presets_edit=!v->presets_edit;
-        v->preset_selection=0;
-    } else if(editable(v,PERSONAL_PRESETS)) {
-        if(action==PRESET_NEW) {
-            ui_form_open(&v->form,FORM_NAME,"Nome del preset",preset_name,v);
-            return;
-        }
-        if(index<list->count && action==PRESET_REPLACE && app_runtime_preset_replace(v->application,index)) {
-            v->preset_notice=NULL;
+        v->preset_selection=list->count;
+    } else if(action==PRESET_REMOVE && editable(v,PERSONAL_PRESETS)) {
+        if(app_runtime_preset_remove(v->application,v->preset_selection)) {
             edited(v,PERSONAL_PRESETS);
-        }
-        if(action==PRESET_REMOVE && app_runtime_preset_remove(v->application,index)) {
-            edited(v,PERSONAL_PRESETS);
-            v->preset_selection=index<list->count?index:list->count?list->count-1:0;
-            v->preset_notice=NULL;
-        }
+            v->presets_edit=false;
+            if(!list->count) v->legacy_presets=false;
+        } else v->preset_notice="Rimozione non riuscita";
+    } else if(action>=PRESET_ROW && v->presets_edit) {
+        v->preset_selection=(unsigned)(action-PRESET_ROW);
+    } else {
+        bool ok=action>=PRESET_ROW?
+            app_runtime_preset_apply(v->application,(unsigned)(action-PRESET_ROW)):
+            app_runtime_factory(v->application,(unsigned)(action-PRESET_FACTORY));
+        if(!ok) v->preset_notice="Preset non disponibile";
+        v->eq=app_runtime_preferences_snapshot(v->application).eq;
     }
 }
 
@@ -119,19 +97,25 @@ static void row(lv_obj_t *list,const char *name,int y,int width,int action,bool 
 void personal_presets_render(radio_view_t *v,lv_obj_t *body)
 {
     const eq_preset_list_t *list=&v->personal.presets;
-    bool edit=editable(v,PERSONAL_PRESETS);
-    ui_text(body,"Preset",516,59,220,&radio_font_21,UI_INK);
-    button(body,v->presets_edit?"Fine":"Modifica",805,50,165,44,PRESET_EDIT,list->count>0,v->presets_edit);
-    v->preset_list=list_panel(body,516,103,454,158);
-    if(!list->count) ui_text(v->preset_list,"Nessun preset",10,8,425,&radio_font_18,UI_MUTED);
-    for(unsigned i=0;i<list->count;++i)
-        row(v->preset_list,list->entries[i].name,(int)i*52,430,PRESET_ROW+(int)i,true,
-            v->presets_edit && i==v->preset_selection);
+    bool legacy=v->legacy_presets && list->count;
+    eq_preset_id_t selected=eq_identify(&v->eq);
+    ui_text(body,legacy?"I miei preset":"Preset",0,6,180,&radio_font_21,UI_INK);
+    if(list->count) button(body,legacy?"Di fabbrica":"I miei preset",188,0,180,42,
+                           PRESET_TOGGLE,true,false);
+    v->preset_list=list_panel(body,0,50,368,legacy?226:270);
+    for(unsigned i=0;i<(legacy?list->count:EQ_CUSTOM);i++)
+        row(v->preset_list,legacy?list->entries[i].name:eq_factory(i)->name,(int)i*52,346,
+            (legacy?PRESET_ROW:PRESET_FACTORY)+(int)i,true,
+            legacy?v->presets_edit && i==v->preset_selection:selected==i);
+    lv_obj_update_layout(v->preset_list);
     lv_obj_scroll_to_y(v->preset_list,v->preset_scroll,LV_ANIM_OFF);
-    if(v->presets_edit) {
-        bool selected=edit && v->preset_selection<list->count;
-        button(body,"Sostituisci",516,267,220,46,PRESET_REPLACE,selected,false);
-        button(body,"Rimuovi",744,267,226,46,PRESET_REMOVE,selected,false);
-    } else button(body,"Salva nuovo preset",516,267,454,46,PRESET_NEW,edit,false);
-    ui_text(body,save_message(v,PERSONAL_PRESETS,v->preset_notice),516,324,454,&radio_font_18,UI_MUTED);
+    if(legacy) {
+        bool edit=editable(v,PERSONAL_PRESETS);
+        button(body,v->presets_edit?"Annulla":"Elimina…",0,280,160,40,PRESET_EDIT,edit,false);
+        if(v->presets_edit)
+            button(body,"Conferma",168,280,200,40,PRESET_REMOVE,
+                   edit && v->preset_selection<list->count,false);
+    }
+    const char *notice=save_message(v,PERSONAL_PRESETS,v->preset_notice);
+    ui_text(body,*notice?notice:"Preset per tutte le uscite",0,331,370,&radio_font_18,UI_MUTED);
 }

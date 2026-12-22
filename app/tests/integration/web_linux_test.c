@@ -5,6 +5,8 @@
 #include "src/platform/linux/board_port.h"
 #include "src/platform/audio/bt_output.h"
 #include "src/services/media/web_decode.h"
+#include "src/core/audio/presets.h"
+#include <math.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,9 +54,42 @@ bool board_read(board_control_t pin,unsigned *value) { *value=levels[pin]; retur
 bool web_pcm_open(unsigned rate) { assert(rate==48000); assert(!levels[BOARD_AMP_POWER]); opened=true; volume_confirmed=false; return true; }
 bool web_pcm_route(output_endpoint_t output) { (void)output; assert(opened); return true; }
 bool web_pcm_volume(unsigned v,bool muted) { assert(v<=100 && (!expect_silence || muted || !v)); volume_confirmed=true; return true; }
+static bool bypass_expected,eq_case;
+static atomic_bool eq_done;
+static double energy[4];
+
+/* Accept only part of each block, change curves between writes and check
+ * that the worker never processes the outstanding suffix twice. */
+static int measure_eq(const int16_t *p,unsigned frames)
+{
+    static const unsigned presets[]={EQ_NATURAL,EQ_BASS,EQ_SPEECH,EQ_NATURAL};
+    static unsigned pos,remaining;
+    static int16_t suffix[2048];
+    if(atomic_load(&eq_done)) return 0;
+    assert(frames<=1024);
+    if(remaining) assert(frames==remaining && !memcmp(suffix,p,frames*4));
+    unsigned take=frames>384?384:frames;
+    for(unsigned i=0;i<take;i++,pos++) {
+        unsigned phase=pos/24000;
+        if(phase<4 && pos%24000>=6000) energy[phase]+=(double)p[i*2]*p[i*2];
+    }
+    remaining=frames-take;
+    memcpy(suffix,p+2*take,remaining*4);
+    if(pos>=96000) atomic_store(&eq_done,true);
+    else if(pos/24000!=(pos-take)/24000) {
+        eq_preferences_t next={0};
+        next.curve[EQ_INTERNAL]=eq_factory(presets[pos/24000])->curve;
+        eq_settings_publish(next);
+    }
+    struct timespec pause={0,6000000};
+    nanosleep(&pause,NULL);
+    return (int)take;
+}
 int web_pcm_write(const int16_t *p,unsigned frames)
 {
     (void)p; assert(opened); assert(levels[BOARD_AMP_UNMUTE]);
+    if(eq_case) return measure_eq(p,frames);
+    assert(eq_settings_state()==(bypass_expected?EQ_WAITING:EQ_RUNNING));
     if(fail_write) return -1;
     static uint32_t last;
     if(clock_ms()-last<23) return 0;
@@ -68,6 +103,7 @@ int main(int argc,char **argv)
     assert(argc==3);
     const char *mode=argv[2];
     bool raw_case=!strcmp(mode,"browser-pcm");
+    bypass_expected=raw_case;
     int raw_pipe[2]={-1,-1};
     uint64_t raw_bytes=0;
     unsigned char raw_samples[4096]={1};
@@ -77,7 +113,8 @@ int main(int argc,char **argv)
         assert(fcntl(raw_pipe[1],F_SETFL,O_NONBLOCK)==0);
     }
     eq_preferences_t settings={0};
-    settings.curve[EQ_INTERNAL].db[2]=-3;
+    eq_case=!strcmp(mode,"eq");
+    settings.curve[EQ_INTERNAL].db[2]=eq_case?0:-3;
     settings.curve[EQ_BLUETOOTH].db[0]=2;
     eq_settings_publish(settings);
     bool bt_case=!strncmp(mode,"bt-",3);
@@ -120,7 +157,7 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-loss") && lost && !returned && writes>2) {
             bt_output_publish("F0:D3:1F:3D:29:F7"); returned=true;
         }
-        bool stop=(!strcmp(mode,"slow-play") && first_listening && clock_ms()-first_listening>=4000) ||
+        bool stop=atomic_load(&eq_done) || (!strcmp(mode,"slow-play") && first_listening && clock_ms()-first_listening>=4000) ||
             (raw_case && clock_ms()-start>6500) ||(!strcmp(mode,"stop-connect") && clock_ms()-start>100) ||
             (!strcmp(mode,"stop-buffer") && phase==WEB_BUFFERING) ||
             ((!strcmp(mode,"stop-play") || fail_cleanup) && phase==WEB_LISTENING) ||
@@ -145,6 +182,15 @@ int main(int argc,char **argv)
         if(!strcmp(mode,"bt-ramp")) assert(!unmutes && !writes);
         if(!strcmp(mode,"bt-switch")) assert(writes>5 && !opened);
         if(!strcmp(mode,"bt-loss")) assert(lost && returned && bt_opens>=2 && unmutes && writes);
+    }
+    if(eq_case) {
+        assert(atomic_load(&eq_done) && heard && !w.failed && energy[0]>0);
+        const double expected[]={0,2.99,-5.18,0};
+        for(unsigned i=0;i<4;i++) {
+            double db=10*log10(energy[i]/energy[0]);
+            printf("WEB_EQ_80HZ phase=%u db=%.3f\n",i,db);
+            assert(fabs(db-expected[i])<0.3);
+        }
     }
     if(!cancelled) assert(w.failed);
     if(raw_case) {

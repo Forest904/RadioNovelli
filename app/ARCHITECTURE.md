@@ -42,6 +42,16 @@ già applicata. Il mixer locale gestisce il volume, Bluetooth applica
 l’attenuazione software. CD mantiene il ricampionamento, FM/DAB la sequenza
 T4B, Web e microSD condividono apertura e scrittura del dispositivo locale.
 
+La sessione mantiene due banchi di biquad stereo. Il worker prepara i
+coefficienti al cambio curva, completa la dissolvenza lineare di 30 ms e
+preleva l'ultima richiesta disponibile. Un token di revisione impedisce a
+un blocco precedente di confermare la nuova curva. La conferma riguarda
+il PCM elaborato. Lo stato di salvataggio e l'uscita fisica sono separati.
+Il confronto pubblica solo la curva temporanea, senza alterare i record v1.
+Il parametro `pcm_level_t` identifica la scala applicata a monte. Usare
+`PCM_UNSCALED` per ogni percorso senza attenuazione nota. Se cambia la
+scala di un decoder, aggiornare anche il chiamante e le prove di livello.
+
 Il repository di preferenze usa il codec v1 e la pubblicazione atomica dei
 record in `platform/storage`. La transazione di volume mantiene identità,
 lock, spazio, sync e ritorno in sola lettura. I dati p4 e p10 restano

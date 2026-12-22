@@ -153,6 +153,9 @@ void screen_on_action(lv_event_t *event)
         case OPEN_UPDATES: v->detail=UPDATES_DETAIL; v->page=PAGE_DETAIL; break;
         case OPEN_EQUALIZER:
             v->detail=EQUALIZER_DETAIL; v->page=PAGE_DETAIL;
+            v->legacy_presets=false;
+            v->eq_profile=v->output_state==AUDIO_OUTPUT_BT_ACTIVE?EQ_BLUETOOTH:
+                v->output_state==AUDIO_OUTPUT_JACK?EQ_WIRED:EQ_INTERNAL;
             v->presets_edit=false; v->preset_notice=NULL; v->preset_scroll=0;
             break;
         case EQ_VIEW_SPEAKER: case EQ_VIEW_WIRED: case EQ_VIEW_BLUETOOTH:
@@ -228,8 +231,10 @@ void screen_on_action(lv_event_t *event)
             app_runtime_equalizer(v->application,v->eq);
             break;
         case EQ_RESET:
-            memset(&v->eq.curve[v->eq_profile],0,sizeof(eq_curve_t));
-            app_runtime_equalizer(v->application,v->eq);
+            app_runtime_factory(v->application,EQ_NATURAL);
+            break;
+        case EQ_COMPARE:
+            app_runtime_compare(v->application,!app_runtime_comparing(v->application));
             break;
         case DISPLAY_TIMEOUT_NEXT:
             v->timeout_seconds=v->timeout_seconds==30?60:v->timeout_seconds==60?120:

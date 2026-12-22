@@ -61,7 +61,8 @@ struct radio_view {
     unsigned preset_selection;
     int32_t preset_scroll;
     lv_obj_t *preset_list;
-    bool presets_edit;
+    bool presets_edit,legacy_presets,eq_comparing;
+    eq_state_t eq_state;
     const char *favorite_notice, *preset_notice;
     eq_preferences_t eq;
     eq_output_t eq_profile;

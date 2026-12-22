@@ -1,3 +1,4 @@
+#include "src/core/audio/presets.h"
 #include "src/application/runtime.h"
 #include "src/services/simulation/mock_audio.h"
 #include "src/core/player/fm_request.h"
@@ -483,6 +484,29 @@ static void r06_eight_function_sequence(void)
     assert(audio.starts>=7 && audio.stops>=7);
 }
 
+static eq_preferences_t published;
+static void observe_eq(eq_preferences_t eq) { published=eq; }
+
+static void verify_factory(app_runtime_t *app)
+{
+    eq_preferences_t original=app_runtime_preferences_snapshot(app).eq;
+    app->ports.eq_change=observe_eq;
+    app_runtime_equalizer(app,(eq_preferences_t){.route=3});
+    assert(!app_runtime_factory(app,EQ_CUSTOM));
+    for(unsigned i=0;i<EQ_CUSTOM;i++) {
+        assert(app_runtime_factory(app,i));
+        assert(eq_identify(&published)==i && published.route==3);
+        app_runtime_compare(app,true);
+        assert(eq_identify(&published)==EQ_NATURAL && published.route==3);
+        eq_preferences_t saved=app_runtime_preferences_snapshot(app).eq;
+        assert(eq_identify(&saved)==i);
+        app_runtime_compare(app,false);
+        assert(eq_identify(&published)==i);
+    }
+    app_runtime_equalizer(app,original);
+    app->ports.eq_change=NULL;
+}
+
 int main(void)
 {
     r06_eight_function_sequence();
@@ -503,6 +527,7 @@ int main(void)
     player_bind_resources(&player,&resources);
     controls_init(&controls);
     app_runtime_init(&app,&player,&controls,&resources);
+    verify_factory(&app);
     unsigned saved_volume=controls.volume;
     app_runtime_display_wake_control(&app,INPUT_VOLUME,10);
     assert(!controls.muted && controls.volume==saved_volume);

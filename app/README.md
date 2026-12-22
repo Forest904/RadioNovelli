@@ -1,5 +1,21 @@
 # Applicazione Radio4G
 
+## Equalizzatore
+
+La candidata `equalizer-1` applica un preset a tutte le uscite. Gli slider
+modificano il solo profilo selezionato. Confronta alterna la curva attiva e
+Naturale durante Play senza scritture. Ripristina azzera tutte le curve.
+I miei preset permette il richiamo e la rimozione confermata dei dati v1.
+
+I test host `eq_switch` ed `eq_response` non richiedono FFmpeg. Il secondo
+genera CSV e grafici SVG in `eq-report/`, `eq-report-web/` ed
+`eq-report-disc/` nella build. Le tre varianti rappresentano ingresso
+senza attenuazione nota, Web e CD/microSD audio. Per confrontare una
+misura precedente sulla stessa griglia eseguire dalla root
+`python3 app/verification/eq-report.py "$BUILD/eq_response" "$BUILD/comparison" --baseline "$OLD/response.csv"`.
+Aggiungere `--input web` o `--input disc` per simulare il livello a monte.
+Per R07 indicare `--app-version equalizer-1`. Vedi [misure e limiti](../docs/research/linux-6.18/audio.md#equalizzatore-del-pilota).
+
 ## Regressione essenziale
 
 Da root con `RADIONOVELLI_BUILD_ROOT` esterna esistente eseguire

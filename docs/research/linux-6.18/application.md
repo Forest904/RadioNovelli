@@ -1,5 +1,18 @@
 # Sistema e applicazione Radio4G
 
+## equalizer-1 · candidata offline
+
+Base `aa22fc9`. Nove [preset di fabbrica](../../../app/README.md#equalizzatore)
+e richiamo dei preset personali v1. Il formato, la selezione degli speaker e
+il volume restano compatibili. Il nuovo DSP opera sui percorsi PCM e lascia
+il Browser in bypass. [Prove ed esclusioni](audio.md#equalizzatore-del-pilota).
+R07 PASS, inclusi R06 (61 risultati), 115/115 test host e due build ARM
+identiche. SHA-256 di `radio4g-ui` in entrambe le build
+`14a22c3ba9bf1115c2edcedc71400d15a362a453f44180af586bcd2f4ee40c29`.
+Report e manifest locali in `$RADIONOVELLI_BUILD_ROOT/eq1/final/`.
+Il pacchetto della sola app è una prova con i parametri storici EQ2.
+Verificati archivio e checksum interni. Nessuna pubblicazione o installazione.
+
 ## stabilization-1 · candidata offline
 
 Il riferimento prima della riorganizzazione è `bf2bf31` con 109 test host.
@@ -852,7 +865,7 @@ Web risolve l'ID nel catalogo presente sulla radio e usa l'URL corrente.
 Un ID assente mantiene la voce indisponibile fino al suo ritorno. La
 Directory online ha un percorso separato.
 
-**Impostazioni → Equalizzatore** modifica le curve e salva fino a 12 preset
+Nella versione storica con i preferiti, **Impostazioni → Equalizzatore** modifica le curve e salva fino a 12 preset
 con nome, ciascuno con le cinque bande di speaker, cuffie cablate e
 Bluetooth. Il richiamo mantiene uscita e volume e applica le curve secondo
 il [percorso PCM e analogico esistente](audio.md#equalizzazione-statica-dellapp).

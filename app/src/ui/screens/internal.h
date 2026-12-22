@@ -1,6 +1,7 @@
 #ifndef RADIO_SCREEN_INTERNAL_H
 #define RADIO_SCREEN_INTERNAL_H
 #include "src/ui/view.h"
+#include "src/core/audio/presets.h"
 #include "src/application/persistence/radio_favorites.h"
 #include "src/ui/theme/theme.h"
 #include "src/ui/screens/personal.h"
@@ -30,7 +31,7 @@ enum { GO_HOME=1, GO_RADIO, GO_MUSIC, GO_SETTINGS, GO_BACK, GO_PLAYING, GO_RESUM
 _Static_assert(SD_SCAN>=CD_ROW_BASE+CD_MAX_TRACKS,"SD/CD actions overlap");
 enum { RELEASE_CHECK=EQ_WIRED_PROFILE+1, RELEASE_DOWNLOAD, RELEASE_INSTALL, RECOGNIZE_MUSIC, ARTIST_SEARCH, DVD_RETRY, DVD_PLAY, OPEN_UPDATES, WIFI_PORTAL, WIFI_INTERNET_RECHECK, OPEN_YOUTUBE, SUPPORT_TOGGLE };
 enum { UPDATES_DETAIL=10, EQUALIZER_DETAIL=11 };
-enum { OPEN_EQUALIZER=18200, EQ_VIEW_SPEAKER, EQ_VIEW_WIRED, EQ_VIEW_BLUETOOTH };
+enum { OPEN_EQUALIZER=18200, EQ_VIEW_SPEAKER, EQ_VIEW_WIRED, EQ_VIEW_BLUETOOTH, EQ_COMPARE };
 
 bool screen_view_play(radio_view_t *v,radio_source_t source,unsigned item,uint32_t now);
 void screen_on_action(lv_event_t *event);
