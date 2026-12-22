@@ -410,6 +410,11 @@ Dopo il ripristino di un backup, verificare il credito prima di riattivare
 AudD perché il contatore salvato potrebbe essere precedente ai consumi
 effettivi.
 
+Se AudD risponde senza corrispondenze e manca l'indice SQLite locale,
+il servizio restituisce 204 senza corpo. Verificare separatamente il
+fallback con indice presente. Per la prova CD dal pannello consultare il
+[collaudo audio](../docs/research/linux-6.18/application.md#collaudo-audio-di-consolidation-3).
+
 Il matcher cerca allineamenti a offset libero con voti sulle parole e distanza binaria. Un risultato 200 contiene title, artist, album/year/musicbrainz_id se univoci e action di tipo youtube_search. Il mancato match o un risultato ambiguo produce 204 vuoto. Errori di formato/dimensione producono 400/415/413. Saturazione o indisponibilità producono 429/503. La radio deve scartare risposte a sessioni di ascolto superate. Il server non archivia clip o impronte delle richieste. Il rilevamento editoriale di spot e conduttori è sperimentazione futura. Una canzone in uno spot può ancora produrre un match.
 
 ## YouTube e diagnostica

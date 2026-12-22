@@ -1,5 +1,12 @@
 # Bluetooth
 
+## Riavvio dopo OTA del 20 dicembre
+
+Il supervisore ha segnalato un errore di riconnessione all'avvio.
+L'utente ha poi confermato l'ascolto con più sorgenti. Ripetere il
+riavvio con un dispositivo associato per verificare la riconnessione
+automatica. [Prova pilota](application.md#installazione-pilota-dal-canale-ufficiale).
+
 ## FM verso Beats Fit Pro, nuova radio, 30 novembre 2026
 
 Controllo sulla stessa build `connected-7`: `03-MP3-VBR-30s.mp3` dalla

@@ -6,7 +6,7 @@ Display, touch ed encoder hanno baseline RAM e app. Backlight a zero non
 significa spento; L01 riapre il completamento energetico oltre il vecchio gate
 di prototipo. U30 verifica UI reale, RGB565, touch e stati di interazione.
 
-R07 e in collaudo live: la Home 1024x600 e stata confermata visibile e
+Collaudo storico R07: la Home 1024x600 e stata confermata visibile e
 silenziosa al primo POR; timeout e standby sono risultati reattivi. Le altre
 transizioni e il wake senza autoplay per ciascuna sorgente restano aperti.
 [Roadmap](../prototype-roadmap.md) e

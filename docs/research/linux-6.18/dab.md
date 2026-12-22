@@ -1,5 +1,10 @@
 # DAB
 
+Con `consolidation-2` l'utente ha confermato scansione e ascolto.
+L'ascolto è stato confermato anche prima dell'OTA successiva.
+Restano da verificare riconoscimento DAB, Cancel e ritorno a FM sulla
+stessa versione. [Qualifica e limiti RF](../peripheral-status.md#audio-e-sorgenti).
+
 Sul boot temporaneo L01-L04 del 21 novembre 2026, scansione con antenna
 estesa completata con zero servizi confermati dalla UI. Tre `DB_TOTAL`
 sono zero; la traccia termina con cleanup, UART chiusa e tuner rilasciato.
@@ -1049,7 +1054,7 @@ Radio1 e stata ascoltata sulla radio precedente. Sulla nuova radio scroll7
 Play ha ricevuto NAK fe; il catalogo ereditato non prova identita dei servizi.
 F01 richiede diagnosi startup/servizio e catalogo verificato, senza ClearDB implicito.
 
-R07 e in collaudo live: [roadmap](../prototype-roadmap.md) e
+Collaudo storico R07: [roadmap](../prototype-roadmap.md) e
 [matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.

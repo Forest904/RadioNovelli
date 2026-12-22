@@ -5,14 +5,10 @@ limiti del prodotto. I nomi dei file identificano il modulo, non il suo livello
 di qualifica. Le procedure RAM rimangono congelate con il contratto sotto;
 lo stato corrente e nella [matrice](../peripheral-status.md), le priorita nella
 [roadmap di prodotto](../prototype-roadmap.md). R01-R07 sono chiuse offline;
-la qualifica integrata residua e assegnata alle milestone L/F. L'app-only DAB
-ha gate completo R07/R06 PASS e prova live conclusa con 0 servizi, Cancel
-sicuro e ritorno FM udibile; ricezione/audio DAB non qualificati.
-[Preflight e risultati](application.md#aggiornamento-app-only-dab-del-4-novembre-2026).
-La precedente patch di isolamento UART/GPIO e nel tree; la causa live resta aperta.
-Sulla radio di sviluppo è ora installata via OTA `openssl-pthread-2` nello slot
-compatibile con p10 da 2,5 GiB; boot dopo POR e rollback app precedente sono
-documentati in [sistema e UI](application.md#stato-corrente-della-radio-di-sviluppo-6-dicembre-2026).
+per la qualifica integrata consultare le [priorità del pilota](../prototype-roadmap.md#priorita-del-pilota).
+Prima di riutilizzare procedure o binari confrontare il CID con il
+[registro di sistema](application.md#orientamento-e-identita-corrente).
+I resoconti datati descrivono il singolo collaudo.
 
 - [Audio/codec MAX98089](audio.md)
 - [Amplificatore TPA3116D2](amplifier.md)

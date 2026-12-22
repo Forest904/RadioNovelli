@@ -1,5 +1,12 @@
 # Audio: MAX98089 e percorso condiviso
 
+## Equalizzatore del pilota
+
+Su `consolidation-3` l'utente percepisce un effetto lieve. La candidata
+estende il range a ±8 dB. Confrontare bypass, livelli e distorsione
+agli estremi sulla stessa sorgente. Verificare anche la rilettura dei
+preset esistenti. [Prove CD ed EQ](application.md#collaudo-audio-di-consolidation-3).
+
 ## Ricollaudo PCM, 1 dicembre 2026
 
 L'app `8cbedb59...` usa un buffer microSD audio di 2 s con avvio dopo 1 s

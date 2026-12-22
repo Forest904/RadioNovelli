@@ -1,9 +1,12 @@
 # eMMC
 
+Per l'unità del 19–20 dicembre usare [CID, UUID, slot e recupero](application.md#orientamento-e-identita-corrente).
+L'OTA di dicembre ha aggiornato la sola app. Le misure di resize sotto appartengono all'unità precedente.
+
 ## Hardware e identita
 
 Dispositivo nativo USDHC3, osservato `/dev/mmcblk2`, modello `8GSD4R`, circa
-7,28 GiB; non confondere con microSD USB. Unità di sviluppo CID
+7,28 GiB; non confondere con microSD USB. Unità storica del 6 dicembre, CID
 `150100384753443452137d1358903400`: p10 ext4 da 2,5 GiB
 (5242880 settori), p4 ext4 da 3616 MiB. Il resize di p10 è stato verificato
 al boot dopo POR; p4/p10 sono tornate RO anche dopo l'OTA app-only.
@@ -21,7 +24,7 @@ ma i dati p4 precedenti sono stati sacrificati con autorizzazione, senza
 backup esterno. Non e una procedura da ripetere per un bug applicativo.
 Rescue RAM indipendente da p10 provato dopo resize, eMMC non montata,
 `e2fsck -fn` p4/p10 puliti. P6 non contiene il vecchio rescue Linux.
-Lo slot U-Boot salvato è `p4-aa3e6c84d2ac3793`; l'app corrente
+Il 6 dicembre lo slot salvato era `p4-aa3e6c84d2ac3793`. L’app
 `openssl-pthread-2` e il predecessore `openssl-pthread-1` sono stati riletti
 dopo POR. Il rollback app è distinto dal rollback del sistema.
 

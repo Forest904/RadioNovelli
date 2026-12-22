@@ -92,7 +92,7 @@ frequenze provate, nessun nome attribuito; 0x15 resta sospesa. Prossimo
 discriminante RDS: osservazioni PI/PS coerenti sulla stessa sintonia o
 cattura protocollo per il NAK. Cattura `r07-prototype1-live-20261029`.
 
-R07 e in collaudo live. Le prove sotto appartengono alle unita e agli artefatti
+Collaudo storico R07. Le prove sotto appartengono alle unita e agli artefatti
 indicati, non qualificano automaticamente il refactoring. Prima di una riprova
 seguire il [contratto comune](README.md#contratto-comune), identificare target,
 artefatto e recupero; nessuna operazione live e autorizzata da questo documento.

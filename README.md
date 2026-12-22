@@ -12,16 +12,14 @@ sul dispositivo e dalle conferme d'ascolto.
 
 ## Dove siamo
 
-Al 6 dicembre 2026 c'è una sola radio di sviluppo e nessun cliente. Sullo
-slot compatibile con p10 da 2,5 GiB è installata via OTA l'app
-`openssl-pthread-2`. Dopo un riavvio a freddo sono riusciti l'avvio, il Wi-Fi,
-la sincronizzazione dell'ora e la connessione HTTPS; l'utente ha confermato
-FM e Stop. La versione precedente dell'app è conservata per un rollback
-manuale.
+Il progetto è in fase di consolidamento della **release pilota**. Il
+refactoring R01–R07 è chiuso offline. L'app e il server hanno già gestito
+un aggiornamento firmato dal pannello. La qualifica per la distribuzione
+resta aperta.
 
-Questo è lo stato dell'unità provata. DAB, DVD, video e altri percorsi hanno
-risultati e limiti propri. Per hash, identità della radio, boot e recupero
-vedi [stato del sistema e dell'app](docs/research/linux-6.18/application.md#stato-corrente-della-radio-di-sviluppo-6-dicembre-2026).
+- [Ultima installazione documentata e recupero](docs/research/linux-6.18/application.md#orientamento-e-identita-corrente) per distinguere l'app in uso dalle modifiche successive.
+- [Qualifica del prodotto](docs/research/peripheral-status.md#qualifica-del-prodotto) per verificare cosa funziona, su quale versione e quale prova manca.
+- [Priorità di sviluppo](docs/research/prototype-roadmap.md#priorita-del-pilota) per scegliere il prossimo intervento.
 
 ## Come è organizzata la repository
 

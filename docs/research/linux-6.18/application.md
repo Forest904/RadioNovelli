@@ -1,5 +1,8 @@
 # Sistema e applicazione Radio4G
 
+Per la versione installata e quella di recupero consultare [identità dell'unità](#orientamento-e-identita-corrente).
+Le modifiche CD ed EQ descritte sotto sono successive all'ultima OTA documentata.
+
 ## Collaudo audio di consolidation-3
 
 Sul pannello sono stati confermati lettura e comandi del CD audio,
@@ -475,15 +478,20 @@ Cattura `serial-new-radio-UoDKuEYG/readable.log` nella build root locale.
 
 ## Orientamento e identita corrente
 
-| Elemento | Unità collaudata il 19 dicembre 2026 |
+| Elemento | Identità del 19 dicembre e OTA del 20 dicembre 2026 |
 | --- | --- |
 | eMMC | CID `150100384753443452137c5b58fd3400`, 15.269.888 settori |
 | Layout | p10 5.242.880 settori (2,5 GiB); p4 e p10 RO a riposo |
 | UUID | p10 `0d52e73e-cf1f-43d0-a574-ae29aab6fb90`; p4 `436b6660-170a-4ad0-b345-cf950b83b59f` |
 | Boot | Slot `p4-c83dc08d2a0bc106` |
-| App corrente | `consolidation-2` ELF `a2e19442…` |
-| App precedente | `openssl-pthread-2` ELF `737279f2…` |
+| Ultima app osservata | `consolidation-3` ELF `810deab6…`, [SHA-256 e gate](#preparazione-ota-app-only-consolidation-3) |
+| App precedente | `previous` → `consolidation-2` ELF `a2e19442…`. Rollback da provare |
 | Recupero | Rescue RAM via seriale indipendente da p10; p6 senza rescue Linux storico |
+
+La [prova OTA del 20 dicembre](#installazione-pilota-dal-canale-ufficiale)
+documenta il passaggio da `consolidation-2` a `consolidation-3` e il ritorno RO.
+Il [controllo pre-OTA](#diagnosi-prima-del-prossimo-ota-20-dicembre-2026)
+ha confermato il CID del 19. Verificare di nuovo CID, UUID e slot prima di intervenire. Il 19 la precedente era `openssl-pthread-2` ELF `737279f2…`.
 
 L’unità CID `150100384753443452137d1358903400` appartiene alle
 prove di ottobre–inizio dicembre e ha un suo ELF di `openssl-pthread-2`.
@@ -620,7 +628,9 @@ e `openssl-pthread-2` con lo stesso SHA-256. CID
 `previous=53446e7c…`, `UI_READY`, Wi-Fi/NTP/HTTPS riusciti, p4/p10 RO e
 `tainted=0`. Cattura `serial-pthread-2-por/` nella stessa build root.
 
-## Stato corrente della radio di sviluppo, 6 dicembre 2026
+<a id="stato-corrente-della-radio-di-sviluppo-6-dicembre-2026"></a>
+
+## Unità storica del 6 dicembre 2026
 
 Istantanea storica dell’unità CID `150100384753443452137d1358903400`.
 Slot `p4-aa3e6c84d2ac3793`, app `openssl-pthread-2` ELF `09ba3349…`.

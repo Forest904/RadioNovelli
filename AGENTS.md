@@ -2,9 +2,9 @@
 
 ## Obiettivo e priorita
 
-- Prodotto su hardware originale invariato: Linux 6.18, app C/LVGL (backend locale e frontend), futuro server Python nella stessa repo.
+- Prodotto su hardware originale invariato: Linux 6.18, app C/LVGL (backend locale e frontend), server pilota Python/Django nella stessa repo.
 - Funzioni locali indipendenti da server/account. Aggiornamenti ordinari della sola app scelti dall'utente, rollback manuale; cataloghi aggiornati durante l'uso connesso.
-- Fase attuale: refactoring offline R01-R07, R01-R03 chiuse solo offline. Poi Linux/hardware, feature app, server e qualifica di produzione.
+- Fase attuale: consolidamento della release pilota e qualifica per funzione. R01–R07 conclusi offline. Riutilizzare i gate di regressione sulle modifiche. App, Linux e servizi connessi hanno prove integrate parziali.
 - Seguire [roadmap](docs/research/prototype-roadmap.md) per priorita, gate, stack server e requisiti; non riproporre installazione iniziale o bring-up gia riusciti.
 
 ## Fonti da consultare
@@ -13,10 +13,11 @@
 - Per identita, geometria, installato/candidato e recupero: [sistema/UI](docs/research/linux-6.18/application.md); non dedurli dal nome del bundle.
 - Per sviluppo: [app e comandi](tools/prototype-ui/README.md); per hardware: [indice Linux](docs/research/linux-6.18/README.md) e documento del modulo.
 - `hardware/` e invariato; `firmware/` contiene firmware, dipendenze, build, identificativi e catture fuori Git. Non alterarlo senza uno scopo esplicito.
+- Per il [server](server/README.md) usare stato e credenziali di test separati. Verificare compatibilità con i client installati, risposte vuote, errori e indisponibilità. Non includere segreti, token o registrazioni personali nelle evidenze.
 
 ## Architettura e metodo
 
-- Linux: `tools/ram-test-6.18/` e integrazione persistente; app: `tools/prototype-ui/`; futuro server: `server/`. Conservare i percorsi finche una migrazione aggiorna builder e packager.
+- Linux: `tools/ram-test-6.18/` e integrazione persistente; app: `tools/prototype-ui/`; server: `server/`. Conservare i percorsi finche una migrazione aggiorna builder e packager.
 - Nell'app: `core/` dominio, `application/` coordinamento, `services/` protocolli, `platform/` adattatori/runner, `ui/` viste. Separazione logica, senza obbligo di processi distinti o API di rete.
 - UI: intenzioni e snapshot, niente I/O hardware/storage o join. Dominio/coordinamento indipendenti da LVGL/piattaforma; `linux_main.c` compone senza accentrare policy.
 - Ownership, generation, Stop/cancel e cleanup comuni; distinguere accettazione, completamento, commit e rilascio. Timeout non significa worker terminato.
@@ -36,5 +37,6 @@
 
 ## Documentazione e chiusura
 
-- Aggiornare documenti canonici di modulo e matrice; riepiloghi sintetici, niente diari/handoff paralleli. Preservare il contesto delle prove storiche.
+- Aggiornare prima le prove nel modulo, poi la [matrice di qualifica](docs/research/peripheral-status.md#qualifica-del-prodotto). Per OTA registrare unità, slot, hash, versione precedente e risultato del riavvio se osservato. Separare candidata, pubblicazione, installazione e prova funzionale.
+- Conservare versioni e identificativi in application.md. Aggiornare roadmap e indici quando cambiano priorità o fase, AGENTS.md quando cambiano metodo o invarianti. Usare riepiloghi sintetici, niente diari/handoff paralleli. Preservare il contesto delle prove storiche.
 - Riesaminare diff e link, verificare in proporzione al rischio; dichiarare risultati offline/live, incognite, contraddizioni e prossimo test discriminante.

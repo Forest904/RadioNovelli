@@ -1,5 +1,12 @@
 # Applicazione Radio4G
 
+Per iniziare leggere i [confini del sorgente](#confini-del-sorgente) e i
+[comandi principali](#comandi-principali). Per scegliere i test usare la
+[matrice di qualifica](../../docs/research/peripheral-status.md#qualifica-del-prodotto).
+Le ricette per bundle specifici mantengono le dipendenze della rispettiva
+versione. Prima di preparare un aggiornamento verificare il
+[registro di sistema](../../docs/research/linux-6.18/application.md#orientamento-e-identita-corrente).
+
 ## Player locale microSD e DVD-Video
 
 Il player usa il runtime ARM opt/player del componente youtube-video-runtime-fluid-01.
@@ -16,7 +23,7 @@ Per verificare i decoder dal repository in WSL eseguire
 Il test genera clip sintetiche e usa il vero mpv ARM tramite QEMU, con SDL
 fullscreen software per i controlli. Con --author-root seguito dalla directory
 contenente usr/bin/dvdauthor e usr/bin/genisoimage crea anche un DVD-Video
-PAL a due titoli e verifica la durata del film riprodotto. La fluidit� sul pannello e la lettura dal Pioneer richiedono la radio.
+PAL a due titoli e verifica la durata del film riprodotto. La fluidità sul pannello e la lettura dal Pioneer richiedono la radio.
 
 ## Servizi connessi
 
@@ -71,8 +78,8 @@ Nessuna installazione o qualifica hardware implicita.
 Questa directory contiene l'app C/LVGL di prodotto e il simulatore PC.
 Il nome `prototype-ui` resta per compatibilita con builder e packager.
 Backend locale e frontend hanno responsabilita distinte senza obbligo di
-processi separati o API di rete: R01-R07 sono chiuse offline e la candidata e
-ora in collaudo live, con i limiti nel documento UI.
+processi separati o API di rete. R01–R07 sono chiusi offline. Per il pilota
+verificare la copertura di ogni funzione sulla versione in esame.
 Sistema Linux e server remoto sono livelli distinti: vedere la
 [roadmap di prodotto](../../docs/research/prototype-roadmap.md).
 Il futuro `server/` Python non e ancora implementato. L'app conserva le

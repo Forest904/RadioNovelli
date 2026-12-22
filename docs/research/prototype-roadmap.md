@@ -1,5 +1,23 @@
 # Roadmap del prodotto Radio4G
 
+<a id="priorita-del-pilota"></a>
+
+## Priorità del pilota
+
+R01–R07 sono chiusi offline. Linux, app e servizi Django sono già integrati
+per parte dei percorsi. La [matrice](peripheral-status.md#qualifica-del-prodotto)
+indica le prove mancanti. L'ordine proposto per il consolidamento è il seguente.
+
+1. **Fissare il riferimento**. Confrontare [installato e candidata](linux-6.18/application.md#orientamento-e-identita-corrente), eseguire l'audit offline e associare ogni difetto a versione, livello e prova riproducibile.
+2. **Chiudere le regressioni audio**. Verificare riconoscimento CD e DAB, EQ, DVD e interruzioni Web. Separare errori del servizio, assenza di risultati e problemi PCM.
+3. **Verificare la continuità**. Ripetere cambi sorgente, Stop, perdita rete e indisponibilità server. Registrare durata, memoria, processi, errori e ritorno allo stato sicuro sulla stessa build.
+4. **Verificare il recupero**. Provare aggiornamento interrotto e rollback manuale con conservazione dati e ritorno RO. Distinguere rollback app e rescue di sistema.
+5. **Decidere il rilascio**. Riesaminare i criteri delle milestone incluse, le eccezioni e la compatibilità app-server sulla stessa candidata. Documentare ciò che resta escluso.
+
+Le prove sulla radio richiedono autorizzazione esplicita. Le sezioni datate
+seguenti conservano la sequenza storica. Le milestone descrivono requisiti
+e criteri di chiusura, anche quando una prima implementazione esiste già.
+
 ## Stato della radio di sviluppo al 6 dicembre 2026
 
 La sola unità di sviluppo avvia lo slot compatibile con p10
@@ -99,7 +117,9 @@ qualifica L01-L03 e freeze restano aperti. Hash e riesame nel documento
 
 
 <a id="piano-del-prossimo-bundle-di-regressione-r07"></a>
-## Stato corrente R01-R07 e decisione DAB
+<a id="stato-corrente-r01-r07-e-decisione-dab"></a>
+
+## R01-R07 e decisione DAB di novembre
 
 Nuovo incarico del 4 novembre: app-only DAB verificata con gate R07/R06 PASS,
 preflight live R07 concorde, scansione zero servizi, Cancel sicuro e FM
@@ -149,11 +169,10 @@ e autorizzata da questo aggiornamento. [Evidenze correnti](linux-6.18/applicatio
 ## Direzione del prodotto
 
 Linux 6.18 su hardware originale, app C/LVGL con backend locale e frontend,
-futuro server Python nella stessa repository. Funzioni locali indipendenti
+server pilota Python/Django nella stessa repository. Funzioni locali indipendenti
 da server/account; aggiornamenti ordinari della sola app scelti dall'utente,
 rollback manuale e cataloghi aggiornati durante l'uso connesso.
-Percorso: refactoring offline concluso -> Linux -> funzioni app -> server
-integrato -> qualifica di produzione. Nessuna installazione o bring-up da rifare.
+Percorso attuale di consolidamento e qualifica integrata. Nessuna installazione o bring-up da rifare.
 
 <a id="direzione-e-stato-corrente"></a>
 <a id="prossimo-ciclo-dopo-il-collaudo-live-del-29-ottobre"></a>
@@ -654,10 +673,9 @@ funzionali non e un requisito concordato; evitare comunque installazioni parzial
 
 ### S01 - Contratti remoti e server minimo
 
-Definire i contratti remoti in S01/S03, dopo la diagnostica locale R06;
-implementare il server dopo la fase app. Python
+Verificare i contratti remoti S01/S03 insieme alla diagnostica locale R06. Python
 per server, Cloudflare per DNS/dominio, Hetzner per VPS e DB, GitHub Actions
-per CI/CD. Il [pilota server offline](../../server/README.md) usa Django e PostgreSQL, con indice musicale AcoustID locale. Staging locale verificato per rollout compatibile, revisione/ripristino dei cataloghi e restore PostgreSQL con download concorrenti. Sul corpus host con quattro riferimenti controllati il riconoscimento supera i gate numerici (12/12 puliti, 0 card su 1.005 negativi, p95 166 ms). Il campione FM filtrato resta senza match. Copertura del repertorio italiano e qualifica integrata restano aperte.
+per CI/CD. Il [pilota server](../../server/README.md) usa Django e PostgreSQL, con indice musicale AcoustID locale. Staging locale verificato per rollout compatibile, revisione/ripristino dei cataloghi e restore PostgreSQL con download concorrenti. Sul corpus host con quattro riferimenti controllati il riconoscimento supera i gate numerici (12/12 puliti, 0 card su 1.005 negativi, p95 166 ms). Il campione FM filtrato resta senza match. Copertura del repertorio italiano e qualifica integrata restano aperte.
 Il [deploy Docker su VPS](../../server/README.md#deploy-docker-su-vps) è
 attivo su `radio.radionovelli.app`, con CI/CD via SSH verificato.
 Confermati provisioning della radio pilota, sync Web con loghi e primo

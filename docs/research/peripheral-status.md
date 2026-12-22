@@ -1,5 +1,49 @@
 # Stato delle periferiche
 
+## Qualifica del prodotto
+
+Revisione del 22 dicembre 2026. **C3** indica `consolidation-3`, ultima
+[installazione documentata](linux-6.18/application.md#orientamento-e-identita-corrente).
+**C2** indica la precedente. **Candidata** indica modifiche successive a C3.
+Le righe riportano la prova più pertinente disponibile per ciascun percorso.
+
+Il [gate dello snapshot precedente alla distribuzione](linux-6.18/application.md#preparazione-ota-app-only-consolidation-3)
+ha superato 108/108 test host, 61/61 R06 e ARM/QEMU. Ciascuna riga distingue
+la copertura specifica dal risultato complessivo. **n.d.** indica che manca
+un'evidenza specifica nelle fonti consultate. **Pilota** indica uso verificato
+nel perimetro descritto, **aperta** indica verifica funzionale pendente.
+Nessuna riga attesta da sola l'idoneità alla distribuzione generale.
+
+| Funzione | Implementazione | Test automatici documentati | Radio o servizio reale | Durata su C3 | Distribuzione e prossima prova |
+| --- | --- | --- | --- | --- | --- |
+| [Avvio e comandi](#sistema-display-e-controlli) | UI locale | n.d. | C3 UI pronta, controlli provati in sessioni precedenti | n.d. | Pilota · ripetere standby, wake e Stop |
+| [FM e RDS](linux-6.18/fm.md) | Scansione e nomi | Protocollo PS ARM/QEMU | C2 nome visibile, C3 ascolto con riconoscimento | n.d. | Pilota · ripetere scansione e Cancel |
+| [DAB](linux-6.18/dab.md) | Scan e Play | Replay e fault del worker | Scansione e ascolto C2 | n.d. | Pilota · verificare ritorno FM e Cancel |
+| [Web Radio](#diagnosi-pre-ota-del-20-dicembre-2026) | Prebuffer adattivo | Avvio lento e blocchi simulati | C3 interruzioni su 70 80 90, voce ritirata | Interruzioni | Aperta · misurare pause su rete degradata |
+| [CD audio](linux-6.18/optical.md) | Riarmo Pioneer | n.d. | C3 lettura e comandi | n.d. | Pilota · ripetere inserimento ed espulsione |
+| [DVD](linux-6.18/optical.md) | Player locale | n.d. | C3 da provare | n.d. | Aperta · Play, seek, Stop ed espulsione |
+| [microSD](linux-6.18/microsd.md) | Audio e video | n.d. | Audio e rimozione in prove precedenti | n.d. | Aperta · ripetere audio e video con rimozione |
+| [EQ](linux-6.18/audio.md) | ±8 dB in candidata | n.d. per nuovi estremi | Effetto lieve su C3 | n.d. | Aperta · misurare livelli e bypass |
+| [Riconoscimento](#collaudo-audio-della-release-pilota) | PCM CD corretto in candidata | AudD simulato e fallback locale | C3 FM riuscito, CD 503, DAB da provare | n.d. | Aperta · brano noto e caso senza risultato |
+| [YouTube e browser](#youtube-con-ricerca-nativa) | Ricerca e player | n.d. per C3 | C3 video atteso da FM | n.d. | Pilota · verificare ritorno e rilascio audio |
+| [Bluetooth](linux-6.18/bluetooth.md) | Uscita audio | n.d. | C3 più sorgenti, errore alla riconnessione | n.d. | Pilota · ripetere riavvio con cuffie associate |
+| [Wi-Fi e LTE](#rete-storage-e-camera) | Client di rete | n.d. per perdita rete | Wi-Fi e LTE in sessioni precedenti | n.d. | Aperta · perdita rete e autonomia locale |
+| [Camera e microfono](#rete-storage-e-camera) | Foto e WAV | Fault p4 e transizioni | File riaperti dopo POR su altra unità | n.d. | Aperta · verificare salvataggio e spazio insufficiente |
+| [Preferenze e preferiti](#preferiti-radio-e-preset-equalizzatore) | Dati locali | Fault transazionali | Persistenza su build precedenti | n.d. | Aperta · rilettura dopo aggiornamento |
+| [OTA](linux-6.18/application.md#installazione-pilota-dal-canale-ufficiale) | Firma e rollback manuale | Selezione coorte e doppia build | C2 → C3, ritorno RO, versione registrata | n.d. | Pilota · verificare rollback e conservazione dati |
+| [Cataloghi e portale](../../server/README.md#cataloghi-sync-e-release) | Django e client ARM | Django, Chromium e QEMU | Catalogo ufficiale aggiornato, migrazione portale da confermare | n.d. | Aperta · confrontare catalogo pubblicato e pannello |
+| [Alimentazione](#ora-alimentazione-e-periferiche-residue) | Halt e policy batteria parziale | n.d. per soglie reali | Halt storico, poweroff da qualificare | n.d. | Aperta · distinguere arresto e assorbimento residuo |
+
+Per aggiornare una riga collegare il rapporto del modulo con unità, build,
+scenario, durata e risultato. Per la stabilità prolungata registrare anche
+memoria, processi residui, errori e stato dopo Stop. Una nuova build richiede
+di precisare quali prove sono state ripetute.
+
+I resoconti seguenti conservano i limiti osservati alla data della prova.
+Le tabelle [sistema](#sistema-display-e-controlli), [audio](#audio-e-sorgenti),
+[rete e storage](#rete-storage-e-camera) e [alimentazione](#ora-alimentazione-e-periferiche-residue)
+riportano il dettaglio per periferica.
+
 ## Collaudo audio della release pilota
 
 CD audio, equalizzazione e riconoscimento FM con riproduzione del
@@ -310,8 +354,7 @@ l'ascolto delle nuove stazioni sulla radio.
 
 La scheda dispositivi distingue ultima versione scaricata e versione in
 esecuzione dichiarata dalla radio. Verificati offline il client ARM in
-QEMU e il salvataggio Django sullo stesso dispositivo. La conferma dopo
-un'installazione e un rollback sulla radio reale resta da misurare.
+QEMU e il salvataggio Django sullo stesso dispositivo. Il server ha poi registrato C3 dopo l’OTA del 20 dicembre. Resta da verificare la versione dichiarata dopo rollback.
 [Stato dispositivi](../../server/README.md#stato-dei-dispositivi)
 
 
