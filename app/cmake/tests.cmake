@@ -209,7 +209,7 @@ target_include_directories(sd-storage-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(sd-storage-test PRIVATE pthread)
 target_compile_options(sd-storage-test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME sd-storage-contract COMMAND sd-storage-test)
-add_executable(sd-audio-test tests/integration/sd_audio_test.c src/platform/media/sd_audio.c src/platform/audio/web_audio.c
+add_executable(sd-audio-test tests/integration/sd_audio_test.c src/platform/media/sd_audio.c src/platform/media/local_pcm.c src/platform/video/local_worker.c src/platform/video/mpv.c src/services/video/mpv_protocol.c src/platform/audio/web_audio.c
   src/platform/audio/web_linux.c components/microphone/service.c ${RADIO_STORE_SOURCES} components/browser/audio.c)
 target_compile_definitions(sd-audio-test PRIVATE MIC_TESTING
   BROWSER_PCM_DIRECTORY="/tmp/radio4g-r06-browser-pcm")
@@ -486,4 +486,9 @@ set_tests_properties(simulator-fault-exit PROPERTIES
 set_tests_properties(simulator-navigation PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 30)
 endif()
+endif()
+
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+  host_contract(mpv_protocol src/services/video/mpv_protocol.c)
+  target_link_libraries(mpv_protocol PRIVATE radio_connected_json radio_core)
 endif()

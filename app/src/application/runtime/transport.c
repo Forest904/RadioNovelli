@@ -5,6 +5,8 @@ static app_command_kind_t intent_kind(const app_transport_t *intent);
 static bool dispatch(const app_transport_t *intent)
 {
     switch(intent->kind) {
+    case APP_TRANSPORT_VIDEO:
+        return intent->dispatch.video(intent->context,intent->video);
     case APP_TRANSPORT_MEDIA:
         return intent->dispatch.media(intent->context,(cd_command_t)intent->action);
     case APP_TRANSPORT_SCAN: case APP_TRANSPORT_CANCEL:

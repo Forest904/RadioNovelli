@@ -1,5 +1,55 @@
 # Sistema e applicazione Radio4G
 
+## video-core-1 · candidata offline
+
+Base `6d5345a`. [Sessioni video](../../../app/ARCHITECTURE.md#sessioni-video)
+per microSD, DVD, link diretti, YouTube e superficie Camera. R07 PASS,
+R06 inclusa, 117/117 test host e due build ARM identiche. Report in
+`$RADIONOVELLI_BUILD_ROOT/video-core-1/gate/report.json`. La cartella
+adiacente `bench/` contiene la coppia per il banco RAM con manifest e
+checksum. Nessuna installazione o modifica della radio durante il gate.
+
+| File | SHA-256 |
+|---|---|
+| radio4g-ui | `c3f604e62122a0adf7416f504a2f232d9f860082756f14e97b5243e1f021ff79` |
+| radio4g-youtube.squashfs | `9e341838a94033da1960543c65a451d6572ac7fd9e32353c33471d2817334fe1` |
+
+Riutilizzata l'immagine Wayland originale di 261873664 byte. Chromium ARM
+155.0.8059.84 identificato con QEMU. I tre helper ricompilati coincidono
+escludendo le sezioni build-id e comment. [Selezione e compatibilità
+JPEG](../../../app/README.md#video-e-banco-wayland). Provati separatamente
+mpv ARM in QEMU con clip e DVD sintetici, JPEG e simulatore host con
+Chromium e Weston headless in modalità kiosk. Verificati Play, Back,
+rilascio e Stop senza screencast sul percorso diretto. La prova host
+non esercita la shell ARM sul pannello. Resta prioritario escludere
+il blocco del display con uscita 125, ripetere Play dopo Back, controllare
+touch e ripresa FM. Fluidità, carico, memoria e stabilità fisica da misurare.
+
+### Offerta OTA pilota del 23 dicembre 2026
+
+Pubblicata la sola app `video-core-1` da `consolidation-3` sul canale
+ufficiale. Firma verificata, manifesto e ELF di 9043436 byte riletti
+via HTTPS e confrontati con la copia locale. Al primo timeout sul binario
+è seguito un download completo con HTTP 200. SHA-256 ELF nella tabella
+sopra. Manifesto firmato distribuito con SHA-256
+`0bfe1ad19968896d6696f9bc273c469cfd0302241a1cb65beba8aebe4201798b`.
+Selettore verificato sulle 100 coorti, offerta solo alla 91.
+Il runtime Wayland resta al banco. Ultima app osservata sulla radio
+`consolidation-3`, slot di boot `p4-c83dc08d2a0bc106` all'ultima verifica.
+Download dalla radio, installazione, riavvio e prove funzionali da confermare.
+
+### Estensione OTA a tutte le coorti del 23 dicembre 2026
+
+Dopo il pilota, le dieci offerte Radio4G già in distribuzione sono al
+100% senza coorte riservata. Verificati firma, dimensione e hash di ogni
+bundle e selettore per tutte le 100 coorti e per richieste senza coorte.
+Ogni sync presenta un solo passo compatibile. Da `connected-9` si arriva
+attraverso le versioni 10–14 a `favorites-eq-1`. Manca un passaggio firmato
+verso `openssl-pthread-1`. Da quest'ultima si passa per `openssl-pthread-2`,
+`consolidation-2` e `consolidation-3` fino a `video-core-1`.
+`connected-15` resta sospesa. Per dev-02 versione e coorte non osservate.
+L'apertura delle offerte non dimostra l'installazione.
+
 ## equalizer-1 · candidata offline
 
 Base `aa22fc9`. Nove [preset di fabbrica](../../../app/README.md#equalizzatore)

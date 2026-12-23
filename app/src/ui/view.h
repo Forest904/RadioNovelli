@@ -116,7 +116,7 @@ struct radio_view {
     unsigned sd_play_path_item,sd_play_path_generation;
     lv_obj_t *sd_list;
     int32_t sd_scroll;
-    bool sd_page_pending, video_controls, sd_selection_valid;
+    bool sd_page_pending, sd_selection_valid;
     unsigned sd_selection;
     uint32_t sd_render_at;
     bool web_real;

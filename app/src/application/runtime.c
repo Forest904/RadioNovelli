@@ -26,6 +26,7 @@ void app_runtime_init(app_runtime_t *runtime, player_t *player,
 {
     memset(runtime,0,sizeof(*runtime));
     app_coordinator_init(&runtime->coordinator);
+    runtime_video_init(runtime);
     runtime->player=player;
     runtime->controls=controls;
     runtime->resources=resources;

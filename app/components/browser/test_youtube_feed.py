@@ -121,19 +121,19 @@ def read_exact(pipe, size, deadline):
     return data
 
 
-def exercise_bridge(chromium, url, runtime, capture, wayland=False):
+def exercise_bridge(chromium, url, runtime, capture, wayland=False, clip=False):
     dimensions = tuple(map(int, capture.split('x')))
     command = ['python3', str(BRIDGE), '--executable', chromium,
                '--runtime', runtime, '--youtube-page', url, '--youtube-capture', capture]
     if wayland:
-        command.append('--youtube-wayland-probe')
+        command.append('--youtube-wayland' if wayland == 'direct' else '--youtube-wayland-probe')
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
         def send(command, **fields):
             worker.stdin.write(json.dumps(dict(command=command, **fields)).encode() + b'\n')
             worker.stdin.flush()
 
         def wait_for(packet, value, *, allow_frames=True):
-            deadline = time.monotonic() + 8
+            deadline = time.monotonic() + (30 if clip else 8)
             while True:
                 header = read_exact(worker.stdout, 5, deadline)
                 kind, length = struct.unpack('<cI', header)
@@ -151,13 +151,23 @@ def exercise_bridge(chromium, url, runtime, capture, wayland=False):
         try:
             wait_for(b'R', b'1', allow_frames=False)
             assert not select.select([worker.stdout], [], [], .25)[0]
-            for attempt in (1, 2):
+            for attempt in ((1,) if clip else (1, 2)):
                 send('youtube_play', video='dQw4w9WgXcQ', attempt=attempt)
                 wait_for(b'M', struct.pack('<BI', 3, attempt))
                 send('touch', x=174, y=60)
                 wait_for(b'M', struct.pack('<BI', 4, attempt))
                 if not wayland:
                     wait_for(b'Y', None)
+                if wayland == 'direct' and not clip and attempt == 1:
+                    send('touch', x=174, y=60)
+                    wait_for(b'M', struct.pack('<BI', 5, attempt))
+                    send('touch', x=174, y=60)
+                    wait_for(b'M', struct.pack('<BI', 6, attempt))
+                    wait_for(b'M', struct.pack('<BI', 4, attempt))
+                    send('touch', x=174, y=60)
+                    wait_for(b'M', struct.pack('<BI', 8, attempt))
+                if clip:
+                    wait_for(b'M', struct.pack('<BI', 7, attempt))
                 send('youtube_clear')
                 wait_for(b'M', struct.pack('<BI', 0, 0))
                 assert not select.select([worker.stdout], [], [], .25)[0]
@@ -174,17 +184,23 @@ def main():
     parser.add_argument('--executable', required=True)
     parser.add_argument('--simulator')
     parser.add_argument('--clip', type=Path, help='Run the 19 s clip through both simulator capture sizes')
-    parser.add_argument('--wayland', action='store_true', help='Use the Wayland compositor from the environment')
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument('--wayland', action='store_true', help='Use the Wayland probe mode')
+    display.add_argument('--direct-wayland', action='store_true', help='Use the production bridge mode')
     args = parser.parse_args()
-    if args.clip and (not args.simulator or args.wayland):
-        parser.error('--clip requires a simulator with JPEG capture')
+    if args.clip and not (args.simulator or args.direct_wayland):
+        parser.error('--clip requires a simulator or --direct-wayland')
     with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as runtime:
         server.clip = args.clip
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
             url = f'http://127.0.0.1:{server.server_port}/youtube/player/'
-            if args.clip:
+            if args.direct_wayland:
+                exercise_bridge(args.executable, url, runtime, '854x480', wayland='direct',
+                                clip=bool(args.clip))
+                print('YOUTUBE_DIRECT_WAYLAND PASS navigation, Play, clear, cleanup, no screencast')
+            elif args.clip:
                 for capture in ('1024x480', '854x480'):
                     env = dict(os.environ, SDL_VIDEODRIVER='dummy', RADIO_BROWSER_EXECUTABLE=args.executable,
                                RADIO_BROWSER_RUNTIME=runtime, RADIO_YOUTUBE_TEST_PAGE=url,
@@ -204,6 +220,8 @@ def main():
                     env = dict(os.environ, SDL_VIDEODRIVER='dummy', RADIO_BROWSER_EXECUTABLE=args.executable,
                                RADIO_BROWSER_RUNTIME=simulator_runtime, RADIO_YOUTUBE_TEST_PAGE=url,
                                RADIO_YOUTUBE_CAPTURE='640x360')
+                    if args.direct_wayland:
+                        env['RADIO_YOUTUBE_TEST_DIRECT'] = '1'
                     subprocess.run([args.simulator, '--youtube-test'], env=env, check=True, timeout=60)
         finally:
             server.shutdown()

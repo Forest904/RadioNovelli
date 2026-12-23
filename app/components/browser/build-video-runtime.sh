@@ -37,7 +37,7 @@ done
 touch "$player/etc/resolv.conf"
 cp "$root/etc/ssl/certs/ca-certificates.crt" "$player/etc/ssl/certs/ca-certificates.crt"
 cp "$source_dir/asound.conf" "$player/etc/asound-radio.conf"
-cp "$source_dir/video_player.py" "$player/opt/bridge/"
+cp "$source_dir/../../config/mpv-output.json" "$source_dir/video_player.py" "$player/opt/bridge/"
 cp "$source_dir"/{video_player,bridge,cdp}.py "$root/opt/bridge/"
 find "$player" -type f -perm /6000 -exec chmod a-s {} +
 mksquashfs "$root" "$output/runtime.squashfs" -noappend -all-root -comp xz \

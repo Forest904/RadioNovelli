@@ -1,4 +1,5 @@
 #include "src/ui/screens/internal.h"
+#include "src/ui/video/layout.h"
 
 static lv_obj_t *cd_button(lv_obj_t *parent,const char *text,int x,int y,int w,int h,
                             bool selected,intptr_t action)
@@ -13,21 +14,20 @@ void screen_video_touch(lv_event_t *event)
     radio_view_t *v=lv_event_get_user_data(event);
     lv_point_t point;
     lv_indev_get_point(lv_event_get_indev(event),&point);
-    cd_command_t command;
-    if(v->video_controls && point.x<200 && point.y<88) { app_runtime_stop(v->application,lv_tick_get()); return; }
-    if(v->video_controls && point.y>=414 && point.y<=458 && point.x>=64 && point.x<=960) {
-        unsigned percent=(unsigned)(point.x-64)*100/896;
-        command=(cd_command_t)(CD_CMD_VIDEO_PERCENT_FIRST+percent);
-    } else if(!v->video_controls || point.y<502) {
-        command=v->video_controls?CD_CMD_VIDEO_HIDE:CD_CMD_VIDEO_SHOW;
-    } else if(point.x<256) command=CD_CMD_SEEK_BACK;
-    else if(point.x<512) command=v->sd_play.paused?CD_CMD_RESUME:CD_CMD_PAUSE;
-    else if(point.x<768) command=CD_CMD_SEEK_FORWARD;
-    else { app_runtime_stop(v->application,lv_tick_get()); return; }
-    if(app_runtime_media_command(v->application,RADIO_SD,command,lv_tick_get())) {
-        if(command==CD_CMD_VIDEO_SHOW) v->video_controls=true;
-        if(command==CD_CMD_VIDEO_HIDE) v->video_controls=false;
-    }
+    video_snapshot_t session=app_runtime_video_snapshot(v->application);
+    video_command_t command={.session=session.id};
+    if(session.controls && point.x<VIDEO_BACK_W && point.y<VIDEO_BACK_H) command.action=VIDEO_BACK;
+    else if(session.controls && point.y>=VIDEO_SEEK_Y-VIDEO_SEEK_PAD &&
+            point.y<=VIDEO_SEEK_Y+VIDEO_SEEK_H+VIDEO_SEEK_PAD &&
+            point.x>=VIDEO_SEEK_X && point.x<=VIDEO_SEEK_X+VIDEO_SEEK_W) {
+        command.action=VIDEO_SEEK_PERCENT;
+        command.percent=(unsigned)(point.x-VIDEO_SEEK_X)*100/VIDEO_SEEK_W;
+    } else if(!session.controls || point.y<VIDEO_ROW_TOP) command.action=session.controls?VIDEO_HIDE:VIDEO_SHOW;
+    else if(point.x<VIDEO_CELL_W) command.action=VIDEO_SEEK_BACK;
+    else if(point.x<2*VIDEO_CELL_W) command.action=session.state==VIDEO_PAUSED?VIDEO_RESUME:VIDEO_PAUSE;
+    else if(point.x<3*VIDEO_CELL_W) command.action=VIDEO_SEEK_FORWARD;
+    else command.action=VIDEO_STOP;
+    (void)app_runtime_video_command(v->application,command,lv_tick_get());
 }
 static void sd_row(lv_event_t *event)
 {

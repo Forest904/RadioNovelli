@@ -7,6 +7,7 @@ resource_mask_t player_resource_mask(radio_source_t source)
     resource_mask_t mask=RESOURCE_AUDIO;
     if(source==RADIO_FM || source==RADIO_DAB) mask|=RESOURCE_TUNER;
     if(source==RADIO_SD) mask|=RESOURCE_SD;
+    if(source==RADIO_SD || source==RADIO_CD) mask|=RESOURCE_DISPLAY_VIDEO;
     return mask;
 }
 static void released(player_t *p, uint32_t now)

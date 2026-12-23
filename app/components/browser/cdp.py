@@ -27,7 +27,8 @@ class ReplyTimeout(ProtocolError):
 
 
 class Chromium:
-    def __init__(self, executable, profile, extra=(), wake=None, event_methods=None, wayland=False):
+    def __init__(self, executable, profile, extra=(), wake=None, event_methods=None, wayland=False,
+                 app_window=False):
         self.wake = wake
         self.event_methods = event_methods
         if os.geteuid() == 0:
@@ -70,7 +71,8 @@ class Chromium:
                 *(['--alsa-output-device=radio', '--audio-buffer-size=1024']
                   if os.environ.get('RADIO_BROWSER_AUDIO') == '1' else ['--mute-audio']),
                 '--disk-cache-size=16777216', '--media-cache-size=8388608',
-                '--window-size=1024,480', *extra, 'about:blank']
+                '--window-size=' + ('854,480' if app_window else '1024,480'),
+                *extra, '--app=about:blank' if app_window else 'about:blank']
         actions = [(os.POSIX_SPAWN_DUP2, child_read, 3), (os.POSIX_SPAWN_DUP2, child_write, 4)]
         # Browser diagnostics must never enter the bridge's binary UI stream.
         actions.extend((os.POSIX_SPAWN_OPEN, fd, '/dev/null', os.O_WRONLY, 0) for fd in (1, 2))

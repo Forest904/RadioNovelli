@@ -1,6 +1,7 @@
 #ifndef RADIO_MEDIA_SNAPSHOTS_H
 #define RADIO_MEDIA_SNAPSHOTS_H
 #include <stdbool.h>
+#include "src/core/video/session.h"
 #include <stdint.h>
 
 enum { CD_MAX_TRACKS=99, CD_PIONEER_REARM_MS=20000 };
@@ -26,6 +27,7 @@ typedef enum { SD_VIDEO_ERROR_NONE, SD_VIDEO_ERROR_RUNTIME, SD_VIDEO_ERROR_PLAYB
 typedef struct {
     bool video, playing, paused, repeat, shuffle, failed, safe;
     sd_video_error_t video_error;
+    video_snapshot_t session;
     unsigned item, elapsed, duration;
     uint32_t revision;
 } sd_play_snapshot_t;

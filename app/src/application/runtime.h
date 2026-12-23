@@ -1,6 +1,8 @@
 #ifndef RADIO_APPLICATION_RUNTIME_H
 #define RADIO_APPLICATION_RUNTIME_H
 #include "src/application/ports/features.h"
+#include "src/application/ports/video_backend.h"
+#include "src/application/ports/video_display.h"
 enum { APP_TRANSPORT_CAPACITY=64 };
 enum { APP_SD_PAGE_SIZE=7 };
 typedef struct {
@@ -58,7 +60,7 @@ typedef struct { bool expired,ready; } app_capture_plan_t;
 typedef enum { APP_TRANSPORT_MEDIA, APP_TRANSPORT_SCAN, APP_TRANSPORT_CANCEL,
                APP_TRANSPORT_BLUETOOTH, APP_TRANSPORT_WIFI,
                APP_TRANSPORT_CELLULAR, APP_TRANSPORT_CAMERA,
-               APP_TRANSPORT_MICROPHONE, APP_TRANSPORT_KIND_COUNT } app_transport_kind_t;
+               APP_TRANSPORT_MICROPHONE, APP_TRANSPORT_VIDEO, APP_TRANSPORT_KIND_COUNT } app_transport_kind_t;
 typedef enum { APP_DISPATCH_IDLE, APP_DISPATCH_PENDING, APP_DISPATCH_ACCEPTED,
                APP_DISPATCH_REJECTED, APP_DISPATCH_CANCELLED } app_dispatch_state_t;
 typedef struct {
@@ -69,6 +71,7 @@ typedef struct {
     app_transport_kind_t kind;
     void *context;
     union {
+        bool (*video)(void *,video_command_t);
         bool (*media)(void *,cd_command_t);
         void (*signal)(void *);
         bool (*bluetooth)(void *,bt_action_t,const char *);
@@ -78,6 +81,7 @@ typedef struct {
         bool (*microphone)(void *);
     } dispatch;
     unsigned action,item;
+    video_command_t video;
     uint64_t id,generation;
     char path[128];
     wifi_network_t network;
@@ -130,6 +134,11 @@ typedef struct {
         time_status_t observed;
     } time;
     browser_session_t *browser;
+    video_backend_port_t video_ports[VIDEO_CAMERA+1];
+    video_session_t preview,web_video;
+    video_display_port_t video_display;
+    uint64_t display_token;
+    bool direct_video,display_uncertain;
     app_browser_flow_t browser_flow;
     youtube_search_port_t youtube_search;
     bool browser_audio_requested;
@@ -211,6 +220,10 @@ app_player_snapshot_t app_runtime_player_snapshot(const app_runtime_t *);
 controls_t app_runtime_controls_snapshot(const app_runtime_t *);
 void app_runtime_bind_cd(app_runtime_t *,app_cd_port_t,bool automatic_probe);
 void app_runtime_bind_sd(app_runtime_t *,app_sd_port_t);
+void app_runtime_bind_local_video(app_runtime_t *,void *,bool (*)(void *,video_command_t));
+video_snapshot_t app_runtime_video_snapshot(const app_runtime_t *);
+bool app_runtime_video_command(app_runtime_t *,video_command_t,uint32_t);
+void app_runtime_video_web_step(app_runtime_t *);
 bool app_runtime_media_available(const app_runtime_t *,radio_source_t);
 bool app_runtime_media_command(app_runtime_t *,radio_source_t,cd_command_t,uint32_t);
 void app_runtime_cd_visible(app_runtime_t *,bool visible);
@@ -297,6 +310,7 @@ void app_runtime_browser_flow_step(app_runtime_t *,app_browser_environment_t,uin
 app_browser_flow_t app_runtime_browser_flow(const app_runtime_t *);
 void app_runtime_browser_flow_clear(app_runtime_t *);
 void app_runtime_bind_browser(app_runtime_t *runtime,browser_session_t *session);
+bool app_runtime_direct_video(const app_runtime_t *);
 bool app_runtime_browser_create(app_runtime_t *runtime);
 bool app_runtime_browser_destroy(app_runtime_t *runtime);
 bool app_runtime_browser_command(app_runtime_t *runtime,const char *json);

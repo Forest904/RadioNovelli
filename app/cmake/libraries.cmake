@@ -1,11 +1,11 @@
-add_library(radio_core src/core/preferences/personal.c src/core/player/player.c src/core/resources/resources.c src/core/system/input.c src/core/system/controls.c src/core/system/form.c src/core/connectivity/cellular.c src/core/connectivity/wifi.c src/core/system/time_policy.c src/core/system/system_contract.c)
+add_library(radio_core src/core/video/session.c src/core/preferences/personal.c src/core/player/player.c src/core/resources/resources.c src/core/system/input.c src/core/system/controls.c src/core/system/form.c src/core/connectivity/cellular.c src/core/connectivity/wifi.c src/core/system/time_policy.c src/core/system/system_contract.c)
 add_library(radio_time_linux src/platform/workers/time_status.c)
 target_include_directories(radio_time_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(radio_time_linux PUBLIC radio_core pthread)
 target_compile_options(radio_time_linux PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_library(radio_application src/application/persistence/radio_favorites.c src/application/playback/coordinator.c src/application/diagnostics/diagnostics.c src/application/runtime.c
     src/application/persistence/preferences.c
-    src/application/runtime/media.c
+    src/application/video/coordinator.c src/application/runtime/media.c
     src/application/runtime/connectivity.c
     src/application/runtime/capture.c
     src/application/runtime/scan.c

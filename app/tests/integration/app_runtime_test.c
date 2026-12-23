@@ -461,9 +461,13 @@ static void r06_eight_function_sequence(void)
     app_runtime_stop(&app,14); app_runtime_step(&app,15);
     assert(app_runtime_capture_request(&app,SERVICE_CAMERA,16));
     uint64_t camera=app_runtime_capture_token(&app,SERVICE_CAMERA);
+    app_runtime_capture_observed(&app,SERVICE_CAMERA,true,true,false,true);
+    assert(app_runtime_video_snapshot(&app).source.kind==VIDEO_CAMERA);
+    assert(app_runtime_video_snapshot(&app).state==VIDEO_PLAYING);
     assert(!app_runtime_play(&app,RADIO_WEB,0,17,(app_play_guard_t){0}));
     app_runtime_capture_release(&app,SERVICE_CAMERA,false);
     assert(resources.slots[SERVICE_CAMERA].state==LEASE_UNCERTAIN);
+    assert(app_runtime_video_snapshot(&app).state==VIDEO_UNCERTAIN);
     assert(!app_runtime_play(&app,RADIO_WEB,0,18,(app_play_guard_t){0}));
     assert(resources_release_confirm(&resources,SERVICE_CAMERA,camera));
     assert(app_runtime_play(&app,RADIO_WEB,0,19,(app_play_guard_t){0}));

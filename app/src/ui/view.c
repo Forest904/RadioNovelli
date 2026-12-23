@@ -397,7 +397,7 @@ void radio_view_refresh(radio_view_t *v)
         lv_obj_remove_flag(surface,LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(surface,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(surface,screen_video_touch,LV_EVENT_CLICKED,v);
-    } else v->video_controls=false;
+    }
     v->dirty=false;
     v->rendered_revision=p->revision;
     v->rendered_controls=v->controls.revision;

@@ -1,0 +1,10 @@
+[
+  "--fullscreen",
+  "--vo=drm",
+  "--drm-device=/dev/dri/card0",
+  "--sws-allow-zimg=no",
+  "--sws-scaler=fast-bilinear",
+  "--drm-format=yuyv",
+  "--audio-device=alsa/radio",
+  "--alsa-buffer-time=10000"
+]

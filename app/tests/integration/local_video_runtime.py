@@ -5,6 +5,7 @@ import os
 import time
 from pathlib import Path
 import socket
+import sys
 import subprocess
 import tempfile
 
@@ -112,12 +113,12 @@ def dvd_test(runtime, root, author_root):
     print("DVD_VIDEO_PASS longest title 2 of 2, MPEG-2 and decoded film duration")
 
 
-def fullscreen_test(player, clip, output):
+def fullscreen_test(player, clip, output, script):
     parent, child = socket.socketpair()
     with parent, child:
         args = ["qemu-arm", "-L", player, player / "usr/bin/mpv", "--no-config",
                 "--no-osc", "--pause", "--fullscreen", "--vo=sdl", "--sdl-sw",
-                "--ao=null", "--no-terminal", f"--script={APP / 'src/platform/video_controls.lua'}",
+                "--ao=null", "--no-terminal", f"--script={script}",
                 f"--input-ipc-client=fd://{child.fileno()}", clip]
         proc = subprocess.Popen(args, pass_fds=(child.fileno(),), env=dict(
             os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software"))
@@ -177,7 +178,10 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         script = root / "transport.lua"
-        script.write_bytes((APP / "src/platform/video_controls.lua").read_bytes())
+        header = root / "assets.h"
+        subprocess.run([sys.executable, APP / "cmake/embed-local-video.py", header], check=True)
+        controls = header.read_text().split("static const char video_controls[] =\n")[1].split("\n;")[0]
+        script.write_text("".join(json.loads(line) for line in controls.splitlines()))
         image = ["-f", "lavfi", "-i", "testsrc2=size=160x120:rate=10"]
         sound = ["-f", "lavfi", "-i", "sine=frequency=440"]
         fixture(root / "clip.mp4", *image, *sound, "-c:v", "libx264", "-c:a", "aac")
@@ -194,7 +198,7 @@ def main():
         playback(args.runtime, root / "silent.mpg", script, True)
         playback(args.runtime, root / "audio.mp4", script, False)
         playback(args.runtime, root / "broken.mkv", script, False)
-        fullscreen_test(args.runtime, root / "clip.mp4", root / "controls.png")
+        fullscreen_test(args.runtime, root / "clip.mp4", root / "controls.png", script)
         if args.author_root:
             dvd_test(args.runtime, root, args.author_root)
     print("ARM_MPV_PASS H.264/AAC MP4 and MKV, HEVC/AAC MKV, MPEG-2, IPC, PCM and diagnostics")

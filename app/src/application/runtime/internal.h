@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+void runtime_video_init(app_runtime_t *);
 void runtime_media_step(app_runtime_t *runtime,uint32_t now);
 int runtime_capture_slot(resource_service_t service);
 void runtime_observe_dispatch(app_runtime_t *runtime,const app_transport_t *intent,

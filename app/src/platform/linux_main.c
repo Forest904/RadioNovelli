@@ -1,4 +1,6 @@
 #include "src/platform/linux/internal.h"
+#include "components/browser/client.h"
+#include "components/browser/wayland_runtime.h"
 
 static volatile sig_atomic_t stopping;
 atomic_bool backlight_failed;
@@ -13,9 +15,10 @@ static const uint8_t *station_thumbnail(void *catalog,const char *id,const fm_rd
 }
 int main(int argc, char **argv)
 {
-    extern int connected_browser_launch(bool youtube);
-    if(argc==2 && !strcmp(argv[1],"--connected-browser")) return connected_browser_launch(false);
-    if(argc==2 && !strcmp(argv[1],"--connected-youtube")) return connected_browser_launch(true);
+    extern int connected_browser_launch(bool youtube,bool wayland);
+    if(argc==2 && !strcmp(argv[1],"--connected-browser")) return connected_browser_launch(false,false);
+    if(argc==2 && !strcmp(argv[1],"--connected-youtube")) return connected_browser_launch(true,false);
+    if(argc==2 && !strcmp(argv[1],"--youtube-wayland")) return connected_browser_launch(true,true);
     if((argc==3 || argc==5) && !strcmp(argv[1],"--install-release"))
         return connected_install_staged(argv[2],argc==5?argv[3]:NULL,argc==5?argv[4]:NULL);
     if(argc==2 && !strcmp(argv[1],"--device-identity")) { puts(RADIO_DEVICE_IDENTITY); return 0; }
@@ -82,7 +85,13 @@ int main(int argc, char **argv)
         return bounded_command((unsigned)seconds,&argv[3]);
     }
     if(argc==5 && !strcmp(argv[1],"--local-video")) {
-        return local_video_exec(atoi(argv[2]),argv[3],atoi(argv[4]));
+        /* Legacy child argv is confined to this adapter. */
+        char *end=NULL;
+        long title=strtol(argv[4],&end,10);
+        if(end==argv[4] || *end || title< -1 || title>99) return LOCAL_VIDEO_SETUP_FAILED;
+        local_video_request_t request={.mode=title<0?LOCAL_DVD_PROBE:title?LOCAL_DVD_PLAY:LOCAL_FILE,
+            .title=title>0?(unsigned)title:0};
+        return local_video_exec(atoi(argv[2]),argv[3],request);
     }
     if(argc==4 && !strcmp(argv[1],"--sd-decode")) return sd_decode(atoi(argv[2]),strtoull(argv[3],NULL,10));
     if(argc==3 && !strcmp(argv[1],"--web-decode")) return web_decode(argv[2]);
@@ -291,6 +300,7 @@ int main(int argc, char **argv)
         view.web=&web; application.ports.web=&web; application.ports.web_select=web_catalog_select; view.web_real=fm_real;
         if(fm_real) app_runtime_bind_cd(&application,(app_cd_port_t){&cd_audio,linux_cd_view_command,
             linux_cd_view_snapshot,linux_cd_view_snapshot_try},true);
+        if(fm_real) app_runtime_bind_local_video(&application,&sd_audio,sd_video_command);
         if(fm_real) app_runtime_bind_sd(&application,(app_sd_port_t){&sd_gate,
             linux_sd_gate_command,linux_sd_gate_snapshot,linux_sd_gate_scan,linux_sd_gate_cancel,
             linux_sd_gate_snapshot_try,&sd_catalog,sd_catalog_port_snapshot,sd_catalog_port_page});
@@ -339,6 +349,16 @@ int main(int argc, char **argv)
     printf("UI_READY U25 shutdown=ordered time_source=%s time_validity=%s sd=WAV_MP3_RO cd=CDDA web=FFmpeg_HTTPS_AAC_HLS wifi=1 slider-scan=4 duration=%lu probe=%u audio=%s autoplay=off\n",probing?"probe":view.time_status.source,probing?"probe":view.time_status.validity,seconds,probing,fm_real?"fm-web-cd-sd-real":"mock");
     if(!probing) { application.ports.display_change=linux_display_change; application.ports.display_context=&display_policy;
         (void)linux_backlight_request(&display_policy,view.brightness); }
+    if(!probing) {
+        int image=youtube_runtime_open();
+        if(image>=0) {
+            close(image);
+            application.direct_video=linux_display_prepare_wayland(&display);
+            if(application.direct_video)
+                application.video_display=(video_display_port_t){&display,linux_display_wayland};
+            browser_client_direct_video(application.direct_video);
+        }
+    }
     fm_catalog_runner_start(&fm_runner,&application);
     uint32_t start=linux_tick(),metrics_at=start,loop_max=0;
     bool install_screen_presented=false;
@@ -627,7 +647,10 @@ int main(int argc, char **argv)
                 resources_active(&resources,SERVICE_MICROPHONE),
                 !camera || camera->status.safe,
                 !microphone || view.microphone_status.safe);
+            bool previous_surface=display.wayland;
             app_runtime_browser_flow_step(&application,radio_view_browser_environment(&view),linux_tick());
+            if(previous_surface && !display.wayland && touch.pressed) touch.consume_until_release=true;
+            if(application.display_uncertain) stopping=1;
             radio_view_refresh(&view);
             if(!view.update.installing) install_screen_presented=false;
             if(view.update.installing && !install_screen_presented && !view.dirty && controls.power==CONTROL_AWAKE) {

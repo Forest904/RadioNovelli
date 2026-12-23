@@ -93,7 +93,16 @@ int simulator_cd_test(simulator_t *s,const char *directory)
     puts("CD_UI_TEST_PASS browsing, CD-TEXT, transport, autoplay once per CD/DVD insertion");
     return 0;
 }
-typedef struct { sd_play_snapshot_t snapshot; cd_command_t last; unsigned commands; } sd_fixture_t;
+typedef struct { video_command_t video; sd_play_snapshot_t snapshot; cd_command_t last; unsigned commands; } sd_fixture_t;
+static bool fixture_video(void *context,video_command_t command)
+{
+    sd_fixture_t *s=context;
+    s->video=command;
+    s->snapshot.session.controls=command.action==VIDEO_SHOW ||
+        (s->snapshot.session.controls && command.action!=VIDEO_HIDE);
+    ++s->snapshot.revision;
+    return true;
+}
 static bool sd_fixture_command(void *context,cd_command_t command)
 {
     sd_fixture_t *s=context; s->last=command; ++s->commands;
@@ -113,6 +122,7 @@ int simulator_sd_test(simulator_t *s,const char *directory)
     strcpy(catalog.items[1500].path,"Cinema/Un titolo molto lungo con accenti e parole ripetute fino al margine della riga - caffè.mp4");
     catalog.items[1500].kind=SD_VIDEO_FILE;
     fixture.snapshot=(sd_play_snapshot_t){.safe=true,.revision=1,.duration=30};
+    app_runtime_bind_local_video(&s->application,&fixture,fixture_video);
     app_runtime_bind_sd(&s->application,(app_sd_port_t){&fixture,sd_fixture_command,sd_fixture_snapshot,
         sd_fixture_scan,sd_fixture_cancel,NULL,&catalog,sd_catalog_port_snapshot,sd_catalog_port_page});
     cd.snapshot=(cd_snapshot_t){.state=CD_READY,.count=2,.revision=1};
@@ -148,11 +158,15 @@ int simulator_sd_test(simulator_t *s,const char *directory)
     if(!simulator_capture(s,directory,"u19-sd-controls")) return 2;
     s->view.music_tab=RADIO_CD; s->view.dirty=true; simulator_pump(s,200);
     if(s->player.source!=RADIO_SD || s->player.status!=PLAYER_PLAYING) return 2;
-    s->view.music_tab=RADIO_SD; fixture.snapshot.video=true; fixture.snapshot.playing=true; ++fixture.snapshot.revision;
+    s->view.music_tab=RADIO_SD; fixture.snapshot.video=true;
+    video_session_t video={0};
+    video_begin(&video,(video_source_t){.kind=VIDEO_FILE},1);
+    video_observe(&video,(video_event_t){.id=1,.state=VIDEO_PLAYING});
+    fixture.snapshot.session=video.snapshot; fixture.snapshot.playing=true; ++fixture.snapshot.revision;
     s->view.dirty=true; simulator_pump(s,400);
-    simulator_click(s,500,300); simulator_pump(s,100); if(fixture.last!=CD_CMD_VIDEO_SHOW) return 2;
-    simulator_click(s,512,438); simulator_pump(s,100); if(fixture.last!=CD_CMD_VIDEO_PERCENT_FIRST+50) return 2;
-    simulator_click(s,130,540); simulator_pump(s,100); if(fixture.last!=CD_CMD_SEEK_BACK) return 2;
+    simulator_click(s,500,300); simulator_pump(s,100); if(fixture.video.action!=VIDEO_SHOW) return 2;
+    simulator_click(s,512,438); simulator_pump(s,100); if(fixture.video.action!=VIDEO_SEEK_PERCENT || fixture.video.percent!=50) return 2;
+    simulator_click(s,130,540); simulator_pump(s,100); if(fixture.video.action!=VIDEO_SEEK_BACK) return 2;
     simulator_click(s,900,540); simulator_pump(s,400); if(s->player.owned) return 2;
     fixture.snapshot.video=false; fixture.snapshot.playing=false; fixture.snapshot.failed=true;
     fixture.snapshot.video_error=SD_VIDEO_ERROR_RUNTIME; ++fixture.snapshot.revision;

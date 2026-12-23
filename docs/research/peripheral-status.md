@@ -18,7 +18,13 @@ I nove controlli essenziali e la compatibilità v1 sono passati offline.
 
 ## Qualifica del prodotto
 
-Revisione del 22 dicembre 2026. **C3** indica `consolidation-3`, ultima
+[video-core-1](linux-6.18/application.md#video-core-1--candidata-offline)
+ha superato R07 offline. Il 23 dicembre è stata attivata l’offerta OTA
+della sola app da C3, prima per la coorte 91 e poi per tutte le coorti. Installazione da confermare. Le prove video host e QEMU non cambiano la
+qualifica fisica di microSD, DVD, Camera o YouTube. Al banco verificare
+prima il ritorno da Wayland a LVGL, il touch e il rilascio audio.
+
+Revisione del 23 dicembre 2026. **C3** indica `consolidation-3`, ultima
 [installazione documentata](linux-6.18/application.md#orientamento-e-identita-corrente).
 **C2** indica la precedente. **Candidata** indica modifiche successive a C3.
 Le righe riportano la prova più pertinente disponibile per ciascun percorso.

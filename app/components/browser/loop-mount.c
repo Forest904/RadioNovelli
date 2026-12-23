@@ -12,11 +12,13 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "loop-image.h"
 
 #ifndef ROOT
 #define ROOT "/opt/radio4g-browser"
 #endif
 
+#ifndef RADIO_BROWSER_EMBEDDED
 static int allowed(const char *path)
 {
     if(!strcmp(path,"/tmp/radio4g-browser/runtime.squashfs")) return 1;
@@ -29,16 +31,12 @@ static int allowed(const char *path)
     }
     return !strcmp(part+16,"/browser/runtime.squashfs");
 }
+#endif
 
-int main(int argc,char **argv)
+int browser_mount_loop_image(int image,const char *target)
 {
-    if(geteuid()!=0 || argc!=2 || !allowed(argv[1])) return 125;
-    struct stat image_stat;
-    if(lstat(argv[1],&image_stat) || !S_ISREG(image_stat.st_mode)) return 125;
-    int image=open(argv[1],O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-    if(image<0) return 125;
     int control=open("/dev/loop-control",O_RDWR|O_CLOEXEC);
-    if(control<0) { close(image); return 125; }
+    if(control<0) return 125;
     int result=125;
     for(unsigned attempt=0;attempt<8;attempt++) {
         int number=ioctl(control,LOOP_CTL_GET_FREE);
@@ -54,7 +52,7 @@ int main(int argc,char **argv)
                 /* The radio kernel refuses mount while our loop fd is open. */
                 close(loop);
                 loop=-1;
-                if(mount(device,ROOT,"squashfs",MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0) {
+                if(mount(device,target,"squashfs",MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)==0) {
                     int mounted=open(device,O_RDONLY|O_CLOEXEC);
                     if(mounted>=0) {
                         if(ioctl(mounted,LOOP_GET_STATUS64,&info)==0) {
@@ -63,7 +61,7 @@ int main(int argc,char **argv)
                         }
                         close(mounted);
                     }
-                    if(result) umount(ROOT);
+                    if(result) umount(target);
                 }
             }
             if(result) {
@@ -77,6 +75,20 @@ int main(int argc,char **argv)
         close(loop);
         if(error!=EBUSY) break;
     }
-    close(control); close(image);
+    close(control);
     return result;
 }
+
+#ifndef RADIO_BROWSER_EMBEDDED
+int main(int argc,char **argv)
+{
+    if(geteuid()!=0 || argc!=2 || !allowed(argv[1])) return 125;
+    int image=open(argv[1],O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if(image<0) return 125;
+    struct stat identity;
+    int result=fstat(image,&identity) || !S_ISREG(identity.st_mode)?125:
+        browser_mount_loop_image(image,ROOT);
+    close(image);
+    return result;
+}
+#endif

@@ -42,7 +42,7 @@ if(RADIO_UI_LINUX)
   add_custom_command(OUTPUT local_video_assets.h
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-local-video.py
             ${CMAKE_CURRENT_BINARY_DIR}/local_video_assets.h
-    DEPENDS cmake/embed-local-video.py components/browser/video_player.py src/platform/video_controls.lua src/platform/dvd_title.py
+    DEPENDS cmake/embed-local-video.py config/mpv-output.json src/ui/video/layout.h src/platform/video_controls.lua src/platform/dvd_title.py
     VERBATIM)
   add_executable(${RADIO_APP} local_video_assets.h src/platform/linux_main.c
     src/platform/linux/gates.c src/platform/linux/controls.c
@@ -50,7 +50,7 @@ if(RADIO_UI_LINUX)
   target_link_options(${RADIO_APP} PRIVATE -static)
   target_link_libraries(${RADIO_APP} PRIVATE radio_fm_linux radio_time_linux)
   target_include_directories(${RADIO_APP} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_sources(${RADIO_APP} PRIVATE components/browser/audio.c src/platform/audio/web_audio.c src/platform/audio/web_linux.c src/platform/audio/web_pcm.c src/platform/tuner/tuner_pcm.c src/platform/media/cd_audio.c src/platform/media/sd_audio.c src/platform/audio/bt_output.c src/platform/storage/station_cache.c src/platform/storage/preferences_writer.c)
+  target_sources(${RADIO_APP} PRIVATE components/browser/audio.c src/platform/audio/web_audio.c src/platform/audio/web_linux.c src/platform/audio/web_pcm.c src/platform/tuner/tuner_pcm.c src/platform/media/cd_audio.c src/platform/media/sd_audio.c src/platform/media/local_pcm.c src/platform/video/local_worker.c src/platform/video/scanout.c src/platform/video/mpv.c src/services/video/mpv_protocol.c src/platform/audio/bt_output.c src/platform/storage/station_cache.c src/platform/storage/preferences_writer.c)
   target_include_directories(${RADIO_APP} PRIVATE "${RADIO_MEDIA_ROOT}/include")
   target_include_directories(${RADIO_APP} PRIVATE "${RADIO_TINYALSA_ROOT}/include")
   target_link_libraries(${RADIO_APP} PRIVATE radio_web_decode)
@@ -89,3 +89,20 @@ target_link_libraries(${RADIO_APP} PRIVATE radio_view radio_mock radio_applicati
 foreach(target radio_core radio_mock radio_view ${RADIO_APP})
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endforeach()
+
+if(RADIO_UI_LINUX)
+  set(RADIO_WAYLAND_IMAGE "" CACHE FILEPATH "Verified bench Wayland SquashFS")
+  set(video_hash 9e341838a94033da1960543c65a451d6572ac7fd9e32353c33471d2817334fe1)
+  set(video_size 261873664)
+  if(RADIO_WAYLAND_IMAGE)
+    file(SHA256 "${RADIO_WAYLAND_IMAGE}" video_hash)
+    file(SIZE "${RADIO_WAYLAND_IMAGE}" video_size)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RADIO_WAYLAND_IMAGE}")
+  endif()
+  add_library(radio_youtube_launcher STATIC components/browser/launcher.c components/browser/loop-mount.c)
+  target_compile_definitions(radio_youtube_launcher PRIVATE RADIO_BROWSER_EMBEDDED)
+  target_compile_options(radio_youtube_launcher PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_libraries(${RADIO_APP} PRIVATE radio_youtube_launcher)
+  target_sources(${RADIO_APP} PRIVATE components/browser/wayland_runtime.c)
+  target_compile_definitions(${RADIO_APP} PRIVATE VIDEO_RUNTIME_SHA256="${video_hash}" VIDEO_RUNTIME_BYTES=${video_size})
+endif()

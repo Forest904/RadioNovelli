@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "src/platform/audio/eq_settings.h"
 #include "src/platform/media/sd_audio.h"
+#include "src/platform/video/scanout.h"
+bool video_scanout_save(video_scanout_t *s) { s->connector=1; return true; }
+bool video_scanout_restore(const video_scanout_t *s) { return s->connector==1; }
 #include "src/platform/media/local_video.h"
 #include "src/platform/audio/web_audio.h"
 #include "src/platform/audio/web_pcm.h"
@@ -103,6 +106,9 @@ int main(int argc,char **argv)
         while((bytes=read(197,command,sizeof(command)))>0) {
             if(memmem(command,(size_t)bytes,"seek-percent",12)) return 2;
             if(memmem(command,(size_t)bytes,"quit",4)) break;
+            unsigned id=0;
+            if(sscanf(command,"{\"request_id\":%u,",&id)==1)
+                dprintf(197,"{\"request_id\":%u,\"error\":\"success\"}\n",id);
         }
         return 0;
     }
@@ -291,13 +297,13 @@ int main(int argc,char **argv)
     wait_status(&player,PLAYER_PLAYING,3000);
     assert(sd_audio_snapshot(&sd).video && sd_audio_snapshot(&sd).video_error==SD_VIDEO_ERROR_NONE &&
            atomic_load(&catalog.leases)==1);
-    assert(sd_audio_command(&sd,CD_CMD_PAUSE)); pump(&player,40); assert(sd_audio_snapshot(&sd).paused);
+    assert(sd_video_command(&sd,(video_command_t){VIDEO_PAUSE,0,sd_audio_snapshot(&sd).session.id})); pump(&player,40); assert(sd_audio_snapshot(&sd).paused);
     player_stop(&player,tick()); wait_status(&player,PLAYER_STOPPED,3000);
     assert(!sd_audio_snapshot(&sd).video && !atomic_load(&catalog.leases));
     assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));
     wait_status(&player,PLAYER_PLAYING,3000);
-    assert(sd_audio_command(&sd,CD_CMD_PAUSE)); pump(&player,40);
-    assert(sd_audio_command(&sd,(cd_command_t)(CD_CMD_VIDEO_PERCENT_FIRST+50)));
+    assert(sd_video_command(&sd,(video_command_t){VIDEO_PAUSE,0,sd_audio_snapshot(&sd).session.id})); pump(&player,40);
+    assert(sd_video_command(&sd,(video_command_t){VIDEO_SEEK_PERCENT,50,sd_audio_snapshot(&sd).session.id}));
     wait_status(&player,PLAYER_ERROR,3000);
     assert(!player.owned && !atomic_load(&catalog.leases));
     assert(player_request(&player,RADIO_SD,sd_item_request(catalog.snapshot.generation,0),tick()));

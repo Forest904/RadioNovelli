@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "src/platform/linux/linux_display.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <stdio.h>
@@ -7,6 +8,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -16,9 +18,20 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
     size_t row_bytes=(size_t)lv_area_get_width(area)*2;
     struct timespec begin,end;
     if(s->measure_flush) clock_gettime(CLOCK_MONOTONIC,&begin);
+    if(s->wayland && !s->native_dirty) {
+        atomic_fetch_add_explicit(&s->native->revision,1,memory_order_acq_rel);
+        s->native_dirty=true;
+    }
     for(int y=area->y1;y<=area->y2;++y) {
-        memcpy(s->mapped+(size_t)y*s->stride+(size_t)area->x1*2,pixels,row_bytes);
+        unsigned char *target=s->wayland?
+            (unsigned char *)(s->native->pixels+(size_t)y*YOUTUBE_UI_WIDTH+area->x1):
+            s->mapped+(size_t)y*s->stride+(size_t)area->x1*2;
+        memcpy(target,pixels,row_bytes);
         pixels+=row_bytes;
+    }
+    if(s->native_dirty && lv_display_flush_is_last(display)) {
+        atomic_fetch_add_explicit(&s->native->revision,1,memory_order_release);
+        s->native_dirty=false;
     }
     if(s->measure_flush) {
         clock_gettime(CLOCK_MONOTONIC,&end);
@@ -81,14 +94,59 @@ fail:
     return false;
 }
 
+bool linux_display_prepare_wayland(linux_display_t *s)
+{
+    int fd=open(YOUTUBE_UI_PATH,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
+    if(fd<0) return false;
+    struct stat identity;
+    bool ok=!fstat(fd,&identity) && S_ISREG(identity.st_mode) && identity.st_uid==0 &&
+        identity.st_nlink==1 && !(identity.st_mode&0077) && !ftruncate(fd,sizeof(*s->native));
+    void *mapping=ok?mmap(NULL,sizeof(*s->native),PROT_READ|PROT_WRITE,MAP_SHARED,fd,0):MAP_FAILED;
+    close(fd);
+    if(mapping==MAP_FAILED) return false;
+    s->native=mapping;
+    atomic_init(&s->native->revision,0);
+    atomic_init(&s->native->owns_display,0);
+    atomic_init(&s->native->video_visible,0);
+    atomic_init(&s->native->kms,YOUTUBE_KMS_IDLE);
+    return true;
+}
+
+bool linux_display_wayland(void *context,bool active,bool video_visible)
+{
+    linux_display_t *s=context;
+    if(!s->native || s->wayland_release_failed) return false;
+    atomic_store_explicit(&s->native->video_visible,active && video_visible,memory_order_release);
+    if(s->wayland==active) return true;
+    unsigned kms=atomic_load_explicit(&s->native->kms,memory_order_acquire);
+    if(!active && (kms==YOUTUBE_KMS_ACQUIRED || kms==YOUTUBE_KMS_UNCERTAIN)) {
+        s->wayland_release_failed=true;
+        fprintf(stderr,"YOUTUBE_DISPLAY release_confirmed=0\n");
+        return false;
+    }
+    if(active) {
+        atomic_fetch_add_explicit(&s->native->revision,1,memory_order_acq_rel);
+        for(unsigned y=0;y<YOUTUBE_UI_HEIGHT;++y)
+            memcpy(s->native->pixels+y*YOUTUBE_UI_WIDTH,s->mapped+y*s->stride,YOUTUBE_UI_WIDTH*2);
+        atomic_fetch_add_explicit(&s->native->revision,1,memory_order_release);
+    }
+    s->wayland=active;
+    atomic_store_explicit(&s->native->owns_display,active,memory_order_release);
+    lv_obj_invalidate(lv_display_get_screen_active(s->display));
+    return true;
+}
+
 bool linux_display_close(linux_display_t *s)
 {
-    bool safe=true;
+    unsigned kms=s->native?atomic_load_explicit(&s->native->kms,memory_order_acquire):YOUTUBE_KMS_IDLE;
+    bool safe=!s->wayland_release_failed && kms!=YOUTUBE_KMS_ACQUIRED && kms!=YOUTUBE_KMS_UNCERTAIN;
     if(s->display) lv_display_delete(s->display);
     /* Saved data is valid only after both buffers were allocated. */
-    if(s->mapped && s->saved && s->draw) memcpy(s->mapped,s->saved,s->bytes);
+    if(safe && s->mapped && s->saved && s->draw) memcpy(s->mapped,s->saved,s->bytes);
     else if(s->mapped) safe=false;
     if(s->mapped && munmap(s->mapped,s->bytes)<0) safe=false;
+    if(s->native && munmap(s->native,sizeof(*s->native))<0) safe=false;
+    if(s->native && unlink(YOUTUBE_UI_PATH) && errno!=ENOENT) safe=false;
     free(s->draw);
     free(s->saved);
     if(s->fd>=0 && close(s->fd)<0) safe=false;

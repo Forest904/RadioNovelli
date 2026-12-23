@@ -290,8 +290,11 @@ def main():
     parser.add_argument('--executable', required=True)
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--youtube-page', default=getattr(cdp, 'YOUTUBE_PAGE', None))
-    parser.add_argument('--youtube-wayland-probe', action='store_true',
-                        help='Use a nested Wayland compositor with the local YouTube fixture')
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument('--youtube-wayland-probe', action='store_true',
+                         help='Use a nested Wayland compositor with the local YouTube fixture')
+    display.add_argument('--youtube-wayland', action='store_true',
+                         help='Present directly on the session compositor')
     captures = ('1024x480', '854x480', '640x360')
     parser.add_argument('--youtube-capture', choices=captures, default=getattr(
         cdp, 'YOUTUBE_CAPTURE', os.environ.get('RADIO_YOUTUBE_CAPTURE', '854x480')))
@@ -300,9 +303,11 @@ def main():
     args = parser.parse_args()
     if args.youtube_page and (args.youtube_capture not in captures or not 33 <= args.youtube_frame_ms <= 200):
         parser.error('Invalid YouTube capture size or frame interval')
-    if args.youtube_wayland_probe and (not args.youtube_page or not os.environ.get('WAYLAND_DISPLAY')):
-        parser.error('The Wayland probe requires a fixture URL and a Wayland display')
-    width, initial_height = map(int, args.youtube_capture.split('x')) if args.youtube_page else (1024, 480)
+    wayland = args.youtube_wayland or args.youtube_wayland_probe
+    if wayland and (not args.youtube_page or not os.environ.get('WAYLAND_DISPLAY')):
+        parser.error('Wayland requires a YouTube page URL and a compositor socket')
+    geometry = '854x480' if args.youtube_wayland else args.youtube_capture
+    width, initial_height = map(int, geometry.split('x')) if args.youtube_page else (1024, 480)
     commands = queue.Queue(maxsize=32)
     wake = threading.Event()
     pending_scrollbar = [None]
@@ -389,7 +394,7 @@ def main():
         if args.youtube_page:
             event_methods |= YoutubePage.events
         browser = Chromium(args.executable, session_dir, wake=wake, event_methods=event_methods,
-                           wayland=args.youtube_wayland_probe)
+                           wayland=wayland, app_window=args.youtube_wayland)
         if stop.is_set():
             browser.cancel.set()
         # First ARM launch can take ~15 s before DevTools answers on the radio.
@@ -462,7 +467,7 @@ def main():
         youtube = None
         pending_frame = None
         discarded = 0
-        capture = not args.youtube_wayland_probe and os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe'
+        capture = not wayland and os.environ.get('RADIO_BROWSER_PROBE_MODE') != 'pipe'
         if args.youtube_page:
             youtube = YoutubePage(args.youtube_page, main_frame, call, send, cast, capture)
             youtube.start()
@@ -731,7 +736,7 @@ def main():
                     send(b'S', 'Pagina occupata. Chiudi e riapri la tastiera per riprovare.')
             # Never wait synchronously for a screenshot: input and lifecycle
             # events continue while the compositor produces its next frame.
-            if youtube and (pending_frame is None or time.monotonic() >= next_frame):
+            if capture and youtube and (pending_frame is None or time.monotonic() >= next_frame):
                 event, acknowledgements = browser.take_frame()
                 if event and youtube.accept_frame(event.get('params', {})):
                     discarded += max(0,len(acknowledgements)-1) + (pending_frame is not None)
@@ -745,7 +750,7 @@ def main():
                     next_frame = time.monotonic()+pacer.interval
             # YouTube keeps only the latest captured frame in the bridge.
             # LVGL separately returns the RGB buffer after its refresh.
-            if not (player and player.active) and not awaiting_ui and time.monotonic() >= next_frame:
+            if capture and not (player and player.active) and not awaiting_ui and time.monotonic() >= next_frame:
                 phase = 'frame'
                 if youtube:
                     event,pending_frame,acknowledgements = pending_frame,None,[]

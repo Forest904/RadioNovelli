@@ -15,6 +15,8 @@ import subprocess
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--packages', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
+parser.add_argument('--wayland-packages', type=Path,
+                    help='Reviewed JSON lock for extra ARM Weston/Wayland archives in the package cache')
 args = parser.parse_args()
 if args.output.exists():
     raise SystemExit('Refusing to overwrite runtime output')
@@ -33,6 +35,12 @@ for line in manifest.read_text().splitlines():
         raise ValueError('Unexpected runtime architecture')
     packages.append({'archive': package.name, 'sha256': digest, **fields})
 locked = json.loads(Path(__file__).with_name('runtime-packages.json').read_text())
+if args.wayland_packages:
+    extra = json.loads(args.wayland_packages.read_text())
+    base_names = {package['Package'] for package in locked}
+    if any(package['Package'] in base_names for package in extra):
+        raise ValueError('Wayland packages must extend the pinned browser base')
+    locked.extend(extra)
 if sorted(packages, key=lambda p: p['archive']) != sorted(locked, key=lambda p: p['archive']):
     raise ValueError('Runtime packages differ from reviewed version/hash lock')
 args.output.mkdir(parents=True)
@@ -45,6 +53,8 @@ for package in packages:
     subprocess.run(['dpkg-deb', '-x', str(args.packages / 'debs' / package['archive']), str(root)], check=True)
 for directory in ('proc', 'run', 'dev/shm', 'opt/chromium', 'opt/bridge', 'etc', 'usr/share/radio4g-browser'):
     (root / directory).mkdir(parents=True, exist_ok=True)
+if args.wayland_packages:
+    (root / 'sys').mkdir(exist_ok=True)
 for name in ('null', 'zero', 'random', 'urandom'):
     (root / 'dev' / name).touch()
 (root / 'tmp').symlink_to('/run/tmp')

@@ -9,12 +9,14 @@ import sys
 from urllib.parse import parse_qs, urlsplit
 
 
-# Shared with the app's local player at build time.
-VIDEO_OUTPUT_ARGS = (
-    '--fullscreen', '--vo=drm', '--drm-device=/dev/dri/card0',
-    '--sws-allow-zimg=no', '--sws-scaler=fast-bilinear', '--drm-format=yuyv',
-    '--audio-device=alsa/radio', '--alsa-buffer-time=10000',
-)
+# Packaged next to the broker. The source checkout uses the same canonical data.
+from pathlib import Path
+import json
+
+profile = Path(__file__).with_name("mpv-output.json")
+if not profile.is_file():
+    profile = Path(__file__).resolve().parents[2] / "config/mpv-output.json"
+VIDEO_OUTPUT_ARGS = tuple(json.loads(profile.read_text()))
 
 
 def watch_url(address):

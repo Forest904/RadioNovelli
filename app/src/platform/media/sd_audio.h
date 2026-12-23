@@ -14,7 +14,9 @@ typedef struct {
     atomic_uint volume;
     atomic_bool muted;
     bool running, selected, stopping, deferred, reported, started;
-    bool command_pending;
+    bool command_pending,video_pending;
+    video_command_t video_command;
+    uint64_t video_id;
     unsigned dvd;
     unsigned generation;
     const atomic_uint *disc_generation;
@@ -23,6 +25,7 @@ typedef struct {
     sd_play_snapshot_t snapshot;
 } sd_audio_t;
 audio_port_t sd_audio_port(sd_audio_t *s,audio_port_t upstream,sd_catalog_t *catalog,fm_scan_t *scan);
+bool sd_video_command(void *,video_command_t);
 bool sd_audio_command(sd_audio_t *s,cd_command_t command);
 sd_play_snapshot_t sd_audio_snapshot(sd_audio_t *s);
 bool sd_audio_snapshot_try(sd_audio_t *s,sd_play_snapshot_t *snapshot);

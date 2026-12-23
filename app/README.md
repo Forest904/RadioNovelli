@@ -33,6 +33,29 @@ Le ricette per bundle specifici mantengono le dipendenze della rispettiva
 versione. Prima di preparare un aggiornamento verificare il
 [registro di sistema](../docs/research/linux-6.18/application.md#orientamento-e-identita-corrente).
 
+## Video e banco Wayland
+
+Il [modello delle sessioni](ARCHITECTURE.md#sessioni-video) separa il
+controllo della superficie dalla cattura e dai protocolli dei player.
+La build ARM standard riconosce l'immagine di banco indicata nel
+[registro di sistema](../docs/research/linux-6.18/application.md).
+Il percorso atteso è `/run/radio4g-youtube.squashfs`. Serve un file
+regolare di root, con un solo link, senza scrittura per gruppo e altri.
+L'app verifica dimensione e SHA-256 all'avvio e il launcher ricontrolla
+il descrittore prima del mount privato. Per abbinare una diversa immagine
+fidata configurare CMake con `-DRADIO_WAYLAND_IMAGE=/percorso/assoluto`
+e registrare entrambi i nuovi hash. Il kit ARM è in
+`components/browser/build-youtube-wayland-kit.sh`.
+
+Se l'immagine manca o viene rifiutata all'avvio, YouTube conserva JPEG.
+Con Wayland il browser parte alla ricerca e presenta direttamente su
+Weston. I controlli LVGL usano una superficie condivisa. Non si tenta
+un cambio a caldo dopo un guasto KMS. Il runtime mpv ordinario resta
+necessario. La prova host richiede Weston attivo su un socket privato,
+Chromium completo con Ozone Wayland e il simulatore compilato.
+
+    python3 app/components/browser/test_youtube_feed.py --direct-wayland --simulator "$SIM" --executable "$CHROME"
+
 ## Player locale microSD e DVD-Video
 
 Il player usa il runtime ARM opt/player del componente youtube-video-runtime-fluid-01.

@@ -1,4 +1,5 @@
 #include "components/browser/view.h"
+#include "components/browser/youtube_display.h"
 #include "src/core/connectivity/wifi.h"
 #include "src/services/connected/support_report.h"
 #include "src/ui/theme/theme.h"
@@ -90,6 +91,13 @@ static void youtube_player_view(browser_view_t *v,bool visible)
     lv_obj_add_flag(v->image,LV_OBJ_FLAG_HIDDEN);
     keyboard(v,false);
     if(visible) {
+        if(app_runtime_direct_video(v->application)) {
+            v->player_x=YOUTUBE_VIDEO_X; v->player_y=YOUTUBE_VIDEO_Y;
+            v->player_width=YOUTUBE_VIDEO_WIDTH; v->player_height=YOUTUBE_VIDEO_HEIGHT;
+            lv_obj_set_pos(v->image,v->player_x,v->player_y);
+            lv_obj_set_size(v->image,v->player_width,v->player_height);
+            lv_obj_remove_flag(v->image,LV_OBJ_FLAG_HIDDEN);
+        }
         lv_obj_add_flag(v->address,LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(v->go_button,LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(v->youtube_title,LV_OBJ_FLAG_HIDDEN);
@@ -119,10 +127,12 @@ static void action(lv_event_t *e)
     browser_view_t *v=lv_obj_get_user_data(lv_obj_get_parent(lv_event_get_target_obj(e)));
     intptr_t id=(intptr_t)lv_event_get_user_data(e);
     if(!v) return;
+    video_snapshot_t session=app_runtime_video_snapshot(v->application);
+    video_command_t back={VIDEO_BACK,0,session.id};
     if(v->youtube_mode) {
         if(v->close_requested) return;
         if(id==BACK && v->youtube_visible) {
-            if(!app_runtime_browser_back_to_search(v->application,lv_tick_get())) {
+            if(!app_runtime_video_command(v->application,back,lv_tick_get())) {
                 browser_view_stop(v,lv_tick_get());
                 return;
             }
@@ -133,7 +143,7 @@ static void action(lv_event_t *e)
         return;
     }
     if(id==BACK && v->observed.video_active)
-        app_runtime_browser_command(v->application,"{\"command\":\"video_back\"}\n");
+        (void)app_runtime_video_command(v->application,back,lv_tick_get());
     else if(id==BACK) browser_view_stop(v,lv_tick_get());
     else if(id==OUTPUT) return;
     else if(id==PREVIOUS) app_runtime_browser_command(v->application,"{\"command\":\"previous\"}\n");
@@ -193,7 +203,7 @@ static void page_touch(lv_event_t *e)
     lv_indev_t *indev=lv_indev_active();
     if(!indev) return;
     lv_point_t point; lv_indev_get_point(indev,&point);
-    if(v->youtube_mode && (!v->youtube_visible || !v->frame.data)) return;
+    if(v->youtube_mode && (!v->youtube_visible || (!app_runtime_direct_video(v->application) && !v->frame.data))) return;
     if(!v->youtube_mode && (point.x>=976 || v->scrollbar_gesture)) return;
     if(point.y<120 || point.y>=600) return;
     int x=point.x,y=point.y-120;
@@ -201,8 +211,10 @@ static void page_touch(lv_event_t *e)
         x=point.x-v->player_x;
         y=point.y-v->player_y;
         if(x<0 || y<0 || (unsigned)x>=v->player_width || (unsigned)y>=v->player_height) return;
-        x=(int)((unsigned)x*v->frame.header.w/v->player_width);
-        y=(int)((unsigned)y*v->frame.header.h/v->player_height);
+        if(!app_runtime_direct_video(v->application)) {
+            x=(int)((unsigned)x*v->frame.header.w/v->player_width);
+            y=(int)((unsigned)y*v->frame.header.h/v->player_height);
+        }
     }
     char command[100];
     snprintf(command,sizeof(command),"{\"command\":\"touch\",\"x\":%d,\"y\":%d}\n",x,y);
@@ -253,7 +265,7 @@ void browser_view_open(browser_view_t *v,lv_obj_t *screen)
     /* The legacy LVGL configuration disables the image cache. A PNG would
      * otherwise be decoded for every invalidated display area. Keep one
      * 1024x480 ARGB frame (plus overhead) while Browser owns the screen. */
-    v->owns_image_cache=!lv_image_cache_is_enabled();
+    v->owns_image_cache=!(v->youtube_mode && app_runtime_direct_video(v->application)) && !lv_image_cache_is_enabled();
     if(v->owns_image_cache) lv_image_cache_resize(4u*1024u*1024u,true);
     v->close_requested=false; v->rendered=0; v->start_requested=false; v->audio_wait_failed=false;
     v->opened_at=lv_tick_get();
@@ -417,7 +429,7 @@ void browser_view_poll(browser_view_t *v,uint32_t now)
         }
         if(v->root && strcmp(lv_label_get_text(v->status),flow.notice))
             lv_label_set_text(v->status,flow.notice);
-        if(v->root && v->youtube_visible && !v->close_requested && !v->frame_ack_pending &&
+        if(!app_runtime_direct_video(v->application) && v->root && v->youtube_visible && !v->close_requested && !v->frame_ack_pending &&
            app_runtime_youtube_frame(v->application,v->youtube_attempt,&v->observed)) {
             if(v->frame.data) lv_image_cache_drop(&v->frame);
             lv_obj_remove_flag(v->image,LV_OBJ_FLAG_HIDDEN);

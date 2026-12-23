@@ -43,6 +43,8 @@ static void notice(browser_client_t *c,const char *text)
     snprintf(c->status,sizeof(c->status),"%s",text); ++c->revision;
 }
 
+static bool direct_video;
+void browser_client_direct_video(bool enabled) { direct_video=enabled; }
 static bool start(browser_client_t *c,bool youtube)
 {
     if(!browser_client_destroy(c)) return false;
@@ -86,7 +88,7 @@ static bool start(browser_client_t *c,bool youtube)
     char *argv[]={(char *)program,NULL};
 #ifndef RADIO_BROWSER_TESTING
     program="/proc/self/exe";
-    char *connected_argv[]={"radio4g-ui",youtube?"--connected-youtube":"--connected-browser",NULL};
+    char *connected_argv[]={"radio4g-ui",youtube?(direct_video?"--youtube-wayland":"--connected-youtube"):"--connected-browser",NULL};
 #endif
 #else
     const char *program="/usr/bin/python3";
@@ -97,7 +99,8 @@ static bool start(browser_client_t *c,bool youtube)
     const char *youtube_page=youtube?getenv("RADIO_YOUTUBE_TEST_PAGE"):NULL;
     if(youtube && !youtube_page) youtube_page="https://radio4g.invalid/youtube/player/";
     char *argv[]={(char *)program,RADIO_BROWSER_SCRIPT_PATH,"--executable",(char *)executable,
-                  "--runtime",(char *)runtime,youtube_page?"--youtube-page":NULL,(char *)youtube_page,NULL};
+                  "--runtime",(char *)runtime,youtube_page?"--youtube-page":NULL,(char *)youtube_page,
+                  youtube && getenv("RADIO_YOUTUBE_TEST_DIRECT")?"--youtube-wayland":NULL,NULL};
 #endif
 #if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
     (void)argv;
@@ -304,6 +307,12 @@ void browser_client_poll(browser_client_t *c,uint32_t now)
         }
     }
     if(c->closing && now-c->close_at>=6000) kill(-c->pid,SIGKILL);
+#if defined(RADIO_UI_LINUX) && !defined(RADIO_BROWSER_TESTING)
+    else if(c->closing && direct_video && c->pcm_fd>=0 && !c->stop_signal_sent && now-c->close_at>=3000) {
+        c->stop_signal_sent=true;
+        kill(c->pid,SIGTERM);
+    }
+#endif
     /* Keep the exited child unreaped until its process group is cleaned up:
      * otherwise its PID could be reused between waitpid and kill. */
     siginfo_t child={0};

@@ -8,15 +8,15 @@ mkdir -p "$OUT/apt/lists/partial" "$OUT/debs/partial"
 test -f /usr/share/keyrings/debian-archive-keyring.gpg
 test -f "$OUT/apt/status" || touch "$OUT/apt/status"
 cat > "$OUT/apt/sources.list" <<'EOF'
-deb [arch=armhf signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie main
-deb [arch=armhf signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates main
-deb [arch=armhf signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://security.debian.org/debian-security trixie-security main
+deb [arch=armhf signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian/20261017T120000Z/ trixie main
+deb [arch=armhf signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian/20261017T120000Z/ trixie-updates main
+deb [arch=armhf signed-by=/usr/share/keyrings/debian-archive-keyring.gpg check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261017T120000Z/ trixie-security main
 EOF
 options=(-o APT::Architecture=armhf -o APT::Architectures=armhf
   -o "Dir::Etc::sourcelist=$OUT/apt/sources.list" -o Dir::Etc::sourceparts=-
   -o "Dir::State::lists=$OUT/apt/lists" -o "Dir::State::status=$OUT/apt/status"
   -o "Dir::Cache::archives=$OUT/debs" -o Debug::NoLocking=1
-  -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none)
+  -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none -o Acquire::Retries=6)
 exec > "$OUT/prepare.log" 2>&1
 if ! python3 "$SOURCE/runtime-lock.py" --archives "$OUT/debs"; then
     apt-get "${options[@]}" update

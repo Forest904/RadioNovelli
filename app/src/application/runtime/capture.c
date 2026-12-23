@@ -24,6 +24,11 @@ void app_runtime_capture_observed(app_runtime_t *r,resource_service_t service,bo
     int slot=runtime_capture_slot(service);
     if(slot<0) return;
     app_capture_status_t *status=&r->captures[slot];
+    if(service==SERVICE_CAMERA && r->capture_token[slot] && preview && r->preview.snapshot.state==VIDEO_IDLE) {
+        video_begin(&r->preview,(video_source_t){.kind=VIDEO_CAMERA},(UINT64_C(1)<<63)|r->capture_token[slot]);
+        video_observe(&r->preview,(video_event_t){.id=r->preview.snapshot.id,.state=VIDEO_PLAYING,
+            .observed=VIDEO_RUNNING});
+    }
     status->available=available; status->busy=busy; status->safe=safe; status->preview=preview;
 }
 void app_runtime_capture_notice(app_runtime_t *r,resource_service_t service,const char *notice)
@@ -139,10 +144,13 @@ uint64_t app_runtime_capture_request(app_runtime_t *runtime,resource_service_t s
             runtime->capture_generation[slot],runtime->capture_token[slot]))
             return runtime->capture_token[slot];
         if(resources_active(runtime->resources,service)) return 0;
+        if(service==SERVICE_CAMERA && runtime->preview.snapshot.state==VIDEO_UNCERTAIN)
+            video_observe(&runtime->preview,(video_event_t){.id=runtime->preview.snapshot.id,
+                .state=VIDEO_RELEASING,.released=VIDEO_RELEASE_DISPLAY});
         runtime->capture_token[slot]=0; /* A separately confirmed release. */
     }
     resource_mask_t mask=service==SERVICE_CAMERA?
-        RESOURCE_CAMERA|RESOURCE_P4:
+        RESOURCE_CAMERA|RESOURCE_P4|RESOURCE_DISPLAY_VIDEO:
         RESOURCE_MICROPHONE|RESOURCE_AUDIO|RESOURCE_P4;
     resource_grant_t grant=resources_request(runtime->resources,service,generation,mask,true);
     runtime->capture_generation[slot]=generation;
@@ -163,7 +171,12 @@ void app_runtime_capture_release(app_runtime_t *runtime,resource_service_t servi
     int slot=runtime_capture_slot(service);
     if(!runtime || !runtime->resources || slot<0 || !runtime->capture_token[slot]) return;
     uint64_t token=runtime->capture_token[slot];
-    if(runtime_finish_lease(runtime->resources,service,token,release_confirmed))
+    bool done=runtime_finish_lease(runtime->resources,service,token,release_confirmed);
+    if(service==SERVICE_CAMERA && runtime->preview.snapshot.id==((UINT64_C(1)<<63)|token)) {
+        video_observe(&runtime->preview,(video_event_t){.id=runtime->preview.snapshot.id,.state=done && release_confirmed?VIDEO_RELEASING:VIDEO_UNCERTAIN,
+            .released=done && release_confirmed?VIDEO_RELEASE_DISPLAY:0});
+    }
+    if(done && release_confirmed)
         runtime->capture_token[slot]=0;
 }
 

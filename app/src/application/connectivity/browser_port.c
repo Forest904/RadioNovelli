@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
+bool app_runtime_direct_video(const app_runtime_t *r) { return r->direct_video; }
+
 void app_runtime_bind_browser(app_runtime_t *runtime,browser_session_t *session)
 { if(runtime) runtime->browser=session; }
 bool app_runtime_browser_create(app_runtime_t *runtime)
@@ -50,9 +52,21 @@ bool app_runtime_browser_frame_presented(app_runtime_t *runtime)
 void app_runtime_browser_frame_retired(app_runtime_t *runtime)
 { if(runtime && runtime->browser) browser_session_frame_retired(runtime->browser); }
 bool app_runtime_youtube_frame(app_runtime_t *runtime,uint32_t attempt,browser_snapshot_t *out)
-{ return runtime && browser_session_youtube_frame(runtime->browser,attempt,out); }
+{
+    if(!runtime || !browser_session_youtube_frame(runtime->browser,attempt,out)) return false;
+    video_snapshot_t *s=&runtime->web_video.snapshot;
+    if(s->source.kind==VIDEO_YOUTUBE && s->source.web.attempt==attempt && !(s->observed&VIDEO_DECODED))
+        video_observe(&runtime->web_video,(video_event_t){.id=s->id,.state=s->state,.observed=VIDEO_DECODED});
+    return true;
+}
 void app_runtime_youtube_release_frame(app_runtime_t *runtime,bool detach)
-{ if(runtime) browser_session_youtube_release_frame(runtime->browser,detach); }
+{
+    if(!runtime) return;
+    video_snapshot_t *s=&runtime->web_video.snapshot;
+    if(!detach && (s->observed&VIDEO_DECODED) && !(s->observed&VIDEO_PRESENTED))
+        video_observe(&runtime->web_video,(video_event_t){.id=s->id,.state=s->state,.observed=VIDEO_PRESENTED});
+    browser_session_youtube_release_frame(runtime->browser,detach);
+}
 bool app_runtime_browser_reset(app_runtime_t *runtime)
 { return runtime && runtime->browser && browser_session_reset(runtime->browser); }
 
@@ -99,9 +113,20 @@ void app_runtime_browser_flow_clear(app_runtime_t *r)
     r->browser_flow=(app_browser_flow_t){.attempt=attempt};
     app_runtime_browser_audio_reset(r);
 }
+static bool stop_browser(void *context,video_command_t command,uint32_t now)
+{
+    app_runtime_t *r=context;
+    if(command.action==VIDEO_BACK) return r->web_video.snapshot.source.kind==VIDEO_YOUTUBE?
+        app_runtime_browser_back_to_search(r,now):
+        app_runtime_browser_command(r,"{\"command\":\"video_back\"}\n");
+    app_runtime_browser_close_intent(r,now);
+    return true;
+}
 void app_runtime_browser_begin(app_runtime_t *r,bool youtube,bool portal,bool connected,bool online,uint32_t now)
 {
     if(r->browser_flow.open) return;
+    r->video_ports[VIDEO_YOUTUBE]=(video_backend_port_t){r,NULL,stop_browser};
+    r->video_ports[VIDEO_BROWSER_LINK]=r->video_ports[VIDEO_YOUTUBE];
     browser_snapshot_t observed=app_runtime_browser_snapshot(r,now);
     uint32_t attempt=r->browser_flow.attempt;
     r->browser_flow=(app_browser_flow_t){.open=true,.youtube=youtube,.portal=portal,
@@ -156,7 +181,11 @@ bool app_runtime_browser_submit(app_runtime_t *r,const char *query,bool online,u
 }
 bool app_runtime_browser_back_to_search(app_runtime_t *r,uint32_t now)
 {
-    if(!app_runtime_browser_command(r,"{\"command\":\"youtube_clear\"}\n")) return false;
+    if(r->direct_video) {
+        r->browser_flow.suspended=true;
+        r->browser_flow.audio_intent=false;
+        app_runtime_browser_stop(r,now);
+    } else if(!app_runtime_browser_command(r,"{\"command\":\"youtube_clear\"}\n")) return false;
     r->browser_flow.visible=false;
     flow_notice(&r->browser_flow,"");
     r->browser_flow.activity=now;
@@ -181,6 +210,39 @@ static void flow_suspend(app_runtime_t *r,uint32_t now,const char *notice)
     if(notice) flow_notice(flow,notice);
     app_runtime_browser_stop(r,now);
 }
+static bool acquire_surface(app_runtime_t *r)
+{
+    if(r->display_uncertain) return false;
+    if(r->display_token || !r->resources) return true;
+    resource_grant_t grant=resources_request(r->resources,SERVICE_VIDEO_DISPLAY,
+        r->browser_flow.expected_generation,RESOURCE_DISPLAY_VIDEO,true);
+    if(grant.result!=RESOURCE_GRANTED) return false;
+    r->display_token=grant.token;
+    return true;
+}
+
+static void update_surface(app_runtime_t *r,bool busy)
+{
+    app_browser_flow_t *f=&r->browser_flow;
+    bool keep=busy || (f->started && !f->closing && !f->suspended);
+    if(!r->display_token || r->display_uncertain) {
+        if(!keep && r->resources && (f->closing || f->suspended))
+            resources_cancel_pending(r->resources,SERVICE_VIDEO_DISPLAY,f->expected_generation);
+        return;
+    }
+    bool safe=!f->youtube || !r->direct_video ||
+        r->video_display.present(r->video_display.context,keep,f->visible);
+    if(!keep || !safe) {
+        resources_release_request(r->resources,SERVICE_VIDEO_DISPLAY,r->display_token);
+        if(safe && resources_release_confirm(r->resources,SERVICE_VIDEO_DISPLAY,r->display_token))
+            r->display_token=0;
+        else {
+            resources_uncertain(r->resources,SERVICE_VIDEO_DISPLAY,r->display_token);
+            r->display_uncertain=true;
+        }
+    }
+}
+
 static void flow_youtube(app_runtime_t *r,app_browser_environment_t env,bool audio_safe,uint32_t now)
 {
     app_browser_flow_t *flow=&r->browser_flow;
@@ -193,7 +255,7 @@ static void flow_youtube(app_runtime_t *r,app_browser_environment_t env,bool aud
     if(!flow->suspended && !flow->visible && !flow->waiting && now-flow->activity>=60000) {
         flow_suspend(r,now,NULL); return;
     }
-    if(!flow->suspended && env.resources_safe && !flow->started)
+    if(!flow->suspended && env.resources_safe && !flow->started && (!r->direct_video || (flow->waiting && !r->stop_pending && acquire_surface(r))))
         flow->started=app_runtime_youtube_open(r);
     if(flow->waiting && r->youtube_search.snapshot) {
         if(flow->observed.youtube_ready) flow_stage(flow,APP_YOUTUBE_DOCUMENT);
@@ -203,7 +265,7 @@ static void flow_youtube(app_runtime_t *r,app_browser_environment_t env,bool aud
             flow->resolved=true; flow_stage(flow,APP_YOUTUBE_RESULT);
             flow_notice(flow,"Preparazione del player…");
         }
-        if(result.state==YOUTUBE_FOUND && flow->observed.youtube_ready && audio_safe && !flow->suspended) {
+        if(result.state==YOUTUBE_FOUND && flow->observed.youtube_ready && audio_safe && !flow->suspended && acquire_surface(r)) {
             char command[96];
             snprintf(command,sizeof(command),"{\"command\":\"youtube_play\",\"video\":\"%s\",\"attempt\":%u}\n",
                 result.video_id,flow->attempt);
@@ -237,13 +299,14 @@ void app_runtime_browser_flow_step(app_runtime_t *r,app_browser_environment_t en
     flow->observed=latest;
     if(latest.generation<flow->expected_generation) {
         flow->observed.frame=NULL; flow->observed.active=false; flow->observed.failed=false;
-        flow->observed.youtube_ready=false; flow->observed.revision=0;
+        flow->observed.youtube_ready=false; flow->observed.video_active=false; flow->observed.revision=0;
     }
     if(r->controls->power!=CONTROL_AWAKE || (flow->portal && !env.portal_valid))
         app_runtime_browser_close_intent(r,now);
     bool busy=latest.active || latest.operation.stopping;
     bool audio_released=(flow->youtube && !r->browser_audio_requested) ||
         (!r->player->owned && !r->player->queued && r->player->status==PLAYER_STOPPED);
+    if(flow->suspended && !busy) update_surface(r,false);
     if(flow->suspended && !flow->closing && !busy && audio_released) {
         app_runtime_browser_audio_reset(r);
         if(flow->rewarm && env.online) {
@@ -264,7 +327,7 @@ void app_runtime_browser_flow_step(app_runtime_t *r,app_browser_environment_t en
     } else {
         if(app_runtime_browser_wait_failed(true,audio_safe,flow->closing,
            flow->observed.active,flow->started,now,flow->opened_at)) flow->audio_wait_failed=true;
-        if(audio_safe && !flow->closing && !flow->started && !flow->audio_wait_failed && !flow->observed.failed)
+        if(audio_safe && !flow->closing && !flow->started && !flow->audio_wait_failed && !flow->observed.failed && acquire_surface(r))
             flow->started=app_runtime_browser_open(r,audio_safe,flow->closing,flow->started,flow->audio_wait_failed);
         if(flow->pending_address[0] && flow->observed.frame && !flow->observed.failed && !flow->closing)
             if(app_runtime_browser_text(r,"navigate",flow->pending_address)) flow->pending_address[0]=0;
@@ -275,5 +338,7 @@ void app_runtime_browser_flow_step(app_runtime_t *r,app_browser_environment_t en
     if(ready && !flow->ready_to_close && flow->portal && env.portal_valid &&
        r->controls->power==CONTROL_AWAKE)
         (void)app_runtime_wifi_intent(r,WIFI_CHECK_INTERNET,NULL,NULL);
+    update_surface(r,busy);
+    app_runtime_video_web_step(r);
     flow->ready_to_close=ready;
 }

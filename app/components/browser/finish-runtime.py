@@ -12,33 +12,68 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--chromium', type=Path, required=True, help='Completed pinned source tree')
 parser.add_argument('--root', type=Path, required=True, help='Previously assembled runtime root')
 parser.add_argument('--output', type=Path, required=True)
+parser.add_argument('--wayland-kit', type=Path,
+                    help='ARM shell, controls and KMS helper built with build-youtube-wayland-kit.sh')
 args = parser.parse_args()
 source = args.chromium.resolve()
 root = args.root.resolve()
-build = source / 'out/radio4g-arm'
+wayland = args.wayland_kit is not None
+chromium_target = 'chrome' if wayland else 'headless_shell'
+build = source / ('out/radio4g-arm-wayland' if wayland else 'out/radio4g-arm')
 destination = root / 'opt/chromium'
 if args.output.exists():
     raise ValueError('Refusing to overwrite image')
-if (build / 'args.gn').read_bytes() != Path(__file__).with_name('args.gn').read_bytes():
+expected_args = Path(__file__).with_name('args.gn').read_bytes()
+if wayland:
+    expected_args = expected_args.replace(b'ozone_platform_wayland = false', b'ozone_platform_wayland = true')
+if (build / 'args.gn').read_bytes() != expected_args:
     raise ValueError('Chromium was configured with different GN arguments')
 net_flags = (build / 'gen/net/net_buildflags.h').read_text()
 if '#define BUILDFLAG_INTERNAL_CHROME_ROOT_STORE_ONLY() (1)' not in net_flags:
     raise ValueError('Expected built-in Chrome Root Store configuration')
-required = ('headless_shell', 'headless_command_resources.pak', 'headless_lib_data.pak',
-            'headless_lib_strings.pak', 'icudtl.dat', 'v8_context_snapshot.bin',
+resources = ('chrome_crashpad_handler', 'resources.pak', 'chrome_100_percent.pak',
+             'chrome_200_percent.pak') if wayland else (
+    'headless_command_resources.pak', 'headless_lib_data.pak', 'headless_lib_strings.pak')
+required = (chromium_target, *resources, 'icudtl.dat', 'v8_context_snapshot.bin',
             'libEGL.so', 'libGLESv2.so', 'libvk_swiftshader.so', 'libvulkan.so.1',
             'vk_swiftshader_icd.json')
 for name in required:
     target = destination / ('chrome' if name == 'headless_shell' else name)
     shutil.copyfile(build / name, target)
-    os.chmod(target, 0o755 if name == 'headless_shell' else 0o644)
+    os.chmod(target, 0o755 if name in ('headless_shell', 'chrome', 'chrome_crashpad_handler') else 0o644)
 hyphenation = build / 'hyphen-data'
 if not hyphenation.is_dir() or not any(hyphenation.rglob('*')):
     raise ValueError('Chromium hyphenation resources missing')
 shutil.copytree(hyphenation, destination / 'hyphen-data', dirs_exist_ok=True)
-# headless_shell embeds its en-US strings; this target does not produce a locales directory.
+wayland_tools = []
+if wayland:
+    locales = destination / 'locales'
+    locales.mkdir(exist_ok=True)
+    for locale in ('it.pak', 'en-US.pak'):
+        shutil.copyfile(build / 'locales' / locale, locales / locale)
+    for name in ('radio4g-youtube-shell.so', 'radio4g-youtube-controls', 'radio4g-youtube-kms'):
+        output = root / 'opt/bridge' / name
+        shutil.copyfile(args.wayland_kit / name, output)
+        output.chmod(0o755)
+        wayland_tools.append(output)
+    shutil.copyfile(Path(__file__).with_name('radio4g-weston.ini'),
+                    root / 'opt/bridge/radio4g-weston.ini')
+    wayland_tools.extend((root / 'usr/bin/weston', destination / 'chrome_crashpad_handler'))
+    platform_libs = root / 'usr/lib/arm-linux-gnueabihf'
+    if not (platform_libs / 'libweston-13/drm-backend.so').is_file():
+        raise ValueError('Weston DRM backend is missing')
+    # This runtime uses DRM/Pixman and the Radio4G shell. Other Weston
+    # modules would pull in unused display, streaming and input stacks.
+    for path in (platform_libs / 'libweston-13').glob('*.so'):
+        if path.name != 'drm-backend.so':
+            path.unlink()
+    for path in (platform_libs / 'weston').glob('*.so'):
+        if path.name != 'libexec_weston.so':
+            path.unlink()
 for name in ('bridge.py', 'cdp.py', 'url.py', 'video_player.py'):
     shutil.copyfile(Path(__file__).with_name(name), root / 'opt/bridge' / name)
+shutil.copyfile(Path(__file__).resolve().parents[2] / 'config/mpv-output.json',
+                root / 'opt/bridge/mpv-output.json')
 policy_dir = root / 'etc/chromium/policies/managed'
 if 'const char kPolicyPath[] = "/etc/chromium/policies";' not in (
         source / 'components/policy/core/common/policy_paths.cc').read_text():
@@ -52,7 +87,8 @@ if (build / 'LICENSE.headless_shell').exists():
     shutil.copyfile(build / 'LICENSE.headless_shell', licenses / 'Chromium-headless-shell-LICENSE')
 credits = build / 'radio4g-credits.html'
 subprocess.run(['python3', 'tools/licenses/licenses.py', 'credits', '--target-os', 'linux',
-                '--gn-out-dir', 'out/radio4g-arm', '--gn-target', '//headless:headless_shell',
+                '--gn-out-dir', str(build.relative_to(source)), '--gn-target',
+                '//chrome:chrome' if wayland else '//headless:headless_shell',
                 str(credits)], cwd=source, check=True)
 shutil.copyfile(credits, licenses / 'Chromium-third-party.html')
 for name in ('args.gn', 'kernel.fragment'):
@@ -82,9 +118,13 @@ for directory in (root / 'usr/lib/arm-linux-gnueabihf',
                   root / 'usr/lib/arm-linux-gnueabihf/gconv', root / 'usr/lib', destination):
     for path in directory.glob('*.so*'):
         libraries[path.name] = resolve(path)
+if wayland:
+    for path in (root / 'usr/lib/arm-linux-gnueabihf/weston').glob('*.so*'):
+        libraries[path.name] = resolve(path)
 queue = [destination / 'chrome', destination / 'libEGL.so', destination / 'libGLESv2.so',
          destination / 'libvulkan.so.1', root / 'usr/bin/python3.13']
 queue.append(destination / 'libvk_swiftshader.so')
+queue.extend(wayland_tools)
 # Python imports extensions through dlopen rather than the executable's NEEDED.
 queue.extend(sorted((root / 'usr/lib/python3.13/lib-dynload').glob('*.so')))
 for path in sorted((root / 'usr/lib').rglob('*.so*')):
@@ -117,11 +157,13 @@ while queue:
             raise ValueError(f'Missing runtime dependency {library} needed by {relative}')
         queue.append(libraries[library])
 version = subprocess.check_output(['qemu-arm', '-cpu', 'cortex-a9', '-L', str(root),
+                                   '-E', 'LD_LIBRARY_PATH=' + str(root / 'usr/lib/arm-linux-gnueabihf'),
                                    str(destination / 'chrome'), '--version'],
                                   text=True, timeout=120).strip()
 if '155.0.8059.84' not in version:
     raise ValueError('ARM executable version differs from pinned source')
-report = {'chromium': '155.0.8059.84', 'browser_variant': 'Chromium headless_shell',
+report = {'chromium': '155.0.8059.84',
+          'browser_variant': 'Chromium Wayland / Weston DRM' if wayland else 'Chromium headless_shell',
           'source_sha256': 'e2073b7171d9b8b05f4d024ad84f8ae65c568e7514b3cb7a5e80fb824d761104',
           'dependencies_verified': True, 'verification': 'static ELF32 ARM DT_NEEDED closure, not sandbox execution',
           'dependencies': seen, 'root_store_source_sha256': trust_files,

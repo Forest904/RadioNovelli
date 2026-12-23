@@ -79,6 +79,8 @@ void runtime_media_step(app_runtime_t *runtime,uint32_t now)
         }
     }
     runtime->media.cd_watching=watching;
+    if(sd.catalog_snapshot && runtime->media.sd_play.video && sd.snapshot_try)
+        (void)sd.snapshot_try(sd.context,&runtime->media.sd_play);
     if(sd.catalog_snapshot && now-runtime->media.sd_observed_at>=250) {
         (void)sd.catalog_snapshot(sd.catalog_context,&runtime->media.sd_state);
         if(sd.snapshot_try) (void)sd.snapshot_try(sd.context,&runtime->media.sd_play);

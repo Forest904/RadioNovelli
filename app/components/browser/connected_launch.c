@@ -1,15 +1,19 @@
 #define _GNU_SOURCE
 #include "src/services/connected/connected_client.h"
 #include "src/platform/storage/persist_file.h"
+#include "loop-image.h"
+#include "wayland_runtime.h"
 #include <cJSON.h>
 #include <openssl/pem.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 /* The installed launcher binds its three root-owned controls into the sandbox.
@@ -18,6 +22,8 @@
 #define CONTROL CONTROL_DIR "/cdp.py"
 #define BROWSER_HOSTS "/opt/radio4g-browser/etc/hosts"
 static char overlay_dir[64];
+static volatile sig_atomic_t wayland_stop;
+static void stop_wayland(int signal) { (void)signal; wayland_stop=1; }
 static const unsigned char staging_script[]={
 #include "staging_trust.inc"
 };
@@ -114,7 +120,7 @@ static bool attach_staging_hosts(const connected_config_t *cfg,const char *direc
         !mount(NULL,BROWSER_HOSTS,NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL);
 }
 
-static bool attach(const connected_config_t *cfg,const char *cookie)
+static bool attach(const connected_config_t *cfg,const char *cookie,int runtime)
 {
     bool youtube=cookie==NULL;
     int src=youtube?-1:open(CONTROL,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
@@ -128,6 +134,7 @@ static bool attach(const connected_config_t *cfg,const char *cookie)
         mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL)==0 &&
         mount("tmpfs",directory,"tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,
               "size=256k,mode=0700")==0;
+    if(ok && runtime>=0) ok=browser_mount_loop_image(runtime,"/opt/radio4g-browser")==0;
     char temporary[128];
     snprintf(temporary,sizeof(temporary),"%s/cdp.py",directory);
     int fd=ok?open(temporary,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0444):-1;
@@ -186,20 +193,23 @@ static bool attach(const connected_config_t *cfg,const char *cookie)
     }
     return ok;
 }
-int connected_browser_launch(bool youtube)
+int connected_browser_launch(bool youtube,bool wayland)
 {
+    extern int radio4g_browser_wayland_launch(void);
     connected_config_t cfg;
     bool configured=connected_config_read("/persist/radio4g-data/connected.json",&cfg) &&
         !strncmp(cfg.origin,"https://",8);
     bool prepared=false;
-    if(configured && youtube) prepared=attach(&cfg,NULL);
+    int runtime=wayland?youtube_runtime_open():-1;
+    if(configured && youtube && (!wayland || runtime>=0)) prepared=attach(&cfg,NULL,runtime);
+    if(runtime>=0) close(runtime);
     if(configured && !youtube) {
         char url[300]; snprintf(url,sizeof(url),"%s/youtube/",cfg.origin);
         connected_request_t req={.url=url,.bearer=cfg.token,.ca_file=cfg.ca_file[0]?cfg.ca_file:NULL,.limit=65536};
         connected_reply_t reply={0};
         bool bootstrapped=connected_http(&req,&reply) && reply.status==200 && reply.session[0];
         if(!bootstrapped) browser_notice("BOOTSTRAP",(int)reply.status);
-        else if(!attach(&cfg,reply.session)) browser_notice("ATTACH",errno);
+        else if(!attach(&cfg,reply.session,-1)) browser_notice("ATTACH",errno);
         else browser_notice("READY",0);
         connected_reply_close(&reply);
     }
@@ -209,9 +219,15 @@ int connected_browser_launch(bool youtube)
         return 125;
     }
     if(youtube) browser_notice("PREPARED",0);
+    if(wayland) {
+        struct sigaction action={.sa_handler=stop_wayland};
+        sigemptyset(&action.sa_mask);
+        if(sigaction(SIGTERM,&action,NULL)) return 125;
+    }
     pid_t child=fork();
     if(child<0) return 125;
     if(child==0) {
+        if(wayland) _exit(radio4g_browser_wayland_launch());
         const char *diagnostics=getenv("RADIO_BROWSER_DIAGNOSTICS");
         const char *launcher=youtube && diagnostics && !strcmp(diagnostics,"1")?
             "/usr/bin/radio4g-browser-launch-diag":"/usr/bin/radio4g-browser-launch";
@@ -220,7 +236,19 @@ int connected_browser_launch(bool youtube)
         _exit(125);
     }
     int status;
-    while(waitpid(child,&status,0)<0) if(errno!=EINTR) return 125;
+    for(;;) {
+        if(wayland_stop) {
+            (void)kill(child,SIGTERM);
+            wayland_stop=0;
+        }
+        pid_t result=waitpid(child,&status,wayland?WNOHANG:0);
+        if(result==child) break;
+        if(result<0 && errno!=EINTR) return 125;
+        if(wayland && !result) {
+            const struct timespec pause={.tv_nsec=20000000};
+            nanosleep(&pause,NULL);
+        }
+    }
     if(youtube) fprintf(stderr,"BROWSER_LAUNCH_EXIT exit=%d signal=%d\n",
         WIFEXITED(status)?WEXITSTATUS(status):-1,WIFSIGNALED(status)?WTERMSIG(status):0);
     if(overlay_dir[0]) {

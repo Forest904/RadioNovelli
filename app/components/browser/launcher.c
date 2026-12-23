@@ -4,6 +4,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include "../../src/platform/video/lvds.h"
 #include <fcntl.h>
 #include <grp.h>
 #include <sched.h>
@@ -22,6 +23,12 @@
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef RADIO_BROWSER_EMBEDDED
+#include "youtube_display.h"
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <time.h>
+#endif
 #ifndef ROOT
 #define ROOT "/opt/radio4g-browser"
 #endif
@@ -107,8 +114,18 @@ static void diagnostics(pid_t child, int final)
 #define UID 490
 static volatile sig_atomic_t interrupted;
 static void stop(int signum) { (void)signum; interrupted=1; }
-static void fail(void) { _exit(125); }
+#ifdef RADIO_BROWSER_EMBEDDED
+static _Noreturn void wayland_fail(const char *function,int line,int error)
+{
+    dprintf(STDERR_FILENO,"YOUTUBE_LAUNCH_FAILURE stage=%s line=%d errno=%d\n",function,line,error);
+    _exit(125);
+}
+#define fail() wayland_fail(__func__,__LINE__,errno)
+#define require(result) do { if((result)<0) fail(); } while(0)
+#else
+static _Noreturn void fail(void) { _exit(125); }
 static void require(int result) { if(result<0) fail(); }
+#endif
 static void write_value(const char *path,const char *value)
 {
     int fd=open(path,O_WRONLY|O_CLOEXEC|O_NOFOLLOW);
@@ -126,6 +143,144 @@ static void bind_readonly(const char *source,const char *target)
     require(mount(source,target,NULL,MS_BIND,NULL));
     require(mount(NULL,target,NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL));
 }
+#ifdef RADIO_BROWSER_EMBEDDED
+static char graphics_card[16],graphics_device[32];
+static youtube_surface_t *native_surface;
+
+static void select_display(void)
+{
+    int card=video_lvds_card();
+    if(card<0) fail();
+    snprintf(graphics_card,sizeof(graphics_card),"card%d",card);
+    snprintf(graphics_device,sizeof(graphics_device),"/dev/dri/%s",graphics_card);
+}
+
+static void graphics_root(void)
+{
+    require(unshare(CLONE_NEWNS));
+    require(mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+    require(mount("tmpfs",ROOT "/dev","tmpfs",MS_NOSUID|MS_NOEXEC,"size=1m,mode=0755"));
+    require(mkdir(ROOT "/dev/dri",0755));
+    char node[sizeof(ROOT)+sizeof(graphics_device)];
+    snprintf(node,sizeof(node),ROOT "%s",graphics_device);
+    struct stat identity;
+    require(stat(graphics_device,&identity));
+    if(!S_ISCHR(identity.st_mode)) fail();
+    require(mknod(node,S_IFCHR|0600,identity.st_rdev));
+    require(stat("/dev/null",&identity));
+    require(mknod(ROOT "/dev/null",S_IFCHR|0666,identity.st_rdev));
+    require(mount("/sys",ROOT "/sys",NULL,MS_BIND,NULL));
+    require(mount(NULL,ROOT "/sys",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL));
+    require(chroot(ROOT)); require(chdir("/"));
+    clearenv();
+    require(setenv("PATH","/usr/bin:/bin",1));
+    require(setenv("LC_ALL","C",1));
+}
+
+static bool kms(const char *operation)
+{
+    pid_t pid=fork();
+    if(pid<0) return false;
+    if(!pid) {
+        graphics_root();
+        execl("/opt/bridge/radio4g-youtube-kms","radio4g-youtube-kms",operation,
+              graphics_device,(char *)NULL);
+        fail();
+    }
+    int status;
+    pid_t result;
+    do { result=waitpid(pid,&status,0); } while(result<0 && errno==EINTR);
+    return result==pid && WIFEXITED(status) && WEXITSTATUS(status)==0;
+}
+
+static void wayland_usage(void)
+{
+    const char *enabled=getenv("RADIO_BROWSER_DIAGNOSTICS");
+    if(!enabled || strcmp(enabled,"1")) return;
+    const char *files[]={"cpu.stat","memory.peak","memory.events"};
+    for(unsigned i=0;i<sizeof(files)/sizeof(files[0]);++i) {
+        char path[160],line[96];
+        snprintf(path,sizeof(path),ROOT "/run/cgroup/radio4g-browser/%s",files[i]);
+        FILE *input=fopen(path,"r");
+        if(!input) continue;
+        while(fgets(line,sizeof(line),input))
+            fprintf(stderr,"YOUTUBE_RESOURCE %s %s",files[i],line);
+        fclose(input);
+    }
+}
+
+static void wait_display(void)
+{
+    int file=open(YOUTUBE_UI_PATH,O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    require(file);
+    struct stat identity;
+    require(fstat(file,&identity));
+    if(!S_ISREG(identity.st_mode) || identity.st_uid!=0 || identity.st_size!=sizeof(*native_surface)) fail();
+    native_surface=mmap(NULL,sizeof(*native_surface),PROT_READ|PROT_WRITE,MAP_SHARED,file,0);
+    close(file);
+    if(native_surface==MAP_FAILED) fail();
+    for(unsigned i=0;i<200 && !interrupted;++i) {
+        if(atomic_load_explicit(&native_surface->owns_display,memory_order_acquire)) return;
+        const struct timespec pause={.tv_nsec=10000000};
+        nanosleep(&pause,NULL);
+    }
+    fail();
+}
+
+static pid_t compositor_start(void)
+{
+    pid_t pid=fork();
+    require(pid);
+    if(!pid) {
+        close(0); close(1);
+        const char *diagnostics=getenv("RADIO_BROWSER_DIAGNOSTICS");
+        bool presentation=diagnostics && !strcmp(diagnostics,"1");
+        graphics_root();
+        require(setenv("XDG_RUNTIME_DIR","/run/wayland",1));
+        require(setenv("LIBSEAT_BACKEND","builtin",1));
+        require(setenv("SEATD_VTBOUND","0",1));
+        if(presentation) require(setenv("RADIO_YOUTUBE_PRESENTATION","1",1));
+        char device[48];
+        snprintf(device,sizeof(device),"--drm-device=%s",graphics_card);
+        execl("/usr/bin/weston","weston","--backend=drm-backend.so","--renderer=pixman",
+              "--config=/opt/bridge/radio4g-weston.ini","--socket=radio4g-video","--idle-time=0",
+              "--shell=/opt/bridge/radio4g-youtube-shell.so","--continue-without-input",
+              device,(char *)NULL);
+        fail();
+    }
+    for(unsigned i=0;i<300;++i) {
+        const char *path=ROOT "/run/wayland/radio4g-video";
+        struct stat socket;
+        if(!lstat(path,&socket) && S_ISSOCK(socket.st_mode)) {
+            require(chown(path,0,UID)); require(chmod(path,0660));
+            return pid;
+        }
+        int status=0;
+        if(waitpid(pid,&status,WNOHANG)!=0) {
+            fprintf(stderr,"YOUTUBE_WESTON startup_exit status=%d\n",status);
+            fail();
+        }
+        const struct timespec pause={.tv_nsec=10000000};
+        nanosleep(&pause,NULL);
+    }
+    fail();
+}
+
+static pid_t controls_start(void)
+{
+    pid_t pid=fork(); require(pid);
+    if(!pid) {
+        close(0); close(1);
+        require(chroot(ROOT)); require(chdir("/"));
+        clearenv();
+        require(setenv("XDG_RUNTIME_DIR","/run/wayland",1));
+        require(setenv("WAYLAND_DISPLAY","radio4g-video",1));
+        execl("/opt/bridge/radio4g-youtube-controls","radio4g-youtube-controls",(char *)NULL);
+        fail();
+    }
+    return pid;
+}
+#endif
 static void player_device(const char *host,const char *path)
 {
     struct stat st;
@@ -151,18 +306,11 @@ static void player_broker(int fd)
         player_device(src,dst);
     }
     require(mkdir(PLAYER_ROOT "/dev/dri",0755));
-    for(int i=0;i<16;i++) {
-        char status[96],source[40],state[32];
-        snprintf(status,sizeof(status),"/sys/class/drm/card%d-LVDS-1/status",i);
-        FILE *f=fopen(status,"r");
-        if(!f) continue;
-        bool connected=fgets(state,sizeof(state),f) && !strcmp(state,"connected\n");
-        fclose(f);
-        if(connected) {
-            snprintf(source,sizeof(source),"/dev/dri/card%d",i);
-            player_device(source,PLAYER_ROOT "/dev/dri/card0");
-            break;
-        }
+    int card=video_lvds_card();
+    if(card>=0) {
+        char source[40];
+        snprintf(source,sizeof(source),"/dev/dri/card%d",card);
+        player_device(source,PLAYER_ROOT "/dev/dri/card0");
     }
     for(int i=0;i<64;i++) {
         char path[80],name[80],source[32],target[sizeof(PLAYER_ROOT)+32];
@@ -206,6 +354,9 @@ static void init_process(void)
     require(prctl(PR_SET_PDEATHSIG,SIGKILL));
     if(getppid()!=parent || parent==1) fail();
     require(mount("proc",ROOT "/proc","proc",MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL));
+#ifdef RADIO_BROWSER_EMBEDDED
+    pid_t compositor=compositor_start(),controls=controls_start();
+#endif
     int player_fd=-1;
     if(access(ROOT "/opt/bridge/video_player.py",R_OK)==0 && access(PLAYER_ROOT "/usr/bin/mpv",X_OK)==0) {
         int pair[2]; require(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,pair));
@@ -259,18 +410,32 @@ static void init_process(void)
         if(probe_gpu) require(setenv("RADIO_BROWSER_GPU_PROBE","1",1));
         if(pipe_probe) require(setenv("RADIO_BROWSER_PROBE_MODE","pipe",1));
 #endif
+#ifdef RADIO_BROWSER_EMBEDDED
+        require(setenv("XDG_RUNTIME_DIR","/run/wayland",1));
+        require(setenv("WAYLAND_DISPLAY","radio4g-video",1));
+        execl("/usr/bin/python3","python3","/opt/bridge/bridge.py",
+              "--executable","/opt/chromium/chrome","--runtime","/run/browser",
+              "--youtube-wayland",(char *)NULL);
+#else
         execl("/usr/bin/python3","python3","/opt/bridge/bridge.py",
               "--executable","/opt/chromium/chrome","--runtime","/run/browser",(char *)NULL);
+#endif
         fail();
     }
     if(player_fd>=0) close(player_fd);
     close(0); close(1);
-#ifndef BROWSER_TESTING
+#if !defined(BROWSER_TESTING) && !defined(RADIO_BROWSER_EMBEDDED)
     close(2);
 #endif
     int status=0;
     for(;;) {
         pid_t child=waitpid(-1,&status,0);
+#ifdef RADIO_BROWSER_EMBEDDED
+        if(child==compositor || child==controls) {
+            fprintf(stderr,"YOUTUBE_PROCESS %s status=%d\n",child==compositor?"weston":"controls",status);
+            _exit(126);
+        }
+#endif
 #ifdef BROWSER_TESTING
         if(child>0) {
             fprintf(stderr,"BROWSER_REAP namespace_pid=%ld worker=%d status=%d\n",
@@ -282,13 +447,23 @@ static void init_process(void)
         if(child<0 && errno!=EINTR) fail();
     }
 }
+#ifdef RADIO_BROWSER_EMBEDDED
+int radio4g_browser_wayland_launch(void)
+#else
 int main(int argc,char **argv)
+#endif
 {
     if(geteuid()!=0) return 125;
+#ifdef RADIO_BROWSER_EMBEDDED
+    struct sigaction action={.sa_handler=stop}; sigemptyset(&action.sa_mask);
+    require(sigaction(SIGTERM,&action,NULL)); require(sigaction(SIGINT,&action,NULL));
+#endif
     int lock=open("/run/radio4g-browser.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
     require(lock); require(flock(lock,LOCK_EX|LOCK_NB));
+#ifndef RADIO_BROWSER_EMBEDDED
     if(argc==2 && !strcmp(argv[1],"--idle")) return 0;
     if(argc!=1) return 125;
+#endif
     pid_t parent=getppid();
     require(prctl(PR_SET_PDEATHSIG,SIGKILL));
     if(getppid()!=parent || parent==1) return 125;
@@ -312,6 +487,13 @@ int main(int argc,char **argv)
         bind_readonly(source,target);
     }
     require(mount("tmpfs",ROOT "/run","tmpfs",MS_NOSUID|MS_NODEV,"size=268435456,mode=0755"));
+#ifdef RADIO_BROWSER_EMBEDDED
+    select_display();
+    require(mkdir(ROOT "/run/wayland",0711));
+    require(close(open(ROOT "/run/radio4g-native-ui",O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600)));
+    bind_readonly(YOUTUBE_UI_PATH,ROOT "/run/radio4g-native-ui");
+    wait_display();
+#endif
     int empty_resolver=open(ROOT "/run/resolv.conf",O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0444);
     require(empty_resolver); require(close(empty_resolver));
     int resolver_available=access("/etc/resolv.conf",R_OK)==0;
@@ -385,9 +567,23 @@ int main(int argc,char **argv)
     else if(access("/proc/swaps",F_OK)==0) fail(); /* Candidate has CONFIG_SWAP=n. */
     write_value(ROOT "/run/cgroup/radio4g-browser/memory.oom.group","1");
     write_value(ROOT "/run/cgroup/radio4g-browser/pids.max","256");
-    require(unshare(CLONE_NEWPID|CLONE_NEWIPC|CLONE_NEWUTS));
+#ifdef RADIO_BROWSER_EMBEDDED
+    if(interrupted) return 125;
+    if(!kms("save")) { fprintf(stderr,"YOUTUBE_KMS save=failed\n"); fail(); }
+#endif
     int gate[2]; require(pipe2(gate,O_CLOEXEC));
-    pid_t child=fork(); require(child);
+#ifdef RADIO_BROWSER_EMBEDDED
+    /* restore must be able to fork after the player namespace's PID 1 exits.
+     * With unshare(CLONE_NEWPID), subsequent children of this supervisor
+     * would still be assigned to that dead namespace. No address space or
+     * signal handlers are shared, so the ARM clone call uses fork semantics. */
+    pid_t child=syscall(SYS_clone,CLONE_NEWPID|CLONE_NEWIPC|CLONE_NEWUTS|SIGCHLD,
+                        NULL,NULL,NULL,0);
+#else
+    require(unshare(CLONE_NEWPID|CLONE_NEWIPC|CLONE_NEWUTS));
+    pid_t child=fork();
+#endif
+    require(child);
     if(!child) {
         close(gate[1]); char byte;
         require(prctl(PR_SET_PDEATHSIG,SIGKILL));
@@ -398,6 +594,9 @@ int main(int argc,char **argv)
     close(gate[0]);
     char pid[32]; snprintf(pid,sizeof(pid),"%ld",(long)child);
     write_value(ROOT "/run/cgroup/radio4g-browser/cgroup.procs",pid);
+#ifdef RADIO_BROWSER_EMBEDDED
+    atomic_store_explicit(&native_surface->kms,YOUTUBE_KMS_ACQUIRED,memory_order_release);
+#endif
     if(write(gate[1],"x",1)!=1) fail();
     close(gate[1]);
     close(0); close(1);
@@ -418,14 +617,33 @@ int main(int argc,char **argv)
     }
     diagnostics(child,1);
     fprintf(stderr,"BROWSER_NAMESPACE_EXIT status=%d interrupted=%d\n",status,(int)interrupted);
+#elif defined(RADIO_BROWSER_EMBEDDED)
+    for(;;) {
+        if(interrupted) (void)kill(child,SIGKILL);
+        pid_t result=waitpid(child,&status,WNOHANG);
+        if(result==child) break;
+        if(result<0 && errno!=EINTR) fail();
+        const struct timespec pause={.tv_nsec=20000000};
+        nanosleep(&pause,NULL);
+    }
 #else
     while(waitpid(child,&status,0)<0) {
         if(errno!=EINTR) fail();
         if(interrupted) kill(child,SIGKILL);
     }
 #endif
+#ifdef RADIO_BROWSER_EMBEDDED
+    bool restored=kms("restore");
+    atomic_store_explicit(&native_surface->kms,restored?YOUTUBE_KMS_RESTORED:YOUTUBE_KMS_UNCERTAIN,
+                          memory_order_release);
+    fprintf(stderr,"YOUTUBE_KMS restore=%s\n",restored?"confirmed":"failed");
+    wayland_usage();
+#endif
     /* A PID-namespace init exit synchronously kills all contained processes. */
     write_value(ROOT "/run/cgroup/radio4g-browser/cgroup.kill","1");
     require(rmdir(group));
+#ifdef RADIO_BROWSER_EMBEDDED
+    if(!restored) return 125;
+#endif
     return WIFEXITED(status)?WEXITSTATUS(status):126;
 }

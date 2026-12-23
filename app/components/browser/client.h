@@ -9,11 +9,12 @@
 #include "components/browser/pcm_fifo.h"
 #endif
 
+void browser_client_direct_video(bool enabled);
 enum { BROWSER_FRAME_MAX=4*1024*1024 };
 typedef struct {
     pid_t pid;
     int input, output;
-    bool active, closing, failed, video_active;
+    bool active, closing, failed, video_active, stop_signal_sent;
     uint32_t close_at;
     unsigned char header[5];
     size_t header_used, used, length;

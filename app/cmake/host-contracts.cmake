@@ -32,10 +32,6 @@ target_include_directories(playback-stress PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(playback-stress PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 add_test(NAME playback-stress COMMAND playback-stress)
 
-if(NOT RADIO_HOST_CONTRACTS_ONLY)
-  return()
-endif()
-
 function(host_contract name)
   add_executable(${name} tests/contracts/${name}_test.c ${ARGN})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -43,6 +39,12 @@ function(host_contract name)
   target_link_libraries(${name} PRIVATE pthread)
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
+host_contract(video_session src/core/video/session.c src/core/resources/resources.c)
+
+if(NOT RADIO_HOST_CONTRACTS_ONLY)
+  return()
+endif()
+
 host_contract(lifecycle src/application/lifecycle/lifecycle.c)
 host_contract(resources src/core/resources/resources.c src/core/player/player.c)
 host_contract(player_async src/core/player/player.c src/core/resources/resources.c)

@@ -90,9 +90,20 @@ static youtube_search_result_t youtube_fixture_snapshot(void *context)
 
 #define YOUTUBE_CHECK(condition) do { if(!(condition)) { fprintf(stderr,"YouTube check line %d: %s\n",__LINE__,#condition); return 1; } } while(0)
 
+static bool simulator_present(void *context,bool active,bool visible)
+{
+    *(bool *)context=active && visible;
+    return true;
+}
 int simulator_youtube_test(simulator_t *s)
 {
     static youtube_fixture_t fixture;
+    bool direct=getenv("RADIO_YOUTUBE_TEST_DIRECT")!=NULL;
+    bool presented=false;
+    if(direct) {
+        s->application.direct_video=true;
+        s->application.video_display=(video_display_port_t){&presented,simulator_present};
+    }
     browser_view_t *view=&s->view.browser;
     app_runtime_bind_youtube(&s->application,(youtube_search_port_t){&fixture,youtube_fixture_submit,
         youtube_fixture_cancel,youtube_fixture_snapshot});
@@ -121,6 +132,29 @@ int simulator_youtube_test(simulator_t *s)
     YOUTUBE_CHECK(view->youtube_resolved && !view->youtube_visible);
     s->view.browser_resources_safe=true;
     uint32_t started=SDL_GetTicks();
+    if(direct) {
+        while(view->youtube_state!=YOUTUBE_PLAYER_BLOCKED && SDL_GetTicks()-started<12000)
+            simulator_pump(s,25);
+        YOUTUBE_CHECK(presented && view->youtube_visible && !view->frame.data && s->player.owned);
+        simulator_click(s,260,180);
+        started=SDL_GetTicks();
+        while(view->youtube_state!=YOUTUBE_PLAYER_PLAYING && SDL_GetTicks()-started<5000)
+            simulator_pump(s,25);
+        YOUTUBE_CHECK(app_runtime_video_snapshot(&s->application).state==VIDEO_PLAYING);
+        YOUTUBE_CHECK(!view->youtube_frames && !view->frame.data);
+        simulator_click(s,48,30);
+        started=SDL_GetTicks();
+        while((s->application.display_token || s->player.owned) && SDL_GetTicks()-started<10000)
+            simulator_pump(s,25);
+        YOUTUBE_CHECK(!presented && !view->youtube_visible && !s->application.display_token && !s->player.owned);
+        YOUTUBE_CHECK(!strcmp(lv_textarea_get_text(view->address),"musica"));
+        browser_view_stop(view,lv_tick_get());
+        while(s->view.page==PAGE_BROWSER && SDL_GetTicks()-started<12000) simulator_pump(s,25);
+        YOUTUBE_CHECK(!view->root && s->view.page==PAGE_SETTINGS);
+        app_runtime_bind_youtube(&s->application,(youtube_search_port_t){0});
+        puts("YOUTUBE_DIRECT_UI PASS FM, Play, no JPEG, Back, audio/display release, Stop");
+        return 0;
+    }
     while(!view->youtube_submit_frame && SDL_GetTicks()-started<12000) simulator_pump(s,25);
     YOUTUBE_CHECK(view->youtube_submit_frame && view->youtube_visible && s->player.owned);
     pid_t pid=view->observed.process_id;

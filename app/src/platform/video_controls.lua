@@ -8,23 +8,23 @@ end
 
 local function draw()
     if not visible then return end
-    overlay.res_x = 1024
-    overlay.res_y = 600
+    overlay.res_x = VIDEO_WIDTH
+    overlay.res_y = VIDEO_HEIGHT
     local pause = mp.get_property_bool("pause") and "Riprendi" or "Pausa"
     local elapsed = mp.get_property_osd("time-pos", "--:--")
     local duration = mp.get_property_osd("duration", "--:--")
     overlay.data = table.concat({
-        label(94, 44, "Indietro"), label(512, 475, elapsed .. " / " .. duration),
-        label(128, 540, "-10 s"), label(384, 540, pause),
-        label(640, 540, "+10 s"), label(896, 540, "Stop")
+        label(VIDEO_BACK_W/2, VIDEO_BACK_H/2, "Indietro"), label(VIDEO_WIDTH/2, 475, elapsed .. " / " .. duration),
+        label(VIDEO_CELL_W*1/2, VIDEO_ROW_Y, "-10 s"), label(VIDEO_CELL_W*3/2, VIDEO_ROW_Y, pause),
+        label(VIDEO_CELL_W*5/2, VIDEO_ROW_Y, "+10 s"), label(VIDEO_CELL_W*7/2, VIDEO_ROW_Y, "Stop")
     }, "\n")
     local pos = mp.get_property_number("percent-pos")
     if pos and mp.get_property_bool("seekable") then
         local function bar(right, color)
-            return string.format("{\\an7\\pos(64,430)\\bord1\\1c&H%s&\\p1}m 0 0 l %d 0 %d 12 0 12", color, right, right)
+            return string.format("{\\an7\\pos(%d,%d)\\bord1\\1c&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d", VIDEO_SEEK_X, VIDEO_SEEK_Y, color, right, right, VIDEO_SEEK_H, VIDEO_SEEK_H)
         end
-        local width = math.floor(math.max(0, math.min(100, pos)) * 8.96)
-        overlay.data = overlay.data .. "\n" .. bar(896, "555555")
+        local width = math.floor(math.max(0, math.min(100, pos)) * VIDEO_SEEK_W / 100)
+        overlay.data = overlay.data .. "\n" .. bar(VIDEO_SEEK_W, "555555")
         if width > 0 then overlay.data = overlay.data .. "\n" .. bar(width, "FFFFFF") end
     end
     overlay:update()
