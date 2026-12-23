@@ -20,7 +20,9 @@ I nove controlli essenziali e la compatibilità v1 sono passati offline.
 
 [video-core-1](linux-6.18/application.md#video-core-1--candidata-offline)
 ha superato R07 offline. Il 23 dicembre è stata attivata l’offerta OTA
-della sola app da C3, prima per la coorte 91 e poi per tutte le coorti. Installazione da confermare. Le prove video host e QEMU non cambiano la
+della sola app da C3, prima per la coorte 91 e poi per tutte le coorti. Installazione confermata su dev-03.
+Per dev-02 è attiva l’offerta dedicata da `connected-15` a
+`video-core-1-dev02`, installazione da confermare. Le prove video host e QEMU non cambiano la
 qualifica fisica di microSD, DVD, Camera o YouTube. Al banco verificare
 prima il ritorno da Wayland a LVGL, il touch e il rilascio audio.
 

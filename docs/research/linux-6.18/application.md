@@ -50,6 +50,30 @@ verso `openssl-pthread-1`. Da quest'ultima si passa per `openssl-pthread-2`,
 `connected-15` resta sospesa. Per dev-02 versione e coorte non osservate.
 L'apertura delle offerte non dimostra l'installazione.
 
+### OTA dev-02 da connected-15 del 23 dicembre 2026
+
+Il server conferma `video-core-1` in esecuzione su dev-03 e l'utente
+conferma l'aggiornamento. Ultimo slot di boot documentato
+`p4-c83dc08d2a0bc106`. Nessuna rilettura seriale dopo l'OTA.
+
+Per dev-02 l'utente riferisce `connected-15`. Ultimo slot documentato
+`p4-aa3e6c84d2ac3793` (commit 41191c2), CID
+`150100384753443452137d1358903400`, p10 2,5 GiB. La vecchia offerta
+verso `connected-15` resta sospesa. Attivato il passaggio diretto da
+`connected-15` a `video-core-1-dev02` per tutte le coorti. Il server
+seleziona per modello e versione, senza leggere il CID. L'ELF è specifico
+dell'unità. Per gli aggiornamenti futuri mantenere le due identità distinte.
+
+Sorgenti f64d9c5, due build ARM identiche con i soli parametri RADIO
+di versione e CID diversi da dev-03. SHA-256 ELF
+`11e05f002b23787dcb01942911a2fcbbc734d3b8b3fcbdab908699ebf7b94400`.
+Manifesto firmato distribuito con SHA-256
+`84a872193cb2b6b9057dcc5d3330205bc7318ed33b138951ebc820b3cab62ffc`.
+QEMU conferma identità e API Camera, Microfono e Browser corrispondenti
+all'ELF originale. Verificati sync, rilettura HTTPS, firma e hash con
+il verificatore di 41191c2. Non ripetuto R07 completo per questa variante.
+Installazione, riavvio e prove sulla dev-02 da confermare.
+
 ## equalizer-1 · candidata offline
 
 Base `aa22fc9`. Nove [preset di fabbrica](../../../app/README.md#equalizzatore)
