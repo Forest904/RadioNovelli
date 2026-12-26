@@ -35,7 +35,13 @@ J52 espone la stessa console ma il pin 1 porta `3V3_AUX`; usarlo solo lasciando 
 
 Il boot alternativo USB configurato in U-Boot e distinto dall'updater di produzione. L'updater decifra un pacchetto nominato esattamente e sovrascrive partizioni eMMC: non e un metodo di accesso e non deve essere provato durante il bring-up.
 
-La carrier corrente non ha un connettore Ethernet utilizzabile. Restano MAC/FEC, segnali e test point, ma manca il MagJack della revisione storica; un adattatore USB-Ethernet e il percorso meno invasivo.
+### Ethernet
+
+La carrier osservata espone MAC/FEC, segnali e test point, ma manca il
+MagJack della revisione storica. La presenza del MAC nel Device Tree non
+giustifica una voce Ethernet nella UI. Nessun percorso cablato qualificato.
+Un eventuale adattatore [USB](linux-6.18/usb.md) richiederebbe prove di
+driver, link, DHCP, DNS, traffico e rilascio senza interferire con gli altri client.
 
 ## Mappa delle periferiche
 

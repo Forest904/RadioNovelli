@@ -1,9 +1,6 @@
 # Cuffie cablate
 
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
-indicati, non qualificano automaticamente il refactoring. Prima di una riprova
-seguire il [contratto comune](README.md#contratto-comune), identificare target,
-artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
+Jack udibile con inversione L/R osservata. Ripetere canali e cambio uscita. Jack sense da dimostrare.
 
 ### Cuffie
 
@@ -31,4 +28,4 @@ dello schema resta da ricostruire. EQ2 usa tre letture coerenti a 100 ms
 e conserva il comando manuale sulle altre radio. L'app ha registrato
 inserimento e rimozione anche durante il collaudo in RAM. L'utente ha
 confermato separatamente l'ascolto e il ripristino dell'uscita.
-[Letture del sensore](../../../firmware/evidence/serial/eq-lan-20261125-01/eq2-jack-readback.txt)
+Letture del sensore (`firmware/evidence/serial/eq-lan-20261125-01/eq2-jack-readback.txt`, archivio locale)

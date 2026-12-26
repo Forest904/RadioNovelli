@@ -1,5 +1,7 @@
 # Bluetooth
 
+Uscita audio provata con errore di riconnessione su C3. Ripetere dopo riavvio e qualificare separatamente ricezione e FM/DAB.
+
 ## Uscita PCM in stabilization-1
 
 Un unico proprietario per processo protegge il figlio audio fra sorgenti.
@@ -92,13 +94,13 @@ Web udibile in cuffia, perdita link, Stop e recupero. Due
 confermato e bond preservati. CD->BT bloccato dal CD espulso prima del TOC;
 FM/DAB->BT non sono route qualificate da questa prova.
 
-## Stato corrente e lavoro di prodotto
+## Contesto delle prove precedenti
 
 A2DP Source, snapshot UI e reconnect hanno le prove sopra; le transizioni non esercitate restano aperte. A2DP Sink e obiettivo opzionale
 a fine fase Linux (L05); FM/DAB verso Bluetooth richiede prima PCM valido (F09).
 
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
-[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+La [roadmap](../../roadmap.md) e la
+[matrice periferiche](../../qualification.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.
 

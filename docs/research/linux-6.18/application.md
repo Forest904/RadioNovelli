@@ -1,4 +1,10 @@
-# Sistema e applicazione Radio4G
+# Sistema e applicazione · Dossier tecnico
+
+<a id="orientamento-e-identita-corrente"></a>
+
+Per lo stato corrente consultare il [registro release](../../updates/releases.md),
+la [mappa del disco](../../system/storage.md) e il [recupero](#sistema-persistente-e-recupero).
+Le sezioni datate riportano condizioni e risultati al momento della prova.
 
 ## video-core-1 · candidata offline
 
@@ -36,7 +42,7 @@ sopra. Manifesto firmato distribuito con SHA-256
 Selettore verificato sulle 100 coorti, offerta solo alla 91.
 Il runtime Wayland resta al banco. Ultima app osservata sulla radio
 `consolidation-3`, slot di boot `p4-c83dc08d2a0bc106` all'ultima verifica.
-Download dalla radio, installazione, riavvio e prove funzionali da confermare.
+Installazione confermata in seguito su dev-03. Collaudo video ancora aperto.
 
 ### Estensione OTA a tutte le coorti del 23 dicembre 2026
 
@@ -72,7 +78,7 @@ Manifesto firmato distribuito con SHA-256
 QEMU conferma identità e API Camera, Microfono e Browser corrispondenti
 all'ELF originale. Verificati sync, rilettura HTTPS, firma e hash con
 il verificatore di 41191c2. Non ripetuto R07 completo per questa variante.
-Installazione, riavvio e prove sulla dev-02 da confermare.
+Installazione confermata in seguito dall’utente. Vedere il [registro](../../updates/releases.md) per i limiti della conferma.
 
 ## equalizer-1 · candidata offline
 
@@ -138,8 +144,8 @@ acquisisce il PCM CD prima dell'attenuazione e dell'EQ di uscita.
 La prova intermedia a ±8 dB è stata ritirata. Resta da verificare il
 riconoscimento CD con un brano noto sulla radio.
 
-Per lo stato delle periferiche consultare la [matrice](../peripheral-status.md);
-per priorità e gate la [roadmap](../prototype-roadmap.md). I percorsi nella
+Per lo stato delle periferiche consultare la [matrice](../../qualification.md);
+per priorità e gate la [roadmap](../../roadmap.md). I percorsi nella
 build root indicano evidenze locali. Identificare sempre unità, slot e hash
 prima di usare un artefatto. Per i dettagli storici delle prove qui
 riassunte, consultare anche la revisione Git `c60f4fa` di questo documento.
@@ -596,7 +602,9 @@ L'output di verifica del checkout aggiornato non e lo slot installato.
 
 Cattura `serial-new-radio-UoDKuEYG/readable.log` nella build root locale.
 
-## Orientamento e identita corrente
+<a id="identita-dev-03"></a>
+
+## Identità dev-03 prima di video-core-1
 
 | Elemento | Identità del 19 dicembre e OTA del 20 dicembre 2026 |
 | --- | --- |
@@ -965,7 +973,7 @@ Il 25 novembre EQ2 ha avuto conferma delle quattro uscite
 (`outputs-eq2-20261125-02`, 101 test host, ELF `4244b133…`).
 Le prove precedenti includevano Web/CD su Beats Fit Pro e WAV/MP3 su
 microSD. Pairing, percorso PCM, commutazione durante Play e ascolto
-sono verifiche distinte. Consultare la [matrice periferiche](../peripheral-status.md)
+sono verifiche distinte. Consultare la [matrice periferiche](../../qualification.md)
 e il [percorso EQ](audio.md#equalizzazione-statica-dellapp).
 La conferma delle impostazioni Uscite audio del 19 dicembre non
 qualifica tutte le coppie sorgente/uscita.

@@ -8,7 +8,7 @@ L'OTA di dicembre ha aggiornato la sola app. Le misure di resize sotto apparteng
 Dispositivo nativo USDHC3, osservato `/dev/mmcblk2`, modello `8GSD4R`, circa
 7,28 GiB; non confondere con microSD USB. Unità storica del 6 dicembre, CID
 `150100384753443452137d1358903400`: p10 ext4 da 2,5 GiB
-(5242880 settori), p4 ext4 da 3616 MiB. Il resize di p10 è stato verificato
+(5242880 settori), p4 ext4 da 3104 MiB nel [profilo di build](../../system/storage.md). Il resize di p10 è stato verificato
 al boot dopo POR; p4/p10 sono tornate RO anche dopo l'OTA app-only.
 Per UUID, hash, geometria e recupero usare il
 [record operativo](application.md#stato-corrente-della-radio-di-sviluppo-6-dicembre-2026).

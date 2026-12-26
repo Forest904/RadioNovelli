@@ -1,5 +1,7 @@
 # Camera OV5640
 
+Foto riaperte dopo riavvio su altra unità. Ripetere preview, scatto, spazio insufficiente e galleria.
+
 ## Consolidamento archivio offline del 19 dicembre
 
 La candidata `consolidation-1` costruisce l'indice dalla dimensione e dai
@@ -352,7 +354,7 @@ del RAW e accettazione. CAM_CHILD identifica completamento hardware e storage.
 La prova live deve includere tocco all'ingresso, anteprima a regime, scena
 in movimento, annullamento, barre e riapertura di una foto preesistente.
 
-Il candidato per il collaudo e [il payload Camera](../../../firmware/ui-prototype/camera-stream-20261123-01/payload.tar.gz)
+Il candidato per il collaudo e il payload Camera (`firmware/ui-prototype/camera-stream-20261123-01/payload.tar.gz`, archivio locale)
 da 37.146.909 byte, SHA-256
 `764ee960636289ceac0afed6c62fb75a61d3b1c1c5bdbbc397cc5774a04cacb8`.
 Slot candidato `p4-c498aa7ca5960137`, predecessore e rollback manuale
@@ -396,4 +398,4 @@ Il ritardo post-scatto resta il prossimo intervento: verificare se la diretta
 puo continuare mentre un worker salva la copia del RAW. Per confrontare i
 risultati, ripetere la misura fino al primo frame successivo con galleria
 popolata. La sessione copre il boot di prova e la verifica dei record prima
-di un ulteriore riavvio. [Cattura COM8](../../../firmware/evidence/serial/camera-stream-live-20261124-02/readable.log).
+di un ulteriore riavvio. Cattura COM8 (`firmware/evidence/serial/camera-stream-live-20261124-02/readable.log`, archivio locale).

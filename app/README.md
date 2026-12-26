@@ -1,8 +1,11 @@
 # Applicazione Radio4G
 
+[Requisiti](../docs/product.md) · [Test per tipo di modifica](../docs/testing.md) ·
+[Registro delle release](../docs/updates/releases.md) · [Banco Wayland](../docs/system/runtime.md)
+
 ## Equalizzatore
 
-La candidata `equalizer-1` applica un preset a tutte le uscite. Gli slider
+Il pilota da `equalizer-1` applica un preset a tutte le uscite. Gli slider
 modificano il solo profilo selezionato. Confronta alterna la curva attiva e
 Naturale durante Play senza scritture. Ripristina azzera tutte le curve.
 I miei preset permette il richiamo e la rimozione confermata dei dati v1.
@@ -14,7 +17,7 @@ senza attenuazione nota, Web e CD/microSD audio. Per confrontare una
 misura precedente sulla stessa griglia eseguire dalla root
 `python3 app/verification/eq-report.py "$BUILD/eq_response" "$BUILD/comparison" --baseline "$OLD/response.csv"`.
 Aggiungere `--input web` o `--input disc` per simulare il livello a monte.
-Per R07 indicare `--app-version equalizer-1`. Vedi [misure e limiti](../docs/research/linux-6.18/audio.md#equalizzatore-del-pilota).
+Solo per riprodurre la verifica storica usare `--app-version equalizer-1`. Vedi [misure e limiti](../docs/research/linux-6.18/audio.md#equalizzatore-del-pilota).
 
 ## Regressione essenziale
 
@@ -23,12 +26,12 @@ Da root con `RADIONOVELLI_BUILD_ROOT` esterna esistente eseguire
 `app-host.yml` usa Ubuntu 24.04 per push e PR che toccano app o workflow.
 Copre ciclo di vita, risorse, player, persistenza, Bluetooth e selezione OTA
 senza firmware privato. Sul banco offline eseguire anche l'intera suite
-host e R07 con ARM, QEMU e R06 prima della promozione.
+host e la verifica completa offline con ARM/QEMU e prove di robustezza prima della promozione.
 Per i requisiti del gestore di stabilization-1 vedere [sistema e app](../docs/research/linux-6.18/application.md).
 
 Per iniziare leggere i [confini del sorgente](#confini-del-sorgente) e i
 [comandi principali](#comandi-principali). Per scegliere i test usare la
-[matrice di qualifica](../docs/research/peripheral-status.md#qualifica-del-prodotto).
+[matrice di qualifica](../docs/qualification.md).
 Le ricette per bundle specifici mantengono le dipendenze della rispettiva
 versione. Prima di preparare un aggiornamento verificare il
 [registro di sistema](../docs/research/linux-6.18/application.md#orientamento-e-identita-corrente).
@@ -130,7 +133,7 @@ Backend locale e frontend hanno responsabilita distinte senza obbligo di
 processi separati o API di rete. R01–R07 sono chiusi offline. Per il pilota
 verificare la copertura di ogni funzione sulla versione in esame.
 Sistema Linux e server remoto sono livelli distinti: vedere la
-[roadmap di prodotto](../docs/research/prototype-roadmap.md).
+[roadmap di prodotto](../docs/roadmap.md).
 Il server pilota Django è in `server/`. L'app conserva le
 funzioni locali senza account/server; gli aggiornamenti remoti ordinari
 riguarderanno solo l'app, sul sistema qualificato e congelato.
@@ -548,6 +551,11 @@ App e Camera conservano al riavvio gli ultimi 64 KiB della sessione precedente.
 L'esportazione include fase, errno, PID, tempi monotoni, timeout e cleanup;
 esclude risposte AT/PPP grezze, PIN, APN e password. Il log corrente completo
 di app/Camera mantiene il comportamento precedente e non ha rotazione live.
+
+## Ricette storiche per versioni specifiche
+
+Le sezioni successive servono a riprodurre i singoli esperimenti. Per il
+percorso corrente vedere [Video e banco Wayland](#video-e-banco-wayland).
 
 ## Browser r8: build e verifiche offline
 

@@ -1,9 +1,6 @@
 # Touch
 
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
-indicati, non qualificano automaticamente il refactoring. Prima di una riprova
-seguire il [contratto comune](README.md#contratto-comune), identificare target,
-artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
+Touch e scroll LVGL provati. Ripetere i comandi sotto carico video e dopo Back.
 
 ## Touch
 

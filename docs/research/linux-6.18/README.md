@@ -3,16 +3,14 @@
 Indice dei documenti operativi per modulo: baseline RAM, integrazione app e
 limiti del prodotto. I nomi dei file identificano il modulo, non il suo livello
 di qualifica. Le procedure RAM rimangono congelate con il contratto sotto;
-lo stato corrente e nella [matrice](../peripheral-status.md), le priorita nella
-[roadmap di prodotto](../prototype-roadmap.md). R01-R07 sono chiuse offline;
-per la qualifica integrata consultare le [priorità del pilota](../prototype-roadmap.md#priorita-del-pilota).
+lo stato corrente e nella [matrice](../../qualification.md), le priorita nella
+[roadmap di prodotto](../../roadmap.md). Per le verifiche usare la [guida ai test](../../testing.md).
 Prima di riutilizzare procedure o binari confrontare il CID con il
-[registro di sistema](application.md#orientamento-e-identita-corrente).
+[registro delle release](../../updates/releases.md) e verificare la [mappa del disco](../../system/storage.md).
 I resoconti datati descrivono il singolo collaudo.
 
 - [Audio/codec MAX98089](audio.md)
-- [Amplificatore TPA3116D2](amplifier.md)
-- [Speaker interni/esterni](speakers.md)
+- [Amplificatore TPA3116D2 e speaker interni ed esterni](amplifier.md)
 - [Cuffie cablate](headphones.md)
 - [Microfoni J18/J19](microphone.md)
 - [Tuner FM/RDS](fm.md)
@@ -35,12 +33,10 @@ I resoconti datati descrivono il singolo collaudo.
 - [Monitor INA226](ina226.md)
 - [Batteria LTC2944](battery.md)
 - [Alimentazione/arresto](power.md)
-- [Ethernet (non disponibile)](ethernet.md)
+- [Ethernet (non disponibile)](../hardware-baseline.md#ethernet)
 
-[Storage](storage.md) raccoglie solo strumenti/evidenze condivisi; i documenti
-di periferica sono i punti di ingresso per diagnosi e regressioni. I record
-di release in application.md restano comuni per non duplicare comandi/hash
-dipendenti dall'unita. I link fanno parte del dossier di ciascun modulo.
+Per i supporti rimovibili verificare prima la [topologia USB](usb.md),
+poi la procedura del singolo modulo. Il [dossier di sistema](application.md) conserva hash e prove datate. I link fanno parte del dossier di ciascun modulo.
 Le capacita non provate riportano esplicitamente l'assenza di baseline live.
 
 Sistema e app: [UI, persistenza e recupero](application.md).
@@ -48,24 +44,37 @@ Il riferimento storico [browser r8](application.md#r8-browser-confezionato-offli
 prevede un kernel separato con sandbox e runtime RO; non appartiene alle
 baseline RAM qualificate nella tabella seguente.
 U26/U28a e U27 sono collaudate; lo stato delle funzioni e nella
-[matrice periferiche](../peripheral-status.md). La fase persistente non
+[matrice periferiche](../../qualification.md). La fase persistente non
 modifica il contratto RAM seguente.
 
+## Avvio e recupero
+
+Linux 6.18.52 e UI si avviano da p10, con rootfs in RAM e `/persist`
+in sola lettura fuori transazione. Prima di intervenire verificare
+[geometria e recovery](../../system/storage.md) e [procedura di recupero](application.md#sistema-persistente-e-recupero).
+Preservare U-Boot e p6. Sulla nuova unità manca il precedente rescue Linux
+su p6. Il pacchetto di aggiornamento originale sovrascrive eMMC.
+
 ## Contratto comune
+
+Nelle sole prove RAM autorizzate preparare la [console J62](console.md)
+e la cattura prima dell'accensione. Interrompere autoboot, trasferire
+separatamente i tre artefatti con YMODEM e usare i parametri seguenti.
+Dopo l'avvio verificare root in RAM, filesystem virtuali per proc, sys,
+dev e debugfs ed eMMC smontata.
 
 - console UART4 `ttymxc3`, 115200 8N1;
 - zImage `0x12000000`, initramfs `0x12c00000`, DTB `0x18000000`;
 - bootargs temporanei: `console=ttymxc3,115200n8 earlycon rdinit=/init`;
 - trasferimento e verifica CRC in U-Boot prima di `bootz`;
 - nessun flash, `saveenv`, mount o scrittura eMMC;
-- cattura seriale avviata prima del POR;
 - cleanup del modulo, nessun processo residuo e `tainted=0` a fine prova.
 
 Vincoli preservati in ogni estensione:
 
 - `CONFIG_COMPAT_32BIT_TIME=y`;
 - UART5/T4B in PIO, senza `dmas` e `dma-names`;
-- patch TinyALSA `SYNC_PTR`;
+- patch TinyALSA `SYNC_PTR`, MAX98089 DAI1 sulla porta fisica S2 con AUDMUX/SSI1. I DTS originali documentano il cablaggio, usare il DTS validato per le prove;
 - nessuna attivazione automatica di radio, amplificatore o LED.
 
 ## Artefatti qualificati

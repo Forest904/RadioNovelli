@@ -1,5 +1,7 @@
 # RTC PCF85063
 
+PCF85063 verificato a radio accesa. Ripetere la lettura dopo spegnimento elettrico e verificare il recupero dell’ora invalida.
+
 ## Diagnostica L02 offline del 6 novembre 2026
 
 Lo snapshot espone disponibilita di `RTC_VL_READ`, flag e invalidita dati;

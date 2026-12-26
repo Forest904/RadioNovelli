@@ -1,5 +1,7 @@
 # Wi-Fi e rete
 
+WPA2, DHCP, DNS e NTP provati. Verificare captive portal, reconnect e passaggio a LTE.
+
 ## Riassociazione e trasferimento LAN del 4 dicembre 2026
 
 Dopo una perdita di collegamento con l'hotspot di banco, `wlan0`
@@ -45,7 +47,7 @@ stazioni Web hanno audio, altre `errno=11` o scatti: associare formato e
 risultato in una prova controllata prima di attribuire il difetto a HTTP,
 HTTPS, HLS, app o sorgente remota.
 
-## Stato corrente e lavoro di prodotto
+## Contesto delle prove precedenti
 
 WPA2/DHCP/DNS e NTP hanno prove live; i metodi Wi-Fi estesi restano verificati
 solo offline. L03/F04 governano uplink, reconnect e coesistenza; il server futuro
@@ -54,8 +56,8 @@ non deve condizionare le funzioni locali o la connettivita della radio.
 Sul boot salvato corrente, `openssl-pthread-2` ha ristabilito Wi-Fi con
 IP `10.0.0.8`, NTP e attestazione HTTPS dopo POR. La prova non estende la
 qualifica a tutte le reti, al reconnect sotto fault o ai metodi Wi-Fi estesi.
-[Roadmap](../prototype-roadmap.md) e
-[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+[Roadmap](../../roadmap.md) e la
+[matrice periferiche](../../qualification.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.
 

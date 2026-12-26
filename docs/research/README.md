@@ -1,35 +1,8 @@
-# Radio4G: ricerca e documentazione
+# Dossier tecnici Radio4G
 
-## Come leggere lo stato del pilota
-
-Per intervenire sul codice consultare [architettura e comandi compatibili](../../app/ARCHITECTURE.md).
-
-1. Consultare la [qualifica del prodotto](peripheral-status.md#qualifica-del-prodotto) per funzione.
-2. Verificare [unità, slot e applicazione](linux-6.18/application.md#orientamento-e-identita-corrente) prima di confrontare due prove. A dicembre sono documentati CID diversi.
-3. Usare le [priorità del pilota](prototype-roadmap.md#priorita-del-pilota) per pianificare le verifiche. Per i comandi consultare le guide [app](../../app/README.md) e [server](../../server/README.md).
-
-Le scansioni DAB vuote di novembre e il successivo ascolto confermato
-riguardano sessioni diverse. Conservare entrambe le evidenze nel
-[modulo DAB](linux-6.18/dab.md).
-
-Leggere la matrice per i risultati correnti, il documento del modulo per
-procedure e prove, la roadmap per il lavoro futuro. Le evidenze storiche
-mantengono unita, variante e limiti: un successo isolato non qualifica una
-release integrata. Nessuna operazione hardware e autorizzata dai documenti.
-
-| Documento | Contenuto |
-| --- | --- |
-| [Stato periferiche](peripheral-status.md) | Risultati verificati e limiti per funzione |
-| [Roadmap](prototype-roadmap.md) | Fasi, priorita e gate verso la produzione |
-| [Sistema e UI](linux-6.18/application.md) | Funzioni, persistenza, aggiornamento e recupero |
-| [Hardware](hardware-baseline.md) | Collegamenti, componenti e divergenze fra fonti |
-| [Boot Linux](linux-bringup.md) | Avvio persistente, console e rescue RAM |
-| [Moduli Linux 6.18](linux-6.18/README.md) | Baseline, procedure ripetibili ed evidenze |
-
-La baseline da proteggere e `antenna -> Keystone T4B -> MAX98089 ->
-TPA3116D2 -> speaker L/R`. Un limite DAB o di un altro modulo non annulla
-questa qualifica. Una nuova release non eredita automaticamente il collaudo
-di tutte le combinazioni sorgente/uscita.
+[Indice generale](../README.md) · [Moduli Linux](linux-6.18/README.md) ·
+[Hardware](hardware-baseline.md) · [Avvio e recupero](linux-6.18/README.md#avvio-e-recupero) ·
+[Registro delle release](../updates/releases.md) · [Prove datate](../qualification.md)
 
 ## Fonti ed evidenze
 

@@ -1,5 +1,7 @@
 # Retroilluminazione
 
+Quattro livelli percepiti. Verificare lo spegnimento fisico e il primo tocco al risveglio.
+
 ## Adattatore L01 offline del 6 novembre 2026
 
 Estratto `platform/backlight.*` da `linux_main.c`: discovery univoca,

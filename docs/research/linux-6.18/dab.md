@@ -125,7 +125,7 @@ acquisizione/chiusura UART risultano non sovrapposti in tutte le dodici
 sessioni di test. Verificati anche observer dei dinieghi pending/stale e
 regressioni player, scanner, board, sequenza e runtime.
 
-[Dossier finale](../../../firmware/ui-prototype/tuner-handoff-20261105-03/README.txt)
+Dossier finale (`firmware/ui-prototype/tuner-handoff-20261105-03/README.txt`, archivio locale)
 con report, log, tracce, sorgenti e manifesti. Build ARM canonica offline
 `proposed-2gib` con CID/UUID corretti; SHA-256 ELF
 `76f8c59dd97d73a2592eb7e25e0fca9ac9bb7f0cd69d0b529bd49acb1b50312b`.
@@ -217,7 +217,7 @@ tardive: quei limiti restano visibili, non corretti da questa modifica.
 
 ### Verifica offline conclusa
 
-[Dossier locale](../../../firmware/ui-prototype/dab-observability-20261105-02/README.txt)
+Dossier locale (`firmware/ui-prototype/dab-observability-20261105-02/README.txt`, archivio locale)
 con sorgenti LF, hash, ELF, log e archivi delle tracce/peer; manifesto
 `SHA256SUMS`. Sorgenti confrontati con il working tree prima dell'export.
 
@@ -369,27 +369,27 @@ contemporaneo disponibile per attribuire lo zero a quelle vulnerabilita.
 
 ### Prove e prossimo discriminante
 
-[Dossier locale](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/README.txt)
+Dossier locale (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/README.txt`, archivio locale)
 conserva sorgenti, comandi, report, log e byte PTY prima/dopo, compresi i
-tentativi incompleti. [Baseline](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/before/report.json):
+tentativi incompleti. Baseline (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/before/report.json`, archivio locale):
 12/20 casi PASS, sei FAIL funzionali Cancel/timeout e due FAIL del marker.
-[Dopo](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/after/report.json):
+Dopo (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/after/report.json`, archivio locale):
 **60/60 casi** su host, ASan/UBSan e ARM/QEMU, tre build. Il caso prefisso
 troncato passa riproducendo il limite, non la sua correzione.
-[Mutazioni prima](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/guards-before/report.json)
-e [dopo](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/guards-after/report.json):
+Mutazioni prima (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/guards-before/report.json`, archivio locale)
+e dopo (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/guards-after/report.json`, archivio locale):
 quattro omissioni dimostrate, poi **6/6 verifiche PASS**, incluse le due sane.
 
-[Regressioni](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/validation/report.json):
+Regressioni (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/validation/report.json`, archivio locale):
 **89/89 host**, builder ARM canonico, confini e quattro contratti ARM/QEMU
 (UART, scanner/player PTY con ritorno FM, DAB scan e identita) PASS.
-[Startup](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/startup/report.json):
+Startup (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/startup/report.json`, archivio locale):
 **102/102** casi ricompilati con/senza tracing.
-[Ownership](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/ownership/report.json):
+Ownership (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/ownership/report.json`, archivio locale):
 **36/36** esperimenti, comprese tre riproduzioni del limite `late-session`.
 Nessun nuovo gate R07/R06 completo. ELF ARM non installato:
 `8807c065196237a91b1f66e9ce034a5374961c16d197b5a8a5b9832905ef7fde`.
-Il [riesame finale](../../../firmware/ui-prototype/dab-worker-faults-20261104-delivery/review.json)
+Il riesame finale (`firmware/ui-prototype/dab-worker-faults-20261104-delivery/review.json`, archivio locale)
 verifica peer identico prima/dopo, sorgenti compilati concordi e manifesti
 del candidato e della cattura live; le evidenze precedenti restano conservate.
 
@@ -517,32 +517,32 @@ restano senza una collisione statica dimostrata; cio non certifica il runtime.
 
 ### Prove conservate e riesame
 
-[Dossier locale](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/README.txt):
+Dossier locale (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/README.txt`, archivio locale):
 baseline fallite, controlli puliti, sorgenti esatti, log e byte PTY, hash,
 render dello schema e tentativi intermedi conservati senza sostituzione.
 
-- [Matrice finale](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/final/report.json):
+- Matrice finale (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/final/report.json`, archivio locale):
   **36/36 esperimenti**, sei build; host, ASan/UBSan e ARM/QEMU. Include tre
   riproduzioni del limite `late-session`, non una sua correzione. Una matrice
   precedente completa di 36 esperimenti passa anch'essa. Nei dodici casi
   contesi delle due matrici il secondo processo risulta realmente lanciato
   e respinto; il controllo non puo passare per assenza del contendente.
-- [Baseline con lo stesso peer finale](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/before/final-peer-check/report.json):
+- Baseline con lo stesso peer finale (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/before/final-peer-check/report.json`, archivio locale):
   pulito PASS, conteso FAIL con zero completo; due ulteriori riproduzioni
   precedenti della catena fino a zero conservate. Il primo tentativo aveva
   avviato il contendente troppo presto e prodotto timeout: non e contato
   come riproduzione dello zero.
-- [Regressioni canoniche](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/validation/report.json):
+- Regressioni canoniche (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/validation/report.json`, archivio locale):
   **89/89 host**, build ARM, quattro contratti ARM/QEMU ricompilati (UART,
   scanner/player PTY con ritorno FM, DAB scan, identita) e confini PASS.
   Non e un nuovo gate R07/R06 completo. ELF non installato
   `120c552ae43ddc3acb5cb1efff7007d58eb7515d5f77a03d5d48430b4cf2e4ed`.
-- [Timeline](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/timeline/report.json):
+- Timeline (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/timeline/report.json`, archivio locale):
   **66/66** esperimenti ripetuti sui sorgenti modificati, compresi i falsi
-  zero avversi ancora attesi. [Replay parser](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/replay/report.json):
+  zero avversi ancora attesi. Replay parser (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/replay/report.json`, archivio locale):
   **4.291 risposte**, cinque totali 57 e controlli di seriale errato, su
   host/sanitizer/ARM. Nessuna nuova equivalenza binaria col candidato.
-- [Riesame](../../../firmware/ui-prototype/dab-session-isolation-20261104-delivery/review.json):
+- Riesame (`firmware/ui-prototype/dab-session-isolation-20261104-delivery/review.json`, archivio locale):
   sorgenti finali corrispondenti alla matrice, prodotto non Markdown
   identico a quello compilato, contesa effettiva e peer prima/dopo identico.
 
@@ -662,10 +662,10 @@ sui binari del gate conservato; quattro contratti ARM (UART, scanner/player
 PTY con ritorno FM, DAB scan e identita) sono ricompilati con builder R07
 canonico e passano, come il controllo dei confini. I 437 file di prodotto
 non Markdown coincidono con il gate precedente: non e un nuovo R07 completo.
-[Matrice](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/final/report.json),
-[ripetizioni e regressioni](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/review/report.json),
-[replay](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/replay/report.json),
-[sistemi](../../../firmware/ui-prototype/dab-scan-timeline-20261104-delivery/system/report.json).
+Matrice (`firmware/ui-prototype/dab-scan-timeline-20261104-delivery/final/report.json`, archivio locale),
+ripetizioni e regressioni (`firmware/ui-prototype/dab-scan-timeline-20261104-delivery/review/report.json`, archivio locale),
+replay (`firmware/ui-prototype/dab-scan-timeline-20261104-delivery/replay/report.json`, archivio locale),
+sistemi (`firmware/ui-prototype/dab-scan-timeline-20261104-delivery/system/report.json`, archivio locale).
 
 `PASS` del riproduttore significa che l'esperimento ha verificato l'esito
 atteso, incluso il falso zero nei due casi avversi: **non** qualifica DAB.
@@ -815,9 +815,9 @@ temporale live da questi tempi PTY/WSL.
 Il singolo confronto ARM/QEMU misura 7,2751 / 7,2629 / 7,2594 s rispettivamente:
 la differenza negativa conferma che rumore e scheduling impediscono di
 interpretare il delta come costo CPU. Tracce senza eventi persi nei casi
-provati. [Report regressioni e tempi](../../../firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-followup-20261104-02/report.json),
-[matrice worker](../../../firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-startup-worker-20261104-04/report.json),
-[inventario sistemi](../../../firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-system-20261104-03/report.json).
+provati. Report regressioni e tempi (`firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-followup-20261104-02/report.json`, archivio locale),
+matrice worker (`firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-startup-worker-20261104-04/report.json`, archivio locale),
+inventario sistemi (`firmware/ui-prototype/dab-startup-followup-20261104-01-delivery/dab-system-20261104-03/report.json`, archivio locale).
 
 ## Approfondimento alimentazione e coda UART, 4 novembre
 
@@ -874,7 +874,7 @@ selezionate. Non e una cattura elettrica UART, ne un replay dei tempi RF.
 I log del 4 novembre non contengono quei payload RX: contribuiscono
 all'audit e ai marker, non alle 4.291 risposte riprodotte.
 
-[Report e sorgente esatto del replay](../../../firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/replay/report.json).
+Report e sorgente esatto del replay (`firmware/ui-prototype/r07-dab-audit-20261104-01-delivery/replay/report.json`, archivio locale).
 Gli esiti intermedi `dab-replay-20261104-01`..`-06` restano conservati;
 `-07` e il giro finale, con confronto dei pin e delle tabelle ELF boardctl.
 Il dossier e una raccolta di evidenze, **non un bundle installabile**.
@@ -1048,14 +1048,14 @@ innocua. Mai ClearDB. Catture e varianti nei [collaudi di sistema](application.m
 I collaudi hardware restano sospesi; i piani sotto richiedono autorizzazione
 separata dalla sola indagine offline riaperta in testa al documento.
 
-## Stato corrente e lavoro di prodotto
+## Contesto delle prove precedenti
 
 Radio1 e stata ascoltata sulla radio precedente. Sulla nuova radio scroll7
 Play ha ricevuto NAK fe; il catalogo ereditato non prova identita dei servizi.
 F01 richiede diagnosi startup/servizio e catalogo verificato, senza ClearDB implicito.
 
-Collaudo storico R07: [roadmap](../prototype-roadmap.md) e
-[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+Collaudo storico R07: [roadmap](../../roadmap.md) e la
+[matrice periferiche](../../qualification.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.
 
@@ -1356,7 +1356,7 @@ Il riesame cache aggiunge la lettura di `.previous` valida se il file corrente
 e invalido, senza autorizzare nuovi commit o Play. L'ordine degli indici T4B
 non e un identificatore di servizio stabile; il confronto con software DAB
 che conserva ID di servizio ed ensemble e nella
-[roadmap](../prototype-roadmap.md#piano-storico-del-bundle-di-regressione-r07-27-ottobre).
+[roadmap](../../roadmap.md).
 
 App SHA-256 `2a00a4b497af04ae8384269af538f8175251077832dfe6386a54f20ccae7f6a7`,
 catalogo `/persist/app/dab-catalog.tsv`, 57 nomi con SHA-256

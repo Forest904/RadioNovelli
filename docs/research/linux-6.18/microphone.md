@@ -1,5 +1,7 @@
 # Microfono
 
+WAV riaperti in prove precedenti. Ripetere registrazione, riascolto e passaggio al tuner.
+
 Nel candidato app, il riascolto di una registrazione usa il controllo
 comune degli speaker interni. Il test host verifica il passaggio
 0%-50%-0% durante il playback su entrambi i canali, con il jack chiuso.
@@ -84,11 +86,6 @@ Nuovo `m000002-s2-g0-f0.wav` su p4, 1920044 byte, SHA-256
 coincidente con sidecar; `MIC_SAVE_RESULT stage=directory-sync ok=1`,
 `MIC_CLEANUP safe=1`, p4 RO. File riletto dopo stop/start e POR. Il WAV
 `m000001...` precedente e conservato.
-
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
-indicati, non qualificano automaticamente il refactoring. Prima di una riprova
-seguire il [contratto comune](README.md#contratto-comune), identificare target,
-artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
 
 ### Microfono
 

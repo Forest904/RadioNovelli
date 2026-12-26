@@ -1,5 +1,7 @@
 # FM e RDS
 
+Ascolto e riconoscimento su C3. Ripetere RDS, scansione, Cancel e ripresa dopo video.
+
 ## Fonte FM AGCOM lato server
 
 La pipeline Django conserva gli export e prepara revisioni AGCOM indipendenti. Il replay Playwright usa dati sintetici. Il portale ha risposto HTTP 403 da Ubuntu e dalla VPS Radio4G il 3 dicembre 2026. L’export pubblico originale Lazio / RM è stato importato offline: 323 impianti, 159 frequenze, portanti da 87,6 a 107,9 MHz. Un singolo impianto può precompilare una scheda FM; i suoi dati tecnici vengono inclusi nello snapshot schema 1 dopo il salvataggio editoriale. PI, PS e ricezione effettiva restano evidenze distinte. Resta aperto il confronto fra export regionale e provinciali originali. [Collaudo del Catasto FM](../../../server/README.md#catasto-fm-agcom)

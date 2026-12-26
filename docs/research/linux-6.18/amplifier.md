@@ -1,4 +1,4 @@
-# Amplificatore TPA3116D2
+# Amplificatore TPA3116D2 e speaker
 
 ## Hardware e percorso live
 
@@ -27,3 +27,16 @@ T4B volume 2, non 8 (clipping osservato). Un solo boardctl possiede i GPIO.
 Fine prova: `amp_power=0 amp_fault=1 amp_unmute=0`, speaker route sicure,
 volume 0/0, nessun processo audio residuo e `tainted=0`.
 Non trasformare conferma GPIO in una misura elettrica di potenza.
+
+## Speaker interni ed esterni
+
+**Interni.** Sette toni fra 220 e 1760 Hz uditi separatamente sui due
+canali. FM e tono ram10 uditi da entrambi gli speaker.
+
+**Esterni.** `speaker_l=1` commuta RL2 verso J34 e `speaker_r=1` commuta
+RL1 verso J33. Scale udite sul solo canale selezionato. Artefatto locale
+`firmware/ram-test-6.18/artifacts-ram6g-audio-endpoints/`.
+
+Per la regressione provare un canale alla volta con segnale noto e livelli
+documentati, poi T4B analogico e cleanup inverso. La prova della singola
+uscita non qualifica tutte le coppie sorgente/uscita.

@@ -91,7 +91,7 @@ rigenerare i wrapper. I tre file della ricetta FFmpeg restano insieme in
    `bash app/verification/persistence-compat.sh "$GATE/host/generated"`,
    dove `GATE` è la directory R07. Servono gli oggetti Git di
    `c60f4fa` e `bf2bf31`. Il test usa solo directory temporanee private.
-4. Distinguere le prove con fixture dai collaudi della [matrice](../docs/research/peripheral-status.md).
+4. Distinguere le prove con fixture dai collaudi della [matrice](../docs/qualification.md).
    La ripetibilità dei payload riguarda due build della stessa revisione.
 
 ## Sessioni video

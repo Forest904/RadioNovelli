@@ -1,9 +1,6 @@
 # LED PCA9685
 
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
-indicati, non qualificano automaticamente il refactoring. Prima di una riprova
-seguire il [contratto comune](README.md#contratto-comune), identificare target,
-artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
+Canale 0 e anelli provati. Preservare il ripristino di OE e registri, senza assumere altri colori.
 
 ## PCA9685 e LED
 

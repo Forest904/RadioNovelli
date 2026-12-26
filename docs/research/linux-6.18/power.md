@@ -1,5 +1,7 @@
 # Alimentazione, standby e arresto
 
+Halt e smontaggio osservati. Misurare corrente residua e verificare cicli di spegnimento e risveglio.
+
 ## Preparazione L01 offline del 6 novembre 2026
 
 Il contratto `core/system_contract.*` distingue dimming, standby, suspend,
@@ -222,4 +224,4 @@ Cattura `serial-demo-GktojbIz/readable.log` nella build root locale.
 [prove U23/U24](application.md#display-standby-ora-e-arresto), catture `u23-*`,
 `u24-*` e scroll7 in `firmware/evidence/serial/`. Per rails condivise e ordine
 di cleanup usare i documenti [audio](audio.md), [Camera](camera.md),
-[storage](storage.md) e [LTE](cellular.md), senza riutilizzare un GPIO gia posseduto.
+[hub e supporti USB](usb.md) e [LTE](cellular.md), senza riutilizzare un GPIO gia posseduto.

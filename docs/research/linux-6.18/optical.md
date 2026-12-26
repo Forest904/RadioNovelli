@@ -1,5 +1,7 @@
 # Lettore ottico CD/DVD
 
+CD provato su C3. Ripetere inserimento ed espulsione, poi DVD dati e video con seek e Stop.
+
 ## CD audio dopo l'OTA consolidation-3
 
 Lettura e comandi di riproduzione confermati sul pannello. Per il
@@ -138,7 +140,7 @@ assenti o con codifica multibyte non supportata mantengono il numero. Il
 controllo di generazione scarta risposte successive all'espulsione.
 
 Su un disco dati il worker interroga libdvdnav/libdvdread per individuare
-una struttura DVD-Video e il titolo più lungo. Il candidato supporta film
+una struttura DVD-Video e il titolo piÃ¹ lungo. Il candidato supporta film
 non protetti. Inserimento nella pagina e pulsante Riproduci film usano mpv
 in fullscreen. Per il collaudo usare un disco con due titoli di durata nota,
 ripetere Stop, reinserimento ed espulsione e verificare il ritorno a FM.
@@ -672,3 +674,31 @@ FM: i sorgenti e il controllo live in `/tmp` sono verificati, il boot del nuovo
 initramfs integrato resta da ripetere.
 
 Il candidato di sviluppo DVD CSS integra libdvdcss 1.6.0 nel runtime ARM in sola lettura con cache delle chiavi disabilitata. QEMU verifica il caricamento della libreria durante la selezione del titolo e la riproduzione, la durata del secondo titolo del DVD PAL sintetico e il caso della libreria mancante. Restano da provare un film con CSS sul lettore J8, Stop ed espulsione durante l'apertura, reinserimento e autoplay.
+
+## Strumenti e catture del banco CD
+
+Nel test del 18 ottobre lo stato 7 senza TOC impediva Eject dopo la
+chiusura del descrittore. [Repair5](application.md#bundle-integrato-repair5-offline)
+riapriva il drive indipendentemente dal TOC. Su scroll7 sono poi riusciti
+TOC a 14 tracce, Play ed espulsione fisica. Per il caso di attesa MMC vedere
+la [diagnosi di novembre](#diagnosi-offline-dopo-il-live-del-3-novembre-2026).
+
+In `tools/ram-test-6.18/storage-media/`:
+
+- `optical-control.c`: status, eject e close MMC;
+- `optical-probe.sh`: identita e topologia read-only;
+- `cd-audio-extract.c` e `cd-audio-export.sh`: WAV RAM e trasporto seriale;
+- `cd-audio-approve.sh`: gate umano dopo ascolto PC;
+- `cd-audio-pcm.c`: lettura CD-DA e scrittura TinyALSA diretta;
+- `cd-audio-dry-run.sh`: route con amplificatore spento;
+- `cd-audio-play.sh`: playback speaker fail-closed;
+- `dvd-read-test.sh`: lettura DVD dati ISO9660/UDF, read-only;
+- `optical-cleanup.sh`: stato sicuro completo.
+
+- `firmware/evidence/serial/2026-09-23T-module4-ram11j-optical-1v8/`:
+  enumerazione J8, inserimento/eject/reinserimento e lettura CD-DA;
+- `firmware/evidence/serial/2026-09-24T-module4-ram11k-optical-direct-pcm-resume/`:
+  byte-swap errato e statico forte, chiuso con power-cycle manuale;
+- `firmware/evidence/serial/2026-09-24T-module4-ram11l-optical-safe-cdda-coldboot/`:
+  cold boot, WAV, tre gate, playback su entrambi gli speaker e cleanup; include
+  `MANIFEST.sha256` e il WAV verificato.

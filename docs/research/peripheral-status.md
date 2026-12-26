@@ -1,72 +1,8 @@
-# Stato delle periferiche
+# Evidenze storiche per funzione
 
-La candidata offline [equalizer-1](linux-6.18/application.md) ha superato
-13/13 controlli essenziali, R07 con 115/115 test host, ARM/QEMU e R06.
-Compatibilità v1 verificata anche con `aa22fc9`. Il prossimo confronto
-sugli speaker interni è descritto nelle [prove EQ](linux-6.18/audio.md#equalizzatore-del-pilota).
-
-La versione precedente [stabilization-1](linux-6.18/application.md) introduce
-il recupero della selezione OTA e il blocco della riapertura Bluetooth
-con figlio in chiusura. Restano aperti il collaudo di interruzione su
-eMMC e il cambio sorgente su dispositivo reale.
-Prima della migrazione R07 e R06 sono passati offline con 109/109 test host.
-Report locale in `$RADIONOVELLI_BUILD_ROOT/stab.k2LlSq/gate/report.json`.
-[S10](linux-6.18/application.md) ha superato R07 offline, inclusi R06,
-110/110 test host e ARM/QEMU. La qualifica sul dispositivo resta invariata.
-La versione riorganizzata aggiunge ai contratti host lo [stress del player](linux-6.18/audio.md).
-I nove controlli essenziali e la compatibilità v1 sono passati offline.
-
-## Qualifica del prodotto
-
-[video-core-1](linux-6.18/application.md#video-core-1--candidata-offline)
-ha superato R07 offline. Il 23 dicembre è stata attivata l’offerta OTA
-della sola app da C3, prima per la coorte 91 e poi per tutte le coorti. Installazione confermata su dev-03.
-Per dev-02 è attiva l’offerta dedicata da `connected-15` a
-`video-core-1-dev02`, installazione da confermare. Le prove video host e QEMU non cambiano la
-qualifica fisica di microSD, DVD, Camera o YouTube. Al banco verificare
-prima il ritorno da Wayland a LVGL, il touch e il rilascio audio.
-
-Revisione del 23 dicembre 2026. **C3** indica `consolidation-3`, ultima
-[installazione documentata](linux-6.18/application.md#orientamento-e-identita-corrente).
-**C2** indica la precedente. **Candidata** indica modifiche successive a C3.
-Le righe riportano la prova più pertinente disponibile per ciascun percorso.
-
-Il [gate dello snapshot precedente alla distribuzione](linux-6.18/application.md#preparazione-ota-app-only-consolidation-3)
-ha superato 108/108 test host, 61/61 R06 e ARM/QEMU. Ciascuna riga distingue
-la copertura specifica dal risultato complessivo. **n.d.** indica che manca
-un'evidenza specifica nelle fonti consultate. **Pilota** indica uso verificato
-nel perimetro descritto, **aperta** indica verifica funzionale pendente.
-Nessuna riga attesta da sola l'idoneità alla distribuzione generale.
-
-| Funzione | Implementazione | Test automatici documentati | Radio o servizio reale | Durata su C3 | Distribuzione e prossima prova |
-| --- | --- | --- | --- | --- | --- |
-| [Avvio e comandi](#sistema-display-e-controlli) | UI locale | n.d. | C3 UI pronta, controlli provati in sessioni precedenti | n.d. | Pilota · ripetere standby, wake e Stop |
-| [FM e RDS](linux-6.18/fm.md) | Scansione e nomi | Protocollo PS ARM/QEMU | C2 nome visibile, C3 ascolto con riconoscimento | n.d. | Pilota · ripetere scansione e Cancel |
-| [DAB](linux-6.18/dab.md) | Scan e Play | Replay e fault del worker | Scansione e ascolto C2 | n.d. | Pilota · verificare ritorno FM e Cancel |
-| [Web Radio](#diagnosi-pre-ota-del-20-dicembre-2026) | Prebuffer adattivo | Avvio lento e blocchi simulati | C3 interruzioni su 70 80 90, voce ritirata | Interruzioni | Aperta · misurare pause su rete degradata |
-| [CD audio](linux-6.18/optical.md) | Riarmo Pioneer | n.d. | C3 lettura e comandi | n.d. | Pilota · ripetere inserimento ed espulsione |
-| [DVD](linux-6.18/optical.md) | Player locale | n.d. | C3 da provare | n.d. | Aperta · Play, seek, Stop ed espulsione |
-| [microSD](linux-6.18/microsd.md) | Audio e video | n.d. | Audio e rimozione in prove precedenti | n.d. | Aperta · ripetere audio e video con rimozione |
-| [EQ](linux-6.18/audio.md) | ±6 dB in stabilization-1 | v1 bidirezionale con c60f4fa | Effetto lieve su C3 | n.d. | Aperta · misurare livelli e bypass |
-| [Riconoscimento](#collaudo-audio-della-release-pilota) | PCM CD corretto in candidata | AudD simulato e fallback locale | C3 FM riuscito, CD 503, DAB da provare | n.d. | Aperta · brano noto e caso senza risultato |
-| [YouTube e browser](#youtube-con-ricerca-nativa) | Ricerca e player | n.d. per C3 | C3 video atteso da FM | n.d. | Pilota · verificare ritorno e rilascio audio |
-| [Bluetooth](linux-6.18/bluetooth.md) | Uscita audio | n.d. | C3 più sorgenti, errore alla riconnessione | n.d. | Pilota · ripetere riavvio con cuffie associate |
-| [Wi-Fi e LTE](#rete-storage-e-camera) | Client di rete | n.d. per perdita rete | Wi-Fi e LTE in sessioni precedenti | n.d. | Aperta · perdita rete e autonomia locale |
-| [Camera e microfono](#rete-storage-e-camera) | Foto e WAV | Fault p4 e transizioni | File riaperti dopo POR su altra unità | n.d. | Aperta · verificare salvataggio e spazio insufficiente |
-| [Preferenze e preferiti](#preferiti-radio-e-preset-equalizzatore) | Dati locali | Fault transazionali | Persistenza su build precedenti | n.d. | Aperta · rilettura dopo aggiornamento |
-| [OTA](linux-6.18/application.md#installazione-pilota-dal-canale-ufficiale) | Firma e rollback manuale | Selezione coorte e doppia build | C2 → C3, ritorno RO, versione registrata | n.d. | Pilota · verificare rollback e conservazione dati |
-| [Cataloghi e portale](../../server/README.md#cataloghi-sync-e-release) | Django e client ARM | Django, Chromium e QEMU | Catalogo ufficiale aggiornato, migrazione portale da confermare | n.d. | Aperta · confrontare catalogo pubblicato e pannello |
-| [Alimentazione](#ora-alimentazione-e-periferiche-residue) | Halt e policy batteria parziale | n.d. per soglie reali | Halt storico, poweroff da qualificare | n.d. | Aperta · distinguere arresto e assorbimento residuo |
-
-Per aggiornare una riga collegare il rapporto del modulo con unità, build,
-scenario, durata e risultato. Per la stabilità prolungata registrare anche
-memoria, processi residui, errori e stato dopo Stop. Una nuova build richiede
-di precisare quali prove sono state ripetute.
-
-I resoconti seguenti conservano i limiti osservati alla data della prova.
-Le tabelle [sistema](#sistema-display-e-controlli), [audio](#audio-e-sorgenti),
-[rete e storage](#rete-storage-e-camera) e [alimentazione](#ora-alimentazione-e-periferiche-residue)
-riportano il dettaglio per periferica.
+Per lo stato corrente consultare la [qualifica](../qualification.md).
+Le osservazioni seguenti valgono per le singole sessioni. Le indicazioni
+di lavoro futuro in queste prove sono superate dalla [roadmap](../roadmap.md).
 
 ## Collaudo audio della release pilota
 
@@ -503,12 +439,12 @@ app-only, mentre il boot salvato resta R07. Non confonderlo con il candidato.
 
 Le tabelle distinguono percorsi storici validati, risultati sulla nuova unita
 e limiti. I test offline non sono prove RF, audio udibile o durabilita.
-I residui sono assegnati alle [milestone L/F](prototype-roadmap.md), senza
+I residui sono assegnati alle [aree di prodotto](../roadmap.md), senza
 riaprire automaticamente il refactoring o la DAB.
 
 ## Sistema, display e controlli
 
-Geometria corrente: p10 2,5 GiB, p4 3616 MiB, UUID conservati; rescue RAM
+Geometria corrente: p10 2,5 GiB, p4 3104 MiB nel profilo, UUID conservati; rescue RAM
 indipendente da p10 provato dopo resize. P6 non e il rescue della vecchia
 radio; v15 originale non e rollback presunto compatibile. Dati p4 precedenti
 al resize sacrificati con autorizzazione, non recuperabili dalla sola inversa.
@@ -518,7 +454,7 @@ al resize sacrificati con autorizzazione, non recuperabili dalla sola inversa.
 | --- | --- | --- |
 | Console J62/UART4 | U-Boot/Linux, `ttymxc3`, 115200 8N1 | Nessuno nel percorso provato |
 | Boot RAM | YMODEM, CRC, Linux/initramfs/DTB senza mount eMMC | Conservare il contratto RAM |
-| eMMC U26/U28a | Vecchia radio: update/rollback app; nuova radio: p10 inizialmente 2 GiB, ora 2,5 GiB, p4 3616 MiB. Boot ponte e dati di prova riletti dopo POR; recupero RAM provato dopo resize | P6 non contiene rescue Linux; v15 originale richiede geometria precedente |
+| eMMC U26/U28a | Vecchia radio: update/rollback app; nuova radio: p10 inizialmente 2 GiB, ora 2,5 GiB, p4 3104 MiB nel profilo. Boot ponte e dati di prova riletti dopo POR; recupero RAM provato dopo resize | P6 non contiene rescue Linux; v15 originale richiede geometria precedente |
 | Dati U27 | Preferenze/reti/bond integri dopo POR; Wi-Fi IP/DNS e reconnect Beats, Home silenziosa; dati assenti/corrotti e rollback U25 | Password errata, Dimentica e fault eMMC non indotti live; Italia fissa v1 |
 | Display LVDS | 1024x600 RGB565 e barre stabili da POR | Altri profili non qualificati |
 | Backlight/U23 | Quattro livelli percepibili; timeout conserva FM, standby sicuro, primo touch consumato e wake senza autoplay | 0/4 appena visibile come previsto. In standby resta luce residua, atteso spegnimento completo. [Misure su R656](linux-6.18/backlight.md). Web/CD/BT non riascoltati su U23 |
@@ -583,14 +519,14 @@ del reconnect durante shutdown. FM/DAB->BT non qualificati da queste prove.
 | p10 spazio | Pulizia di 28 versioni, backup verificato, migrazione a 2,5 GiB. Liberi 471466 KiB al preflight del 6 dicembre. Entrambi gli slot avviati con p4/p10 RO. Preferiti, FM e Stop confermati sul rollback; `openssl-pthread-2` installata via OTA sullo slot video | Esiti video ancora aperti. Il boot salvato ora punta allo slot da 2,5 GiB; il rollback della sola app è `openssl-pthread-1`, distinto da quello di sistema. [Migrazione e stato al banco](linux-6.18/application.md#migrazione-p10-da-25-gib-sulla-radio) |
 
 Riferimenti: [Wi-Fi](linux-6.18/wifi-network.md),
-[Bluetooth](linux-6.18/bluetooth.md), [storage/media](linux-6.18/storage.md),
+[Bluetooth](linux-6.18/bluetooth.md), [microSD](linux-6.18/microsd.md), [lettore ottico](linux-6.18/optical.md),
 [Camera](linux-6.18/camera.md).
 
 ## Ora, alimentazione e periferiche residue
 
 Dossier dedicati: [RTC](linux-6.18/rtc.md), [alimentazione](linux-6.18/power.md),
 [INA226](linux-6.18/ina226.md), [batteria](linux-6.18/battery.md),
-[Ethernet](linux-6.18/ethernet.md). L'[indice completo](linux-6.18/README.md)
+[Ethernet](hardware-baseline.md#ethernet). L'[indice completo](linux-6.18/README.md)
 collega ogni modulo alla propria baseline e ai limiti, anche quando non qualificato.
 
 | Periferica | Risultato | Limite residuo |
@@ -604,7 +540,7 @@ collega ogni modulo alla propria baseline e ai limiti, anche quando non qualific
 
 Riferimenti: [ora e arresto](linux-6.18/application.md#display-standby-ora-e-arresto),
 [LTE](linux-6.18/cellular.md), [hardware](hardware-baseline.md).
-Il prossimo lavoro e nella [roadmap](prototype-roadmap.md); U26/U28a non e
+Il prossimo lavoro e nella [roadmap](../roadmap.md); U26/U28a non e
 piu una milestone futura. Nessun nuovo risultato hardware e attribuito
 alla sola riorganizzazione documentale.
 ## Client connesso del 26 novembre 2026

@@ -1,5 +1,7 @@
 # Manopole e pulsanti
 
+Encoder, Power e Mute provati in sessioni precedenti. Ripetere con cambi sorgente e standby.
+
 Collaudo storico R07: l'utente ha confermato manopola volume, timeout e
 standby reattivi, oltre ai due Stop FM dopo il primo fix app. Gli altri
 controlli e le altre sorgenti restano da riprovare. Le prove sotto appartengono alle unita e agli artefatti

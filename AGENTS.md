@@ -3,17 +3,19 @@
 ## Obiettivo e priorita
 
 - Prodotto su hardware originale invariato: Linux 6.18, app C/LVGL (backend locale e frontend), server pilota Python/Django nella stessa repo.
-- Funzioni locali indipendenti da server/account. Aggiornamenti ordinari della sola app scelti dall'utente, rollback manuale; cataloghi aggiornati durante l'uso connesso.
-- Fase attuale: consolidamento della release pilota e qualifica per funzione. R01–R07 conclusi offline. Riutilizzare i gate di regressione sulle modifiche. App, Linux e servizi connessi hanno prove integrate parziali.
-- Seguire [roadmap](docs/research/prototype-roadmap.md) per priorita, gate, stack server e requisiti; non riproporre installazione iniziale o bring-up gia riusciti.
+- Funzioni locali indipendenti da server/account. Aggiornamenti scelti dall'utente, rollback manuale app e recupero OS autonomo da qualificare, cataloghi aggiornati durante l'uso connesso.
+- Fase attuale: consolidamento della release pilota e qualifica per funzione. Scegliere le [verifiche di regressione](docs/testing.md) pertinenti. App, Linux e servizi connessi hanno prove integrate parziali.
+- Seguire [roadmap](docs/roadmap.md) e [requisiti 1.0](docs/product.md) per priorità e criteri di chiusura, non riproporre installazione iniziale o bring-up gia riusciti.
 
 ## Fonti da consultare
 
-- Partire da [README](README.md), [indice ricerca](docs/research/README.md) e [matrice periferiche](docs/research/peripheral-status.md).
-- Per identita, geometria, installato/candidato e recupero: [sistema/UI](docs/research/linux-6.18/application.md); non dedurli dal nome del bundle.
+- Partire da [README](README.md), [indice](docs/README.md) e [matrice periferiche](docs/qualification.md).
+- Per identita, geometria, installato/candidato e recupero: [registro](docs/updates/releases.md) e [mappa del disco](docs/system/storage.md), non dedurli dal nome del bundle.
 - Per sviluppo: [app e comandi](app/README.md); per hardware: [indice Linux](docs/research/linux-6.18/README.md) e documento del modulo.
 - `hardware/` e invariato; `firmware/` contiene firmware, dipendenze, build, identificativi e catture fuori Git. Non alterarlo senza uno scopo esplicito.
 - Per il [server](server/README.md) usare stato e credenziali di test separati. Verificare compatibilità con i client installati, risposte vuote, errori e indisponibilità. Non includere segreti, token o registrazioni personali nelle evidenze.
+
+- Per le nuove [release pubbliche](docs/updates/README.md) usare solo le versioni installate per l’offerta. Tenere separati identità di assistenza e controlli locali dello storage.
 
 ## Architettura e metodo
 
@@ -29,7 +31,7 @@
 
 - Fase offline: nessuna connessione, POR, flash, `saveenv` o scrittura eMMC senza richiesta esplicita; nessuna estensione implicita a partizioni o ridimensionamenti.
 - Per prove autorizzate verificare unita, layout e recupero; preferire diagnostica RAM con cattura seriale e storage non montato. Le baseline RAM restano senza scritture eMMC.
-- Persistenza: identita, lock, spazio, commit, sync, ritorno RO e arresto sicuro; registrare U-Boot precedente. Preservare bootloader, p6, dati e rescue indipendente da p10.
+- Persistenza: identita, lock, spazio, commit, sync, ritorno RO e arresto sicuro; registrare U-Boot precedente. Preservare bootloader, p6, dati e rescue indipendente da p10. Per la recovery censire prima tutta la eMMC e valutare il riuso delle aree esistenti.
 - Sulla nuova unita p6 non contiene il vecchio rescue; v15 originale non e rollback presunto compatibile. Il blocco p4 Camera/Microfono iniziale e superato: consultare le prove scroll7.
 - Golden audio: `CONFIG_COMPAT_32BIT_TIME=y`, UART5 PIO 115200 8N1 senza DMA, TinyALSA SYNC_PTR, T4B Reset/Ready/versione con attese reali e FM `STREAM_Search Forward`.
 - T4B volume 2, speaker raw 16/16 per nuovi ascolti, INB1/INB2, power/fault/unmute e cleanup inverso; stato sicuro e `tainted=0`. Non reinterpretare senza nuove prove contrarie.
@@ -37,6 +39,6 @@
 
 ## Documentazione e chiusura
 
-- Aggiornare prima le prove nel modulo, poi la [matrice di qualifica](docs/research/peripheral-status.md#qualifica-del-prodotto). Per OTA registrare unità, slot, hash, versione precedente e risultato del riavvio se osservato. Separare candidata, pubblicazione, installazione e prova funzionale.
-- Conservare versioni e identificativi in application.md. Aggiornare roadmap e indici quando cambiano priorità o fase, AGENTS.md quando cambiano metodo o invarianti. Usare riepiloghi sintetici, niente diari/handoff paralleli. Preservare il contesto delle prove storiche.
+- Aggiornare prima le prove nel modulo, poi la [matrice di qualifica](docs/qualification.md). Per OTA registrare unità, slot, hash, versione precedente e risultato del riavvio se osservato. Separare candidata, pubblicazione, installazione e prova funzionale.
+- Aggiornare solo le fonti interessate. Conservare versioni installate nel registro release e prove nel dossier tecnico. A chiusura togliere il lavoro concluso dalla roadmap e indicare il prossimo passo. Aggiornare indici e AGENTS.md quando cambiano metodo o invarianti. Usare riepiloghi sintetici, niente diari/handoff paralleli. Preservare il contesto delle prove storiche.
 - Riesaminare diff e link, verificare in proporzione al rischio; dichiarare risultati offline/live, incognite, contraddizioni e prossimo test discriminante.

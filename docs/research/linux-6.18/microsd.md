@@ -1,5 +1,7 @@
 # microSD
 
+Audio e rimozione provati su build precedenti. Ripetere con video e delimitare il caso zero-frame.
+
 ## Prova video al banco del 4 dicembre 2026
 
 Con `local-video-1` la scheda exFAT è stata montata in sola lettura
@@ -148,11 +150,6 @@ non identifica separatamente il file MP3 provato. Il vecchio caso zero-frame
 non e stato riprodotto: prima di intervenire sul decoder rilevare formato e
 byte del file specifico. Cattura `r07-prototype1-live-20261029`.
 
-Fase corrente offline. Le prove sotto appartengono alle unita e agli artefatti
-indicati, non qualificano automaticamente il refactoring. Prima di una riprova
-seguire il [contratto comune](README.md#contratto-comune), identificare target,
-artefatto e recupero; nessuna operazione live e autorizzata da questo documento.
-
 ## Stato corrente e regressione
 
 Scroll7 nuova radio: exFAT RO, 54 file, WAV e un MP3 di 30 s udibili, Stop
@@ -160,7 +157,7 @@ sicuro. Un altro item ha zero frame: identificarne formato e dati prima di
 attribuire il difetto al decoder. Seek/rimozione restano aperti.
 In caso di bug ripartire da ram12: identita reader/topologia, block RO,
 doppia lettura SHA, export e ascolto PC; solo dopo riprovare indice e player.
-Per sorgenti, catture e integrazione condivisa vedere [storage](storage.md).
+Per alimentazione e cleanup condivisi vedere [USB e hub](usb.md).
 
 ## Stato qualificato microSD
 
@@ -240,3 +237,30 @@ manifesto locale corrente sotto
 non sono state rieseguite in un secondo boot per la rinuncia esplicita sopra
 registrata.
 
+## Riesame item=3 offline, 6 novembre 2026
+
+La cattura `2026-10-20-scroll7-2gib-boot/readable.log`, righe 3988-3994,
+mostra 54 elementi, item=2 MP3 48 kHz/30 s riuscito e item=3 a zero frame.
+Non contiene path, formato o hash dell'item=3; la ripetizione delle righe
+4003-4008 non aggiunge identita. Non e possibile attribuire il difetto al
+decoder o identificare i byte del file da questa cattura. Requisito aperto:
+recuperare il file/index storico o mantenere esplicito il limite nella qualifica APP-04.
+
+Il 18 ottobre la lettura exFAT RO e il WAV a 48 kHz erano riusciti.
+Il correttivo repair5 ha esteso la validazione delle preferenze a
+`music_tab=4` con rilettura da nuovo processo e prova di corruzione.
+
+## Strumenti e catture ram12
+
+In `tools/ram-test-6.18/storage-media/`:
+
+- `block-readonly.c`: impone e verifica il flag kernel read-only;
+- `microsd-probe.sh`: identita, topologia e metadati senza mount;
+- `microsd-read-test.sh`: mount restrittivo, doppio SHA-256 e smontaggio;
+- `microsd-cleanup.sh`: cleanup storage/USB e verifica finale;
+
+- `firmware/evidence/serial/2026-09-24T-module4-ram12-microsd-readonly-coldboot/`:
+  cold boot RAM, reader assente/presente, lettura exFAT e doppio hash;
+- `firmware/evidence/serial/2026-09-24T-module4-ram12-microsd-readonly/`:
+  trasferimento seriale, WAV PC, cleanup e secondo POR interrotto in U-Boot;
+  include `MANIFEST.sha256`.

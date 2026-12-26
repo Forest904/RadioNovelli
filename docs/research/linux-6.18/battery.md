@@ -1,5 +1,7 @@
 # Batteria e gauge LTC2944
 
+Carica grezza e misure su R19 non bastano per una percentuale. Calibrare lettura e soglie a batteria bassa.
+
 ## Contratto L01 offline del 6 novembre 2026
 
 Sonda manuale LTC2944 a indirizzo 0x64: controllo, carica raw, tensione e
@@ -41,7 +43,7 @@ verificare popolazione, alimentazione e condizioni di misura.
 Non esiste un percorso LTC2944 completo validato da proporre come golden
 baseline. La radio accesa a batteria con RTC avanzante dimostra quel solo
 comportamento; letture INA226 non equivalgono a misura della carica.
-Vedere [RTC](rtc.md), [monitor rail](ina226.md) e [matrice](../peripheral-status.md).
+Vedere [RTC](rtc.md), [monitor rail](ina226.md) e [matrice](../../qualification.md).
 
 ## Prossima prova discriminante
 

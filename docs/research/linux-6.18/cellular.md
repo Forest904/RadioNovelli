@@ -1,5 +1,7 @@
 # Cellulare LTE
 
+Traffico LTE e Web Radio osservati con SIM. Ripetere perdita e ripresa rete, coesistenza Wi-Fi e rilascio del modem.
+
 ## Chiusura della sessione LTE del 23 novembre 2026
 
 Collaudo accettato nel perimetro concordato: connessione Fastweb con SIM/PIN e APN,
@@ -203,14 +205,14 @@ risoluzione DNS o raggiungibilita esterna. La UI descrive questo limite.
 I test shell e del vero helper PPP restano senza modem o rete reale.
 
 
-## Stato corrente e lavoro di prodotto
+## Contesto delle prove precedenti
 
 Servizio e UI sono preparati offline; identita modem, SIM, PPP e traffico
 Internet restano da qualificare live. L03/F04 richiedono percorso completo,
 perdita/ripresa rete, cleanup e regressione audio; nessun modem avviato in questa fase.
 
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
-[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+La [roadmap](../../roadmap.md) e la
+[matrice periferiche](../../qualification.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.
 

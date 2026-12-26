@@ -2,6 +2,11 @@
 
 Pilota lato server in Python 3.12, Django e PostgreSQL. Le prove locali usano Ubuntu 24.04 e uno stato separato dal repository. Il server richiede FFmpeg con muxer Chromaprint. Il controllo degli stream usa curl.
 
+Il [contratto di manutenzione 1.0](../docs/updates/README.md) descrive
+la convergenza dalle offerte del pilota alle release universali e i criteri
+per 300 radio. Le procedure per coorti sotto descrivono il pilota.
+Consultare il [registro](../docs/updates/releases.md) per le installazioni.
+
 ## Avvio locale
 
 ```bash

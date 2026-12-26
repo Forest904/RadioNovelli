@@ -1,5 +1,11 @@
 # Audio: MAX98089 e percorso condiviso
 
+## Stato del pilota
+
+L’utente conferma il funzionamento dell’equalizzatore. Mancano misure
+per uscita e verifica del bypass Browser. La [curva unica](../../product.md#equalizzatore-globale)
+è un requisito successivo, ancora da implementare.
+
 ## Sessioni audio di stabilization-1
 
 CD, microSD, Web e tuner usano una sessione per worker con filtro e
@@ -85,14 +91,14 @@ CBR/VBR dopo update app. Cattura COM8:
 Sul WAV microSD, cambio EQ percepito lievemente senza interruzione,
 mute completo, ripristino e Stop riusciti secondo l'utente.
 
-## Stato corrente e lavoro di prodotto
+## Contesto delle prove precedenti
 
 FM/speaker e WAV hanno percorsi live qualificati; sulla nuova radio scroll7 il WAV
 stereo e stato salvato e riascoltato dopo POR. Restano bias dopo FM/DAB, lati
 fisici dei microfoni e uscite aggiuntive: roadmap L02/F02/F03/F09.
 
-Fase corrente offline: [roadmap](../prototype-roadmap.md) e
-[matrice periferiche](../peripheral-status.md) distinguono obiettivi e prove.
+La [roadmap](../../roadmap.md) e la
+[matrice periferiche](../../qualification.md) distinguono obiettivi e prove.
 Le procedure e gli artefatti sotto conservano il proprio perimetro storico;
 non autorizzano nuove connessioni o promozioni hardware.
 
@@ -255,7 +261,7 @@ il log di routing da soli non qualificano il contenuto. [Diagnostica DAB](dab.md
 
 ### Speaker interni
 
-Dettagli in [Speaker interni ed esterni](speakers.md).
+[Prove dei canali interni ed esterni](amplifier.md#speaker-interni-ed-esterni).
 
 ### Cuffie
 
@@ -320,5 +326,4 @@ DAI1 e AUDMUX/SSI1. ALSA playback/capture 48 kHz e mixer speaker/cuffie
 hanno prove live; non tutte le route sono qualificate. In caso di regressione
 ripartire dal tono PCM ram6b con TinyALSA SYNC_PTR e controllo del routing,
 poi ingresso analogico T4B; separare guasto codec, amplificatore e decoder.
-Microfono, speaker e cuffie hanno dossier separati, con gli endpoint non
-intercambiabili. Cleanup MIC Bias dopo FM/DAB resta un gate live aperto.
+I percorsi di microfono, speaker e cuffie non sono intercambiabili. Cleanup MIC Bias dopo FM/DAB resta un gate live aperto.

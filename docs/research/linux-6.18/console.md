@@ -35,5 +35,4 @@ nessuna interruzione dell'autoboot.
 Catture storiche: `2026-09-02/`,
 `u26-u28a-emmc-connected/`, `u26-u28a-linux-install/`,
 `u26-u28a-linux-install-retry/`, `u27-resume/`.
-Fonti: [accesso hardware](../hardware-baseline.md#accesso-sicuro),
-[boot Linux](../linux-bringup.md#console-e-caricamento-ram).
+[Accesso hardware](../hardware-baseline.md#accesso-sicuro).
