@@ -1,0 +1,11 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p>Ultimi 30 giorni · Solo metadati Web</p>
+{% for event in page_obj %}
+{% ifchanged event.created.date %}<h2>{{ event.created|date:"d/m/Y" }}</h2>{% endifchanged %}
+<section class="ops-card"><strong>{{ event.created|time:"H:i" }} · {{ event.operator }} · {{ event.action }}</strong>
+<p>{{ event.changes|length }} stazion{{ event.changes|length|pluralize:"e,i" }} · {{ event.fields }}</p>
+<form method="post">{% csrf_token %}<button name="event" value="{{ event.pk }}">Dettagli e ripristino</button></form></section>
+{% empty %}Nessuna modifica recente.{% endfor %}
+{% include "operations/pagination.html" %}
+{% endblock %}

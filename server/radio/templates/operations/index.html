@@ -1,8 +1,33 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+<section aria-label="Salute del catalogo Web">
+<h2>Salute del catalogo Web</h2>
+<p>Analisi · {{ worker }} {% if scanning %} · Scansione in corso{% endif %}</p>
+<p>Ultima scansione completa · {{ scan.finished|date:"d/m/Y H:i"|default:"Nessuna" }}</p>
+<div class="health-grid health-results">
+{% for key,name,number in health_cards %}<a href="{% url 'ops_quick' %}?group={{ key }}" class="{{ key }}"><strong>{{ number }}</strong>{{ name }}</a>{% endfor %}
+</div>
+<p>Copertura {{ checked }} di {{ total }} · Stabili {% if checked %}{{ percent }}% delle verificate{% else %}—{% endif %}</p>
+<progress aria-label="Copertura delle verifiche" value="{{ checked }}" max="{{ total|default:1 }}"></progress>
+<h3>Qualità dei dati e assistenza</h3>
+<div class="health-grid">
+{% for key,name,number in data_cards %}<a href="{% url 'ops_quick' %}?group={{ key }}" class="{{ key }}"><strong>{{ number }}</strong>{{ name }}</a>{% endfor %}
+<a href="{% url 'ops_pairs' %}"><strong>{{ duplicates }}</strong>Possibili duplicati</a>
+<a href="{% url 'ops_inbox' %}"><strong>{{ open_issues|default:0 }}</strong>Segnalazioni aperte</a>
+</div>
+{% if alerts or issues %}<h2>Richiedono attenzione</h2><ul class="ops-list">
+{% for row in alerts %}<li><a href="{% url 'ops_compare' row.id %}">{{ row.name }}</a> · {{ row.label }}</li>{% endfor %}
+{% for issue in issues %}<li><a href="{% url 'ops_inbox' %}">{{ issue.name }}</a> · {{ issue.get_category_display }}</li>{% endfor %}
+</ul>{% endif %}
+</section>
+
 <section aria-labelledby="editorial">
   <h2 id="editorial">Redazione</h2>
   <ul class="task-links">
+    <li><a href="{% url 'ops_quick' %}">Gestione rapida</a></li>
+    <li><a href="{% url 'ops_pairs' %}">Duplicati</a></li>
+    <li><a href="{% url 'ops_genres' %}">Generi musicali</a></li>
+    <li><a href="{% url 'ops_history' %}">Cronologia</a></li>
     <li><a href="{% url 'ops_stations' %}">Stazioni e stream</a></li>
     <li><a href="{% url 'ops_sources' %}">Fonti web</a></li>
   </ul>

@@ -1,6 +1,10 @@
 {% extends "operations/base.html" %}
+{% load static %}
+{% block head %}{{ block.super }}{% if streams %}<script defer src="{% static 'portal/station-form.js' %}"></script>{% endif %}{% endblock %}
 {% block operation %}
 <p class="back"><a href="{{ back }}">Torna all’elenco</a></p>
+{% if web_station %}<div class="actions"><a class="button" href="{% url 'ops_compare' web_station.pk %}">Confronta stream</a>
+<a class="button" href="{% url 'ops_metadata' web_station.pk %}">Metadati in diretta</a></div>{% endif %}
 {% if logo_form %}{% include "operations/logo_upload.html" %}{% endif %}
 {% if transmitter %}
 <section class="ops-card">
@@ -12,8 +16,15 @@
 <form method="post" class="ops-card ops-form"{% if streams %} enctype="multipart/form-data"{% endif %}>
   {% csrf_token %}
   {% if logo and not logo_form %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo della stazione">{% endif %}
-  {{ form.as_p }}
   {% if streams %}
+  {{ form.non_field_errors }}
+  {{ genre_options|json_script:"genre-options" }}
+  {% for title, fields, web in form.sections %}
+  <fieldset class="station-section"{% if web %} data-web{% elif title == "Radio FM" %} data-fm{% endif %}>
+    <legend>{{ title }}</legend>
+    {% for field in fields %}{{ field.as_field_group }}{% endfor %}
+  </fieldset>
+  {% endfor %}
   <h2>Stream</h2>
   {{ streams.management_form }}
   {{ streams.non_form_errors }}
@@ -22,7 +33,10 @@
     <fieldset><legend>{% if stream.instance.pk %}Stream {{ forloop.counter }}{% else %}Nuovo stream{% endif %}</legend>{{ stream.as_p }}</fieldset>
     {% endfor %}
   </div>
-  {% endif %}
+  <fieldset class="station-section"><legend>Informazioni editoriali</legend>
+    {{ form.source.as_field_group }}{{ form.rights.as_field_group }}
+  </fieldset>
+  {% else %}{{ form.as_p }}{% endif %}
   <button class="primary icon-action" type="submit"><span class="icon icon-check" aria-hidden="true"></span>{% if streams %}Salva nel catalogo{% else %}Salva{% endif %}</button>
 </form>
 {% if delete %}

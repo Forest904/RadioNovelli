@@ -4,6 +4,9 @@ x-app: &app
   image: radio4g-server:local
   build: .
   environment: &app-env
+    RADIO_DAILY_SCAN: ${RADIO_DAILY_SCAN:-1}
+    RADIO_LIVE_METADATA: ${RADIO_LIVE_METADATA:-0}
+    RADIO_STREAM_STABILITY: ${RADIO_STREAM_STABILITY:-0}
     RADIO_HOSTS: ${RADIO_DOMAIN:?Impostare RADIO_DOMAIN}
     RADIO_SECRET_KEY: ${RADIO_SECRET_KEY:?Impostare RADIO_SECRET_KEY}
     RADIO_BEHIND_HTTPS_PROXY: "1"
@@ -68,6 +71,31 @@ services:
         condition: service_completed_successfully
     cpus: 2
     mem_limit: 1g
+    restart: unless-stopped
+
+  catalog-services:
+    <<: *app
+    command: ["python", "manage.py", "catalog_services", "--watch"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    init: true
+    mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  stability:
+    <<: *app
+    profiles: [stability]
+    command: ["python", "manage.py", "analyze_streams", "--watch"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    init: true
+    cpus: 2
+    mem_limit: 1g
+    pids_limit: 96
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   directory:

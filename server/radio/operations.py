@@ -2,6 +2,7 @@ import base64
 import re
 
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.models import Group, User
@@ -9,20 +10,22 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q
-from django.http import Http404, HttpResponseNotAllowed
+from django.db.models import Case, CharField, Q, Value, When
+from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.views.decorators.debug import sensitive_post_parameters
 
+from . import analysis_jobs, editorial, maintenance
 from .access import OPERATORS, confirm_operator_password, operation, password_pending
 from .agcom.pipeline import read_export
 from .agcom.selection import station_fields, transmitter_reference
 from .agcom.workbook import InvalidExport
 from .catalog import catalog_lock, live_rows, update_catalog, update_web_logo
 from .catalog_payload import stream_url_valid
+from .editorial_v1 import VOCAB, normalize
 from .devices import issue_device, release_offer
 from .models import AgcomExport, Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
 from .operation_forms import AccountForm, DirectoryReviewForm, LogoForm, StationForm, StreamsForm
@@ -33,7 +36,7 @@ from .support import request_report
 @operation("staff", "admin")
 @require_GET
 def index(request):
-    return render(request, "operations/index.html")
+    return render(request, "operations/index.html", maintenance.dashboard())
 
 
 def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=(), cards=False):
@@ -71,14 +74,19 @@ def stations(request):
             "published": str(row.pk) in published,
         }
 
-    return listing(request, "Stazioni e stream", Station.objects.order_by("name", "pk"),
-                   entry, cards=True, create=reverse("ops_station_add"), filter_by="name__icontains")
+    missing = (Q(region="") | Q(language="") | Q(program_type=[]) | Q(mood=[]) | Q(activity=[]))
+    rows = Station.objects.annotate(completion=Case(
+        When(missing, kind="web", then=Value("missing")), default=Value(""), output_field=CharField()
+    )).order_by("name", "pk")
+    return listing(request, "Stazioni e stream", rows, entry, cards=True,
+                   create=reverse("ops_station_add"), filter_by="name__icontains",
+                   filters=(("completion", "Metadati Web", [("missing", "Metadati da completare")]),))
 
 
 def station_query(request):
     params = request.GET.copy()
     for key in list(params):
-        if key not in ("q", "page"):
+        if key not in ("q", "page", "completion"):
             del params[key]
     return "?" + params.urlencode() if params else ""
 
@@ -168,8 +176,16 @@ def station(request, pk=None):
                     item.agcom_transmitters = [
                         entry for entry in item.agcom_transmitters if entry["plant_id"] != transmitter["plant_id"]
                     ] + [transmitter]
+                before = maintenance.published().get(str(item.pk)) if item.kind == "web" else None
                 form.save()
                 streams.save()
+                if before:
+                    after = maintenance.station_row(item)
+                    if before["streams"][0]["url"] != after["streams"][0]["url"]:
+                        raise ValidationError("Aggiungi prima lo stream come alternativa, poi usa il confronto per renderlo principale.")
+                    delta = editorial.difference(before, after)
+                    if delta:
+                        editorial.record(request.user, "Modifica scheda", {str(item.pk): delta})
                 update_catalog([item])
         except ValidationError as exc:
             form.add_error(None, exc)
@@ -181,7 +197,8 @@ def station(request, pk=None):
         "logo": logo_preview(item), "logo_form": logo_form if supports_logo else None,
         "logo_name": item.name, "logo_query": logo_query(item.name),
         "back": reverse("ops_stations") + station_query(request), "delete": bool(pk),
-        "transmitter": transmitter,
+        "transmitter": transmitter, "web_station": item if supports_logo else None,
+        "genre_options": sorted(set(editorial.genres().values())),
     })
 
 
@@ -201,21 +218,57 @@ def directory(request):
         linked = row.station if not matches or (single and single["id"] == str(row.station_id)) else None
         return {
             "name": row.name, "url": href, "matches": matches, "published": bool(matches),
+            "stability": getattr(row, "stability", ""),
+            "quality_label": analysis_jobs.LABELS.get(getattr(row, "stability", "")),
+            "checked": getattr(row, "checked", None),
             "info": " · ".join(filter(None, (row.region, row.country))),
             "status": status, "review": row.review, "logo": logo_preview(linked),
             "artifact": (single.get("logo") or {}).get("url") if single else None,
             "editable_logo": len(matches) <= 1 and (not linked or linked.kind == "web"),
         }
 
-    return listing(request, "Fonti web", DirectoryStation.objects.select_related("station").order_by("name", "pk"),
-                   entry, cards=True, filter_by="name__icontains", filters=(
-                       ("country", "Paese", [(country, country) for country in countries]),
-                       ("review", "Esito", DirectoryStation._meta.get_field("review").choices),
-                   ))
+    rows = DirectoryStation.objects.select_related("station").order_by("name", "pk")
+    filters = [
+        ("country", "Paese", [(country, country) for country in countries]),
+        ("review", "Esito", DirectoryStation._meta.get_field("review").choices),
+    ]
+    if settings.STREAM_STABILITY:
+        rows = analysis_jobs.with_stability(rows)
+        filters.append(("stability", "Stabilità", list(analysis_jobs.LABELS.items())))
+    return listing(request, "Fonti web", rows, entry, cards=True, filter_by="name__icontains", filters=filters)
 
 
 def source_urls(item):
-    return [url for url in dict.fromkeys((item.resolved_url, item.url)) if stream_url_valid(url)]
+    urls = [url for url in dict.fromkeys((item.resolved_url, item.url)) if stream_url_valid(url)]
+    if settings.STREAM_STABILITY and item.reviewed_url in urls:
+        urls.sort(key=lambda url: url != item.reviewed_url)
+    return urls
+
+
+@operation("staff", "admin")
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def stability(request, pk):
+    if not settings.STREAM_STABILITY:
+        raise Http404
+    post = request.method == "POST"
+    if post:
+        catalog_lock()
+    rows = DirectoryStation.objects.select_for_update() if post else DirectoryStation.objects
+    item = get_object_or_404(rows, pk=pk)
+    selection = (request.POST if post else request.GET).get("selection")
+    urls = source_urls(item)
+    url = next((u for u in urls if analysis_jobs.fingerprint(u) == selection), None)
+    if not url:
+        return JsonResponse({}, status=409)
+    if post:
+        mode = request.POST.get("mode", "auto")
+        if mode not in ("auto", "repeat", "deep"):
+            return JsonResponse({}, status=400)
+        job = analysis_jobs.enqueue(item, url, mode)
+    else:
+        job = analysis_jobs.latest(item, url)
+    return JsonResponse(analysis_jobs.describe(job), headers={"Cache-Control": "no-store"})
 
 
 def public_web_index():
@@ -241,7 +294,16 @@ def source_matches(item, public):
 
 def source_station(candidate):
     if candidate.station_id is None:
+        # Seed editable fields once. Keep the full source metadata on DirectoryStation.
+        seed = normalize(dict(name=candidate.name, genre=candidate.metadata.get("tags", []),
+                              language=candidate.metadata.get("languages", [])))
+        seed["genre"] = editorial.canonical(seed["genre"], editorial.genres())
+        fields = {key: seed[key] for key in (*VOCAB, "aliases", "language", "genre") if key in seed}
+        for key in ("language", "genre"):
+            if len(fields[key]) > Station._meta.get_field(key).max_length:
+                del fields[key]
         candidate.station = Station.objects.create(
+            **fields,
             kind="web", name=candidate.name, country=candidate.country,
             region=candidate.region, website=candidate.metadata.get("homepage", ""),
             directory_only=True, source="Radio Browser", rights="Logo soggetto a revisione",
@@ -315,6 +377,8 @@ def source(request, pk):
             if observed != [str(item.pk), item.url, item.resolved_url] or url not in urls:
                 raise ValidationError("Lo stream è cambiato. Ascoltalo di nuovo.")
             with transaction.atomic():
+                if settings.STREAM_STABILITY:
+                    analysis_jobs.check_publication(item, url, data, request.user.get_username())
                 add_source(item, url, request.user.get_username(), matches)
         except signing.BadSignature:
             messages.error(request, "Riapri la scheda e ascolta di nuovo lo stream.")
@@ -355,7 +419,13 @@ def source(request, pk):
         item.save(update_fields=["review", "reviewed_url", "reviewed_by", "reviewed_at"])
         messages.success(request, "Esito salvato.")
         return redirect(here)
+    analyses = {}
+    if settings.STREAM_STABILITY:
+        for url in urls:
+            analyses[url] = dict(selection=analysis_jobs.fingerprint(url),
+                                 **analysis_jobs.describe(analysis_jobs.latest(item, url)))
     response = render(request, "operations/source.html", {
+        "analyses": analyses,
         "title": item.name, "form": form, "source": item, "back": back, "urls": urls, "here": here,
         "logo_form": logo_form if logo_allowed else None, "logo": logo_preview(logo_station),
         "logo_query": logo_query(logo_station.name if logo_station else item.name),

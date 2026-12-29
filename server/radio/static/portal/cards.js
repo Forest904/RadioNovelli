@@ -22,8 +22,9 @@ for (const art of document.querySelectorAll(".art[data-name]")) decorateArt(art,
 
 const viewSwitch = document.querySelector("#view-switch");
 if (viewSwitch) {
-    const key = "radio4g.staff-view";
-    const collection = document.querySelector("#staff-stations");
+    const staff = document.querySelector("#staff-stations");
+    const key = staff ? "radio4g.staff-view" : "radio4g.web-view";
+    const collection = staff || document.querySelector("#stations");
     function setMode(mode) {
         collection.classList.toggle("compact", mode === "list");
         for (const control of viewSwitch.children) {

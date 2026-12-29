@@ -1,5 +1,6 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+<div class="actions"><a class="button" href="{% url 'ops_inbox' %}">Segnalazioni Web · {{ open_issues }}</a> Report dispositivi</div>
 <section class="ops-card">
   <h2>Richiedi un report tecnico</h2>
   {% if device_refs %}

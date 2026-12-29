@@ -9,11 +9,26 @@ from django.views.decorators.http import require_GET
 
 from .access import OPERATORS, confirm_operator_password, password_pending
 from .roles import role
+from .models import WebIssue
+from .editorial_v1 import VOCAB
 
 
 @require_GET
 def home(request, favorites_view=False):
-    return render(request, "portal/home.html", {"favorites_view": favorites_view})
+    groups = [
+        ("Provenienza", [("country", "Paese"), ("region", "Regione"), ("city", "Città"),
+                         ("language", "Lingua"), ("coverage", "Copertura")]),
+        ("Programmazione", [("program_type", "Tipologia"), ("genre", "Genere"), ("decade", "Decennio")]),
+        ("Esperienza di ascolto", [("mood", "Atmosfera"), ("activity", "Attività")]),
+        ("Caratteristiche tecniche", [("codec", "Formato"), ("bitrate_band", "Bitrate dichiarato")]),
+    ]
+    labels = dict(VOCAB, bitrate_band={
+        "low": "Fino a 64 kbps", "medium": "65–127 kbps", "standard": "128–191 kbps",
+        "high": "192–255 kbps", "very_high": "Da 256 kbps",
+    })
+    return render(request, "portal/home.html", {
+        "favorites_view": favorites_view, "categories": WebIssue.CATEGORIES.items(), "groups": groups, "labels": labels,
+    })
 
 
 @login_required

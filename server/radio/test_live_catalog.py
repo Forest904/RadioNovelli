@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -14,6 +14,7 @@ from .models import DirectoryStation, FavoriteStation, Station, Stream
 from .roles import STAFF_GROUP
 
 
+@override_settings(STREAM_STABILITY=False)
 class LiveCatalogTests(TestCase):
     @classmethod
     def setUpTestData(cls):

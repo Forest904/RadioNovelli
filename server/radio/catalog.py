@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 
 from .catalog_payload import encode, snapshot_bytes, validate_assets
+from .editorial_v1 import VOCAB, normalize
 from .models import Artifact, CatalogHead, Station
 
 KINDS = ("fm", "web")
@@ -25,6 +26,11 @@ def descriptor(item):
         "sha256": item.digest,
         "size": len(item.content),
     }
+
+
+def stream_row(stream):
+    url = stream.url if stream.directory_approved_url == stream.url else (stream.resolved_url or stream.url)
+    return dict(url=url, codec=stream.codec, bitrate=stream.bitrate, priority=stream.priority)
 
 
 def station_row(s):
@@ -49,6 +55,7 @@ def station_row(s):
     if s.logo:
         row["logo"] = descriptor(artifact(bytes(s.logo), "image/png"))
     if s.kind == "web":
+        s.clean()
         source = s.directorystation_set.order_by("pk").first()
         if source:
             metadata = source.metadata
@@ -57,18 +64,15 @@ def station_row(s):
                 row[field] = value if type(value) is int and value >= 0 else 0
             row["genre"] = s.genre or ",".join(metadata.get("tags", []))
             row["language"] = s.language or ",".join(metadata.get("languages", []))
+        for field in VOCAB:
+            value = getattr(s, field)
+            if value:
+                row[field] = value
+        row = normalize(row)
         if s.city:
             row["city"] = s.city
         streams = s.streams.order_by("priority", "pk")
-        row["streams"] = [
-            {
-                "url": stream.url if stream.directory_approved_url == stream.url else (stream.resolved_url or stream.url),
-                "codec": stream.codec,
-                "bitrate": stream.bitrate,
-                "priority": stream.priority,
-            }
-            for stream in streams
-        ]
+        row["streams"] = [stream_row(stream) for stream in streams]
         if not row["streams"]:
             raise ValidationError("Stream mancante: " + s.name)
     else:

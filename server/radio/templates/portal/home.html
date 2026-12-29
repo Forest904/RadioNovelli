@@ -5,24 +5,67 @@
 {% block content %}
 <section class="hero" aria-labelledby="heading">
   <h1 id="heading">{% if favorites_view %}Preferiti{% else %}Esplora{% endif %}</h1>
+  {% if not favorites_view %}<p>Trova la radio giusta per ogni momento.</p>{% endif %}
+  {{ labels|json_script:"facet-labels" }}
   <form id="filters" class="catalog-search" role="search" aria-label="Stazioni"{% if favorites_view %} hidden{% endif %}>
-    <label for="q">Cerca per nome</label>
+    <label for="q">Cerca per nome o artista</label>
     <div class="searchline">
-      <input id="q" name="q" type="search" maxlength="100" placeholder="Nome della stazione">
+      <input id="q" name="q" type="search" maxlength="100" placeholder="Stazione o artista">
       <button class="primary search-button" type="submit"><span class="icon icon-search" aria-hidden="true"></span>Cerca</button>
     </div>
-    <details>
-      <summary>Filtri <span id="filter-count"></span></summary>
-      <div class="filters">
-        <label>Paese<select name="country"><option value="">Tutti</option></select></label>
-        <label>Regione<select name="region"><option value="">Tutte</option></select></label>
-        <label>Genere<select name="genre"><option value="">Tutti</option></select></label>
-      </div>
-    </details>
-    <a id="reset-search" href="{% url 'portal_home' %}" hidden>Azzera ricerca e filtri</a>
+    <div id="shortcuts" aria-label="Filtri rapidi" role="group"></div>
+    <div class="filter-tools">
+      <button id="toggle-filters" type="button" aria-expanded="false" aria-controls="advanced">
+        Filtri avanzati <span id="filter-count"></span>
+      </button>
+      <button type="button" class="discover" id="discover" disabled>Scopri una radio</button>
+      <label>Ordina per
+        <select name="sort">
+          <option value="popular">Più popolari</option>
+          <option value="name">Nome A–Z</option><option value="name_desc">Nome Z–A</option>
+          <option value="country">Paese</option><option value="region">Regione</option>
+          <option value="city">Città</option><option value="language">Lingua</option>
+          <option value="genre">Genere</option><option value="decade">Decennio</option>
+          <option value="bitrate_desc">Bitrate più alto</option><option value="bitrate_asc">Minor consumo dati</option>
+        </select>
+      </label>
+    </div>
+    <div id="active-filters"></div>
+    <button id="reset-search" type="button" hidden>Azzera ricerca e filtri</button>
+    <div id="advanced" hidden>
+      {% for title, fields in groups %}
+      <fieldset><legend>{{ title }}</legend>
+        <div class="filters">
+        {% for key, label in fields %}
+          <details data-filter="{{ key }}"><summary>{{ label }}</summary>
+            <div class="choices" role="group" aria-label="{{ label }}"></div>
+          </details>
+        {% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+      <button type="button" id="show-results" class="primary">Mostra risultati</button>
+    </div>
   </form>
   <noscript>Attiva JavaScript per consultare il catalogo e ascoltare le stazioni.</noscript>
 </section>
+{% if not favorites_view %}
+<section id="recent" hidden>
+  <div class="collection-bar"><h2>Ultime ascoltate</h2><button id="recent-clear">Cancella cronologia</button></div>
+  <ul></ul>
+</section>
+{% endif %}
+<dialog id="issue-dialog" aria-labelledby="issue-heading">
+<button id="issue-close" type="button" aria-label="Chiudi">×</button>
+<h2 id="issue-heading">Segnala un problema</h2><strong id="issue-name"></strong>
+{% if user.is_authenticated %}
+<form id="issue-form">{% csrf_token %}
+<label>Problema<select name="category" required><option value="">Seleziona</option>
+{% for key,name in categories %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
+<label>Descrizione facoltativa<textarea name="description" rows="4" maxlength="500" placeholder="Evita dati personali, password e indirizzi privati."></textarea></label>
+<button class="primary">Invia segnalazione</button><p role="status"></p></form>
+{% else %}<p>Accedi per inviare una segnalazione.</p><a class="button" href="{% url 'portal_login' %}?next={{ request.path|urlencode }}">Accedi</a>{% endif %}
+</dialog>
 <section class="results" aria-labelledby="results-heading"
    id="catalog-results" data-view="{% if favorites_view %}favorites{% else %}catalog{% endif %}"
    data-account="{% if user.is_authenticated %}1{% else %}0{% endif %}"
@@ -30,7 +73,13 @@
   <h2 id="results-heading">{% if favorites_view %}Stazioni salvate{% else %}Stazioni web{% endif %}</h2>
   {% if user.is_authenticated %}<form id="favorite-csrf" hidden>{% csrf_token %}</form>{% endif %}
   <p id="favorite-status" role="status"></p>
-  <p id="catalog-status" role="status" tabindex="-1"></p>
+  <div class="collection-bar">
+    <p id="catalog-status" role="status" tabindex="-1"></p>
+    <div id="view-switch" role="group" aria-label="Visualizzazione" hidden>
+      <button type="button" aria-pressed="true" data-mode="grid">Griglia</button>
+      <button type="button" aria-pressed="false" data-mode="list">Lista</button>
+    </div>
+  </div>
   <ul id="stations" class="stations collection"></ul>
   <button type="button" id="more" hidden>Carica altre stazioni</button>
 </section>
@@ -39,10 +88,11 @@
 <section class="player" aria-label="Player radio" hidden>
   <div class="wrap player-inner">
     <div id="playing-art"></div>
-    <div class="player-status"><strong id="current"></strong><p id="stream-status" role="status"></p></div>
+    <div class="player-status"><strong id="current"></strong><p id="live-title" aria-label="In riproduzione" hidden></p><p id="stream-status" role="status"></p></div>
     <div class="controls">
       <button type="button" id="play"><span class="icon icon-play" aria-hidden="true"></span>Riprendi</button>
       <button type="button" id="stop"><span class="icon icon-stop" aria-hidden="true"></span>Stop</button>
+      <button id="report-playing" title="Segnala un problema" aria-label="Segnala un problema">⚑ Segnala</button>
       <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.75"></label>
     </div>
     <audio preload="none"></audio>

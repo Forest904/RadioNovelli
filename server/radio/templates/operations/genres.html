@@ -1,0 +1,20 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+{% if stamp %}
+<form method="post" class="ops-card">{% csrf_token %}
+{% for k,v in params %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<p>{{ old|join:", " }} → <strong>{{ name }}</strong></p><p>{{ affected|length }} stazioni · {{ affected|join:", " }}</p>
+<button name="stamp" value="{{ stamp }}">Conferma</button> <a href="">Annulla</a></form>
+{% else %}
+<form method="post" class="actions">{% csrf_token %}<input name="name" required placeholder="Nuovo genere" aria-label="Nuovo genere"><input name="synonyms" placeholder="Sinonimi separati da virgola" aria-label="Sinonimi"><button class="primary">Crea</button></form>
+{% if unknown %}<p>Da rivedere · {{ unknown|join:", " }}</p>{% endif %}
+{% for item in entries %}
+<details class="ops-card"><summary>{{ item.name }} · {{ item.count }} stazioni {% if not item.active %}· Inattivo{% endif %}</summary>
+<form method="post" class="ops-form">{% csrf_token %}<input type="hidden" name="id" value="{{ item.pk }}">
+<label>Nome<input name="name" required value="{{ item.name }}"></label>
+<label>Sinonimi<input name="synonyms" value="{{ item.synonyms|join:', ' }}"></label>
+<label>Unisci in questo genere<select name="merge"><option value="">Nessuno</option>{% for g in entries %}{% if g.pk != item.pk and g.active %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endif %}{% endfor %}</select></label>
+<label><input type="checkbox" name="disable" {% if not item.active %}checked{% endif %}> Disattiva</label>
+<button>Salva</button></form></details>
+{% endfor %}{% endif %}
+{% endblock %}

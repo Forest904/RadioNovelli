@@ -9,6 +9,7 @@ from django.contrib.auth.password_validation import (
     validate_password,
 )
 from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.shortcuts import redirect
 from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
@@ -68,3 +69,13 @@ def operation(*allowed_roles):
 
         return allowed
     return decorate
+
+
+def form_id(value):
+    """Validate positive database keys before passing form data to the ORM."""
+    if not value or len(value) > 19 or not value.isascii() or not value.isdecimal():
+        raise Http404
+    number = int(value)
+    if not 0 < number < 2**63:
+        raise Http404
+    return number

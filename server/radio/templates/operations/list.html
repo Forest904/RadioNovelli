@@ -38,6 +38,12 @@
     </a>
     <div class="tags">
       {% if entry.published %}<span class="fluid">In Esplora</span>{% endif %}
+      {% if entry.stability %}
+      <span data-grade="{{ entry.stability }}" tabindex="0" title="Stabilità stimata · {{ entry.quality_label }}">
+        {% include "operations/bars.html" %} {{ entry.quality_label }}
+        {% if entry.checked %} · {{ entry.checked|date:"d/m H:i" }}{% endif %}
+      </span>
+      {% endif %}
       {% if entry.status %}<span class="{{ entry.review }}">{{ entry.status }}</span>{% endif %}
       {% if not entry.logo and not entry.artifact %}<span>Logo assente</span>{% endif %}
     </div>

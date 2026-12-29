@@ -83,3 +83,6 @@ LOGIN_URL = "portal_login"
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "radio.access.PortalPasswordValidator"},
 ]
+STREAM_STABILITY = os.getenv("RADIO_STREAM_STABILITY") == "1"
+DAILY_SCAN = os.getenv("RADIO_DAILY_SCAN", "1") == "1"
+LIVE_METADATA = os.getenv("RADIO_LIVE_METADATA") == "1"

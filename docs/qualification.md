@@ -12,7 +12,7 @@ Per le prove specificare host, ARM/QEMU, conferma utente o misura sul target.
 | [Avvio e comandi](research/peripheral-status.md#sistema-display-e-controlli) | UI locale | n.d. | C3 UI pronta, controlli provati in sessioni precedenti | n.d. | Pilota · ripetere standby, wake e Stop |
 | [FM e RDS](research/linux-6.18/fm.md) | Scansione e nomi | Protocollo PS ARM/QEMU | C2 nome visibile, C3 ascolto con riconoscimento | n.d. | Pilota · ripetere scansione e Cancel |
 | [DAB](research/linux-6.18/dab.md) | Scan e Play | Replay e fault del worker | Scansione e ascolto C2 | n.d. | Pilota · verificare ritorno FM e Cancel |
-| [Web Radio](research/peripheral-status.md#diagnosi-pre-ota-del-20-dicembre-2026) | Prebuffer adattivo | Avvio lento e blocchi simulati | C3 interruzioni su 70 80 90, voce ritirata | Interruzioni | Aperta · misurare pause su rete degradata |
+| [Web Radio](research/peripheral-status.md#diagnosi-pre-ota-del-20-dicembre-2026) | Prebuffer adattivo | Avvio lento, blocchi simulati e [stima staff sperimentale](../server/README.md#stabilità-streaming-per-lo-staff) | C3 interruzioni su 70 80 90, voce ritirata | Interruzioni | Aperta · misurare pause su rete degradata |
 | [CD audio](research/linux-6.18/optical.md) | Riarmo Pioneer | n.d. | C3 lettura e comandi | n.d. | Pilota · ripetere inserimento ed espulsione |
 | [DVD](research/linux-6.18/optical.md) | Player locale | n.d. | C3 da provare | n.d. | Aperta · Play, seek, Stop ed espulsione |
 | [microSD](research/linux-6.18/microsd.md) | Audio e video | n.d. | Audio e rimozione in prove precedenti | n.d. | Aperta · ripetere audio e video con rimozione |

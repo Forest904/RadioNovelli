@@ -5,7 +5,9 @@ from django.contrib.auth.models import User
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from PIL import Image
 
+from . import editorial
 from .access import validate_for_role
+from .editorial_v1 import VOCAB
 from .models import DirectoryStation, Station, Stream
 from .roles import assigned_role
 
@@ -29,25 +31,58 @@ class LogoForm(forms.Form):
     thumbnail = LogoField(label="File immagine")
 
 
+def selection(key, label):
+    return forms.MultipleChoiceField(label=label, choices=VOCAB[key].items(), required=False,
+                                     widget=forms.CheckboxSelectMultiple)
+
+
 class StationForm(forms.ModelForm):
+    program_type = selection("program_type", "Programmazione")
+    decade = selection("decade", "Decenni musicali")
+    mood = selection("mood", "Atmosfera")
+    activity = selection("activity", "Attività di ascolto")
     thumbnail = LogoField(label="Logo", required=False)
 
     class Meta:
         model = Station
         fields = (
             "kind", "name", "country", "region", "city", "language", "genre",
-            "website", "aliases", "frequencies_khz", "pi", "source", "rights",
+            "website", "aliases", "frequencies_khz", "pi", "source", "rights", *VOCAB,
         )
         labels = {
             "kind": "Tipo", "name": "Nome", "country": "Paese", "region": "Regione",
             "city": "Città", "language": "Lingua", "genre": "Genere", "website": "Sito",
             "aliases": "Alias", "frequencies_khz": "Frequenze FM (kHz)",
-            "source": "Fonte", "rights": "Diritti",
+            "source": "Fonte", "rights": "Diritti", "coverage": "Copertura geografica",
         }
         help_texts = {
             "aliases": 'Elenco JSON, per esempio ["R4G", "Radio4G"].',
             "frequencies_khz": "Elenco JSON, per esempio [101500].",
         }
+
+    def sections(self):
+        for title, keys, web in [
+            ("Identità", ("kind", "name", "thumbnail", "website", "aliases"), False),
+            ("Provenienza", ("country", "region", "city", "language"), False),
+            ("Copertura e programmazione", ("coverage", "program_type", "decade"), True),
+            ("Esperienza di ascolto", ("mood", "activity"), True),
+            ("Genere", ("genre",), False),
+            ("Radio FM", ("frequencies_khz", "pi"), False),
+        ]:
+            yield title, [self[key] for key in keys if key in self.fields], web
+
+    def clean(self):
+        data = super().clean()
+        if data.get("kind") == "fm":
+            for key in VOCAB:
+                data[key] = getattr(self.instance, key)
+        return data
+
+    def clean_genre(self):
+        value = self.cleaned_data["genre"]
+        if self.cleaned_data.get("kind") == "web":
+            return editorial.canonical(value, editorial.genres())
+        return value
 
     def clean_thumbnail(self):
         logo = self.cleaned_data.get("thumbnail")

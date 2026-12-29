@@ -25,14 +25,17 @@
     <div class="actions">
       <button type="button" id="source-play">Ascolta</button>
       <button type="button" id="source-stop" disabled>Stop</button>
+    </div>
+    <audio preload="none"></audio>
+    <p role="status" id="source-status"></p>
+    {% if analyses %}{% include "operations/stability.html" %}{% endif %}
+    <div class="actions">
       {% if not conflict %}
       <button type="submit" name="action" value="add" id="source-add" class="primary" disabled>
         {% if matches %}Conferma ascolto e aggiorna in Esplora{% else %}Conferma ascolto e aggiungi a Esplora{% endif %}
       </button>
       {% endif %}
     </div>
-    <audio preload="none"></audio>
-    <p role="status" id="source-status"></p>
   </form>
   {% else %}<p>La fonte non ha un indirizzo audio utilizzabile.</p>{% endif %}
 </section>

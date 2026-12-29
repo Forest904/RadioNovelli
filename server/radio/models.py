@@ -1,7 +1,10 @@
 import uuid
 
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
+
+from .editorial_v1 import VOCAB, valid_selection
 
 
 class Station(models.Model):
@@ -13,6 +16,11 @@ class Station(models.Model):
     city = models.CharField(max_length=100, blank=True)
     language = models.CharField(max_length=40, blank=True)
     genre = models.CharField(max_length=100, blank=True)
+    program_type = models.JSONField(default=list, blank=True)
+    decade = models.JSONField(default=list, blank=True)
+    coverage = models.CharField(max_length=16, choices=list(VOCAB["coverage"].items()), blank=True)
+    mood = models.JSONField(default=list, blank=True)
+    activity = models.JSONField(default=list, blank=True)
     website = models.URLField(blank=True)
     aliases = models.JSONField(default=list, blank=True)
     frequencies_khz = models.JSONField(default=list, blank=True)
@@ -25,6 +33,14 @@ class Station(models.Model):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        if self.kind == "web":
+            invalid = {key: "Selezione non valida o duplicata." for key in VOCAB
+                       if not valid_selection(key, getattr(self, key))}
+            if invalid:
+                raise ValidationError(invalid)
 
 
 class Stream(models.Model):
@@ -271,3 +287,98 @@ class FavoriteStation(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["user", "station_id"], name="unique_user_favorite_station")
         ]
+
+
+class StreamAnalysis(models.Model):
+    source = models.ForeignKey(DirectoryStation, null=True, on_delete=models.SET_NULL)
+    station_id = models.UUIDField(null=True)
+    automatic = models.BooleanField(default=False)
+    retry = models.BooleanField(default=False)
+    available = models.DateTimeField(null=True)
+    fingerprint = models.CharField(max_length=64, db_index=True)
+    profile = models.CharField(max_length=32)
+    duration = models.PositiveIntegerField(default=60)
+    created = models.DateTimeField(auto_now_add=True)
+    started = models.DateTimeField(null=True)
+    finished = models.DateTimeField(null=True)
+    deadline = models.DateTimeField()
+    grade = models.CharField(max_length=16, default="queued", db_index=True)
+    progress = models.PositiveIntegerField(default=0)
+    metrics = models.JSONField(default=dict)
+
+    class Meta:
+        indexes = [models.Index(fields=["source", "fingerprint", "profile", "-id"])]
+
+
+class StreamAcknowledgment(models.Model):
+    source = models.ForeignKey(DirectoryStation, null=True, on_delete=models.SET_NULL)
+    station_id = models.UUIDField(null=True)
+    analysis = models.ForeignKey(StreamAnalysis, null=True, on_delete=models.SET_NULL)
+    fingerprint = models.CharField(max_length=64)
+    grade = models.CharField(max_length=16)
+    operator = models.CharField(max_length=150)
+    created = models.DateTimeField(auto_now_add=True)
+
+
+class CatalogScan(models.Model):
+    day = models.DateField(unique=True)
+    revision = models.CharField(max_length=64)
+    jobs = models.JSONField(default=dict)
+    finished = models.DateTimeField(null=True)
+
+
+class MaintenanceClock(models.Model):
+    name = models.CharField(max_length=32, primary_key=True)
+    heartbeat = models.DateTimeField(auto_now=True)
+
+
+class Genre(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+    synonyms = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+
+
+class EditorialEvent(models.Model):
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    operator = models.CharField(max_length=150)
+    action = models.CharField(max_length=80)
+    changes = models.JSONField()
+
+
+class LiveMetadata(models.Model):
+    station = models.OneToOneField(Station, primary_key=True, on_delete=models.CASCADE)
+    url = models.URLField(max_length=2048)
+    format = models.CharField(max_length=10, choices=[("json", "JSON"), ("text", "Testo semplice")])
+    artist_path = models.CharField(max_length=120, blank=True)
+    title_path = models.CharField(max_length=120, blank=True)
+    title = models.CharField(max_length=300, blank=True)
+    requested = models.DateTimeField(null=True)
+    checked = models.DateTimeField(null=True)
+    received = models.DateTimeField(null=True)
+
+
+class DistinctPair(models.Model):
+    signature = models.CharField(max_length=64, primary_key=True)
+
+
+class WebIssue(models.Model):
+    CATEGORIES = {"start": "Non si avvia", "buffer": "Buffering frequente", "silent": "Audio assente",
+                  "noise": "Audio disturbato", "wrong": "Stazione diversa", "info": "Nome o logo errato",
+                  "song": "Informazioni del brano errate", "other": "Altro"}
+    STATES = {"new": "Nuova", "working": "In verifica", "resolved": "Risolta", "archived": "Archiviata"}
+    station_id = models.UUIDField(db_index=True)
+    name = models.CharField(max_length=180)
+    category = models.CharField(max_length=16, choices=CATEGORIES.items())
+    fingerprint = models.CharField(max_length=64)
+    state = models.CharField(max_length=12, choices=STATES.items(), default="new")
+    created = models.DateTimeField(auto_now_add=True)
+    closed = models.DateTimeField(null=True)
+    operator = models.CharField(max_length=150, blank=True)
+    archived_users = models.PositiveIntegerField(default=0)
+
+
+class IssueNote(models.Model):
+    issue = models.ForeignKey(WebIssue, related_name="notes", on_delete=models.CASCADE)
+    user = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
+    description = models.CharField(max_length=500, blank=True)
+    created = models.DateTimeField(auto_now_add=True, db_index=True)

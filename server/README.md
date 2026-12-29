@@ -350,6 +350,42 @@ Su uno staging autorizzato che raggiunge il portale:
 
 ## Esplora Web e Radio Browser
 
+La Home ordina per popolarità dello snapshot Radio Browser (voti, click,
+nome e ID). Senza `sort` l'API conserva l'ordine alfabetico. Gli altri ordini
+sono `name`, `name_desc`, `country`, `region`, `city`, `language`, `genre`,
+`decade`, `bitrate_desc` e `bitrate_asc`. Il bitrate è quello dichiarato
+per il primo stream pubblicato. I dati mancanti vanno in fondo, i voti e
+click assenti valgono zero.
+
+La ricerca `q` comprende nome e alias. Su `/api/v1/web/stations` e
+`/api/v1/web/facets` ripetere una chiave per accettare più alternative.
+Chiavi diverse devono essere soddisfatte insieme. Per esempio
+`?decade=1980&decade=1990&genre=rock`. Ogni conteggio considera gli altri
+filtri. Ai filtri geografici, lingua, genere e codec si aggiungono
+`program_type`, `decade`, `coverage`, `mood`, `activity` e `bitrate_band`
+(low fino a 64, medium 65–127, standard 128–191, high 192–255, very_high
+da 256 kbps). Restano disponibili `bitrate_min` e `bitrate_max`.
+I [vocabolari](radio/editorial_v1.py) sono condivisi con il modulo staff.
+Gli URL conservano i filtri. La vista griglia o lista viene salvata nel browser.
+
+In **Stazioni e stream** selezionare **Metadati da completare** per trovare
+schede Web senza regione, lingua, programmazione, atmosfera o attività.
+La copertura indica il pubblico geografico dell'emittente. Lasciare vuoti
+i dati incerti. I campi a selezione multipla accettano solo le opzioni
+proposte. Gli artisti si cercano per nome o alias.
+
+Al deploy la migrazione 0023 ritira una volta sola i 14 UUID indicati
+[nella migrazione](radio/migrations/0023_retire_web_stations.py), anche
+in caso di cambio di stream. È una scelta editoriale dopo due verifiche
+HTTP HEAD, senza misura della continuità audio. Restano disponibili
+fonti, schede, preferiti e artefatti storici. La 0024 aggiunge i campi e
+la 0025 normalizza i dati espliciti del catalogo Web attivo senza pubblicare
+bozze. La regressione locale sullo snapshot del 29 dicembre 2026 ha
+conservato 62 stazioni su 76 e tutti i relativi stream. I conteggi sul
+server dipenderanno dalle modifiche intervenute. Verificare il nuovo
+digest dopo il deploy. Tornare indietro nelle migrazioni non ripubblica
+le voci ritirate. Per ripristinarle usare la revisione staff.
+
 Il servizio Compose `directory` accoda l'Italia al primo avvio. Il worker
 importa pagine Radio Browser in PostgreSQL, conserva le correzioni del
 curatore e rinnova le aree coperte ogni giorno. Le richieste circoscritte a
@@ -364,6 +400,146 @@ Per una prova server su un singolo candidato usare
 registra raggiungibilità e presenza di PCM decodificabile in un estratto.
 Un HLS cifrato o con segmento di inizializzazione richiede una verifica
 separata. La prova server non valuta la fluidità sulla radio.
+
+### Manutenzione Web e player
+
+Le migrazioni 0026–0030 introducono scansioni del catalogo, vocabolario
+dei generi, cronologia, titoli in diretta, coppie escluse e segnalazioni.
+Prima del deploy salvare PostgreSQL e verificare la configurazione dei
+worker. Installare il codice web, gli statici e i worker della stessa
+revisione. Il servizio Compose `catalog-services` esegue
+`python manage.py catalog_services --watch` per le scadenze giornaliere e,
+se abilitati, i titoli. Non richiede il profilo `stability`.
+
+**Panoramica** usa il primo stream pubblicato. I contatori aprono la
+selezione corrispondente. Copertura e percentuale di stazioni stabili
+sono distinte. Una fonte senza un test valido resta da verificare.
+Con il worker di stabilità attivo, `RADIO_DAILY_SCAN=1` pianifica la
+scansione alle 04:00 Europe/Rome, recuperandola se il worker riparte più
+tardi nella stessa giornata. Per mantenere solo le verifiche manuali,
+impostare `RADIO_DAILY_SCAN=0`. Usare un solo worker con due slot.
+Le richieste manuali hanno precedenza sui lavori automatici in attesa.
+Gli errori transitori della scansione prevedono un nuovo tentativo dopo
+15 minuti. Controllare il segnale di attività in Panoramica e la data
+dell'ultima scansione completa. Nessun esito cambia il catalogo.
+
+**Gestione rapida** modifica uno o più metadati con un'operazione per
+campo. Selezionare le singole righe anche su più pagine oppure tutti
+i risultati filtrati. Verificare l'anteprima, valida 15 minuti. Per i
+campi multipli si possono aggiungere, sostituire o rimuovere valori.
+La conferma produce un unico snapshot. Le bozze divergenti e le modifiche
+concorrenti sugli stessi campi bloccano il salvataggio. **Cronologia**
+raggruppa le operazioni per giorno e permette di ripristinare per 30 giorni
+i campi editoriali Web ancora compatibili. Il ripristino non annulla
+cambi di indirizzi, vocabolari, loghi o ritiri. In **Generi musicali**
+lo staff gestisce nomi e sinonimi. Verificare la selezione “Generi da
+rivedere” per i termini sconosciuti.
+
+**Confronta stream** mostra le priorità e le verifiche per ogni indirizzo.
+Aggiungere un nuovo stream con priorità successiva nella scheda della
+stazione. Ascoltarlo nel confronto e confermare la promozione, prendendo
+visione dell'avviso se necessario. Lo stream precedente resta disponibile.
+**Possibili duplicati** confronta indirizzi, nomi, alias, sito e località.
+Copiare un'alternativa non ritira la stazione sorgente. Un ritiro va
+confermato separatamente. Le esclusioni decadono al cambio dei dati
+confrontati. I preferiti non vengono trasferiti.
+
+**Ultime ascoltate** salva nel browser al massimo 12 ID dopo 10 secondi
+di riproduzione, con rimozione singola o completa. La lista è condivisa
+tra chi usa lo stesso profilo del browser. **Scopri una radio** sceglie
+su tutti i risultati filtrati. Il click avvia la riproduzione.
+Gli utenti autenticati possono segnalare un problema dalla scheda o
+dal player. La pagina **Assistenza → Segnalazioni Web** raggruppa le
+richieste per stazione, categoria e impronta dello stream. Limiti per
+account in 24 ore: 10 segnalazioni e una per stazione e categoria.
+I dettagli delle segnalazioni chiuse vengono rimossi dopo 90 giorni.
+
+**Metadati in diretta** richiede le stesse restrizioni di uscita del
+worker di stabilità, applicate a `catalog-services`. Abilitare
+`RADIO_LIVE_METADATA=1` per web e servizio. Nella scheda staff inserire
+un endpoint ufficiale JSON o di testo semplice e usare “Salva e verifica”.
+Per Icecast con più sorgenti scegliere l'indice esatto, per esempio
+`icestats.source.0.title`. Per SHOUTcast JSON usare `songtitle` se
+disponibile. Il worker limita dimensione a 64 KiB e attesa a 6 s.
+La cache è condivisa per stazione, aggiornata su richiesta circa ogni
+20 secondi e scade dopo 60 secondi. Nessuno storico dei brani.
+L'assenza del titolo non interrompe la riproduzione.
+
+### Stabilità streaming per lo staff
+
+La migrazione 0022 crea analisi e conferme separate dal catalogo. La funzione
+è spenta di default. Prima dell'attivazione applicare al worker un filtro
+di uscita sul firewall dell'host, anche per IPv6. Consentire DNS al resolver,
+PostgreSQL al solo database e TCP pubblico su 80, 443, 8000, 8080 e 8443.
+Negare reti locali, metadata, host e altre destinazioni. Compose da solo
+non imposta questo filtro. Verificare in staging il blocco anche dopo un
+redirect. Ogni richiesta valida tutti gli indirizzi DNS e fissa quello
+usato per la connessione. FFmpeg riceve solo byte via pipe. HLS e playlist
+non vengono seguiti e restano inconcludenti.
+
+Dopo migrazione e raccolta degli statici, impostare
+`RADIO_STREAM_STABILITY=1` per web e worker. In Compose includere il profilo
+`stability` all'avvio dello stack. In alternativa dalla directory server
+eseguire `python manage.py analyze_streams --watch` con PostgreSQL e FFmpeg.
+Senza `--watch` il comando preleva al massimo un lavoro. Per tornare al
+flusso precedente disabilitare il flag sul web e fermare il worker.
+
+La scheda **Fonti web** avvia una prova server anche senza riproduzione
+nel browser. Il cambio di indirizzo seleziona la relativa misura. L'elenco
+mostra l'indirizzo già revisionato se ancora disponibile, altrimenti quello
+risolto o originale. Le prove in corso sono condivise, quelle concluse
+valgono 24 ore per impronta dell'URL e versione del simulatore.
+Una misura inconcludente viene riprovata alla riapertura. La prova continua
+alla chiusura della pagina e con Stop. Durata di ascolto simulato 60 s,
+oppure 300 s su richiesta. Fino a due prove concorrenti per worker.
+La coda ha un limite separato di 24 ore. Un lavoro in esecuzione scaduto
+50 secondi oltre la durata prevista viene riaccodato una volta. I risultati
+diagnostici scadono dopo 30 giorni. I log `stream_analysis` riportano ID, esito e durata.
+Verificare coda e distribuzione dei risultati in `StreamAnalysis`, deroghe
+in `StreamAcknowledgment`. Il servizio non archivia audio.
+
+Il tachimetro **Speed Test Radio** indica la riserva audio ordinaria da 0
+a 6 secondi. Il worker invia circa un campione al secondo, anche durante il
+caricamento. La ricezione è calcolata sui byte ricevuti negli ultimi tre
+secondi (finestra più breve in avvio). In buffering il quadrante indica
+zero fino alla ripresa. Dopo quattro secondi senza dati recenti torna neutro.
+Al termine mostra l'ultimo campione. I colori della scala indicano solo la
+riserva istantanea. Per la pubblicazione vale il giudizio delle due
+simulazioni sull'intera prova. Riavviare il worker insieme al web quando si
+aggiorna il formato della telemetria.
+
+La stima sperimentale `web-1` riproduce le soglie del buffer Web Radio
+sui frame PCM a 48 kHz decodificati dal server. Confronta la consegna
+ordinaria con ritardi fino a 150 ms, pause di 500 ms ogni 15 s e 750 ms
+al secondo 40, recupero fino a velocità doppia. Senza interruzioni su
+entrambi i percorsi il verde richiede riserve minime di 500/200 ms
+(ordinaria/con ritardi), 750/400 ms per quattro barre. Due interruzioni
+ordinarie, almeno 3 s di buffering o arresto dello stream danno rosso.
+Margine scarso o fallimento della sola simulazione degradata danno arancio.
+Cambiare la versione in caso di modifica delle soglie. Il controllo
+tecnico non sostituisce l'ascolto. Senza verde, per aggiungere o aggiornare
+occorre anche selezionare la casella rossa. Un cambio di esito richiede
+una nuova presa visione.
+
+Per il collaudo del portale con PostgreSQL di prova, Playwright e Chromium locali
+usare `RADIO_PORTAL_BROWSER_TESTS=1 python manage.py test radio.test_portal_journeys`.
+La prova percorre pubblicazione, modifica e ripristino, ascolto e segnalazione,
+sostituzione dello stream e chiusura in Assistenza. Usa sessioni separate per
+staff e ascoltatore, simula la riproduzione e il risultato della misura e
+blocca nel browser le richieste esterne. Nel confronto la conferma riguarda
+solo lo stream scelto. Gli altri indirizzi pubblicati restano disponibili,
+le alternative in bozza restano escluse e se cambiano gli indirizzi o i dati
+tecnici occorre riaprire il confronto.
+
+Prove offline con `python manage.py test radio.test_stability` e suite
+completa PostgreSQL. Restano da confrontare almeno 30 stream con ascolti
+di almeno 5 minuti sull'apparecchio, includendo sorgenti critiche e stabili,
+MP3, AAC e HLS. Registrare condizioni di rete, avvio e pause. Obiettivo
+zero falsi verdi anche su un secondo campione indipendente dopo taratura.
+Il percorso di rete, il decoder e la temporizzazione della radio possono
+differire da quelli del server.
+
+### Revisione della fonte
 
 In **Fonti web**, aprire la scheda del candidato e usare **Ascolta**.
 Dopo l'avvio dello stream, **Conferma ascolto e aggiungi a Esplora**

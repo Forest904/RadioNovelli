@@ -11,36 +11,113 @@ const favoriteStatus = document.querySelector("#favorite-status");
 const favoriteKey = "radio4g.web-favorites";
 const favorites = new Map();
 let favoritesReady = false;
-const filterNames = ["country", "region", "genre"];
-const queryNames = ["q", ...filterNames];
+const fields = new Map(Array.from(form.querySelectorAll("[data-filter]"), item => [item.dataset.filter, item]));
+const labels = JSON.parse(document.querySelector("#facet-labels").textContent);
+const countryNames = new Intl.DisplayNames(["it"], {type: "region"});
+const sort = form.elements.sort;
+const advanced = document.querySelector("#advanced");
+const toggle = document.querySelector("#toggle-filters");
+const show = document.querySelector("#show-results");
+const reset = document.querySelector("#reset-search");
+const shortcuts = document.querySelector("#shortcuts");
+const activeFilters = document.querySelector("#active-filters");
 let request;
 let cursor;
 let filters;
 
+function label(key, value) {
+    if (key === "country" && /^[a-z]{2}$/i.test(value)) return countryNames.of(value.toUpperCase());
+    if (key === "codec") return value.toUpperCase();
+    return Object.hasOwn(labels[key] || {}, value) ? labels[key][value] : value;
+}
+
 function restoreFilters() {
     const params = new URLSearchParams(location.search);
     filters = new URLSearchParams();
-    for (const name of queryNames) {
-        const value = (params.get(name) || "").slice(0, 100);
-        if (value) filters.set(name, value);
+    for (const [name, raw] of params) {
+        const value = raw.slice(0, 100).trim();
+        if (value && fields.has(name)) filters.append(name, value);
     }
-    form.elements.q.value = filters.get("q") || "";
-    if (filterNames.some(name => filters.has(name))) form.querySelector("details").open = true;
+    form.elements.q.value = (params.get("q") || "").slice(0, 100);
+    if (form.elements.q.value) filters.set("q", form.elements.q.value);
+    sort.value = params.get("sort") || "popular";
+    if (!sort.value) sort.value = "popular";
+    if (sort.value !== "popular") filters.set("sort", sort.value);
+}
+
+function apply() {
+    const q = form.elements.q.value.trim();
+    if (q) filters.set("q", q);
+    else filters.delete("q");
+    if (sort.value !== "popular") filters.set("sort", sort.value);
+    else filters.delete("sort");
+    const query = filters.toString();
+    if (location.search.slice(1) !== query) history.pushState(null, "", query ? "?" + query : location.pathname);
+    load();
+}
+
+function change(key, value) {
+    const selected = filters.getAll(key);
+    filters.delete(key);
+    for (const item of selected) if (item !== value) filters.append(key, item);
+    if (!selected.includes(value)) filters.append(key, value);
+    if (key === "country") filters.delete("region");
+    if (key === "country" || key === "region") filters.delete("city");
+    apply();
+}
+
+function chip(parent, key, value, text, removable = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    if (removable) button.setAttribute("aria-label", "Rimuovi " + label(key, value));
+    else button.setAttribute("aria-pressed", String(filters.getAll(key).includes(value)));
+    button.addEventListener("click", () => change(key, value));
+    parent.append(button);
 }
 
 function renderFacets(facets, selection) {
-    for (const name of filterNames) {
-        const select = form.elements[name];
-        const selected = selection.get(name) || "";
-        const items = facets[name] || [];
-        select.replaceChildren(new Option(name === "country" ? "Tutti" : "Tutte", ""));
-        for (const item of items) {
-            select.add(new Option(`${item.value} (${item.count})`, item.value));
+    const focused = document.activeElement;
+    activeFilters.replaceChildren();
+    shortcuts.replaceChildren();
+    for (const [key, field] of fields) {
+        const chosen = selection.getAll(key);
+        const box = field.querySelector(".choices");
+        const items = new Map((facets[key] || []).map(item => [item.value, item.count]));
+        for (const value of chosen) {
+            if (!items.has(value)) items.set(value, 0);
+            chip(activeFilters, key, value, label(key, value) + " ×", true);
         }
-        if (selected && !items.some(item => item.value === selected)) {
-            select.add(new Option(selected, selected));
+        field.classList.toggle("selected", chosen.length > 0);
+        const scroll = box.scrollTop;
+        box.replaceChildren();
+        const keys = Object.keys(labels[key] || {});
+        const values = Array.from(items.keys()).sort((a, b) => keys.length ?
+            keys.indexOf(a) - keys.indexOf(b) : label(key, a).localeCompare(label(key, b), "it"));
+        for (const value of values) {
+            const row = document.createElement("label");
+            const check = document.createElement("input");
+            check.type = "checkbox";
+            check.name = key;
+            check.value = value;
+            check.checked = chosen.includes(value);
+            check.addEventListener("change", () => change(key, value));
+            row.append(check, label(key, value) + " (" + items.get(value) + ")");
+            box.append(row);
+            if (focused.name === key && focused.value === value) check.focus({preventScroll: true});
         }
-        select.value = selected;
+        box.scrollTop = scroll;
+        if (!items.size) box.textContent = "Nessuna opzione disponibile";
+    }
+    for (const [key, value, text] of [
+        ["activity", "relax", "Relax"], ["activity", "travel", "Viaggio"],
+        ["decade", "1980", "Anni ’80"], ["decade", "1990", "Anni ’90"],
+        ["genre", "Musica italiana", "Musica italiana"], ["program_type", "sport", "Sport"],
+        ["program_type", "news", "Notizie"]
+    ]) {
+        if (facets[key]?.some(item => item.value === value) || selection.getAll(key).includes(value)) {
+            chip(shortcuts, key, value, text);
+        }
     }
 }
 
@@ -65,7 +142,9 @@ function renderStation(station) {
     const button = document.createElement("button");
     name.textContent = station.name;
     metadata.textContent = [station.city || station.region, station.country,
-        Array.isArray(station.genre) ? station.genre.slice(0, 2).join(", ") : station.genre]
+        Array.isArray(station.genre) ? station.genre.slice(0, 2).join(", ") :
+            station.genre?.split(",").slice(0, 2).join(", "),
+        station.decade?.length ? label("decade", station.decade[0]) : ""]
         .filter(Boolean).join(" · ");
     content.append(name);
     if (metadata.textContent) content.append(metadata);
@@ -91,6 +170,13 @@ function renderStation(station) {
         content.append(metadata);
     } else {
         cover.append(button);
+        const flag = document.createElement("button");
+        flag.className = "report-station";
+        flag.title = "Segnala un problema";
+        flag.setAttribute("aria-label", "Segnala un problema per " + station.name);
+        flag.textContent = "⚑";
+        flag.onclick = () => report(station.id, station.name);
+        actions.append(flag);
     }
     const favorite = document.createElement("button");
     favorite.type = "button";
@@ -114,13 +200,18 @@ function renderStation(station) {
 
 async function load(append = false) {
     document.querySelector("#reset-search").hidden = !filters.size;
-    const count = filterNames.filter(name => filters.has(name)).length;
+    const count = Array.from(filters.keys()).filter(key => fields.has(key)).length;
     document.querySelector("#filter-count").textContent = count ? `(${count})` : "";
     request?.abort();
     const controller = new AbortController();
     request = controller;
+    if (!append) {
+        preparePick();
+        showRecent();
+    }
     const selection = new URLSearchParams(filters);
     const params = new URLSearchParams(selection);
+    params.set("sort", selection.get("sort") || "popular");
     if (append) params.set("cursor", cursor);
     else {
         cursor = null;
@@ -141,6 +232,7 @@ async function load(append = false) {
         if (!response.ok) throw new Error("Catalogo indisponibile");
         const data = await response.json();
         if (request !== controller) return;
+        show.textContent = data.count === 1 ? "Mostra 1 stazione" : "Mostra " + data.count + " stazioni";
         if (!append) renderFacets(data.facets || {}, selection);
         data.stations.forEach(renderStation);
         cursor = data.cursor;
@@ -168,22 +260,23 @@ async function load(append = false) {
 
 form.addEventListener("submit", event => {
     event.preventDefault();
-    filters = new URLSearchParams();
-    for (const name of queryNames) {
-        const value = form.elements[name].value.trim();
-        if (value) filters.set(name, value);
-    }
-    const query = filters.toString();
-    const destination = query ? `?${query}` : location.pathname;
-    if (location.search.slice(1) !== query) history.pushState(null, "", destination);
-    load();
+    apply();
 });
-for (const name of filterNames) {
-    form.elements[name].addEventListener("change", () => {
-        if (name === "country") form.elements.region.value = "";
-        form.requestSubmit();
-    });
-}
+sort.addEventListener("change", apply);
+toggle.addEventListener("click", () => {
+    advanced.hidden = !advanced.hidden;
+    toggle.setAttribute("aria-expanded", String(!advanced.hidden));
+});
+show.addEventListener("click", () => {
+    toggle.click();
+    statusLine.focus();
+});
+reset.addEventListener("click", () => {
+    filters = new URLSearchParams();
+    sort.value = "popular";
+    form.elements.q.value = "";
+    apply();
+});
 more.addEventListener("click", () => load(true));
 window.addEventListener("popstate", () => {
     if (!favoritesView) {
@@ -213,6 +306,7 @@ let playback = 0;
 audio.volume = Number(volume.value);
 
 function stopPlayback() {
+    stopLive();
     markPlaying(null);
     playback += 1;
     audio.pause();
@@ -236,6 +330,8 @@ async function playStream() {
 function selectStation(station) {
     stopPlayback();
     selectedId = station.id;
+    heardTime = 0;
+    preparePick();
     document.querySelector("#playing-art").replaceChildren(stationArt(station));
     current.textContent = station.name;
     player.hidden = false;
@@ -377,5 +473,165 @@ async function startCatalog() {
         if (favoritesView) statusLine.textContent = "";
     }
 }
+
+// The candidate is fetched in advance to keep play() inside the user's gesture.
+const discover = document.querySelector("#discover");
+const previousPicks = [];
+let pickGeneration = 0;
+let pick;
+async function preparePick() {
+    if (favoritesView) return;
+    const generation = ++pickGeneration;
+    discover.disabled = true;
+    pick = null;
+    const params = new URLSearchParams(filters);
+    if (selectedId) params.set("current", selectedId);
+    for (const id of previousPicks) params.append("exclude", id);
+    try {
+        const response = await fetch("/api/v1/web/discover?" + params);
+        if (!response.ok) return;
+        const {station} = await response.json();
+        if (generation !== pickGeneration) return;
+        pick = station;
+        discover.disabled = !pick;
+    } catch { /* The other player controls remain available. */ }
+}
+discover.addEventListener("click", () => {
+    if (!pick) return;
+    previousPicks.unshift(pick.id);
+    previousPicks.length = Math.min(previousPicks.length, 5);
+    selectStation(pick);
+});
+
+const recent = document.querySelector("#recent");
+const historyKey = "radio4g.recent";
+let recentIds = [];
+let recentGeneration = 0;
+let heardTime = 0;
+let lastPosition = null;
+try {
+    const stored = JSON.parse(localStorage.getItem(historyKey) || "[]");
+    if (Array.isArray(stored)) recentIds = [...new Set(stored.filter(id => typeof id === "string"))].slice(0,12);
+} catch { /* Private browsing can disable storage. */ }
+
+function saveRecent(ids) {
+    recentIds = ids;
+    try { localStorage.setItem(historyKey, JSON.stringify(ids)); } catch {}
+    showRecent();
+}
+async function showRecent() {
+    if (!recent) return;
+    const generation = ++recentGeneration;
+    recent.hidden = true;
+    if (!recentIds.length || [...filters.keys()].some(k => k !== "sort")) return;
+    try {
+        const params = new URLSearchParams(recentIds.map(id => ["id", id]));
+        const response = await fetch("/preferiti/stazioni/?" + params);
+        if (!response.ok) return;
+        const data = await response.json();
+        if (generation !== recentGeneration) return;
+        const strip = recent.querySelector("ul");
+        strip.replaceChildren();
+        for (const id of recentIds) {
+            const station = data.stations.find(item => item.id === id);
+            if (!station) continue;
+            const tile = document.createElement("li");
+            const play = document.createElement("button");
+            play.append(stationArt(station), station.name);
+            play.setAttribute("aria-label", "Ascolta " + station.name);
+            play.onclick = () => selectStation(station);
+            const remove = document.createElement("button");
+            remove.textContent = "×";
+            remove.setAttribute("aria-label", "Rimuovi " + station.name + " dalle ultime ascoltate");
+            remove.onclick = () => saveRecent(recentIds.filter(item => item !== id));
+            tile.append(play, remove);
+            strip.append(tile);
+        }
+        recent.hidden = !strip.children.length;
+    } catch { /* Leave unavailable stations hidden. */ }
+}
+document.querySelector("#recent-clear")?.addEventListener("click", () => saveRecent([]));
+audio.addEventListener("timeupdate", () => {
+    if (audio.paused || !playingId || selectedId !== playingId || heardTime >= 10) return;
+    const now = audio.currentTime;
+    if (lastPosition != null) heardTime += Math.max(0, Math.min(1, now - lastPosition));
+    lastPosition = now;
+    if (heardTime >= 10) saveRecent([selectedId, ...recentIds.filter(id => id !== selectedId)].slice(0, 12));
+});
+
+const liveTitle = document.querySelector("#live-title");
+let liveGeneration = 0;
+let liveTimer, expiry;
+function stopLive() {
+    liveGeneration++;
+    clearTimeout(liveTimer);
+    clearTimeout(expiry);
+    liveTitle.textContent = "";
+    liveTitle.hidden = true;
+    lastPosition = null;
+}
+async function updateLive(generation) {
+    let delay = 20000;
+    try {
+        const response = await fetch("/api/v1/web/" + selectedId + "/playing", {signal: AbortSignal.timeout(6000)});
+        if (response.status === 204) return;
+        if (response.ok) {
+            const data = await response.json();
+            if (generation !== liveGeneration) return;
+            liveTitle.hidden = !data.title;
+            liveTitle.textContent = data.title;
+            clearTimeout(expiry);
+            if (data.title) expiry = setTimeout(() => { liveTitle.hidden = true; }, data.ttl * 1000);
+            if (data.pending) delay = 3000;
+        }
+    } catch { /* A missing title must never interrupt playback. */ }
+    if (generation === liveGeneration) liveTimer = setTimeout(() => updateLive(generation), delay);
+}
+audio.addEventListener("playing", () => {
+    if (!audio.paused && playingId) {
+        stopLive();
+        lastPosition = audio.currentTime;
+        updateLive(liveGeneration);
+    }
+});
+for (const event of ["pause", "ended", "error", "waiting"]) audio.addEventListener(event, stopLive);
+
+const issueDialog = document.querySelector("#issue-dialog");
+const issueForm = document.querySelector("#issue-form");
+let reportId, reportGeneration = 0;
+function report(id, name) {
+    reportGeneration++;
+    reportId = id;
+    document.querySelector("#issue-name").textContent = name;
+    if (issueForm) {
+        issueForm.reset();
+        issueForm.querySelector("button").disabled = false;
+        issueForm.querySelector("p").textContent = "";
+    }
+    issueDialog.showModal();
+}
+document.querySelector("#report-playing").onclick = () => report(selectedId, current.textContent);
+document.querySelector("#issue-close").onclick = () => issueDialog.close();
+issueForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const id = reportId, generation = reportGeneration;
+    const button = issueForm.querySelector("button");
+    const result = issueForm.querySelector("p");
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/v1/web/" + id + "/issue", {
+            method: "POST", body: new FormData(issueForm), signal: AbortSignal.timeout(8000)
+        });
+        if (generation !== reportGeneration) return;
+        if (response.status === 201) result.textContent = "Segnalazione inviata ad Assistenza.";
+        else if (response.status === 429) result.textContent = "Segnalazione già inviata o limite giornaliero raggiunto.";
+        else throw new Error();
+    } catch {
+        if (generation === reportGeneration) {
+            button.disabled = false;
+            result.textContent = "Invio non riuscito. Controlla l’accesso e riprova.";
+        }
+    }
+});
 
 startCatalog();

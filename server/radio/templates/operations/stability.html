@@ -1,0 +1,40 @@
+{{ analyses|json_script:"analysis-data" }}
+<section id="stability" data-endpoint="{% if endpoint %}{{ endpoint }}{% else %}{% url 'ops_stability' source.pk %}{% endif %}" aria-label="Stabilità streaming">
+  <header>
+    {% include "operations/bars.html" %}
+    <div>Stabilità streaming · Stima sperimentale
+      <strong role="status" id="grade"></strong>
+    </div>
+  </header>
+  {% include "operations/speedometer.html" %}
+  <progress aria-label="Avanzamento analisi" hidden></progress>
+  <p id="measurement"></p>
+  <details hidden>
+    <summary>Dettagli tecnici</summary>
+    <p id="format"></p>
+    <svg class="history" viewBox="0 0 500 110" preserveAspectRatio="none" role="img"
+         aria-label="Riserva audio nel tempo. I punti rossi indicano le interruzioni.">
+      <path d="M0 5H500 M0 55H500 M0 105H500" stroke="#555"/>
+      <polyline stroke="#51d9cf"/><polyline stroke="#ffce70"/>
+      <g fill="#ff7777"></g>
+    </svg>
+    <small>Riserva audio da 0 a 6 s · Interruzioni in rosso</small>
+    <table>
+      <thead><tr><th>Simulazione</th><th>Ordinaria</th><th>Con ritardi</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </details>
+  <div class="actions">
+    <button type="button" data-mode="repeat">Ripeti verifica</button>
+    <button type="button" data-mode="deep">Analisi di 5 minuti</button>
+  </div>
+</section>
+{% if not conflict %}
+<input type="hidden" name="analysis_revision">
+<div id="risk-notice" hidden>
+  <strong></strong>
+  <label><input type="checkbox" name="accept_risk" value="yes" autocomplete="off">
+    <span></span>
+  </label>
+</div>
+{% endif %}

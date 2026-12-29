@@ -1,10 +1,20 @@
 from django.contrib.auth import views as auth
 from django.urls import path, re_path, reverse_lazy
 
-from . import directory, favorites, operations as ops, portal, views
+from . import directory, favorites, listeners, maintenance, operations as ops, portal, views
 from .agcom import views as agcom
 
 urlpatterns = [
+    path("operazioni/rapida/", maintenance.quick, name="ops_quick"),
+    path("operazioni/generi/", maintenance.genres, name="ops_genres"),
+    path("operazioni/cronologia/", maintenance.history, name="ops_history"),
+    path("operazioni/duplicati/", maintenance.pairs, name="ops_pairs"),
+    path("operazioni/stazioni/<uuid:pk>/confronto/", maintenance.compare, name="ops_compare"),
+    path("operazioni/stazioni/<uuid:pk>/diretta/", listeners.configure, name="ops_metadata"),
+    path("operazioni/supporto/web/", listeners.inbox, name="ops_inbox"),
+    path("api/v1/web/<uuid:pk>/issue", listeners.report_issue, name="web_issue"),
+    path("api/v1/web/<uuid:pk>/playing", listeners.now_playing, name="web_playing"),
+    path("api/v1/web/discover", directory.discover, name="web_discover"),
     path("", portal.home, name="portal_home"),
     path("preferiti/", portal.home, {"favorites_view": True}, name="portal_favorites"),
     path("preferiti/profilo/", favorites.profile, name="favorites_profile"),
@@ -26,6 +36,7 @@ urlpatterns = [
     path("operazioni/stazioni/nuova/", ops.station, name="ops_station_add"),
     path("operazioni/stazioni/<uuid:pk>/", ops.station, name="ops_station"),
     path("operazioni/fonti/", ops.directory, name="ops_sources"),
+    path("operazioni/fonti/<uuid:pk>/stabilita/", ops.stability, name="ops_stability"),
     path("operazioni/fonti/<uuid:pk>/", ops.source, name="ops_source"),
 
     re_path(r"^(?:operazioni/cataloghi|admin/radio/station/review)/(?:fm|web|web-directory)/$",

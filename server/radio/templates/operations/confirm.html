@@ -1,0 +1,13 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<section class="ops-card">
+<h2>Anteprima · {{ count }} stazion{{ count|pluralize:"e,i" }}</h2>
+<p>Invariate o escluse {{ unchanged }} · Campi in conflitto {{ conflicts }}</p>
+{% if conflicts %}<p>Le modifiche successive e le stazioni ritirate sono escluse dal ripristino.</p>{% endif %}
+{% for name,fields in preview %}<p><strong>{{ name }}</strong>
+{% for field,old,new in fields %}<br>{{ field }} · {{ old|default:"—" }} → {{ new|default:"—" }}{% endfor %}</p>{% endfor %}
+<form class="actions" method="post" action="{% url 'ops_quick' %}">{% csrf_token %}
+<a href="{% url 'ops_quick' %}">Annulla</a>
+{% if count %}<input type="hidden" name="token" value="{{ token }}"><button class="primary">Conferma modifiche</button>{% endif %}
+</form></section>
+{% endblock %}

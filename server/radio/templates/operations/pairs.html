@@ -1,0 +1,15 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+{% for entry in entries %}<section class="ops-card">
+<h2>{{ entry.reason }}</h2><div class="stream-forms">
+{% for row in entry.pair %}<section class="ops-card"><h3>{{ row.name }}</h3>
+<p>{{ row.city }} {{ row.region }} · {{ row.country }}</p>
+<a href="{% url 'ops_compare' row.id %}">Confronta e ascolta</a>
+<form method="post">{% csrf_token %}<input type="hidden" name="signature" value="{{ entry.signature }}"><input type="hidden" name="source" value="{{ row.id }}">
+{% for s in row.streams %}<p><label><input type="radio" name="key" value="{{ s.key }}" {% if forloop.first %}checked{% endif %}> {{ s.codec }} {{ s.bitrate|default:"—" }} kbps</label></p>{% endfor %}
+<button name="action" value="copy">Copia nell’altra scheda</button>
+<p><label><input type="checkbox" name="confirm"> Confermo il ritiro di {{ row.name }}</label></p>
+<button name="action" value="retire">Ritira questa voce</button></form></section>{% endfor %}</div>
+<form method="post">{% csrf_token %}<input type="hidden" name="signature" value="{{ entry.signature }}"><button name="action" value="ignore">Non sono duplicati</button></form></section>
+{% empty %}Nessuna corrispondenza da verificare.{% endfor %}
+{% endblock %}

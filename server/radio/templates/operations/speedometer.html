@@ -1,0 +1,31 @@
+<div class="speedometer" hidden>
+  <div class="dial-heading"><strong>Speed Test Radio</strong><span id="dial-phase"></span></div>
+  <svg viewBox="0 0 360 195" aria-hidden="true">
+    <defs>
+      <linearGradient id="buffer-scale">
+        <stop stop-color="#ff6565" offset="0%"/><stop stop-color="#ff6565" offset="1.7%"/>
+        <stop stop-color="#ff9e44" offset="2%"/><stop stop-color="#ff9e44" offset="6.7%"/>
+        <stop stop-color="#ffe17c" offset="7%"/><stop stop-color="#ffe17c" offset="25%"/>
+        <stop stop-color="#94eb99" offset="26%"/><stop stop-color="#94eb99" offset="75%"/>
+        <stop stop-color="#1ed760" offset="76%"/>
+      </linearGradient>
+    </defs>
+    <path class="dial-scale" d="M43 171 A137 137 0 0 1 317 171" stroke="url(#buffer-scale)" stroke-width="14" fill="none"/>
+    <path d="M56 171 A124 124 0 0 1 304 171" stroke="#82868b" stroke-width="6" stroke-dasharray="1 9" pathLength="240" fill="none"/>
+    <g fill="currentColor" text-anchor="middle" font-size="15" font-weight="600">
+      <text x="20" y="176">0</text><text x="42" y="97">1</text>
+      <text x="100" y="39">2</text><text x="180" y="18">3</text>
+      <text x="260" y="39">4</text><text x="318" y="97">5</text><text x="340" y="176">6</text>
+    </g>
+    <path class="needle" d="M180 166 L48 171 L180 176 Z" fill="#fafafa"/>
+    <circle cx="180" cy="171" r="10" fill="#efefef"/>
+    <circle cx="180" cy="171" r="5" fill="#17181a"/>
+  </svg>
+  <div class="reserve"><strong id="dial-value">—</strong> <span>Riserva audio</span></div>
+  <dl>
+    <div><dt>Ricezione</dt><dd id="dial-rate">—</dd></div>
+    <div><dt>Interruzioni</dt><dd id="dial-gaps">—</dd></div>
+    <div><dt>Avvio</dt><dd id="dial-start">—</dd></div>
+  </dl>
+  <small id="dial-stress"></small>
+</div>
