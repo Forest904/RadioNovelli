@@ -1,6 +1,6 @@
 {% extends "operations/base.html" %}
 {% load static %}
-{% block head %}{{ block.super }}<script defer src="{% static 'portal/quick.js' %}"></script>{% endblock %}
+{% block head %}{{ block.super }}<script defer src="{% static 'portal/genre-picker.js' %}"></script><script defer src="{% static 'portal/quick.js' %}"></script>{% endblock %}
 {% block operation %}
 <form class="actions" method="get">
 <input name="q" value="{{ query }}" placeholder="Cerca stazione" aria-label="Stazione">
@@ -10,15 +10,15 @@
 {{ vocab|json_script:"quick-values" }}
 <form method="post" id="bulk" data-operator="{{ user.pk }}">{% csrf_token %}
 <section class="ops-card">
-<p>Seleziona le stazioni e un campo. Per lingua e genere separa i valori con una virgola.</p>
+<p>Seleziona le stazioni e un campo. Per le lingue separa i valori con una virgola.</p>
 <label><input name="all" type="checkbox"> Tutti i risultati ({{ page_obj.paginator.count }})</label>
 <span id="selected-total" role="status"></span> <button type="button" id="unselect">Deseleziona</button>
 <div class="actions">
 <select name="field" aria-label="Campo">{% for key,name in fields %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
 <select name="mode" aria-label="Operazione"></select>
-<input name="value" aria-label="Valore" placeholder="Valore" list="suggestions">
+<input name="value" aria-label="Valore" placeholder="Valore">
 <select id="choice" hidden aria-label="Valore"></select>
-<datalist id="suggestions">{% for g in genres %}<option value="{{ g.name }}">{% endfor %}</datalist>
+{{ genre_options|json_script:"genre-options" }}
 <button name="action" value="preview" class="primary">Anteprima</button>
 {% if enabled %}<button name="action" value="test">Verifica stream</button>{% endif %}
 </div></section>

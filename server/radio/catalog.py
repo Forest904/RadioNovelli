@@ -62,7 +62,6 @@ def station_row(s):
             for field in ("votes", "clickcount"):
                 value = metadata.get(field)
                 row[field] = value if type(value) is int and value >= 0 else 0
-            row["genre"] = s.genre or ",".join(metadata.get("tags", []))
             row["language"] = s.language or ",".join(metadata.get("languages", []))
         for field in VOCAB:
             value = getattr(s, field)

@@ -196,7 +196,7 @@ def quick(request):
     return render(request, "operations/quick.html", dict(
         title="Gestione rapida", page_obj=page, page_params=query_args.urlencode(), group=group, query=query,
         groups=GROUPS.items(), fields=edits.FIELDS.items(), vocab=VOCAB, enabled=settings.STREAM_STABILITY,
-        genres=Genre.objects.filter(active=True).order_by("name")))
+        genre_options=edits.genre_options()))
 
 
 @staff
@@ -280,6 +280,9 @@ def genres(request):
                         raise ValidationError("Seleziona un genere diverso.")
                     old.extend([other.name, *other.synonyms])
                 name = data.get("name", "").strip()
+                family = data.get("family", genre.family).strip() or "Altri generi"
+                if len(family) > 60:
+                    raise ValidationError("La famiglia può contenere al massimo 60 caratteri.")
                 inherited = [genre.name] if genre.pk else []
                 if other:
                     inherited.extend([other.name, *other.synonyms])
@@ -301,7 +304,7 @@ def genres(request):
                         changes[pk] = {"genre": [value, new]}
                 if data.get("disable") and used:
                     raise ValidationError("Il genere è ancora in uso.")
-                stamp = jobs.fingerprint(str((genre.pk, old, name, terms, changes, data.get("disable"))))
+                stamp = jobs.fingerprint(str((genre.pk, old, name, family, terms, changes, data.get("disable"))))
                 if (other or changes) and data.get("stamp") != stamp:
                     return render(request, "operations/genres.html", dict(
                         title="Anteprima generi", stamp=stamp, params=[(k,v) for k,v in data.items()
@@ -310,6 +313,7 @@ def genres(request):
                 if other:
                     other.delete()
                 genre.name, genre.synonyms, genre.active = name, list(terms.values()), not data.get("disable")
+                genre.family = family
                 genre.save()
                 if changes:
                     edits.apply(request.user, edits.preview(request.user, changes, "Generi"))
@@ -320,10 +324,10 @@ def genres(request):
     mapping = edits.genres()
     counts = Counter(term for r in published().values() for term in
                      split(edits.canonical(r.get("genre", ""), mapping)))
-    entries = list(Genre.objects.order_by("name"))
+    entries = list(Genre.objects.order_by("family", "name"))
     for entry in entries:
         entry.count = counts[entry.name]
-    return render(request, "operations/genres.html", dict(title="Generi musicali", entries=entries,
+    return render(request, "operations/genres.html", dict(title="Generi musicali", entries=entries, families=sorted({g.family for g in entries}),
                   unknown=sorted(set(counts) - set(mapping.values()))))
 
 

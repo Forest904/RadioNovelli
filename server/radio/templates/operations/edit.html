@@ -1,6 +1,6 @@
 {% extends "operations/base.html" %}
 {% load static %}
-{% block head %}{{ block.super }}{% if streams %}<script defer src="{% static 'portal/station-form.js' %}"></script>{% endif %}{% endblock %}
+{% block head %}{{ block.super }}{% if streams %}<script defer src="{% static 'portal/genre-picker.js' %}"></script><script defer src="{% static 'portal/station-form.js' %}"></script>{% endif %}{% endblock %}
 {% block operation %}
 <p class="back"><a href="{{ back }}">Torna all’elenco</a></p>
 {% if web_station %}<div class="actions"><a class="button" href="{% url 'ops_compare' web_station.pk %}">Confronta stream</a>

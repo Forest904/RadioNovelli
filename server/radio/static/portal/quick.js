@@ -4,15 +4,17 @@ const {field, mode, value} = bulk.elements;
 const allResults = bulk.querySelector("[name=all]");
 const choice = bulk.querySelector("#choice");
 const vocab = JSON.parse(document.querySelector("#quick-values").textContent);
+const genrePicker = createGenrePicker(value);
 function configure() {
     const many = ["activity","mood","decade","genre","program_type","language"].includes(field.value);
     const options = many ? [["Aggiungi","add"],["Rimuovi","remove"],["Sostituisci","set"]] :
         [["Imposta","set"],["Compila solo se mancante","fill"],["Svuota","clear"]];
     mode.replaceChildren(...options.map(([text,key]) => new Option(text,key)));
     value.value = "";
-    value.hidden = Boolean(vocab[field.value]);
-    value.setAttribute("list", field.value === "genre" ? "suggestions" : "");
-    choice.hidden = !value.hidden;
+    genrePicker.hidden = field.value !== "genre";
+    value.hidden = Boolean(vocab[field.value]) || !genrePicker.hidden;
+    choice.hidden = !vocab[field.value];
+    genrePicker.reset();
     choice.multiple = many;
     choice.replaceChildren(...Object.entries(vocab[field.value] || {}).map(([key,text]) => new Option(text,key)));
 }

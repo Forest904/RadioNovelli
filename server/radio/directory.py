@@ -17,7 +17,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from .catalog import live_rows
-from .editorial_v1 import GENRES, LANGUAGES, VOCAB, split
+from .editorial import genres
+from .editorial_v1 import LANGUAGES, VOCAB, split
 from .models import DirectoryArea, DirectoryStation
 
 PAGE_SIZE = 25
@@ -247,7 +248,7 @@ def search(request, facets_only, random_pick=False):
     if (any(len(value) > 100 for group in options.values() for value in group)
             or any(not re.fullmatch(r"[A-Z]{2}", code) for code in countries)):
         return HttpResponseBadRequest()
-    for key, synonyms in (("language", LANGUAGES), ("genre", GENRES)):
+    for key, synonyms in (("language", LANGUAGES), ("genre", genres() if options["genre"] else {})):
         options[key] = sorted({synonyms.get(value, value).casefold() for value in options[key]})
     selected = {key: set(group) for key, group in options.items() if group}
     for key in ("q", "sort"):

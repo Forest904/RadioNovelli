@@ -22,6 +22,25 @@ def genres():
             for term in [g.name, *g.synonyms]}
 
 
+def genre_options():
+    return list(Genre.objects.filter(active=True).order_by("family", "name").values(
+        "family", "name", "synonyms"))
+
+
+def checked_genres(value, previous="", mapping=None):
+    if mapping is None:
+        mapping = genres()
+    if not isinstance(value, (str, list)) or (isinstance(value, list) and not all(isinstance(v, str) for v in value)):
+        raise ValidationError("Formato dei generi non valido.")
+    allowed = set(split(previous))
+    if any(v.casefold() not in mapping and v not in allowed for v in split(value)):
+        raise ValidationError("Seleziona solo generi attivi. Per aggiungerne uno apri Generi musicali.")
+    result = canonical(value, mapping)
+    if len(result) > Station._meta.get_field("genre").max_length:
+        raise ValidationError("I generi selezionati superano i 100 caratteri.")
+    return result
+
+
 def canonical(value, mapping):
     unique = {}
     for term in split(value):
@@ -57,9 +76,8 @@ def replacement(row, key, mode, text, mapping):
         if not incoming:
             raise ValidationError("Indica almeno un valore.")
         if key == "genre":
-            if mode != "remove" and any(v.casefold() not in mapping for v in incoming):
-                raise ValidationError("Registra prima il genere nella pagina Generi.")
-            incoming = split(canonical(incoming, mapping))
+            current = split(canonical(current, mapping))
+            incoming = split(checked_genres(incoming, mapping=mapping))
         if key == "language":
             incoming = [LANGUAGES.get(v.casefold(), v) for v in incoming]
         if mode == "remove":
@@ -135,6 +153,7 @@ def apply(user, token):
     rows = {r["id"]: r for r in snapshot_rows(heads.get("web"))}
     stations = {str(s.pk): s for s in Station.objects.select_for_update().filter(kind="web", pk__in=changes)}
     changed = {}
+    mapping = genres() if any("genre" in fields for fields in changes.values()) else {}
     for pk, delta in changes.items():
         station = stations.get(pk)
         if not station or pk not in rows:
@@ -143,6 +162,8 @@ def apply(user, token):
         for key, (old, new) in delta.items():
             if (row.get(key) or None) != (old or None) or (getattr(station, key) or None) != (old or None):
                 raise ValidationError(f"{station.name} · dati cambiati o bozza diversa. Ripeti l’anteprima.")
+            if key == "genre" and action != "Ripristino" and checked_genres(new, old, mapping) != new:
+                raise ValidationError("I generi sono cambiati. Ripeti l’anteprima.")
             setattr(station, key, new)
             row[key] = new
         station.full_clean(exclude=[f.name for f in Station._meta.fields if f.name not in delta])

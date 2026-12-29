@@ -138,3 +138,52 @@ class ExploreTests(TestCase):
         self.source.refresh_from_db()
         self.assertEqual(source_station(self.source).program_type, ["theme"])
         self.assertIn("per artista", self.source.metadata["tags"])
+
+    def test_genre_vocabulary_migration(self):
+        from .models import Genre
+
+        migration = import_module("radio.migrations.0031_genre_families")
+        self.assertGreaterEqual(Genre.objects.count(), 80)
+        self.assertEqual(Genre.objects.get(name="Deep House").family, "Dance e House")
+        rock = Genre.objects.get(name="Rock")
+        rock.synonyms = ["Rock personale"]
+        rock.save()
+        station = self.station("Test", genre="synthpop,Synth Pop,Esterno")
+        update_catalog([station])
+        Station.objects.filter(pk=station.pk).update(name="Bozza")
+        migration.extend(apps, SimpleNamespace(connection=connection))
+        station.refresh_from_db()
+        self.assertEqual(station.genre, "Synth Pop,Esterno")
+        self.assertEqual(live_rows("web")[1][0]["name"], "Test")
+        self.assertEqual(self.search(genre="synthpop")["count"], 1)
+        rock.refresh_from_db()
+        self.assertIn("Rock personale", rock.synonyms)
+
+    def test_genre_validation_and_legacy(self):
+        from .operation_forms import StationForm
+
+        item = self.station("Test", genre="Esterno")
+        for value, expected in [("Esterno,rock", "Esterno,Rock"), ("synthpop,Synth Pop", "Synth Pop"), ("", "")]:
+            form = StationForm(dict(kind="web", genre=value), instance=Station.objects.get(pk=item.pk))
+            self.assertNotIn("genre", form.errors)
+            self.assertEqual(form.cleaned_data["genre"], expected)
+        for value in ("Nuovo", "Rock,Esterno 2"):
+            form = StationForm(dict(kind="web", genre=value), instance=item)
+            self.assertIn("genre", form.errors)
+        fm = StationForm(dict(kind="fm", genre="Libero"))
+        self.assertNotIn("genre", fm.errors)
+
+    def test_unknown_source_tags_and_explicit_clear(self):
+        from .operations import source_station
+
+        self.source.metadata = {"tags": ["synthpop", "sconosciuto", "news"]}
+        self.source.save()
+        item = source_station(self.source)
+        self.assertEqual(item.genre, "Synth Pop")
+        self.assertEqual(item.program_type, ["news"])
+        item.genre = ""
+        item.save()
+        Stream.objects.create(station=item, url="https://example.test/stream")
+        update_catalog([item])
+        self.assertEqual(live_rows("web")[1][0]["genre"], "")
+        self.assertIn("sconosciuto", self.source.metadata["tags"])

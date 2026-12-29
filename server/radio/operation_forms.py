@@ -60,6 +60,11 @@ class StationForm(forms.ModelForm):
             "frequencies_khz": "Elenco JSON, per esempio [101500].",
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self["kind"].value() != "fm":
+            self.fields["genre"].widget.attrs["hidden"] = True
+
     def sections(self):
         for title, keys, web in [
             ("Identità", ("kind", "name", "thumbnail", "website", "aliases"), False),
@@ -81,7 +86,7 @@ class StationForm(forms.ModelForm):
     def clean_genre(self):
         value = self.cleaned_data["genre"]
         if self.cleaned_data.get("kind") == "web":
-            return editorial.canonical(value, editorial.genres())
+            return editorial.checked_genres(value, self.instance.genre if self.instance.kind == "web" else "")
         return value
 
     def clean_thumbnail(self):

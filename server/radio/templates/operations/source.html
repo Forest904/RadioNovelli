@@ -14,6 +14,9 @@
     {% endfor %}
   </ul>
   {% endif %}
+  {% if source.metadata.tags %}<details><summary>Tag originali di Radio Browser</summary>
+  <p>{{ source.metadata.tags|join:", " }}</p>
+  <p>Solo i generi riconosciuti vengono assegnati alla creazione della stazione.</p></details>{% endif %}
   {% if urls %}
   <form id="source-listen" method="post" class="ops-form">
     {% csrf_token %}

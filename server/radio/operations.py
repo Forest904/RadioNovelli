@@ -23,9 +23,9 @@ from .access import OPERATORS, confirm_operator_password, operation, password_pe
 from .agcom.pipeline import read_export
 from .agcom.selection import station_fields, transmitter_reference
 from .agcom.workbook import InvalidExport
-from .catalog import catalog_lock, live_rows, update_catalog, update_web_logo
+from .catalog import catalog_lock, live_rows, station_row, update_catalog, update_web_logo
 from .catalog_payload import stream_url_valid
-from .editorial_v1 import VOCAB, normalize
+from .editorial_v1 import VOCAB, normalize, split
 from .devices import issue_device, release_offer
 from .models import AgcomExport, Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
 from .operation_forms import AccountForm, DirectoryReviewForm, LogoForm, StationForm, StreamsForm
@@ -180,7 +180,7 @@ def station(request, pk=None):
                 form.save()
                 streams.save()
                 if before:
-                    after = maintenance.station_row(item)
+                    after = station_row(item)
                     if before["streams"][0]["url"] != after["streams"][0]["url"]:
                         raise ValidationError("Aggiungi prima lo stream come alternativa, poi usa il confronto per renderlo principale.")
                     delta = editorial.difference(before, after)
@@ -198,7 +198,7 @@ def station(request, pk=None):
         "logo_name": item.name, "logo_query": logo_query(item.name),
         "back": reverse("ops_stations") + station_query(request), "delete": bool(pk),
         "transmitter": transmitter, "web_station": item if supports_logo else None,
-        "genre_options": sorted(set(editorial.genres().values())),
+        "genre_options": editorial.genre_options(),
     })
 
 
@@ -297,11 +297,15 @@ def source_station(candidate):
         # Seed editable fields once. Keep the full source metadata on DirectoryStation.
         seed = normalize(dict(name=candidate.name, genre=candidate.metadata.get("tags", []),
                               language=candidate.metadata.get("languages", [])))
-        seed["genre"] = editorial.canonical(seed["genre"], editorial.genres())
+        mapping = editorial.genres()
+        selected = []
+        for term in split(editorial.canonical(seed["genre"], mapping)):
+            if term.casefold() in mapping and len(",".join([*selected, term])) <= 100:
+                selected.append(term)
+        seed["genre"] = ",".join(selected)
         fields = {key: seed[key] for key in (*VOCAB, "aliases", "language", "genre") if key in seed}
-        for key in ("language", "genre"):
-            if len(fields[key]) > Station._meta.get_field(key).max_length:
-                del fields[key]
+        if len(fields["language"]) > Station._meta.get_field("language").max_length:
+            del fields["language"]
         candidate.station = Station.objects.create(
             **fields,
             kind="web", name=candidate.name, country=candidate.country,

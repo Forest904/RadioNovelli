@@ -238,3 +238,33 @@ class MaintenanceTests(TestCase):
         self.assertEqual(self.client.post(reverse("web_issue", args=[self.b.pk]), dict(category="buffer")).status_code, 429)
         self.client.force_login(self.editor)
         self.assertContains(self.client.get(reverse("ops_inbox")), "&lt;b&gt;Test&lt;/b&gt;")
+
+    def test_genre_batch_modes_limit_and_restore(self):
+        rows = maintenance.published()
+        selected = {str(self.a.pk), str(self.b.pk)}
+        for mode, value, expected in [("add", "Synthpop,rock", "Rock,Synth Pop"),
+                                     ("remove", "Rock", ""), ("set", "DnB", "Drum & Bass")]:
+            changes = editorial.plan(rows, selected, "genre", mode, value)
+            self.assertEqual(changes[str(self.a.pk)]["genre"], ["Rock", expected])
+        with self.assertRaises(ValidationError):
+            editorial.plan(rows, selected, "genre", "set", "Falso genere")
+        with self.assertRaises(ValidationError):
+            editorial.plan(rows, selected, "genre", "set", ",".join(editorial.genres().values()))
+        token = editorial.preview(self.editor, changes, "Modifica Genere")
+        Genre.objects.filter(name="Drum & Bass").update(active=False)
+        with self.assertRaises(ValidationError):
+            editorial.apply(self.editor, token)
+        Genre.objects.filter(name="Drum & Bass").update(active=True)
+        editorial.apply(self.editor, token)
+        event = EditorialEvent.objects.get()
+        restore, conflicts = editorial.restore_plan(event, maintenance.published())
+        self.assertEqual(conflicts, 0)
+        editorial.apply(self.editor, editorial.preview(self.editor, restore, "Ripristino"))
+        self.assertEqual(maintenance.published(), rows)
+
+    def test_staff_custom_family(self):
+        self.client.post(reverse("ops_genres"), dict(name="Test musica", family="Sperimentale",
+                                                     synonyms="Test sound"))
+        self.assertIn(dict(name="Test musica", family="Sperimentale", synonyms=["Test sound"]),
+                      editorial.genre_options())
+        self.assertEqual(editorial.checked_genres("test sound"), "Test musica")

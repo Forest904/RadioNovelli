@@ -13,7 +13,7 @@ from django.urls import reverse
 from . import analysis_jobs, test_live_catalog
 from .catalog import live_rows
 from .management.commands.analyze_streams import work
-from .models import EditorialEvent, FavoriteStation, Stream, WebIssue
+from .models import EditorialEvent, FavoriteStation, Genre, Stream, WebIssue
 from .roles import STAFF_GROUP
 
 
@@ -53,6 +53,8 @@ class PortalJourneys(StaticLiveServerTestCase):
     def test_catalog_lifecycle(self):
         Group.objects.get_or_create(name=STAFF_GROUP)
         test_live_catalog.LiveCatalogTests.setUpTestData.__func__(type(self))
+        Genre.objects.get_or_create(name="Rock", defaults={"family": "Rock"})
+        Genre.objects.get_or_create(name="Synth Pop", defaults={"family": "Pop", "synonyms": ["Synthpop"]})
         enqueue = analysis_jobs.enqueue
 
         def measure(*args, **kwargs):
@@ -71,6 +73,29 @@ class PortalJourneys(StaticLiveServerTestCase):
             page.click("#source-add")
             page.wait_for_selector(".source-publications")
             page.goto(self.live_server_url + reverse("ops_quick"))
+            page.click("#bulk a:has-text('Scheda')")
+            page.set_viewport_size({"width": 375, "height": 850})
+            search = page.locator(".genre-picker input[type=search]")
+            search.fill("synthpop")
+            page.check('.genre-picker input[value="Synth Pop"]')
+            search.fill("rock")
+            page.check('.genre-picker input[value="Rock"]')
+            page.click('[aria-label="Rimuovi Rock"]')
+            self.assertEqual(page.input_value("#id_genre"), "Synth Pop")
+            self.assertFalse(page.is_visible("#id_genre"))
+            self.fits(page)
+            page.click("button:has-text('Salva nel catalogo')")
+            page.wait_for_selector("text=Catalogo aggiornato")
+            page.wait_for_selector('[aria-label="Rimuovi Synth Pop"]')
+            page.goto(self.live_server_url + reverse("ops_quick"))
+            page.check("[name=ids]")
+            page.select_option("[name=field]", "genre")
+            page.fill(".genre-picker input[type=search]", "rock")
+            page.check('.genre-picker input[value="Rock"]')
+            self.fits(page)
+            page.click("[value=preview]")
+            page.click("button:has-text('Conferma modifiche')")
+            page.wait_for_selector("#bulk")
             page.check("[name=ids]")
             page.select_option("[name=field]", "region")
             page.fill("[name=value]", "Lazio")
@@ -78,10 +103,11 @@ class PortalJourneys(StaticLiveServerTestCase):
             page.click("button:has-text('Conferma modifiche')")
             page.wait_for_selector("#bulk")
             page.goto(self.live_server_url + reverse("ops_history"))
-            page.click("[name=event]")
+            page.locator("[name=event]").first.click()
             page.click("button:has-text('Conferma modifiche')")
             page.wait_for_selector("#bulk")
-        self.assertEqual(EditorialEvent.objects.count(), 2)
+        self.assertEqual(EditorialEvent.objects.count(), 4)
+        self.assertEqual(live_rows("web")[1][0]["genre"], "Synth Pop,Rock")
         self.assertFalse(live_rows("web")[1][0].get("region"))
         self.source.refresh_from_db()
         pk = self.source.station_id

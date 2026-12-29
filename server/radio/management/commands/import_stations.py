@@ -1,10 +1,12 @@
 import json
 from pathlib import Path
 
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from radio.catalog import catalog_lock, update_catalog
+from radio.editorial import checked_genres
 from radio.models import Station, Stream
 
 
@@ -37,6 +39,14 @@ class Command(BaseCommand):
                 "rights",
             }:
                 raise CommandError("Campo stazione sconosciuto")
+            if "genre" in values:
+                previous = Station.objects.filter(pk=uid).first()
+                if values.get("kind", previous.kind if previous else None) == "web":
+                    try:
+                        values["genre"] = checked_genres(values["genre"],
+                                                         previous.genre if previous and previous.kind == "web" else "")
+                    except ValidationError as exc:
+                        raise CommandError(exc.messages[0]) from exc
             station, _ = Station.objects.update_or_create(pk=uid, defaults=values)
             saved.append(station)
             station.full_clean()

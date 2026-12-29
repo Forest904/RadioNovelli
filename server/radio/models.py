@@ -333,6 +333,7 @@ class MaintenanceClock(models.Model):
 
 
 class Genre(models.Model):
+    family = models.CharField(max_length=60, default="Altri generi")
     name = models.CharField(max_length=80, unique=True)
     synonyms = models.JSONField(default=list)
     active = models.BooleanField(default=True)

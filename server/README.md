@@ -432,8 +432,23 @@ concorrenti sugli stessi campi bloccano il salvataggio. **Cronologia**
 raggruppa le operazioni per giorno e permette di ripristinare per 30 giorni
 i campi editoriali Web ancora compatibili. Il ripristino non annulla
 cambi di indirizzi, vocabolari, loghi o ritiri. In **Generi musicali**
-lo staff gestisce nomi e sinonimi. Verificare la selezione “Generi da
-rivedere” per i termini sconosciuti.
+lo staff gestisce famiglie, nomi, sinonimi e accorpamenti.
+
+La migrazione 0031 porta il vocabolario iniziale a 93 generi in 17 famiglie
+e conserva nomi e sinonimi personalizzati. In **Scheda** e **Gestione rapida**
+cercare un nome, una famiglia o un sinonimo, poi selezionare le caselle.
+Le etichette si rimuovono con ×. Il catalogo conserva il formato testuale
+separato da virgole, con un massimo di 100 caratteri per stazione Web.
+In gestione rapida l'anteprima controlla anche la lunghezza dopo le aggiunte.
+Il filtro **Generi da rivedere** individua i termini preesistenti sconosciuti.
+Si possono mantenere sulla stazione originale, sostituire o registrare
+nel vocabolario. La scheda FM continua ad accettare testo libero.
+
+Alla creazione da Radio Browser vengono assegnati solo i generi attivi
+riconosciuti che rientrano nel limite. I tag originali restano consultabili
+in **Fonti web**. Svuotare i generi mantiene la selezione vuota anche alle
+pubblicazioni successive. Per gli import JSON Web usare nomi o sinonimi
+registrati. Un nuovo genere sconosciuto interrompe l'importazione.
 
 **Confronta stream** mostra le priorità e le verifiche per ogni indirizzo.
 Aggiungere un nuovo stream con priorità successiva nella scheda della
