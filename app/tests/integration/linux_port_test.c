@@ -125,8 +125,15 @@ int main(void)
     d.native=&surface;
     CHECK(linux_display_wayland(&d,true,true));
     CHECK(atomic_load(&surface.owns_display) && atomic_load(&surface.video_visible));
+    /* Chromium occupies y >= 120. The native toolbar must survive handoff. */
+    for(unsigned y=0;y<YOUTUBE_VIDEO_Y;++y)
+        CHECK(!memcmp(surface.pixels+y*YOUTUBE_UI_WIDTH,framebuffer+y*STRIDE,YOUTUBE_UI_WIDTH*2));
+    unsigned revision=atomic_load(&surface.revision);
+    lv_obj_invalidate(lv_screen_active());
     lv_refr_now(d.display);
-    CHECK(atomic_load(&surface.revision)>0 && !(atomic_load(&surface.revision)&1u));
+    CHECK(atomic_load(&surface.revision)>revision && !(atomic_load(&surface.revision)&1u));
+    CHECK(linux_display_wayland(&d,true,false));
+    CHECK(atomic_load(&surface.owns_display) && !atomic_load(&surface.video_visible));
     atomic_store(&surface.kms,YOUTUBE_KMS_RESTORED);
     CHECK(linux_display_wayland(&d,false,false));
     CHECK(!atomic_load(&surface.owns_display));

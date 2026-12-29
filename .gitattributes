@@ -2,6 +2,8 @@
 server/staging/*.sh text eol=lf
 app/scripts/development/simulator-task.sh text eol=lf
 app/components/browser/** text eol=lf
+# Empty context lines in this unified diff carry a single space.
+app/components/browser/chromium-service-worker-recovery.patch whitespace=-blank-at-eol
 
 # Engineering documents and CAD/manufacturing files use Git LFS.
 *.[pP][dD][fF] filter=lfs diff=lfs merge=lfs -text

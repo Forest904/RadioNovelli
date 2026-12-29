@@ -389,7 +389,11 @@ static void init_process(void)
         const char *profile=getenv("RADIO_BROWSER_FRAME_PROFILE");
         baseline_frames=profile && !strcmp(profile,"baseline");
 #endif
+        const char *diagnostic_option=getenv("RADIO_BROWSER_DIAGNOSTICS");
+        bool diagnostic_enabled=diagnostic_option && !strcmp(diagnostic_option,"1");
         clearenv();
+        if(diagnostic_enabled)
+            require(setenv("RADIO_BROWSER_TEST_DIAGNOSTICS","1",1));
         if(player_fd>=0) {
             char number[24]; snprintf(number,sizeof(number),"%d",player_fd);
             require(fcntl(player_fd,F_SETFD,0));

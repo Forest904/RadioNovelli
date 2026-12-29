@@ -1,0 +1,71 @@
+--- a/content/browser/service_worker/service_worker_registry.cc
++++ b/content/browser/service_worker/service_worker_registry.cc
+@@ -669,17 +669,25 @@
+     scoped_refptr<ServiceWorkerRegistration> registration,
+     StatusCallback callback) {
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M159);
++  DCHECK(!registration->is_deleted())
++      << "attempt to delete a registration twice";
++
++  ClearInternalCacheForStorageKey(registration->key());
++
++  // Callers can synchronously clear this registration after this method
++  // returns, including during storage recovery. Publish the local deletion
++  // before reporting that persistent storage is unavailable.
++  CHECK(!uninstalling_registrations_.contains(registration->id()),
++        base::NotFatalUntil::M159);
++  uninstalling_registrations_[registration->id()] = registration;
++  registration->SetStatus(ServiceWorkerRegistration::Status::kUninstalling);
++
+   if (is_storage_disabled_) {
+     RunSoon(FROM_HERE,
+             base::BindOnce(std::move(callback),
+                            blink::ServiceWorkerStatusCode::kErrorAbort));
+     return;
+   }
+-
+-  DCHECK(!registration->is_deleted())
+-      << "attempt to delete a registration twice";
+-
+-  ClearInternalCacheForStorageKey(registration->key());
+ 
+   CreateInvokerAndStartRemoteCall(
+       &storage::mojom::ServiceWorkerStorageControl::DeleteRegistration,
+@@ -688,11 +696,6 @@
+                      registration->scope(), registration->key(),
+                      std::move(callback)),
+       registration->id(), registration->key());
+-
+-  CHECK(!uninstalling_registrations_.contains(registration->id()),
+-        base::NotFatalUntil::M159);
+-  uninstalling_registrations_[registration->id()] = registration;
+-  registration->SetStatus(ServiceWorkerRegistration::Status::kUninstalling);
+ }
+ 
+ void ServiceWorkerRegistry::NotifyInstallingRegistration(
+--- a/content/browser/service_worker/service_worker_registration_unittest.cc
++++ b/content/browser/service_worker/service_worker_registration_unittest.cc
+@@ -345,6 +345,23 @@
+   // Don't crash when |registration_object_host| gets destructed.
+ }
+ 
++TEST_F(ServiceWorkerRegistrationTest, ClearAfterStorageDisabled) {
++  const GURL scope("https://example.test/");
++  const blink::StorageKey key =
++      blink::StorageKey::CreateFirstParty(url::Origin::Create(scope));
++  blink::mojom::ServiceWorkerRegistrationOptions options;
++  options.scope = scope;
++  auto registration = ServiceWorkerRegistration::Create(
++      options, key, 1, context()->AsWeakPtr(),
++      blink::mojom::AncestorFrameType::kNormalFrame);
++
++  registry().PrepareForDeleteAndStartOver();
++  registration->DeleteAndClearWhenReady(
++      ServiceWorkerRegistration::DeleteInitiator::kTest);
++  EXPECT_TRUE(registration->is_uninstalled());
++  base::RunLoop().RunUntilIdle();
++}
++
+ TEST_F(ServiceWorkerRegistrationTest, NavigationPreload) {
+   const GURL kScope("http://www.example.not/");
+   const blink::StorageKey kKey =

@@ -50,6 +50,20 @@ fidata configurare CMake con `-DRADIO_WAYLAND_IMAGE=/percorso/assoluto`
 e registrare entrambi i nuovi hash. Il kit ARM è in
 `components/browser/build-youtube-wayland-kit.sh`.
 
+Per RT-01 compilare in una directory ARM esterna dedicata con
+`-DRADIO_CONNECTED_RAM_BENCH=ON` e una versione di banco distinta.
+L'opzione è disattivata di default. In rescue verificare prima unità,
+geometria e contatori, proteggere eMMC a livello di blocco e usare p10
+in sola lettura senza replay del journal per il runtime e il profilo di
+rete. Lanciare da RAM `radio4g-ui /dev/fb0 /dev/input/eventN 600 --fm-real`
+con il nodo touch rilevato sul dispositivo. Il banco richiede
+`/sys/block/mmcblk2/ro` a 1 e abilita connessione automatica e servizi
+connessi con le preferenze della sessione a tempo. La rete può risultare
+connessa con `WIFI_PERSIST committed=0` perché la protezione blocca il
+salvataggio del profilo. Controllare i contatori eMMC e il rilascio
+confermato da TERM e wait prima di ogni nuovo avvio. Usare lo stesso ELF
+per entrambi i percorsi.
+
 Se l'immagine manca o viene rifiutata all'avvio, YouTube conserva JPEG.
 Con Wayland il browser parte alla ricerca e presenta direttamente su
 Weston. I controlli LVGL usano una superficie condivisa. Non si tenta
@@ -58,6 +72,32 @@ necessario. La prova host richiede Weston attivo su un socket privato,
 Chromium completo con Ozone Wayland e il simulatore compilato.
 
     python3 app/components/browser/test_youtube_feed.py --direct-wayland --simulator "$SIM" --executable "$CHROME"
+
+Il simulatore diretto richiede due ricerche dello stesso video con
+Indietro, nuovo Play, Stop sul pannello simulato e ripresa volontaria FM.
+La pagina fittizia segnala il blocco autoplay per verificare il tocco.
+Per provare anche la decodifica senza tocco, usare un socket Weston
+privato e una clip sintetica VP8/Opus. La prova richiede fotogrammi
+854×480 con tempi crescenti, fine video, una sola finestra e nessuno
+screencast. Non verifica l'uscita audio fisica né la shell DRM.
+
+    ffmpeg -v error -f lavfi -i testsrc2=size=854x480:rate=24 -f lavfi -i sine=frequency=440 -t 3 -c:v libvpx -deadline realtime -c:a libopus "$BUILD/rt01.webm"
+    python3 app/components/browser/test_youtube_feed.py --direct-wayland --executable "$CHROME" --autoplay-webm "$BUILD/rt01.webm"
+
+In CTest eseguire anche `youtube-page-contract`, `linux-port-contract`
+e `application-runtime-contract` per navigazione lenta, eventi obsoleti,
+superficie RGB565 e timeout del display. Con `fakeroot` disponibile
+alla configurazione, `wayland-image-contract` verifica il descrittore
+dell'immagine e il rifiuto di FIFO, link, proprietà o permessi errati,
+dimensione e hash difformi in una directory temporanea.
+
+Con Weston 13, backend headless Pixman, libweston-13-dev, protocolli
+e strumenti Wayland, eseguire anche `youtube-shell-contract` oppure
+`python3 app/components/browser/test_youtube_shell.py`. Per un Weston
+privato passare il percorso dell'eseguibile in `WESTON` allo script.
+La prova usa la shell e i controlli della radio su un socket privato,
+simula l'UID dei controlli e verifica il callback del primo frame nativo.
+Il test non richiede root o accesso a DRM.
 
 ## Player locale microSD e DVD-Video
 

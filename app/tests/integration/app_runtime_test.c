@@ -543,6 +543,15 @@ int main(void)
     assert(!controls.muted && controls.volume==saved_volume);
     assert(!app_runtime_display_should_dim(&app,false,false,false,false,60,59999,0));
     assert(app_runtime_display_should_dim(&app,false,false,false,false,60,60000,0));
+    app.browser_flow.youtube=true;
+    app.browser_flow.waiting=true;
+    assert(!app_runtime_display_should_dim(&app,false,false,false,false,60,120000,0));
+    app.browser_flow.waiting=false;
+    app.browser_flow.visible=true;
+    assert(!app_runtime_display_should_dim(&app,false,false,false,false,60,180000,0));
+    app.browser_flow.visible=false;
+    assert(app_runtime_display_should_dim(&app,false,false,false,false,60,180000,0));
+    app.browser_flow.youtube=false;
     assert(!app_runtime_display_should_dim(&app,false,true,false,false,60,60000,0));
     assert(!app_runtime_shutdown_notice_due(&app,2000));
     controls.power=CONTROL_SHUTDOWN_PREVIEW;

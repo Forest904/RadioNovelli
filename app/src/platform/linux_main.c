@@ -116,6 +116,20 @@ int main(int argc, char **argv)
     time_set_timezone(preferences.timezone);
     if(!persistent && (!argv[3][0] || *end || seconds<1 || seconds>600)) return 2;
     if(persistent && probing) return 2;
+    bool connected_session=persistent;
+#ifdef RADIO_CONNECTED_RAM_BENCH
+    if(!persistent && fm_real) {
+        FILE *ro=fopen("/sys/block/mmcblk2/ro","r");
+        bool protected=ro && fgetc(ro)=='1';
+        if(ro) fclose(ro);
+        if(!protected) {
+            fprintf(stderr,"RAM_BENCH requires read-only eMMC\n");
+            return 1;
+        }
+        connected_session=true;
+        fprintf(stderr,"RAM_BENCH connected=1 preferences=volatile\n");
+    }
+#endif
     struct sigaction action={0};
     action.sa_handler=stop_signal;
     sigemptyset(&action.sa_mask);
@@ -284,10 +298,10 @@ int main(int argc, char **argv)
             view.page=PAGE_HOME; /* Restored focus never starts playback. */
             view.resume_page=(ui_page_t)preferences.page;
             view.resume_available=preferences_loaded && preferences.page>PAGE_HOME && preferences.page<=PAGE_DETAIL;
-            if(network_started && linux_network_gate_begin(&network_gate)) {
-                (void)network_runner_autoconnect(&network_runner);
-                linux_network_gate_poll(&network_gate);
-            }
+        }
+        if(connected_session && network_started && linux_network_gate_begin(&network_gate)) {
+            (void)network_runner_autoconnect(&network_runner);
+            linux_network_gate_poll(&network_gate);
         }
         application.ports.wifi=(wifi_port_t){&network_gate,linux_network_gate_wifi};
         application.ports.cellular=(cellular_port_t){&network_gate,linux_network_gate_cell};
@@ -332,7 +346,7 @@ int main(int argc, char **argv)
     uint32_t music_request_id=player.request;
     ui_page_t music_page=view.page;
     radio_source_t music_source=player.source;
-    if(persistent && !probing) (void)connected_runner_start(&connected);
+    if(connected_session && !probing) (void)connected_runner_start(&connected);
     if(connected.started) {
         application.ports.connected_context=&connected;
         application.ports.support_enable=connected_support_enable;

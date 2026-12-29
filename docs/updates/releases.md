@@ -4,7 +4,7 @@
 
 | Unità | Passaggio confermato | Ultimo slot di boot documentato | Evidenza e limiti |
 |---|---|---|---|
-| dev-03 | consolidation-3 → video-core-1 | `p4-c83dc08d2a0bc106` | Conferma utente e versione in esecuzione osservata dal server. Nessuna rilettura seriale dopo OTA. |
+| dev-03 | consolidation-3 → video-core-1 | `p4-c83dc08d2a0bc106` | Slot e SHA-256 ELF confermati via seriale dopo OTA al [banco RT-01](../system/runtime.md#dev-03--primo-avvio-di-banco). |
 | dev-02 | connected-15 riferita → video-core-1-dev02 | `p4-aa3e6c84d2ac3793` | Download e installazione confermati dall'utente. Riavvio, slot e prove funzionali dopo OTA da verificare. |
 
 Distribuzione della sola app. Nessuna installazione del kit Wayland deducibile

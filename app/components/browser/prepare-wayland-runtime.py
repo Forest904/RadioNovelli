@@ -28,6 +28,14 @@ def validate(path, entries):
             raise ValueError(f"Changed package metadata: {archive}")
 
 
+def check_wayland_pair(base, extra):
+    # Weston loads both libraries in one process. A mismatched wl_shm_interface
+    # can prevent wl_global_create from publishing wl_shm on the panel.
+    versions = {item["Package"]: item["Version"] for item in base + extra}
+    if versions["libwayland-client0"] != versions["libwayland-server0"]:
+        raise ValueError("Wayland client and server must use the same release for wl_shm")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True)
@@ -39,6 +47,7 @@ def main():
     extra = json.loads((source / "wayland-runtime-packages.json").read_text())
     if {entry["Package"] for entry in base} & {entry["Package"] for entry in extra}:
         raise ValueError("Wayland packages overlap the browser base")
+    check_wayland_pair(base, extra)
     validate(args.base / "debs", base)
     validate(args.weston / "debs", extra)
     args.output.mkdir()

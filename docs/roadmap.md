@@ -2,7 +2,8 @@
 
 ## Prossimo lavoro
 
-**RT-01 · Attivare e collaudare YouTube su Wayland.** Iniziare dalla
+**RT-01 · YouTube su Wayland in pausa fino alla disponibilità di dev-03.**
+Alla ripresa controllare lo [stato del banco](system/runtime.md#rt-01--shell-swfix4-e-collaudo-sospeso) e ripartire dalla
 [scheda di confronto](system/runtime.md#rt-01--confronto-youtube-jpeg-e-wayland).
 L'app è distribuita, il runtime diretto resta al banco. Il primo risultato
 atteso è una decisione misurata sul percorso video.
@@ -34,7 +35,7 @@ Valgono il [perimetro 1.0](product.md) e i [criteri di prova](testing.md).
 | OS-01 · Energia e ora | Da fare | Con HW-01/02 completare driver, DTB e servizi. Ripetere standby, wake, poweroff elettrico, RTC invalido e recupero NTP. |
 | OS-02 · Periferiche e rete | Da fare | Qualificare Camera CSI, audio, Bluetooth e LTE con traffico reale, perdita e ripresa Wi-Fi/LTE, DNS, annullamento e rilascio modem. |
 | OS-03 · Baseline Linux | Da fare | Dopo OS-01/02 e inventario RT, ricostruire kernel, DTB, initramfs e servizi da versioni fissate. Verificare ABI, avvio, watchdog, filesystem RO e app aggiornabile separatamente. |
-| RT-01 · YouTube diretto | Da collaudare | Confrontare JPEG e Wayland sulla radio secondo la scheda, inclusi Back, Stop e ripresa FM. |
+| RT-01 · YouTube diretto | Barra comandi e riproduzione Wayland | swfix3 raggiunge il player senza SIGABRT ma il pannello resta nero. swfix4 avviata in RAM, correzione della vista verificata solo su host. Verificare su dev-03 barra, audio e video, Play, Back, nuovo Play, Stop, LVGL e FM volontaria prima delle tre coppie JPEG/Wayland. |
 | RT-02 · Prestazioni video | Da fare | Sulla base di RT-01 isolare limiti di rete, decoding e rendering. Ripetere le misure e scegliere il percorso stabile. |
 | RT-03 · Runtime separati | Da fare | Con OS-03 e FW-01 verificare [Browser e Media Runtime](system/runtime.md) aggiornabili e ripristinabili separatamente. |
 | APP-01 · EQ globale | Da fare | Applicare la [curva unica](product.md#equalizzatore-globale), migrare dati e provare persistenza, bypass, livelli e rollback su tutte le uscite. |

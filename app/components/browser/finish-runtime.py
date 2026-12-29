@@ -16,6 +16,9 @@ parser.add_argument('--wayland-kit', type=Path,
                     help='ARM shell, controls and KMS helper built with build-youtube-wayland-kit.sh')
 args = parser.parse_args()
 source = args.chromium.resolve()
+source_patch = Path(__file__).with_name('chromium-service-worker-recovery.patch')
+subprocess.run(['patch', '--force', '--dry-run', '--silent', '--reverse', '-p1',
+                '-d', str(source)], input=source_patch.read_bytes(), check=True)
 root = args.root.resolve()
 wayland = args.wayland_kit is not None
 chromium_target = 'chrome' if wayland else 'headless_shell'
@@ -163,6 +166,7 @@ version = subprocess.check_output(['qemu-arm', '-cpu', 'cortex-a9', '-L', str(ro
 if '155.0.8059.84' not in version:
     raise ValueError('ARM executable version differs from pinned source')
 report = {'chromium': '155.0.8059.84',
+          'source_patches': {source_patch.name: hashlib.sha256(source_patch.read_bytes()).hexdigest()},
           'browser_variant': 'Chromium Wayland / Weston DRM' if wayland else 'Chromium headless_shell',
           'source_sha256': 'e2073b7171d9b8b05f4d024ad84f8ae65c568e7514b3cb7a5e80fb824d761104',
           'dependencies_verified': True, 'verification': 'static ELF32 ARM DT_NEEDED closure, not sandbox execution',

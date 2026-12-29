@@ -15,6 +15,7 @@ import threading
 import time
 
 MAX_MESSAGE = 8 * 1024 * 1024
+APP_START_PAGE = 'data:text/html,%3Ctitle%3ERadio4G%3C/title%3E'
 
 
 class ProtocolError(RuntimeError):
@@ -65,6 +66,7 @@ class Chromium:
                 '--user-data-dir=' + str(profile), '--no-first-run', '--no-default-browser-check',
                 '--disable-background-networking', '--disable-sync', '--disable-extensions',
                 '--disable-component-update',
+                *(['--autoplay-policy=no-user-gesture-required'] if app_window else []),
                 *(['--enable-gpu', '--use-gl=angle', '--use-angle=gles']
                   if self.diagnostics and os.environ.get('RADIO_BROWSER_GPU_PROBE') == '1'
                   else ['--disable-gpu']),
@@ -72,7 +74,7 @@ class Chromium:
                   if os.environ.get('RADIO_BROWSER_AUDIO') == '1' else ['--mute-audio']),
                 '--disk-cache-size=16777216', '--media-cache-size=8388608',
                 '--window-size=' + ('854,480' if app_window else '1024,480'),
-                *extra, '--app=about:blank' if app_window else 'about:blank']
+                *extra, '--app=' + APP_START_PAGE if app_window else 'about:blank']
         actions = [(os.POSIX_SPAWN_DUP2, child_read, 3), (os.POSIX_SPAWN_DUP2, child_write, 4)]
         # Browser diagnostics must never enter the bridge's binary UI stream.
         actions.extend((os.POSIX_SPAWN_OPEN, fd, '/dev/null', os.O_WRONLY, 0) for fd in (1, 2))
@@ -108,6 +110,15 @@ class Chromium:
                 if match and reported < 8:
                     print('BROWSER_FATAL_SITE ' + b':'.join(match.groups()).decode('ascii'),
                           file=sys.stderr, flush=True)
+                    assertion = re.search(rb'Check failed: ([!A-Za-z_][A-Za-z0-9_:().!<>= &*\[\]-]{0,180})\.', line)
+                    if assertion:
+                        print('BROWSER_FATAL_CHECK ' + assertion.group(1).decode('ascii'),
+                              file=sys.stderr, flush=True)
+                    if match.group(1) == b'service_worker_registration.cc':
+                        reason = line[match.end():].strip()
+                        reason = re.sub(rb'https?://\S+|[\w.+-]+@[\w.-]+', b'<redacted>', reason)
+                        print('BROWSER_FATAL_REASON ' + reason[:240].decode('ascii', 'replace'),
+                              file=sys.stderr, flush=True)
                     reported += 1
 
     def _read(self):
@@ -213,7 +224,7 @@ class Chromium:
                 name = method if method in ('Page.captureScreenshot', 'Page.navigate',
                     'Runtime.evaluate', 'Input.dispatchTouchEvent', 'Input.insertText',
                     'Input.dispatchKeyEvent', 'Browser.getVersion', 'Page.stopLoading',
-                    'Target.createTarget', 'Target.attachToTarget', 'Target.closeTarget',
+                    'Target.getTargets', 'Target.createTarget', 'Target.attachToTarget', 'Target.closeTarget',
                     'Target.setDiscoverTargets', 'Browser.setDownloadBehavior', 'Browser.setPermission',
                     'Page.enable', 'Inspector.enable', 'Page.getFrameTree',
                     'Page.setInterceptFileChooserDialog', 'Emulation.setDeviceMetricsOverride',

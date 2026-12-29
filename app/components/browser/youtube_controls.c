@@ -88,19 +88,30 @@ static unsigned present(const youtube_surface_t *shared,struct wl_surface *surfa
     return presented;
 }
 
+static int startup_error(const char *stage)
+{
+    fprintf(stderr,"YOUTUBE_CONTROLS stage=%s errno=%d\n",stage,errno);
+    return 1;
+}
+
 int main(void)
 {
     int input=open("/run/radio4g-native-ui",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-    if(input<0) return 1;
+    if(input<0) return startup_error("open_ui");
     const youtube_surface_t *shared=mmap(NULL,sizeof(*shared),PROT_READ,MAP_SHARED,input,0);
+    if(shared==MAP_FAILED) return startup_error("map_ui");
     close(input);
-    if(shared==MAP_FAILED) return 1;
     struct wl_display *display=wl_display_connect(NULL);
-    if(!display) return 1;
+    if(!display) return startup_error("connect");
     controls_t ui={0};
     struct wl_registry *registry=wl_display_get_registry(display);
     wl_registry_add_listener(registry,&registry_listener,&ui);
-    if(wl_display_roundtrip(display)<0 || !ui.compositor || !ui.shm || !ui.wm) return 1;
+    if(wl_display_roundtrip(display)<0) return startup_error("registry");
+    if(!ui.compositor || !ui.shm || !ui.wm) {
+        fprintf(stderr,"YOUTUBE_CONTROLS compositor=%d shm=%d wm=%d\n",
+                !!ui.compositor,!!ui.shm,!!ui.wm);
+        return 1;
+    }
     struct wl_surface *surface=wl_compositor_create_surface(ui.compositor);
     struct xdg_surface *xdg=xdg_wm_base_get_xdg_surface(ui.wm,surface);
     xdg_surface_add_listener(xdg,&surface_listener,&ui);
@@ -109,9 +120,10 @@ int main(void)
     xdg_toplevel_set_app_id(top,"radio4g-controls");
     wl_surface_commit(surface);
     int fd=memfd_create("radio4g-controls",MFD_CLOEXEC);
-    if(fd<0 || ftruncate(fd,2*PIXEL_BYTES)) return 1;
+    if(fd<0) return startup_error("memfd");
+    if(ftruncate(fd,2*PIXEL_BYTES)) return startup_error("resize");
     unsigned char *pixels=mmap(NULL,2*PIXEL_BYTES,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
-    if(pixels==MAP_FAILED) return 1;
+    if(pixels==MAP_FAILED) return startup_error("map_pixels");
     struct wl_shm_pool *pool=wl_shm_create_pool(ui.shm,fd,2*PIXEL_BYTES);
     framebuffer_t buffers[2];
     for(unsigned i=0;i<2;++i) {

@@ -397,26 +397,34 @@ def main():
                            wayland=wayland, app_window=args.youtube_wayland)
         if stop.is_set():
             browser.cancel.set()
-        # First ARM launch can take ~15 s before DevTools answers on the radio.
-        # The launcher already requested about:blank in a fresh private profile.
-        # Reuse its renderer instead of starting a second one on cold launch.
-        pages = browser.call('Target.getTargets', timeout=30)['targetInfos']
+        # A cold ARM Wayland launch took 64 s before the first DevTools reply.
+        # Chromium can turn --app=about:blank into a new-tab window.
+        # Keep the original app window on the single-toplevel Weston shell.
+        initial_url = cdp.APP_START_PAGE if args.youtube_wayland else 'about:blank'
+        startup_timeout = 90 if args.youtube_wayland else 30
+        pages = browser.call('Target.getTargets', timeout=startup_timeout)['targetInfos']
         target = next((page['targetId'] for page in pages
-                       if page.get('type') == 'page' and page.get('url') == 'about:blank'), None)
+                       if page.get('type') == 'page' and page.get('url') == initial_url), None)
         if target is None:
-            target = browser.call('Target.createTarget', {'url': 'about:blank'}, timeout=30)['targetId']
+            target = browser.call('Target.createTarget', {'url': 'about:blank'}, timeout=startup_timeout)['targetId']
         session = browser.call('Target.attachToTarget', {'targetId': target, 'flatten': True})['sessionId']
 
         interactive = False
 
         def call(method, params=None):
-            return browser.call(method, params, session=session, timeout=2 if interactive else 30)
+            timeout = 2 if interactive else 30
+            if args.youtube_wayland and method in ('Page.navigate', 'Runtime.evaluate'):
+                timeout = 10
+            return browser.call(method, params, session=session, timeout=timeout)
 
-        browser.call('Browser.setDownloadBehavior', {'behavior': 'deny'})
+        browser.call('Browser.setDownloadBehavior', {'behavior': 'deny'}, timeout=30)
         for permission in ('geolocation', 'notifications', 'microphone', 'camera',
                            'clipboard-read', 'clipboard-write', 'midi'):
-            browser.call('Browser.setPermission', {'permission': {'name': permission}, 'setting': 'denied'})
-        browser.call('Target.setDiscoverTargets', {'discover': True})
+            print('BROWSER_PERMISSION phase=begin name=' + permission, file=sys.stderr, flush=True)
+            browser.call('Browser.setPermission',
+                         {'permission': {'name': permission}, 'setting': 'denied'}, timeout=30)
+            print('BROWSER_PERMISSION phase=complete name=' + permission, file=sys.stderr, flush=True)
+        browser.call('Target.setDiscoverTargets', {'discover': True}, timeout=30)
         call('Page.enable')
         call('Page.addScriptToEvaluateOnNewDocument', {'source': YOUTUBE_WORKER_GUARD})
         call('Inspector.enable')

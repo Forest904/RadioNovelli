@@ -293,6 +293,7 @@ bool app_runtime_display_should_dim(const app_runtime_t *runtime,bool already_di
                                     uint32_t last_activity_ms)
 {
     return runtime && runtime->controls->power==CONTROL_AWAKE && !already_dimmed &&
+        !(runtime->browser_flow.youtube && (runtime->browser_flow.waiting || runtime->browser_flow.visible)) &&
         !camera_pending && !camera_busy && !microphone_busy && timeout_seconds &&
         now_ms-last_activity_ms>=timeout_seconds*1000U;
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Host-only source preparation. Chromium is not installed or executed here.
 set -euo pipefail
+SOURCE=$(cd -- "$(dirname -- "$0")" && pwd)
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORK=${RADIONOVELLI_BUILD_ROOT:-$HOME/radionovelli-6.18}/firmware/ui-prototype/browser-r8-work
 VERSION=155.0.8059.84
@@ -17,4 +18,14 @@ if [ ! -f "$WORK/chromium-$VERSION/.radio4g-extracted" ]; then
     tar -xJf "$archive" -C "$WORK"
     touch "$WORK/chromium-$VERSION/.radio4g-extracted"
 fi
-printf '%s\n' "$WORK/chromium-$VERSION"
+fix="$SOURCE/chromium-service-worker-recovery.patch"
+tree="$WORK/chromium-$VERSION"
+# Never let patch prompt or guess the direction on a repeat build.
+if ! patch --force --dry-run --silent --reverse -d "$tree" -p1 < "$fix" >/dev/null; then
+    if ! patch --force --dry-run --silent -d "$tree" -p1 < "$fix"; then
+        echo 'Chromium recovery patch conflicts with the source tree' >&2
+        exit 1
+    fi
+    patch --force --silent -d "$tree" -p1 < "$fix"
+fi
+printf '%s\n' "$tree"

@@ -76,6 +76,46 @@ clip.addEventListener('ended', () => parent.postMessage('fixture_video_ended', '
 '''
 
 
+AUTO_API = b'''
+window.YT = {Player: class {
+    constructor(frame, {events}) {
+        this.frame = frame;
+        this.listener = event => {
+            if (event.source !== frame.contentWindow) return;
+            if (event.data === 'fixture_blocked') events.onAutoplayBlocked();
+            if (event.data === 'fixture_playing') events.onStateChange({data: 1});
+            if (event.data === 'fixture_video_ended') events.onStateChange({data: 0});
+        };
+        window.addEventListener('message', this.listener);
+    }
+    destroy() {
+        window.removeEventListener('message', this.listener);
+        this.frame.remove();
+    }
+}};
+window.onYouTubeIframeAPIReady();
+'''
+
+
+AUTO_IFRAME = b'''
+<body style="margin:0;background:black">
+<video id="clip" src="/clip.webm" playsinline></video>
+<script>
+clip.addEventListener('ended', () => parent.postMessage('fixture_video_ended', '*'));
+clip.play().then(() => {
+    let first;
+    function frame(now, metadata) {
+        first ??= metadata.mediaTime;
+        if (metadata.mediaTime > first && metadata.width === 854 && metadata.height === 480)
+            parent.postMessage('fixture_playing', '*');
+        else clip.requestVideoFrameCallback(frame);
+    }
+    clip.requestVideoFrameCallback(frame);
+}).catch(() => parent.postMessage('fixture_blocked', '*'));
+</script>
+'''
+
+
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/youtube/player/':
@@ -83,14 +123,17 @@ class Fixture(BaseHTTPRequestHandler):
             content = PAGE.replace('https://www.youtube.com', origin).encode()
             content_type = 'text/html'
         elif self.path == '/iframe_api':
-            content, content_type = FAKE_API, 'text/javascript'
+            content = AUTO_API if self.server.auto else FAKE_API
+            content_type = 'text/javascript'
         elif self.path.startswith('/embed/'):
             content = VIDEO_IFRAME if self.server.clip else FAKE_IFRAME
+            if self.server.auto:
+                content = AUTO_IFRAME
             content_type = 'text/html'
-        elif self.path == '/clip.mp4' and self.server.clip:
+        elif self.path in ('/clip.mp4', '/clip.webm') and self.server.clip:
             with self.server.clip.open('rb') as clip:
                 self.send_response(200)
-                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Content-Type', 'video/webm' if self.server.auto else 'video/mp4')
                 self.send_header('Content-Length', str(self.server.clip.stat().st_size))
                 self.end_headers()
                 shutil.copyfileobj(clip, self.wfile)
@@ -121,13 +164,15 @@ def read_exact(pipe, size, deadline):
     return data
 
 
-def exercise_bridge(chromium, url, runtime, capture, wayland=False, clip=False):
+def exercise_bridge(chromium, url, runtime, capture, wayland=False, clip=False, auto=False):
     dimensions = tuple(map(int, capture.split('x')))
     command = ['python3', str(BRIDGE), '--executable', chromium,
                '--runtime', runtime, '--youtube-page', url, '--youtube-capture', capture]
     if wayland:
         command.append('--youtube-wayland' if wayland == 'direct' else '--youtube-wayland-probe')
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+    with tempfile.TemporaryFile() as log, subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log if auto else None,
+            env=dict(os.environ, RADIO_BROWSER_TEST_DIAGNOSTICS='1') if auto else None) as worker:
         def send(command, **fields):
             worker.stdin.write(json.dumps(dict(command=command, **fields)).encode() + b'\n')
             worker.stdin.flush()
@@ -139,6 +184,8 @@ def exercise_bridge(chromium, url, runtime, capture, wayland=False, clip=False):
                 kind, length = struct.unpack('<cI', header)
                 assert 0 < length <= 4 * 1024 * 1024
                 data = read_exact(worker.stdout, length, deadline)
+                if auto and kind == b'M' and data[0] in (3, 8):
+                    raise AssertionError('Autoplay blocked or playback failed')
                 if kind == b'Y':
                     assert allow_frames and not wayland, 'Unexpected screencast frame'
                     attempt,width,height=struct.unpack('<IHH',data[:8])
@@ -153,8 +200,9 @@ def exercise_bridge(chromium, url, runtime, capture, wayland=False, clip=False):
             assert not select.select([worker.stdout], [], [], .25)[0]
             for attempt in ((1,) if clip else (1, 2)):
                 send('youtube_play', video='dQw4w9WgXcQ', attempt=attempt)
-                wait_for(b'M', struct.pack('<BI', 3, attempt))
-                send('touch', x=174, y=60)
+                if not auto:
+                    wait_for(b'M', struct.pack('<BI', 3, attempt))
+                    send('touch', x=174, y=60)
                 wait_for(b'M', struct.pack('<BI', 4, attempt))
                 if not wayland:
                     wait_for(b'Y', None)
@@ -174,6 +222,12 @@ def exercise_bridge(chromium, url, runtime, capture, wayland=False, clip=False):
             worker.stdin.close()
             assert worker.wait(timeout=8) == 0
             assert not list(Path(runtime).iterdir())
+            if auto:
+                log.seek(0)
+                diagnostics = log.read()
+                assert b'method=Target.attachToTarget ' in diagnostics
+                assert b'method=Target.createTarget ' not in diagnostics, 'Second window created'
+                assert b'method=Page.startScreencast ' not in diagnostics
         finally:
             if worker.poll() is None:
                 worker.kill()
@@ -183,22 +237,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable', required=True)
     parser.add_argument('--simulator')
+    parser.add_argument('--autoplay-webm', type=Path, help='Check 854x480 video frames without a touch')
     parser.add_argument('--clip', type=Path, help='Run the 19 s clip through both simulator capture sizes')
     display = parser.add_mutually_exclusive_group()
     display.add_argument('--wayland', action='store_true', help='Use the Wayland probe mode')
     display.add_argument('--direct-wayland', action='store_true', help='Use the production bridge mode')
     args = parser.parse_args()
+    if args.autoplay_webm:
+        if not args.direct_wayland or args.clip or args.simulator:
+            parser.error('--autoplay-webm requires --direct-wayland alone')
+        args.clip = args.autoplay_webm
     if args.clip and not (args.simulator or args.direct_wayland):
         parser.error('--clip requires a simulator or --direct-wayland')
     with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as runtime:
         server.clip = args.clip
+        server.auto = bool(args.autoplay_webm)
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
             url = f'http://127.0.0.1:{server.server_port}/youtube/player/'
             if args.direct_wayland:
                 exercise_bridge(args.executable, url, runtime, '854x480', wayland='direct',
-                                clip=bool(args.clip))
+                                clip=bool(args.clip), auto=server.auto)
                 print('YOUTUBE_DIRECT_WAYLAND PASS navigation, Play, clear, cleanup, no screencast')
             elif args.clip:
                 for capture in ('1024x480', '854x480'):

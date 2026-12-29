@@ -96,6 +96,10 @@ static void committed(struct weston_desktop_surface *surface,
     if(!weston_surface_is_mapped(view->surface)) {
         weston_layer_entry_insert(&shell->native_layer.view_list,&view->layer_link);
         if(!native) view->alpha=0.0f;
+        /* Weston 13 maps the surface separately from its shell view.
+         * Establish the output before the first repaint and visibility tick. */
+        weston_view_update_transform(view);
+        view->is_mapped=true;
         weston_surface_map(view->surface);
         weston_desktop_surface_propagate_layer(surface);
     }

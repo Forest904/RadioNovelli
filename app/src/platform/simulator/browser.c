@@ -133,26 +133,38 @@ int simulator_youtube_test(simulator_t *s)
     s->view.browser_resources_safe=true;
     uint32_t started=SDL_GetTicks();
     if(direct) {
-        while(view->youtube_state!=YOUTUBE_PLAYER_BLOCKED && SDL_GetTicks()-started<12000)
-            simulator_pump(s,25);
-        YOUTUBE_CHECK(presented && view->youtube_visible && !view->frame.data && s->player.owned);
-        simulator_click(s,260,180);
-        started=SDL_GetTicks();
-        while(view->youtube_state!=YOUTUBE_PLAYER_PLAYING && SDL_GetTicks()-started<5000)
-            simulator_pump(s,25);
-        YOUTUBE_CHECK(app_runtime_video_snapshot(&s->application).state==VIDEO_PLAYING);
-        YOUTUBE_CHECK(!view->youtube_frames && !view->frame.data);
-        simulator_click(s,48,30);
-        started=SDL_GetTicks();
-        while((s->application.display_token || s->player.owned) && SDL_GetTicks()-started<10000)
-            simulator_pump(s,25);
-        YOUTUBE_CHECK(!presented && !view->youtube_visible && !s->application.display_token && !s->player.owned);
-        YOUTUBE_CHECK(!strcmp(lv_textarea_get_text(view->address),"musica"));
-        browser_view_stop(view,lv_tick_get());
+        youtube_search_result_t same_video=fixture.result;
+        for(unsigned cycle=0;cycle<2;++cycle) {
+            if(cycle) {
+                simulator_click(s,910,180);
+                YOUTUBE_CHECK(fixture.searches==2);
+                fixture.result=same_video;
+            }
+            started=SDL_GetTicks();
+            while(view->youtube_state!=YOUTUBE_PLAYER_BLOCKED && SDL_GetTicks()-started<12000)
+                simulator_pump(s,25);
+            YOUTUBE_CHECK(presented && view->youtube_visible && !view->frame.data && s->player.owned);
+            simulator_click(s,260,180);
+            started=SDL_GetTicks();
+            while(view->youtube_state!=YOUTUBE_PLAYER_PLAYING && SDL_GetTicks()-started<5000)
+                simulator_pump(s,25);
+            YOUTUBE_CHECK(app_runtime_video_snapshot(&s->application).state==VIDEO_PLAYING);
+            YOUTUBE_CHECK(!view->youtube_frames && !view->frame.data);
+            simulator_click(s,cycle?150:48,30);
+            started=SDL_GetTicks();
+            while((s->application.display_token || s->player.owned) && SDL_GetTicks()-started<10000)
+                simulator_pump(s,25);
+            YOUTUBE_CHECK(!presented && !view->youtube_visible && !s->application.display_token && !s->player.owned);
+            if(!cycle) YOUTUBE_CHECK(!strcmp(lv_textarea_get_text(view->address),"musica"));
+        }
         while(s->view.page==PAGE_BROWSER && SDL_GetTicks()-started<12000) simulator_pump(s,25);
         YOUTUBE_CHECK(!view->root && s->view.page==PAGE_SETTINGS);
         app_runtime_bind_youtube(&s->application,(youtube_search_port_t){0});
-        puts("YOUTUBE_DIRECT_UI PASS FM, Play, no JPEG, Back, audio/display release, Stop");
+        YOUTUBE_CHECK(!s->player.owned);
+        YOUTUBE_CHECK(player_request(&s->player,RADIO_FM,0,lv_tick_get()));
+        simulator_pump(s,300);
+        YOUTUBE_CHECK(s->player.owned && s->player.source==RADIO_FM && s->player.status==PLAYER_PLAYING);
+        puts("YOUTUBE_DIRECT_UI PASS FM, Play, Back, Play, Stop, release, voluntary FM");
         return 0;
     }
     while(!view->youtube_submit_frame && SDL_GetTicks()-started<12000) simulator_pump(s,25);
