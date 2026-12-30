@@ -53,7 +53,7 @@ class PortalTests(TestCase):
             self.change_password("old-editor", "Verde brina racchiude 78"),
             reverse("portal_password_done"),
         )
-        self.assertContains(self.client.get(reverse("ops_index")), "Redazione")
+        self.assertContains(self.client.get(reverse("ops_index")), "Catalogo radio")
         self.assertEqual(self.client.get(station_list).status_code, 200)
         self.assertEqual(self.client.get(reverse("ops_accounts")).status_code, 403)
         for route in ("ops_publications", "ops_devices", "ops_agcom"):
@@ -63,7 +63,7 @@ class PortalTests(TestCase):
         self.client.force_login(self.admin)
         self.assertRedirects(self.client.get(reverse("ops_index")), reverse("portal_password"))
         self.access_as(self.admin)
-        self.assertContains(self.client.get(reverse("ops_index")), "Account e ruoli")
+        self.assertContains(self.client.get(reverse("ops_index")), "Account e permessi")
         sample = {"username": "new-operator", "is_active": "on", "password": "12345678", "confirmation": "12345678"}
         add = reverse("ops_account_add")
         self.assertContains(self.client.post(add, {**sample, "portal_role": "staff"}), "errorlist")
@@ -123,7 +123,7 @@ class PortalTests(TestCase):
         self.assertRedirects(response, edit)
         self.assertTrue(Stream.objects.filter(station=station, url="https://example.test/stream").exists())
         self.assertEqual(live_rows("web")[1][0]["id"], str(station.pk))
-        self.assertRedirects(self.client.post(edit, {"action": "delete"}), reverse("ops_stations"))
+        self.assertRedirects(self.client.post(edit, {"action": "delete", "confirm": "yes", "version": self.client.get(edit).context["version"]}), reverse("ops_stations"))
         self.assertEqual(live_rows("web")[1], [])
 
     def test_device_token_is_issued_only_to_admin_and_shown_once(self):

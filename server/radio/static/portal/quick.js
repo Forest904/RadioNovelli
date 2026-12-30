@@ -30,6 +30,8 @@ function reflect() {
         box.disabled = allResults.checked;
     }
     const empty = !allResults.checked && !selected.size;
+    document.querySelector("#bulk-options").hidden = empty;
+    document.querySelector("#bulk-jump").hidden = empty;
     document.querySelector("#selected-total").textContent = allResults.checked ? "" :
         selected.size === 1 ? "1 selezionata" : selected.size + " selezionate";
     for (const button of bulk.querySelectorAll("[name=action], #unselect")) button.disabled = empty;

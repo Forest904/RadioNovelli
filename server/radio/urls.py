@@ -5,6 +5,7 @@ from . import directory, favorites, listeners, maintenance, operations as ops, p
 from .agcom import views as agcom
 
 urlpatterns = [
+    path("operazioni/qualita/", maintenance.quality, name="ops_quality"),
     path("operazioni/rapida/", maintenance.quick, name="ops_quick"),
     path("operazioni/generi/", maintenance.genres, name="ops_genres"),
     path("operazioni/cronologia/", maintenance.history, name="ops_history"),
@@ -32,9 +33,13 @@ urlpatterns = [
     path("health/sync", views.health_sync),
     path("health/music", views.health_music),
     path("operazioni/", ops.index, name="ops_index"),
+    path("operazioni/fm/", ops.stations, {"fm": True}, name="ops_fm"),
+    path("operazioni/fm/nuova/", ops.station, {"fm": True}, name="ops_fm_add"),
+    path("operazioni/completa/", ops.complete, name="ops_complete"),
     path("operazioni/stazioni/", ops.stations, name="ops_stations"),
     path("operazioni/stazioni/nuova/", ops.station, name="ops_station_add"),
     path("operazioni/stazioni/<uuid:pk>/", ops.station, name="ops_station"),
+    path("operazioni/storico-stream/<str:kind>/<uuid:pk>/", maintenance.history_stream, name="ops_stream_history"),
     path("operazioni/fonti/", ops.directory, name="ops_sources"),
     path("operazioni/fonti/<uuid:pk>/stabilita/", ops.stability, name="ops_stability"),
     path("operazioni/fonti/<uuid:pk>/", ops.source, name="ops_source"),

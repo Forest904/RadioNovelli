@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from .analysis_jobs import fingerprint
 from .access import confirm_operator_password
 from .catalog import live_rows, update_catalog
 from .models import DirectoryStation, FavoriteStation, Station, Stream
@@ -30,6 +31,7 @@ class LiveCatalogTests(TestCase):
     def add(self, observed, url=None):
         return self.client.post(reverse("ops_source", args=[self.source.pk]), {
             "action": "add", "observed": observed, "stream_url": url or self.source.resolved_url,
+            "heard": fingerprint(url or self.source.resolved_url), "accept_risk": "yes",
         })
 
     def test_source_publishes_only_confirmed_station_and_supports_retry(self):
@@ -42,7 +44,7 @@ class LiveCatalogTests(TestCase):
         observed = page.context["observed"]
         self.assertRedirects(self.add(observed, self.source.url), path)
         self.source.refresh_from_db()
-        self.assertEqual(self.source.reviewed_url, self.source.url)
+        self.assertEqual(self.source.published_url, self.source.url)
         revision, rows = live_rows("web")
         self.assertEqual([(row["id"], row["streams"][0]["url"]) for row in rows],
                          [(str(self.source.station_id), self.source.url)])
@@ -108,7 +110,7 @@ class LiveCatalogTests(TestCase):
             "kind": "fm", "name": "Test FM", "country": "IT", "source": "Test", "rights": "Test",
             "frequencies_khz": "[101500]", "streams-TOTAL_FORMS": 0, "streams-INITIAL_FORMS": 0,
         }
-        self.assertEqual(self.client.post(reverse("ops_station_add"), fields).status_code, 302)
+        self.assertEqual(self.client.post(reverse("ops_fm_add"), fields).status_code, 302)
         item = Station.objects.get(name="Test FM")
         first = live_rows("fm")
         self.assertEqual(first[1][0]["frequencies_khz"], [101500])
@@ -124,26 +126,26 @@ class LiveCatalogTests(TestCase):
         path = reverse("ops_source", args=[self.source.pk])
         list_url = reverse("ops_sources") + "?q=Fonte&country=IT"
         detail_url = path + "?q=Fonte&country=IT"
-        self.assertNotContains(self.client.get(list_url), "In Esplora · Rimuovi")
+        self.assertNotContains(self.client.get(list_url), "Conferma ritiro di")
         self.assertEqual(self.add(self.client.get(path).context["observed"]).status_code, 302)
         self.source.refresh_from_db()
         station_id = self.source.station_id
 
         listing = self.client.get(list_url)
-        self.assertContains(listing, "In Esplora · Rimuovi")
-        self.assertContains(self.client.get(detail_url), "In Esplora · Rimuovi")
+        self.assertContains(listing, "Conferma ritiro di")
+        self.assertContains(self.client.get(detail_url), "Conferma ritiro di")
         self.assertNotContains(self.client.get(detail_url), 'name="station"')
         self.assertRedirects(self.client.post(detail_url, {
-            "action": "remove", "return_to": "list", "station_id": station_id,
+            "action": "remove", "confirm": "yes", "return_to": "list", "station_id": station_id,
         }), list_url)
         self.assertEqual(live_rows("web")[1], [])
         self.assertTrue(Station.objects.filter(pk=station_id).exists())
-        self.assertNotContains(self.client.get(list_url), "In Esplora · Rimuovi")
+        self.assertNotContains(self.client.get(list_url), "Conferma ritiro di")
         self.assertEqual(self.add(self.client.get(path).context["observed"]).status_code, 302)
         self.assertEqual(live_rows("web")[1][0]["id"], str(station_id))
 
         self.assertRedirects(self.client.post(detail_url, {
-            "action": "remove", "return_to": "detail", "station_id": station_id,
+            "action": "remove", "confirm": "yes", "return_to": "detail", "station_id": station_id,
         }), detail_url)
         self.assertEqual(self.client.get("/api/v1/web/stations").json()["count"], 0)
 
@@ -155,11 +157,11 @@ class LiveCatalogTests(TestCase):
         update_catalog([station, unrelated])
         path = reverse("ops_source", args=[self.source.pk])
         self.client.force_login(self.listener)
-        self.assertEqual(self.client.post(path, {"action": "remove", "station_id": station.pk}).status_code, 403)
+        self.assertEqual(self.client.post(path, {"action": "remove", "confirm": "yes", "station_id": station.pk}).status_code, 403)
 
         self.client.force_login(self.editor)
-        self.assertEqual(self.client.post(path, {"action": "remove", "station_id": unrelated.pk}).status_code, 404)
-        self.assertRedirects(self.client.post(path, {"action": "remove", "station_id": station.pk}), path)
+        self.assertEqual(self.client.post(path, {"action": "remove", "confirm": "yes", "station_id": unrelated.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(path, {"action": "remove", "confirm": "yes", "station_id": station.pk}), path)
         self.source.refresh_from_db()
         self.assertEqual(self.source.station_id, station.pk)
         self.assertEqual([row["id"] for row in live_rows("web")[1]], [str(unrelated.pk)])
@@ -181,13 +183,12 @@ class LiveCatalogTests(TestCase):
         self.assertContains(self.client.get(reverse("ops_sources")), 'id="view-switch"')
         self.assertNotContains(self.client.get(reverse("ops_publications")), 'id="view-switch"')
 
-    def test_review_defaults_and_logo_search_do_not_approve_source(self):
+    def test_manual_review_disabled_and_logo_search_does_not_approve_source(self):
         path = reverse("ops_source", args=[self.source.pk])
         self.client.force_login(self.editor)
         response = self.client.get(path)
-        fields = response.context["form"].initial
-        self.assertTrue(fields["confirm_review"])
-        self.assertEqual(fields["review"], "fluid")
+        self.assertNotContains(response, "Registra esito")
+        self.assertEqual(self.client.post(path, {"review": "fluid", "confirm_review": "on"}).status_code, 400)
         self.assertContains(response, "https://www.google.com/search?q=Fonte%20verificata%20radio%20icon%20jpg")
         self.source.refresh_from_db()
         self.assertFalse(self.source.review)
@@ -227,7 +228,7 @@ class LiveCatalogTests(TestCase):
         edit = reverse("ops_station", args=[self.source.station_id])
         self.assertContains(self.client.get(edit), 'id="logo-stazione"')
         self.assertRedirects(
-            self.client.post(edit, {"action": "logo", "thumbnail": image("green")}), edit + "#logo-stazione",
+            self.client.post(edit, {"action": "logo", "version": self.client.get(edit).context["version"], "thumbnail": image("green")}), edit + "#logo-stazione",
         )
         self.assertNotEqual(live_rows("web")[1][0]["logo"], after[0]["logo"])
         self.assertContains(self.client.get("/"), 'data-can-edit="1"')

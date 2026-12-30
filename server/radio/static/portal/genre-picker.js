@@ -1,8 +1,8 @@
 "use strict";
 
 // Only the comma-separated selection is submitted. The search has no name.
-function createGenrePicker(input) {
-    const options = JSON.parse(document.querySelector("#genre-options").textContent);
+function createGenrePicker(input, options = JSON.parse(document.querySelector("#genre-options").textContent), limit = 100) {
+    const language = input.name === "language";
     const picker = document.createElement("div");
     picker.className = "genre-picker";
     picker.innerHTML = `
@@ -11,6 +11,12 @@ function createGenrePicker(input) {
         <div class="genre-meter" role="status"></div>
         <div class="genre-families"></div>
         <p hidden>Nessun genere trovato. Puoi registrarlo in Generi musicali.</p>`;
+    if (language) {
+        picker.className += " language-picker";
+        picker.querySelector("input").placeholder = "Cerca una lingua";
+        picker.querySelector("input").setAttribute("aria-label", "Cerca una lingua");
+        picker.querySelector("p").textContent = "Nessuna lingua trovata.";
+    }
     input.after(picker);
     const search = picker.querySelector("input");
     const chips = picker.querySelector(".genre-chips");
@@ -31,6 +37,7 @@ function createGenrePicker(input) {
             chip.setAttribute("aria-label", "Rimuovi " + name);
             chip.onclick = () => {
                 selected.delete(name);
+                input.dispatchEvent(new Event("change", {bubbles:true}));
                 draw();
                 search.focus();
             };
@@ -40,10 +47,10 @@ function createGenrePicker(input) {
         let limited = false;
         for (const box of groups.querySelectorAll("input")) {
             box.checked = selected.has(box.value);
-            box.disabled = !box.checked && length([...selected, box.value]) > 100;
+            box.disabled = !box.checked && length([...selected, box.value]) > limit;
             limited ||= box.disabled;
         }
-        meter.textContent = selected.size + (selected.size === 1 ? " genere · " : " generi · ") + length(selected) + "/100 caratteri" +
+        meter.textContent = selected.size + (language ? (selected.size === 1 ? " lingua · " : " lingue · ") : (selected.size === 1 ? " genere · " : " generi · ")) + length(selected) + "/" + limit + " caratteri" +
             (limited ? " · Le opzioni disabilitate superano il limite." : "");
     }
     const compare = new Intl.Collator("it", {sensitivity: "base"}).compare;

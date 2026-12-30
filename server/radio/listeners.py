@@ -1,5 +1,6 @@
 """Public player services and staff triage. No history of songs or listening sessions."""
 from datetime import timedelta
+from uuid import UUID
 
 from django import forms
 from django.conf import settings
@@ -69,19 +70,29 @@ def inbox(request):
             issue.state = state
             issue.operator = request.user.get_username()
             issue.save()
-        return redirect("ops_inbox")
+        messages.success(request, f"{issue.name} · {issue.get_state_display()}")
+        return redirect(request.get_full_path())
     issues = WebIssue.objects.annotate(users=Count("notes__user", distinct=True)).order_by("-created")
     state = request.GET.get("state", "")
     rows = issues.filter(state=state) if state in WebIssue.STATES else issues.filter(closed=None)
+    station = request.GET.get("station", "")
+    if station:
+        try:
+            rows = rows.filter(station_id=UUID(station))
+        except ValueError:
+            return HttpResponse(status=400)
+    params = request.GET.copy()
+    params.pop("page", None)
     page = Paginator(rows.prefetch_related("notes"), 30).get_page(request.GET.get("page"))
     catalog = catalog_index()
     for issue in page:
         row = catalog.get(str(issue.station_id))
         issue.users += issue.archived_users
         issue.online = bool(row)
+        issue.audio = row["url"] if row else ""
         issue.changed = row and fingerprint(row["url"]) != issue.fingerprint
     return render(request, "operations/inbox.html", dict(
-        title="Assistenza", page_obj=page, page_params="state=" + state if state in WebIssue.STATES else "",
+        title="Assistenza", page_obj=page, page_params=params.urlencode(),
         states=WebIssue.STATES.items(), totals=[(k, name, issues.filter(state=k).count())
                                                for k, name in WebIssue.STATES.items()]))
 

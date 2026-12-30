@@ -7,6 +7,7 @@
   <title>{% block title %}Radio4G{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'portal/portal.css' %}">
   <script defer src="{% static 'portal/cards.js' %}"></script>
+  {% if staff_menu %}<script defer src="{% static 'portal/staff.js' %}"></script><script defer src="{% static 'portal/stream-history.js' %}"></script>{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -24,9 +25,10 @@
           <a href="{% url 'portal_login' %}"{% if route == 'portal_login' %} aria-current="page"{% endif %}>Accedi</a>
         {% endif %}
       </nav>
-      {% if portal_role == "staff" or portal_role == "admin" %}
+      {% if staff_menu %}{% include "operations/menu.html" %}
+      {% elif portal_role == "staff" or portal_role == "admin" %}
       <nav class="navlinks staff-nav" aria-label="Staff">
-        <a href="{% url 'ops_index' %}"{% if route == 'ops_index' %} aria-current="page"{% elif route|slice:':4' == 'ops_' %} aria-current="location"{% endif %}>Operazioni</a>
+        <a href="{% url 'ops_index' %}"{% if route == 'ops_index' %} aria-current="page"{% elif route|slice:':4' == 'ops_' %} aria-current="location"{% endif %}>Area staff</a>
       </nav>
       {% endif %}
       {% endwith %}

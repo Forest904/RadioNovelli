@@ -11,55 +11,64 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Count
+from django.urls import reverse
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from . import analysis_jobs as jobs, editorial as edits
+from . import analysis_jobs as jobs, editorial as edits, stream_history
 from .access import form_id, operation
 from .catalog import catalog_lock, live_rows, stream_row, update_catalog
 from .editorial_v1 import VOCAB, split
 from .models import (CatalogScan, DistinctPair, Genre, MaintenanceClock, Station, Stream,
-                     StreamAnalysis, WebIssue)
-from .stability import GREEN, PROFILE
+                     DirectoryStation, WebIssue)
+from .stability import GREEN
 
 staff = operation("staff", "admin")
 GROUPS = {"all": "Pubblicate", "stable": "Stabili", "risk": "A rischio", "critical": "Critiche",
-          "pending": "Da verificare", "missing": "Metadati incompleti", "logo": "Senza logo",
-          "worse": "Peggiorate", "unknown_genre": "Generi da rivedere"}
+          "pending": "Da verificare", "missing": "Schede da completare", "logo": "Senza logo",
+          "worse": "In peggioramento", "better": "In miglioramento", "recurring": "Problemi ricorrenti",
+          "expired": "Verifica scaduta", "never": "Mai verificate", "unknown": "Esito incerto", "unknown_genre": "Generi da rivedere"}
 
 
 def published():
     return {r["id"]: r for r in live_rows("web")[1]}
 
 
+def missing_fields(row):
+    return [edits.FIELDS[k] for k in ("region", "language", "genre", "program_type", "mood", "activity")
+            if not row.get(k)]
+
+
 def summary(rows):
-    by_key = defaultdict(list)
     keys = [jobs.fingerprint(row["streams"][0]["url"]) for row in rows.values()]
-    results = StreamAnalysis.objects.filter(profile=PROFILE, fingerprint__in=keys).defer("metrics").order_by("-pk")
-    for job in results:
-        if len(by_key[job.fingerprint]) < 2:
-            by_key[job.fingerprint].append(job)
+    reports = stream_history.summaries(keys)
     vocabulary = edits.genres()
     counts = Counter()
     items = []
     for row, key in zip(rows.values(), keys):
-        history = by_key[key]
-        grade = jobs.state(history[0] if history else None)
+        report = reports[key]
+        grade = report["grade"]
         category = ("stable" if grade in GREEN else "risk" if grade == "risk" else
                     "critical" if grade in ("unstable", "unsupported") else "pending")
         groups = {"all", category}
-        if len(history) > 1 and history[1].grade in GREEN and category in ("critical", "risk"):
-            groups.add("worse")
+        if report["trend"] in ("up", "down"):
+            groups.add("better" if report["trend"] == "up" else "worse")
+        if report["recurring"]:
+            groups.add("recurring")
+        if grade in ("missing", "unknown", "expired"):
+            groups.add("never" if grade == "missing" else grade)
         if not row.get("logo"):
             groups.add("logo")
-        if any(not row.get(k) for k in ("region", "language", "program_type", "mood", "activity")):
+        if missing_fields(row):
             groups.add("missing")
         if any(g.casefold() not in vocabulary for g in split(row.get("genre", ""))):
             groups.add("unknown_genre")
         counts.update(groups)
-        items.append(dict(row, groups=groups, stability=grade, label=jobs.LABELS[grade]))
+        items.append(dict(row, groups=groups, stability=grade, label=jobs.LABELS[grade],
+                          report=report, checked=report["last"]["finished"] if report["last"] else None))
     return items, counts
 
 
@@ -123,8 +132,34 @@ def dashboard():
     heartbeat = MaintenanceClock.objects.filter(pk="analysis").first()
     online = heartbeat and heartbeat.heartbeat > timezone.now() - timedelta(seconds=90)
     checked = counts["all"] - counts["pending"]
-    alerts = sorted((i for i in items if i["groups"] & {"critical", "risk"}),
-                    key=lambda i: "critical" not in i["groups"])
+    reports = Counter()
+    for pk, count in WebIssue.objects.filter(closed=None).annotate(total=Count("notes")).values_list("station_id", "total"):
+        reports[str(pk)] += max(1, count)
+    tasks = []
+    for row in items:
+        pk = row["id"]
+        total = reports.pop(pk, 0)
+        groups = row["groups"]
+        reasons = [GROUPS[key] for key in ("worse", "recurring", "missing", "unknown_genre", "logo") if key in groups]
+        if groups & {"risk", "critical"}:
+            reasons.insert(0, row["label"])
+        if total:
+            reasons.insert(0, f"Segnalazioni ricevute · {total}")
+        if not reasons:
+            continue
+        if total:
+            url, action = reverse("ops_inbox") + "?station=" + pk, "Esamina"
+        elif groups & {"risk", "critical", "worse", "recurring"}:
+            url, action = reverse("ops_compare", args=[pk]), "Verifica stream"
+        else:
+            url, action = reverse("ops_station", args=[pk]), "Completa"
+        level = 0 if "critical" in groups or total > 1 else 1 if total or groups & {"risk", "worse", "recurring"} else 2
+        tasks.append(dict(name=row["name"], level=level, reasons=reasons, url=url, action=action))
+    for pk in reports:
+        tasks.append(dict(name="Stazione ritirata", level=1, reasons=["Segnalazioni aperte"],
+                          url=reverse("ops_inbox") + "?station=" + pk, action="Esamina"))
+    tasks.sort(key=lambda t: (t["level"], t["name"].casefold()))
+
     def cards(*keys):
         return [(key, GROUPS[key], counts[key]) for key in keys]
 
@@ -133,11 +168,31 @@ def dashboard():
                 data_cards=cards("missing", "logo", "unknown_genre"),
                 stable=counts["stable"], checked=checked, total=len(rows),
                 percent=round(100 * counts["stable"] / checked) if checked else None,
-                alerts=alerts[:10], duplicates=sum(1 for _ in duplicates(rows)),
+                tasks=tasks, recent=edits.events()[:5], duplicates=sum(1 for _ in duplicates(rows)),
                 scan=CatalogScan.objects.exclude(finished=None).order_by("-day").first(),
                 scanning=CatalogScan.objects.filter(finished=None).exists(),
                 worker="Disattivato" if not settings.STREAM_STABILITY else "Attivo" if online else "In attesa",
-                issues=WebIssue.objects.filter(closed=None).order_by("-created")[:6])
+                task_count=len(tasks), has_incomplete=any(task["level"] == 2 for task in tasks))
+
+
+@staff
+@require_http_methods(["GET"])
+def quality(request):
+    items, counts = summary(published())
+    keys = ("all", "critical", "risk", "worse", "better", "recurring", "expired", "never", "unknown", "pending", "stable")
+    group = request.GET.get("group", "all")
+    if group not in keys:
+        raise Http404
+    query = request.GET.get("q", "").strip()[:180]
+    results = [r for r in items if group in r["groups"] and query.casefold() in r["name"].casefold()]
+    order = {"unstable": 0, "unsupported": 0, "risk": 1, "good": 3, "excellent": 4}
+    results.sort(key=lambda r: (order.get(r["stability"], 2), r["name"].casefold()))
+    params = request.GET.copy()
+    params.pop("page", None)
+    return render(request, "operations/quality.html", dict(
+        title="Qualità degli stream", query=query, group=group, page_params=params.urlencode(),
+        groups=[(key, GROUPS[key], counts[key]) for key in keys],
+        page_obj=Paginator(results, 30).get_page(request.GET.get("page"))))
 
 
 def readable(key, value):
@@ -171,7 +226,7 @@ def quick(request):
             if "token" in data:
                 edits.apply(request.user, data["token"])
                 messages.success(request, "Modifiche pubblicate.")
-                return redirect("ops_quick")
+                return redirect(request.get_full_path())
             selected = {i["id"] for i in items} if data.get("all") else set(data.getlist("ids"))
             if not selected or not selected <= rows.keys():
                 raise ValidationError("Seleziona almeno una stazione disponibile.")
@@ -182,7 +237,7 @@ def quick(request):
                     for pk in selected:
                         jobs.enqueue(Station(pk=pk), rows[pk]["streams"][0]["url"], "repeat")
                 messages.success(request, "Verifiche richieste.")
-                return redirect("ops_quick")
+                return redirect(request.get_full_path())
             key = data.get("field")
             if key not in edits.FIELDS:
                 raise ValidationError("Seleziona un campo.")
@@ -194,8 +249,8 @@ def quick(request):
     query_args = request.GET.copy()
     query_args.pop("page", None)
     return render(request, "operations/quick.html", dict(
-        title="Gestione rapida", page_obj=page, page_params=query_args.urlencode(), group=group, query=query,
-        groups=GROUPS.items(), fields=edits.FIELDS.items(), vocab=VOCAB, enabled=settings.STREAM_STABILITY,
+        title="Modifiche multiple", page_obj=page, page_params=query_args.urlencode(), group=group, query=query,
+        groups=GROUPS.items(), fields=edits.FIELDS.items(), vocab={k:v for k,v in VOCAB.items() if k != "coverage"}, enabled=settings.STREAM_STABILITY,
         genre_options=edits.genre_options()))
 
 
@@ -210,8 +265,8 @@ def history(request):
         return confirmation(request, changes, "Ripristino", rows, len(event.changes), conflicts)
     page = Paginator(events, 30).get_page(request.GET.get("page"))
     for event in page:
-        event.fields = ", ".join(sorted({edits.TRACKED[k] for delta in event.changes.values() for k in delta}))
-    return render(request, "operations/history.html", {"title": "Cronologia", "page_obj": page})
+        event.fields = ", ".join(sorted({edits.TRACKED.get(k, "Dati storici") for delta in event.changes.values() for k in delta}))
+    return render(request, "operations/history.html", {"title": "Cronologia modifiche", "page_obj": page})
 
 
 @staff
@@ -337,7 +392,6 @@ def genres(request):
 def compare(request, pk):
     from django.core import signing
     from django.http import JsonResponse
-    from django.urls import reverse
     from .catalog import active_heads, save_catalog_changes
 
     post = request.method == "POST"
@@ -361,14 +415,14 @@ def compare(request, pk):
         if post and data.get("mode") not in {"auto", "repeat", "deep"}:
             return JsonResponse({}, status=400)
         job = jobs.enqueue(item, url, data.get("mode")) if post else jobs.latest(item, url)
-        return JsonResponse(jobs.describe(job))
+        return JsonResponse(stream_history.describe(job, url, urls))
     if post:
         try:
             with transaction.atomic():
                 if data.get("action") == "test" and settings.STREAM_STABILITY:
                     for url in urls:
                         jobs.enqueue(item, url, "repeat")
-                    messages.success(request, "Verifiche richieste. Aggiorna il confronto per gli esiti.")
+                    messages.success(request, "Verifiche richieste. Gli esiti si aggiornano in questa pagina.")
                 else:
                     url = data.get("stream_url")
                     if (not online or url not in urls or data.get("heard") != jobs.fingerprint(url)
@@ -391,15 +445,43 @@ def compare(request, pk):
             messages.error(request, "Confronto scaduto.")
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
-        return redirect("ops_compare", pk)
+        return redirect(request.get_full_path())
     signed = signing.dumps(observed, salt="compare", compress=True)
     analyses = {}
+    reports = stream_history.summaries([jobs.fingerprint(u) for u in urls])
     for stream in options:
         url = stream["url"]
-        info = jobs.describe(jobs.latest(item, url))
+        info = stream_history.describe(jobs.latest(item, url), url, urls, reports)
         stream.update(info, key=jobs.fingerprint(url), primary=bool(current and url == current[0]["url"]))
         if settings.STREAM_STABILITY:
             analyses[url] = dict(info, selection=stream["key"])
     return render(request, "operations/compare.html", dict(
         title=item.name, source=item, endpoints=options, analyses=analyses, conflict=not online,
         endpoint=reverse("ops_compare", args=[pk]), observed=signed))
+
+
+@staff
+@require_http_methods(["GET"])
+def history_stream(request, kind, pk):
+    from django.http import JsonResponse
+    from .operations import source_urls
+
+    if not settings.STREAM_STABILITY:
+        raise Http404
+    if kind == "source":
+        urls = source_urls(get_object_or_404(DirectoryStation, pk=pk))
+    elif kind == "station":
+        station = get_object_or_404(Station, pk=pk, kind="web")
+        urls = [stream_row(s)["url"] for s in station.streams.all()]
+        urls.extend(s["url"] for s in published().get(str(pk), {}).get("streams", []))
+    else:
+        raise Http404
+    key = request.GET.get("selection")
+    if key not in {jobs.fingerprint(u) for u in urls}:
+        raise Http404
+    if "detail" in request.GET:
+        job = get_object_or_404(stream_history.recent([key]), pk=form_id(request.GET["detail"]),
+                                started__isnull=False, finished__isnull=False)
+        return JsonResponse({k: job.metrics[k] for k in ("normal", "stress", "reason", "codec", "bitrate")
+                             if k in job.metrics})
+    return JsonResponse({"records": list(stream_history.records(key))})

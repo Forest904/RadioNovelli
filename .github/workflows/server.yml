@@ -36,6 +36,7 @@ jobs:
       run:
         working-directory: server
     env:
+      COMPOSE_FILE: compose.yaml:compose.ci.yaml
       RADIO_DOMAIN: localhost
       RADIO_SITE_ADDRESS: http://localhost
       RADIO_SECRET_KEY: ci-only
@@ -46,9 +47,11 @@ jobs:
       - run: |
           docker compose config --quiet
           docker compose up --build -d
-          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://localhost/health/sync
-          curl -fsS http://localhost/static/portal/portal.css -o /dev/null
-          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Length: 716801' http://localhost/api/v1/music/recognize)" = 413
+          address=$(docker compose port proxy 80)
+          base_url="http://localhost:${address##*:}"
+          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "$base_url/health/sync"
+          curl -fsS "$base_url/static/portal/portal.css" -o /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Length: 716801' "$base_url/api/v1/music/recognize")" = 413
           docker compose run --rm --no-deps -e RADIO_AGCOM_BROWSER_TESTS=1 agcom python manage.py test radio.test_agcom_browser
       - if: failure()
         run: docker compose logs

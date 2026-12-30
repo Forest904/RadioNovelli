@@ -2,22 +2,24 @@
 {% load static %}
 {% block head %}<script defer src="{% static 'portal/source.js' %}"></script>{% endblock %}
 {% block operation %}
+{% if request.GET.issue %}<p><a class="button" href="{% url 'ops_inbox' %}?station={{ source.pk }}#issue-{{ request.GET.issue }}">← Torna alla segnalazione</a></p>{% endif %}
 <a href="{% url 'ops_station' source.pk %}">Scheda e gestione indirizzi</a>
+{% if request.GET.from_quality %}<a class="button" href="{% url 'ops_quality' %}?{{ request.GET.from_quality }}">← Torna ai risultati</a>{% endif %}
 <h2>Stream disponibili</h2>
 {% if endpoints %}
 <div class="table-scroll"><table class="station-table"><thead><tr><th>Stream</th><th>Stabilità</th><th>Avvio (s)</th><th>Riserva minima (s)</th><th>Interruzioni</th><th>Verifica</th></tr></thead>
 <tbody>{% for s in endpoints %}<tr data-stream="{{ s.key }}">
 <td data-label="Stream">{{ forloop.counter }} · {{ s.codec }} {{ s.bitrate|default:"—" }} kbps {% if s.primary %}· Principale{% endif %}</td>
-<td data-label="Stabilità" data-grade="{{ s.grade }}">{% include "operations/bars.html" %} <span>{{ s.label }}</span></td>
+<td data-label="Stabilità" data-grade="{{ s.grade }}">{% include "operations/bars.html" %} <span>{{ s.label }}</span><small>{{ s.origin }} · {{ s.report.direction }}</small></td>
 <td data-metric="start" data-label="Avvio (s)">{{ s.metrics.normal.start|floatformat:2|default:"—" }}</td><td data-metric="minimum" data-label="Riserva minima (s)">{{ s.metrics.normal.minimum|floatformat:2|default:"—" }}</td>
 <td data-metric="gaps" data-label="Interruzioni">{{ s.metrics.normal.gaps|floatformat:0|default:"—" }}</td><td data-metric="finished" data-label="Verifica">{{ s.finished|date:"d/m H:i"|default:"—" }}</td></tr>{% endfor %}</tbody></table></div>
-{% if analyses %}<form method="post" class="actions">{% csrf_token %}<button name="action" value="test">Verifica tutti</button><a href="{{ endpoint }}">Aggiorna confronto</a></form>{% endif %}
+{% if analyses %}<form method="post" class="actions">{% csrf_token %}<button name="action" value="test">Verifica tutti</button><a href="{{ request.get_full_path }}">Aggiorna confronto</a></form>{% endif %}
 <form id="source-listen" method="post" class="ops-form">{% csrf_token %}
 <input name="observed" type="hidden" value="{{ observed }}"><input name="heard" type="hidden">
 <label>Indirizzo<select id="source-url" name="stream_url">{% for s in endpoints %}<option data-key="{{ s.key }}" value="{{ s.url }}">{{ forloop.counter }} · {{ s.url }}</option>{% endfor %}</select></label>
 <div class="actions"><button type="button" id="source-play">Ascolta</button><button type="button" id="source-stop" disabled>Stop</button></div>
 <audio preload="none"></audio><p role="status" id="source-status"></p>
 {% if analyses %}{% include "operations/stability.html" %}{% endif %}
-{% if not conflict %}<button class="primary" id="source-add" disabled>Conferma ascolto e rendi principale</button>{% endif %}
+{% if not conflict %}<button class="primary" id="source-add" disabled aria-describedby="compare-hint">Conferma ascolto e rendi principale</button><p id="compare-hint">Ascolta prima lo stream selezionato. Il cambio aggiorna il catalogo pubblico.</p>{% endif %}
 </form>{% else %}Nessuno stream disponibile.{% endif %}
 {% endblock %}

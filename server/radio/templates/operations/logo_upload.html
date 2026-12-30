@@ -4,7 +4,7 @@
   <p><a href="https://www.google.com/search?q={{ logo_query|urlencode:'' }}"
         target="_blank" rel="noopener noreferrer">Cerca logo su Google</a></p>
   <form method="post" enctype="multipart/form-data" class="ops-form">
-    {% csrf_token %}
+    {% csrf_token %}{% if version %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
     {{ logo_form.as_p }}
     <button type="submit" name="action" value="logo">Salva logo</button>
   </form>

@@ -55,6 +55,7 @@ def enqueue(item, url, mode, *, automatic=False, retry=False):
         source=item if isinstance(item, DirectoryStation) else None,
         station_id=item.station_id if isinstance(item, DirectoryStation) else item.pk,
         fingerprint=fingerprint(url), profile=PROFILE, automatic=automatic, retry=retry,
+        origin="system" if automatic else "open" if mode == "auto" else "staff",
         duration=300 if mode == "deep" else 60, available=now,
         deadline=now + timedelta(days=1))
 
@@ -66,17 +67,20 @@ def describe(job):
                                         timezone.now().timestamp() - metrics.get("sampled", 0) > 4):
         metrics = {}
     return dict(grade=grade, label=LABELS[grade], green=grade in GREEN,
+                origin=job.get_origin_display() if job else "", started=job.started if job else None,
                 active=grade in ACTIVE, revision=f"{job.pk if job else 0}-{grade}",
                 duration=job.duration if job else 60, progress=job.progress if job else 0,
                 metrics=metrics, finished=job.finished if job else None)
 
 
-def check_publication(item, url, data, operator):
+def check_publication(item, url, data, operator, *, require_listen=False):
     job = latest(item, url, lock=True)
     current = describe(job)
     if data.get("analysis_revision") != current["revision"]:
         raise ValidationError("La verifica è cambiata. Controlla il nuovo esito.")
     if not current["green"]:
+        if require_listen and data.get("heard") != fingerprint(url):
+            raise ValidationError("Avvia l’ascolto oppure attendi un esito Buona o Eccellente.")
         if data.get("accept_risk") != "yes":
             raise ValidationError("Conferma di aver preso visione del rischio di buffering.")
         StreamAcknowledgment.objects.create(source=item if isinstance(item, DirectoryStation) else None,
@@ -92,14 +96,18 @@ class URLDigest(SHA256):
 
 
 def with_stability(rows):
-    # Use the reviewed URL while it still belongs to this source, otherwise the first option.
-    chosen = Case(When(reviewed_url=F("url"), then="url"),
+    # Use the published URL while it still belongs to this source, otherwise the first option.
+    chosen = Case(When(published_url=F("url"), then="url"),
                   default=Coalesce(NullIf("resolved_url", Value("")), "url"), output_field=CharField())
     jobs = StreamAnalysis.objects.filter(profile=PROFILE,
                                          fingerprint=URLDigest(OuterRef("chosen"))).order_by("-pk")
     jobs = jobs.annotate(status=Case(
         When(deadline__lte=timezone.now(), grade__in=ACTIVE, then=Value("unknown")),
         When(deadline__lte=timezone.now(), then=Value("expired")), default="grade"))
+    completed = jobs.filter(started__isnull=False, finished__gte=timezone.now() - timedelta(days=30))
     return rows.annotate(chosen=chosen).annotate(
         stability=Coalesce(Subquery(jobs.values("status")[:1]), Value("missing")),
-        checked=Subquery(jobs.values("finished")[:1]))
+        test_origin=Subquery(jobs.values("origin")[:1]),
+        prior_origin=Subquery(completed.values("origin")[:1]),
+        prior_grade=Subquery(completed.values("grade")[:1]),
+        prior_time=Subquery(completed.values("finished")[:1]))

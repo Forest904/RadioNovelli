@@ -2,13 +2,15 @@
 <section id="stability" data-endpoint="{% if endpoint %}{{ endpoint }}{% else %}{% url 'ops_stability' source.pk %}{% endif %}" aria-label="Stabilità streaming">
   <header>
     {% include "operations/bars.html" %}
-    <div>Stabilità streaming · Stima sperimentale
+    <div>Speed Test Radio · Stima sperimentale
       <strong role="status" id="grade"></strong>
     </div>
   </header>
   {% include "operations/speedometer.html" %}
   <progress aria-label="Avanzamento analisi" hidden></progress>
   <p id="measurement"></p>
+  <p id="stream-summary"></p>
+  <button type="button" id="better-stream" hidden></button>
   <details hidden>
     <summary>Dettagli tecnici</summary>
     <p id="format"></p>
@@ -29,6 +31,8 @@
     <button type="button" data-mode="deep">Analisi di 5 minuti</button>
   </div>
 </section>
+{% if endpoint %}{% include "operations/stream_history.html" with kind="station" pk=source.pk %}
+{% else %}{% include "operations/stream_history.html" with kind="source" pk=source.pk %}{% endif %}
 {% if not conflict %}
 <input type="hidden" name="analysis_revision">
 <div id="risk-notice" hidden>

@@ -1,0 +1,7 @@
+{% if origin %} · {{ origin }}{% endif %}
+{% if last.finished %}
+  {% if grade == "running" or grade == "queued" or grade == "expired" or grade == "unknown" and last.label != label %}
+    · Ultimo esito {{ last.label }} · {{ last.origin }}
+  {% endif %}
+  · <time datetime="{{ last.finished|date:'c' }}" title="{{ last.finished|date:'d/m/Y H:i' }}">{{ last.finished|date:"d/m H:i" }}</time>
+{% endif %}

@@ -31,12 +31,12 @@ class MaintenanceTests(TestCase):
         self.client.force_login(self.editor)
 
     def test_staff_pages(self):
-        for name in ("ops_quick", "ops_pairs", "ops_genres", "ops_history", "ops_index", "ops_inbox"):
+        for name in ("ops_quick", "ops_pairs", "ops_genres", "ops_history", "ops_index", "ops_inbox", "ops_quality", "ops_fm"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
         for name in ("ops_compare", "ops_metadata"):
             self.assertEqual(self.client.get(reverse(name, args=[self.a.pk])).status_code, 200)
         self.client.force_login(self.listener)
-        for name in ("ops_quick", "ops_pairs", "ops_genres", "ops_history", "ops_inbox"):
+        for name in ("ops_quick", "ops_pairs", "ops_genres", "ops_history", "ops_inbox", "ops_quality", "ops_fm"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 403)
 
     def test_batch_and_partial_restore(self):
@@ -112,15 +112,21 @@ class MaintenanceTests(TestCase):
         job = analysis_jobs.enqueue(self.b, self.b.streams.first().url, "repeat")
         self.assertEqual(claim().pk, job.pk)
         StreamAnalysis.objects.filter(pk=job.pk).update(deadline=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(claim().pk, job.pk)
+        self.assertEqual(job.origin, "system")
+        retry = claim()
+        self.assertIn(retry.pk, CatalogScan.objects.get().jobs.values())
+        self.assertNotEqual(retry.pk, job.pk)
+        self.assertEqual(retry.origin, "system")
+        job.refresh_from_db()
+        self.assertEqual(job.grade, "unknown")
         StreamAnalysis.objects.update(grade="good", finished=now)
-        failure = StreamAnalysis.objects.exclude(pk=job.pk).first()
+        failure = StreamAnalysis.objects.exclude(pk__in=[job.pk, retry.pk]).first()
         failure.grade = "unknown"
         failure.save(update_fields=["grade"])
         scans.reconcile(now)
         self.assertIsNone(CatalogScan.objects.get().finished)
         scans.reconcile(now + timedelta(minutes=16))
-        self.assertEqual(StreamAnalysis.objects.count(), 101)
+        self.assertEqual(StreamAnalysis.objects.count(), 102)
         StreamAnalysis.objects.filter(grade="queued").update(grade="good", finished=now)
         scans.reconcile(now + timedelta(minutes=18))
         self.assertIsNotNone(CatalogScan.objects.get().finished)
@@ -268,3 +274,58 @@ class MaintenanceTests(TestCase):
         self.assertIn(dict(name="Test musica", family="Sperimentale", synonyms=["Test sound"]),
                       editorial.genre_options())
         self.assertEqual(editorial.checked_genres("test sound"), "Test musica")
+
+    def test_staff_retire_edit_republish_and_guard_concurrent_change(self):
+        path = reverse("ops_station", args=[self.a.pk])
+        page = self.client.get(path)
+        key = page.context["version"]
+        self.assertEqual(self.client.post(path, {"action": "delete", "version": key}).status_code, 404)
+        self.client.post(path, dict(action="delete", confirm="yes", version=key))
+        self.a.refresh_from_db()
+        self.assertTrue(self.a.withdrawn)
+        self.assertNotIn(str(self.a.pk), maintenance.published())
+        listing = reverse("ops_stations")
+        for state, expected in (("online", 1), ("withdrawn", 1), ("draft", 0)):
+            self.assertEqual(self.client.get(listing, {"state": state}).context["page_obj"].paginator.count, expected)
+        self.client.post(path, dict(action="publish", confirm="yes", version=key))
+        self.assertNotIn(str(self.a.pk), maintenance.published())
+        self.a.aliases = ["Un altro nome"]
+        self.a.coverage = "national"
+        self.a.save()
+        stream = self.a.streams.get()
+        data = {"version": self.client.get(path).context["version"], "name": "Nuova scheda", "country": "IT",
+                "kind": "fm", "aliases": "[]", "coverage": "local", "source": "Falsa", "rights": "Falsi",
+                "streams-TOTAL_FORMS": 1, "streams-INITIAL_FORMS": 1, "streams-0-id": stream.pk,
+                "streams-0-url": stream.url, "streams-0-priority": 88}
+        self.assertEqual(self.client.post(path, data).status_code, 302)
+        self.a.refresh_from_db()
+        stream.refresh_from_db()
+        self.assertEqual(stream.priority, 0)
+        self.assertEqual(self.a.name, "Nuova scheda")
+        self.assertEqual(self.a.aliases, ["Un altro nome"])
+        self.assertEqual(self.a.coverage, "national")
+        self.assertNotEqual(self.a.source, "Falsa")
+        self.assertEqual(self.a.kind, "web")
+        self.assertNotIn(str(self.a.pk), maintenance.published())
+        self.client.post(path, dict(action="publish", confirm="yes", version=self.client.get(path).context["version"]))
+        self.a.refresh_from_db()
+        self.assertFalse(self.a.withdrawn)
+        self.assertEqual(maintenance.published()[str(self.a.pk)]["name"], "Nuova scheda")
+
+    def test_dashboard_groups_issues_and_completes_in_order(self):
+        issue = reverse("web_issue", args=[self.a.pk])
+        for category in ("buffer", "start"):
+            self.assertEqual(self.client.post(issue, dict(category=category)).status_code, 201)
+        tasks = self.client.get(reverse("ops_index")).context["tasks"]
+        self.assertEqual(len(tasks), 2)
+        self.assertEqual(tasks[0]["level"], 0)
+        self.assertEqual(len(self.client.get(tasks[0]["url"]).context["page_obj"]), 2)
+        first = self.client.get(reverse("ops_complete"), follow=True)
+        self.assertEqual(first.context["step"]["total"], 2)
+        self.assertEqual(first.context["step"]["number"], 1)
+        second = self.client.get(first.context["step"]["next"])
+        self.assertEqual(second.context["step"]["number"], 2)
+        self.assertEqual(second.context["step"]["next"], reverse("ops_index"))
+        self.assertNotEqual(first.context["web_station"].pk, second.context["web_station"].pk)
+        self.client.force_login(self.listener)
+        self.assertEqual(self.client.get(reverse("ops_complete")).status_code, 403)

@@ -1,0 +1,5 @@
+services:
+  proxy:
+    # CI probes HTTP only. Let Docker allocate a free loopback port.
+    ports: !override
+      - "127.0.0.1::80"

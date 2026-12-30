@@ -131,6 +131,10 @@ def update_catalog(stations=(), remove=()):
         changes[other][str(station.pk)] = None
         changes[station.kind][str(station.pk)] = station_row(station)
     save_catalog_changes(heads, changes)
+    for withdrawn in (True, False):
+        ids = [pk for pk, row in changes.get("web", {}).items() if (row is None) == withdrawn]
+        if ids:
+            Station.objects.filter(pk__in=ids, kind="web").exclude(withdrawn=withdrawn).update(withdrawn=withdrawn)
 
 
 @transaction.atomic

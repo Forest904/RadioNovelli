@@ -1,30 +1,13 @@
 {% extends "portal/base.html" %}
-{% block title %}{{ title|default:"Operazioni" }} · Radio4G{% endblock %}
+{% block title %}{{ title|default:"Area staff" }} · Radio4G{% endblock %}
 {% block content %}
 <div class="operations">
-  <nav class="ops-nav" aria-label="Navigazione operazioni">
-    {% url 'ops_index' as index_url %}
-    <a href="{{ index_url }}"{% if request.path == index_url %} aria-current="page"{% endif %}>Panoramica</a>
-    {% url 'ops_stations' as stations_url %}
-    <a href="{{ stations_url }}"{% if request.path == stations_url %} aria-current="page"{% elif stations_url in request.path %} aria-current="location"{% endif %}>Stazioni</a>
-    {% url 'ops_quick' as quick_url %}
-    <a href="{{ quick_url }}"{% if request.path == quick_url %} aria-current="page"{% endif %}>Gestione rapida</a>
-    {% url 'ops_sources' as sources_url %}
-    <a href="{{ sources_url }}"{% if request.path == sources_url %} aria-current="page"{% elif sources_url in request.path %} aria-current="location"{% endif %}>Fonti web</a>
-    {% url 'ops_support' as support_url %}
-    <a href="{{ support_url }}"{% if request.path == support_url %} aria-current="page"{% elif support_url in request.path %} aria-current="location"{% endif %}>Assistenza{% if open_issues %} ({{ open_issues }}){% endif %}</a>
-    {% url 'ops_publications' as publications_url %}
-    <a href="{{ publications_url }}"{% if request.path == publications_url %} aria-current="page"{% elif publications_url in request.path %} aria-current="location"{% endif %}>Release software</a>
-    {% url 'ops_devices' as devices_url %}
-    <a href="{{ devices_url }}"{% if request.path == devices_url %} aria-current="page"{% elif devices_url in request.path %} aria-current="location"{% endif %}>Dispositivi</a>
-    {% url 'ops_agcom' as agcom_url %}
-    <a href="{{ agcom_url }}"{% if request.path == agcom_url %} aria-current="page"{% elif agcom_url in request.path %} aria-current="location"{% endif %}>Catasto AGCOM</a>
-    {% if portal_role == "admin" %}
-    {% url 'ops_accounts' as accounts_url %}
-    <a href="{{ accounts_url }}"{% if request.path == accounts_url %} aria-current="page"{% elif accounts_url in request.path %} aria-current="location"{% endif %}>Account e ruoli</a>
-    {% endif %}
+  <nav class="crumbs" aria-label="Percorso">
+    <a href="{% url 'ops_index' %}">Area staff</a>
+    {% if area %} / {{ area }}{% endif %}
+    {% if crumb and crumb != title %} / <a href="{{ crumb_url }}">{{ crumb }}</a>{% endif %}
   </nav>
-  <h1>{{ title|default:"Operazioni" }}</h1>
+  <h1>{{ title|default:"Area staff" }}</h1>
   {% block operation %}{% endblock %}
 </div>
 {% endblock %}

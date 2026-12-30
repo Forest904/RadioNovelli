@@ -16,7 +16,7 @@
     {% if request.GET %}<a href="{{ request.path }}">Azzera</a>{% endif %}
   </form>
   {% endif %}
-  {% if create %}<a class="button primary icon-action" href="{{ create }}"><span class="icon icon-add" aria-hidden="true"></span>Aggiungi</a>{% endif %}
+  {% if create %}<a class="button primary icon-action" href="{{ create }}"><span class="icon icon-add" aria-hidden="true"></span>{% if title == "Catalogo radio" %}Inserimento manuale{% else %}Aggiungi{% endif %}</a>{% endif %}
 </div>
 {% if cards %}
 <div class="collection-bar">
@@ -37,14 +37,13 @@
       <span><strong>{{ entry.name }}</strong><small>{{ entry.info }}</small></span>
     </a>
     <div class="tags">
-      {% if entry.published %}<span class="fluid">In Esplora</span>{% endif %}
+      {% if entry.published %}<span class="fluid">Pubblicata</span>{% elif entry.station %}<span>{% if entry.withdrawn %}Ritirata{% else %}Bozza{% endif %}</span>{% endif %}
       {% if entry.stability %}
       <span data-grade="{{ entry.stability }}" tabindex="0" title="Stabilità stimata · {{ entry.quality_label }}">
         {% include "operations/bars.html" %} {{ entry.quality_label }}
-        {% if entry.checked %} · {{ entry.checked|date:"d/m H:i" }}{% endif %}
+        {% include "operations/last_test.html" with grade=entry.stability label=entry.quality_label origin=entry.origin last=entry.last %}
       </span>
       {% endif %}
-      {% if entry.status %}<span class="{{ entry.review }}">{{ entry.status }}</span>{% endif %}
       {% if not entry.logo and not entry.artifact %}<span>Logo assente</span>{% endif %}
     </div>
     <details>

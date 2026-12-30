@@ -8,6 +8,7 @@ from .editorial_v1 import VOCAB, valid_selection
 
 
 class Station(models.Model):
+    withdrawn = models.BooleanField(default=False, editable=False)
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     kind = models.CharField(max_length=3, choices=[("web", "Web"), ("fm", "FM")])
     name = models.CharField(max_length=180)
@@ -167,6 +168,7 @@ class DirectoryStation(models.Model):
     metadata = models.JSONField(default=dict)
     probe = models.JSONField(default=dict, blank=True)
     imported_at = models.DateTimeField()
+    published_url = models.URLField(max_length=2048, blank=True)
     reviewed_url = models.URLField(max_length=2048, blank=True)
     review = models.CharField(max_length=12, blank=True, choices=[
         ("fluid", "Fluido"), ("buffering", "Buffering"),
@@ -290,6 +292,8 @@ class FavoriteStation(models.Model):
 
 
 class StreamAnalysis(models.Model):
+    ORIGINS = {"system": "Sistema", "open": "Apertura scheda", "staff": "Staff", "legacy": "Non disponibile"}
+    origin = models.CharField(max_length=8, choices=ORIGINS.items(), default="legacy", editable=False)
     source = models.ForeignKey(DirectoryStation, null=True, on_delete=models.SET_NULL)
     station_id = models.UUIDField(null=True)
     automatic = models.BooleanField(default=False)
@@ -307,7 +311,10 @@ class StreamAnalysis(models.Model):
     metrics = models.JSONField(default=dict)
 
     class Meta:
-        indexes = [models.Index(fields=["source", "fingerprint", "profile", "-id"])]
+        indexes = [
+            models.Index(fields=["source", "fingerprint", "profile", "-id"]),
+            models.Index(fields=["fingerprint", "profile", "-finished"], name="stream_history_idx"),
+        ]
 
 
 class StreamAcknowledgment(models.Model):

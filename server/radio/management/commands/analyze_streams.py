@@ -18,8 +18,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from radio.analysis_jobs import fingerprint
+from radio.catalog import catalog_lock
 from radio.catalog_payload import stream_url_valid
-from radio.models import MaintenanceClock, StreamAnalysis
+from radio.models import CatalogScan, MaintenanceClock, StreamAnalysis
 from radio.scans import candidates, schedule, reconcile
 from radio.stability import ACTIVE, PROFILE
 
@@ -29,10 +30,24 @@ logger = logging.getLogger("radio.operations")
 @transaction.atomic
 def claim():
     now = timezone.now()
-    StreamAnalysis.objects.filter(grade="running", deadline__lte=now, retry=False).update(
-        grade="queued", retry=True, started=None, progress=0, metrics={}, deadline=now + timedelta(days=1))
-    StreamAnalysis.objects.filter(grade__in=ACTIVE, deadline__lte=now).update(
-        grade="unknown", finished=now, deadline=now + timedelta(hours=24))
+    expired = StreamAnalysis.objects.filter(grade__in=ACTIVE, deadline__lte=now)
+    if expired.exists():
+        catalog_lock()
+        for old in expired.select_for_update():
+            restart = old.grade == "running" and not old.retry and old.profile == PROFILE
+            old.grade = "unknown"
+            old.finished = min(now, old.deadline)
+            old.metrics = {"reason": "interrupted" if old.started else "queue_expired"}
+            old.save(update_fields=["grade", "finished", "metrics"])
+            if restart:
+                retry = StreamAnalysis.objects.create(
+                    source_id=old.source_id, station_id=old.station_id, automatic=old.automatic,
+                    origin="system", retry=True, available=now, fingerprint=old.fingerprint,
+                    profile=old.profile, duration=old.duration, deadline=now + timedelta(days=1))
+                for scan in CatalogScan.objects.select_for_update().filter(finished=None):
+                    if old.pk in scan.jobs.values():
+                        scan.jobs = {k: retry.pk if v == old.pk else v for k, v in scan.jobs.items()}
+                        scan.save(update_fields=["jobs"])
     job = StreamAnalysis.objects.select_for_update(skip_locked=True).filter(
         Q(available=None) | Q(available__lte=now), grade="queued", profile=PROFILE).order_by("automatic", "pk").first()
     if job:

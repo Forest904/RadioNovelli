@@ -1,17 +1,18 @@
 {% extends "operations/base.html" %}
 {% block operation %}
-<div class="actions"><a href="{% url 'ops_support' %}">Report dispositivi</a><a href="{% url 'ops_inbox' %}">Segnalazioni Web aperte</a></div>
-<nav class="actions">{% for key,name,count in totals %}<a class="button" href="?state={{ key }}"{% if request.GET.state == key %} aria-current="page"{% endif %}>{{ name }} · {{ count }}</a>{% endfor %}</nav>
+<p>Segnalazioni degli ascoltatori</p>
+{% if request.GET.station or request.GET.state %}<a href="{% url 'ops_inbox' %}">Tutte le segnalazioni aperte</a>{% endif %}
+<nav class="actions">{% for key,name,count in totals %}<a class="button" href="?state={{ key }}"{% if request.GET.state == key %} aria-current="page"{% endif %}>{% if key == 'new' %}Da gestire{% elif key == 'working' %}In lavorazione{% elif key == 'resolved' %}Risolte{% else %}Archiviate{% endif %} · {{ count }}</a>{% endfor %}</nav>
 {% for issue in page_obj %}
-<section class="ops-card">
+<section class="ops-card" id="issue-{{ issue.pk }}">
 <h2>{{ issue.name }} · {{ issue.get_category_display }}</h2>
 <p>{{ issue.get_state_display }} · {% if issue.operator %}{{ issue.operator }} · {% endif %}{{ issue.users }} utent{{ issue.users|pluralize:"e,i" }} · {{ issue.created|date:"d/m/Y H:i" }}</p>
-{% if issue.changed %}<p>Lo stream è cambiato dopo la segnalazione.</p>{% endif %}
-{% if issue.online %}<div class="actions"><a href="{% url 'ops_station' issue.station_id %}">Scheda</a>
-<a href="{% url 'ops_compare' issue.station_id %}">Speed Test e alternative</a></div>{% else %}Stazione ritirata{% endif %}
+{% if issue.changed %}<p>Lo stream è cambiato dopo la segnalazione. Verifica l’ascolto e, se il problema è risolto, chiudi la richiesta.</p>{% endif %}
+{% if issue.online %}<audio controls preload="none" src="{{ issue.audio }}" aria-label="Ascolta {{ issue.name }}"></audio><div class="actions"><a href="{% url 'ops_station' issue.station_id %}">Scheda</a>
+<a class="button" href="{% url 'ops_compare' issue.station_id %}?issue={{ issue.pk }}">Speed Test e alternative</a></div>{% else %}Stazione ritirata{% endif %}
 <details><summary>Dettagli</summary>{% for note in issue.notes.all %}<p>{{ note.created|date:"d/m H:i" }} · {{ note.description|default:"Nessuna descrizione" }}</p>{% empty %}Dettagli scaduti.{% endfor %}</details>
 <form class="actions" method="post">{% csrf_token %}<input type="hidden" name="issue" value="{{ issue.pk }}">
-{% for key,name in states %}{% if key != issue.state %}<button name="state" value="{{ key }}">{% if key == 'working' %}Prendi in carico{% elif key == 'new' %}Riapri{% else %}{{ name }}{% endif %}</button>{% endif %}{% endfor %}</form>
+{% for key,name in states %}{% if key != issue.state %}<button name="state" value="{{ key }}"{% if key == "archived" %} data-confirm="Archiviare la segnalazione? Resterà consultabile fra le archiviate."{% endif %}>{% if key == 'working' %}Prendi in carico{% elif key == 'new' %}Riapri{% elif key == 'resolved' %}Segna come risolta{% else %}Archivia{% endif %}</button>{% endif %}{% endfor %}</form>
 </section>
 {% empty %}Nessuna segnalazione.{% endfor %}
 {% include "operations/pagination.html" %}

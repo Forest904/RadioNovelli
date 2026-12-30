@@ -9,7 +9,7 @@
 {% for s in row.streams %}<p><label><input type="radio" name="key" value="{{ s.key }}" {% if forloop.first %}checked{% endif %}> {{ s.codec }} {{ s.bitrate|default:"—" }} kbps</label></p>{% endfor %}
 <button name="action" value="copy">Copia nell’altra scheda</button>
 <p><label><input type="checkbox" name="confirm"> Confermo il ritiro di {{ row.name }}</label></p>
-<button name="action" value="retire">Ritira questa voce</button></form></section>{% endfor %}</div>
+<button name="action" class="danger" data-confirm="La stazione sparirà da Esplora e dalle radio alla prossima sincronizzazione. Conservare la scheda e ritirarla?" value="retire">Ritira questa voce</button></form></section>{% endfor %}</div>
 <form method="post">{% csrf_token %}<input type="hidden" name="signature" value="{{ entry.signature }}"><button name="action" value="ignore">Non sono duplicati</button></form></section>
 {% empty %}Nessuna corrispondenza da verificare.{% endfor %}
 {% endblock %}

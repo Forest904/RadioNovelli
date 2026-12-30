@@ -11,9 +11,9 @@ from .editorial_v1 import LANGUAGES, VOCAB, split, valid_selection
 from .models import EditorialEvent, Genre, Station
 
 FIELDS = {"country": "Paese", "region": "Regione", "city": "Città", "language": "Lingua",
-          "genre": "Genere", "coverage": "Copertura", "program_type": "Programmazione",
+          "genre": "Genere", "program_type": "Programmazione",
           "decade": "Decennio", "mood": "Atmosfera", "activity": "Attività"}
-TRACKED = {**FIELDS, "name": "Nome", "aliases": "Alias"}
+TRACKED = {**FIELDS, "name": "Nome"}
 MULTI = {"genre", "language", "program_type", "decade", "mood", "activity"}
 
 
@@ -121,7 +121,7 @@ def restore_plan(event, rows):
     changes, conflicts = {}, 0
     for pk, fields in event.changes.items():
         for key, (old, new) in fields.items():
-            if pk not in rows or (rows[pk].get(key) or None) != (new or None):
+            if key not in TRACKED or pk not in rows or (rows[pk].get(key) or None) != (new or None):
                 conflicts += 1
             else:
                 changes.setdefault(pk, {})[key] = [new, old]

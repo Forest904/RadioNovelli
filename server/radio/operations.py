@@ -18,7 +18,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import analysis_jobs, editorial, maintenance
+from . import analysis_jobs, editorial, maintenance, stream_history
 from .access import OPERATORS, confirm_operator_password, operation, password_pending
 from .agcom.pipeline import read_export
 from .agcom.selection import station_fields, transmitter_reference
@@ -26,9 +26,10 @@ from .agcom.workbook import InvalidExport
 from .catalog import catalog_lock, live_rows, station_row, update_catalog, update_web_logo
 from .catalog_payload import stream_url_valid
 from .editorial_v1 import VOCAB, normalize, split
+from .directory import REGIONS
 from .devices import issue_device, release_offer
-from .models import AgcomExport, Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, SupportReport
-from .operation_forms import AccountForm, DirectoryReviewForm, LogoForm, StationForm, StreamsForm
+from .models import AgcomExport, Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, StreamAnalysis, SupportReport
+from .operation_forms import AccountForm, LogoForm, StationForm, StreamsForm
 from .roles import STAFF_GROUP, assigned_role, role
 from .support import request_report
 
@@ -62,31 +63,44 @@ def listing(request, title, rows, entry, *, create=None, filter_by=None, filters
 
 @operation("staff", "admin")
 @require_GET
-def stations(request):
-    published, _ = public_web_index()
+def stations(request, fm=False):
+    online = live_rows("fm" if fm else "web")[1]
+    published = {r["id"] for r in online}
     suffix = station_query(request)
+    keys = {}
+    if not fm and settings.STREAM_STABILITY:
+        keys = {r["id"]: analysis_jobs.fingerprint(r["streams"][0]["url"]) for r in online}
+    reports = stream_history.summaries(keys.values())
 
     def entry(row):
+        report = reports.get(keys.get(str(row.pk)), {})
         return {
+            "stability": report.get("grade"), "quality_label": report.get("label"),
+            "origin": report.get("origin"), "last": report.get("last"),
             "name": row.name, "url": reverse("ops_station", args=[row.pk]) + suffix,
-            "info": " · ".join(filter(None, (row.get_kind_display(), row.city or row.region, row.country))),
+            "info": " · ".join(filter(None, (row.city or row.region, row.country))),
             "logo": logo_preview(row), "editable_logo": row.kind == "web",
-            "published": str(row.pk) in published,
+            "published": str(row.pk) in published, "withdrawn": row.withdrawn, "station": True,
         }
 
-    missing = (Q(region="") | Q(language="") | Q(program_type=[]) | Q(mood=[]) | Q(activity=[]))
-    rows = Station.objects.annotate(completion=Case(
+    missing = (Q(region="") | Q(genre="") | Q(language="") | Q(program_type=[]) | Q(mood=[]) | Q(activity=[]))
+    rows = Station.objects.filter(kind="fm" if fm else "web")
+    rows = rows.annotate(state=Case(
+        When(pk__in=published, then=Value("online")), When(withdrawn=True, then=Value("withdrawn")),
+        default=Value("draft"), output_field=CharField()))
+    rows = rows.annotate(completion=Case(
         When(missing, kind="web", then=Value("missing")), default=Value(""), output_field=CharField()
     )).order_by("name", "pk")
-    return listing(request, "Stazioni e stream", rows, entry, cards=True,
-                   create=reverse("ops_station_add"), filter_by="name__icontains",
-                   filters=(("completion", "Metadati Web", [("missing", "Metadati da completare")]),))
+    return listing(request, "Stazioni FM" if fm else "Catalogo radio", rows, entry, cards=True,
+                   create=reverse("ops_fm_add" if fm else "ops_station_add"), filter_by="name__icontains",
+                   filters=() if fm else (("state", "Stato", [("online", "Pubblicate"), ("withdrawn", "Ritirate"), ("draft", "Bozze")]),
+                                             ("completion", "Scheda", [("missing", "Da completare")])) )
 
 
 def station_query(request):
     params = request.GET.copy()
     for key in list(params):
-        if key not in ("q", "page", "completion"):
+        if key not in ("q", "page", "completion", "state"):
             del params[key]
     return "?" + params.urlencode() if params else ""
 
@@ -129,22 +143,101 @@ def agcom_station_input(request, station):
     return transmitter_reference(export, plant), initial
 
 
+def station_version(item, online):
+    # Include unpublished edits and stream changes, not just the catalog revision.
+    values = [getattr(item, f.attname) for f in Station._meta.fields if f.name != "logo"]
+    streams = list(item.streams.order_by("pk").values())
+    return analysis_jobs.fingerprint(repr((values, bytes(item.logo), streams, online)))
+
+
+def language_options(current):
+    names = {"Italiano", "Inglese", "Francese", "Tedesco", "Spagnolo", "Portoghese", "Russo",
+             "Arabo", "Cinese", "Giapponese", "Greco", "Polacco", "Olandese", "Rumeno", "Turco",
+             "Ucraino", "Albanese", "Catalano", "Croato", "Sloveno", "Svedese", "Hindi"}
+    for value in Station.objects.filter(kind="web").values_list("language", flat=True).distinct():
+        names.update(split(value))
+    return sorted(names.union(split(current)), key=str.casefold)
+
+
+@operation("staff", "admin")
+@require_GET
+def complete(request):
+    group = request.GET.get("group", "missing")
+    if group not in ("missing", "logo", "unknown_genre"):
+        raise Http404
+    items, _ = maintenance.summary(maintenance.published())
+    ids = [row["id"] for row in sorted(items, key=lambda x: x["name"].casefold()) if group in row["groups"]]
+    request.session["completion"] = {"ids": ids, "group": group}
+    return redirect(next_station(ids, 0))
+
+
+def next_station(ids, start):
+    eligible = maintenance.published()
+    for i in range(start, len(ids)):
+        if ids[i] in eligible:
+            return reverse("ops_station", args=[ids[i]]) + f"?step={i}"
+    return reverse("ops_index")
+
+
+def completion_step(request, pk):
+    queue = request.session.get("completion", {})
+    ids = queue.get("ids", [])
+    try:
+        index = int(request.GET.get("step", ""))
+    except ValueError:
+        return None
+    if not 0 <= index < len(ids) or ids[index] != str(pk):
+        return None
+    row = maintenance.published().get(str(pk))
+    return dict(number=index + 1, total=len(ids), next=next_station(ids, index + 1),
+                task=maintenance.GROUPS[queue["group"]], missing=maintenance.missing_fields(row or {}))
+
+
 @operation("staff", "admin")
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
-def station(request, pk=None):
+def station(request, pk=None, fm=False):
     data = request.POST if request.method == "POST" else None
     if data is not None:
         catalog_lock()
     rows = Station.objects.select_for_update() if data is not None else Station.objects
     item = get_object_or_404(rows, pk=pk) if pk else Station()
+    transmitter, initial = agcom_station_input(request, item if pk else None)
+    if not pk:
+        item.kind = "fm" if transmitter or fm else "web"
+        if item.kind == "web":
+            item.source, item.rights = "Inserimento staff", "Diritti da verificare"
+    web = item.kind == "web"
+    request.staff_fm = not web
+    listing_name = "ops_stations" if web else "ops_fm"
+    before = maintenance.published().get(str(pk)) if web and pk else None
+    request.staff_state = "online" if before else "withdrawn" if item.withdrawn else "draft"
+    version = station_version(item, before) if web and pk else ""
+    if data is not None and version and data.get("version") != version:
+        messages.error(request, "La scheda è cambiata. Verifica i dati aggiornati prima di salvare.")
+        return redirect(request.get_full_path())
     if data is not None and data.get("action") == "delete":
         if not pk:
             raise Http404
-        update_catalog(remove=[(kind, item.pk) for kind in ("fm", "web")])
-        item.delete()
-        messages.success(request, "Stazione rimossa dal catalogo.")
-        return redirect(reverse("ops_stations") + station_query(request))
+        if web and (not before or data.get("confirm") != "yes"):
+            raise Http404
+        update_catalog(remove=[(item.kind, item.pk)])
+        if not web:
+            item.delete()
+        messages.success(request, "Stazione ritirata. La scheda è conservata." if web else "Stazione FM eliminata.")
+        return redirect(reverse(listing_name) + station_query(request))
+    if web and pk and data is not None and data.get("action") == "publish":
+        if before or data.get("confirm") != "yes":
+            raise Http404
+        try:
+            with transaction.atomic():
+                update_catalog([item])
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            messages.success(request, "Stazione pubblicata in Esplora e nel catalogo della radio.")
+        return redirect("ops_station", pk)
+    step = completion_step(request, pk) if web and pk else None
     supports_logo = bool(pk) and item.kind == "web"
     logo_post = data is not None and data.get("action") == "logo"
     if logo_post and not supports_logo:
@@ -158,12 +251,9 @@ def station(request, pk=None):
             item.refresh_from_db(fields=["logo"])
         else:
             messages.success(request, "Logo aggiornato in Esplora." if online else "Logo salvato per la pubblicazione.")
-            return redirect(reverse("ops_station", args=[pk]) + station_query(request) + "#logo-stazione")
+            return redirect(reverse("ops_station", args=[pk]) + ("?step=" + request.GET["step"] if step else station_query(request)) + "#logo-stazione")
     changes = None if logo_post else data
-    transmitter, initial = agcom_station_input(request, item if pk else None)
-    if transmitter and data is None and not pk:
-        item.kind = "fm"
-    form = StationForm(changes, request.FILES if changes is not None else None, instance=item, initial=initial)
+    form = StationForm(changes, request.FILES if changes is not None else None, instance=item, initial=initial, fixed_kind=item.kind)
     if supports_logo:
         form.fields.pop("thumbnail")
     streams = StreamsForm(changes, instance=item)
@@ -176,9 +266,10 @@ def station(request, pk=None):
                     item.agcom_transmitters = [
                         entry for entry in item.agcom_transmitters if entry["plant_id"] != transmitter["plant_id"]
                     ] + [transmitter]
-                before = maintenance.published().get(str(item.pk)) if item.kind == "web" else None
                 form.save()
                 streams.save()
+                if web and not item.streams.exists():
+                    raise ValidationError("Inserisci almeno un indirizzo audio.")
                 if before:
                     after = station_row(item)
                     if before["streams"][0]["url"] != after["streams"][0]["url"]:
@@ -186,19 +277,28 @@ def station(request, pk=None):
                     delta = editorial.difference(before, after)
                     if delta:
                         editorial.record(request.user, "Modifica scheda", {str(item.pk): delta})
-                update_catalog([item])
+                if not web or not pk or before:
+                    update_catalog([item])
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
-            messages.success(request, "Catalogo aggiornato.")
-            return redirect(reverse("ops_station", args=[item.pk]) + station_query(request))
+            messages.success(request, "Scheda salvata senza pubblicare." if web and pk and not before else "Catalogo aggiornato.")
+            if step and data.get("advance"):
+                return redirect(step["next"])
+            return redirect(reverse("ops_station", args=[item.pk]) + ("?step=" + request.GET["step"] if step else station_query(request)))
     return render(request, "operations/edit.html", {
         "title": item.name if pk else "Nuova stazione", "form": form, "streams": streams,
         "logo": logo_preview(item), "logo_form": logo_form if supports_logo else None,
         "logo_name": item.name, "logo_query": logo_query(item.name),
-        "back": reverse("ops_stations") + station_query(request), "delete": bool(pk),
+        "back": reverse(listing_name) + station_query(request), "delete": bool(pk),
+        "version": version, "is_web": web, "online": before, "step": step,
+        "stream": before["streams"][0] if before else None,
+        "quality_key": analysis_jobs.fingerprint(before["streams"][0]["url"]) if before and settings.STREAM_STABILITY else "",
+        "quality": stream_history.describe(analysis_jobs.latest(item, before["streams"][0]["url"]),
+                                           before["streams"][0]["url"], [s["url"] for s in before["streams"]]) if before else None,
+        "languages": language_options(item.language) if web else [], "regions": REGIONS,
         "transmitter": transmitter, "web_station": item if supports_logo else None,
-        "genre_options": editorial.genre_options(),
+        "genre_options": editorial.genre_options() if web else [],
     })
 
 
@@ -211,7 +311,6 @@ def directory(request):
 
     def entry(row):
         matches = source_matches(row, public)
-        status = row.get_review_display() or "Da ascoltare"
         url = reverse("ops_source", args=[row.pk])
         href = f"{url}?{query}" if query else url
         single = matches[0] if len(matches) == 1 else None
@@ -219,10 +318,13 @@ def directory(request):
         return {
             "name": row.name, "url": href, "matches": matches, "published": bool(matches),
             "stability": getattr(row, "stability", ""),
+            "last": dict(label=analysis_jobs.LABELS.get(getattr(row, "prior_grade", None)),
+                         finished=getattr(row, "prior_time", None),
+                         origin=StreamAnalysis.ORIGINS.get(getattr(row, "prior_origin", None))),
             "quality_label": analysis_jobs.LABELS.get(getattr(row, "stability", "")),
-            "checked": getattr(row, "checked", None),
+
             "info": " · ".join(filter(None, (row.region, row.country))),
-            "status": status, "review": row.review, "logo": logo_preview(linked),
+            "origin": StreamAnalysis.ORIGINS.get(getattr(row, "test_origin", None)), "logo": logo_preview(linked),
             "artifact": (single.get("logo") or {}).get("url") if single else None,
             "editable_logo": len(matches) <= 1 and (not linked or linked.kind == "web"),
         }
@@ -230,18 +332,17 @@ def directory(request):
     rows = DirectoryStation.objects.select_related("station").order_by("name", "pk")
     filters = [
         ("country", "Paese", [(country, country) for country in countries]),
-        ("review", "Esito", DirectoryStation._meta.get_field("review").choices),
     ]
     if settings.STREAM_STABILITY:
         rows = analysis_jobs.with_stability(rows)
         filters.append(("stability", "Stabilità", list(analysis_jobs.LABELS.items())))
-    return listing(request, "Fonti web", rows, entry, cards=True, filter_by="name__icontains", filters=filters)
+    return listing(request, "Aggiungi stazioni", rows, entry, cards=True, filter_by="name__icontains", filters=filters)
 
 
 def source_urls(item):
     urls = [url for url in dict.fromkeys((item.resolved_url, item.url)) if stream_url_valid(url)]
-    if settings.STREAM_STABILITY and item.reviewed_url in urls:
-        urls.sort(key=lambda url: url != item.reviewed_url)
+    if settings.STREAM_STABILITY and item.published_url in urls:
+        urls.sort(key=lambda url: url != item.published_url)
     return urls
 
 
@@ -268,7 +369,7 @@ def stability(request, pk):
         job = analysis_jobs.enqueue(item, url, mode)
     else:
         job = analysis_jobs.latest(item, url)
-    return JsonResponse(analysis_jobs.describe(job), headers={"Cache-Control": "no-store"})
+    return JsonResponse(stream_history.describe(job, url, urls), headers={"Cache-Control": "no-store"})
 
 
 def public_web_index():
@@ -318,7 +419,7 @@ def source_station(candidate):
     return candidate.station
 
 
-def add_source(candidate, url, operator, matches):
+def add_source(candidate, url, matches):
     if any(row["id"] != str(candidate.station_id) for row in matches):
         raise ValidationError("Lo stream è già nel catalogo. Apri la stazione esistente prima di procedere.")
     item = source_station(candidate)
@@ -339,11 +440,8 @@ def add_source(candidate, url, operator, matches):
     stream.priority = 0
     stream.directory_approved_url = url
     stream.save(update_fields=["priority", "directory_approved_url"])
-    candidate.review = "fluid"
-    candidate.reviewed_url = url
-    candidate.reviewed_by = operator
-    candidate.reviewed_at = timezone.now()
-    candidate.save(update_fields=["review", "reviewed_url", "reviewed_by", "reviewed_at"])
+    candidate.published_url = url
+    candidate.save(update_fields=["published_url"])
     update_catalog([item])
 
 
@@ -359,12 +457,16 @@ def source(request, pk):
     urls = source_urls(item)
     matches = source_matches(item, public_web_index())
     query = request.GET.urlencode()
+    observed_state = [str(item.pk), item.url, item.resolved_url, request.user.pk,
+                      analysis_jobs.fingerprint(request.session.session_key)]
     suffix = f"?{query}" if query else ""
     back = reverse("ops_sources") + suffix
     here = reverse("ops_source", args=[item.pk]) + suffix
     if data is not None and data.get("action") == "remove":
         target = next((match for match in matches if match["id"] == data.get("station_id")), None)
         if target is None:
+            raise Http404
+        if data.get("confirm") != "yes":
             raise Http404
         update_catalog(remove=[("web", target["id"])])
         if item.station_id is None and len(matches) == 1:
@@ -378,14 +480,17 @@ def source(request, pk):
         try:
             observed = signing.loads(data.get("observed", ""), salt="directory-listen", max_age=3600)
             url = data.get("stream_url")
-            if observed != [str(item.pk), item.url, item.resolved_url] or url not in urls:
+            if observed != observed_state or url not in urls:
                 raise ValidationError("Lo stream è cambiato. Ascoltalo di nuovo.")
             with transaction.atomic():
+                heard = data.get("heard") == analysis_jobs.fingerprint(url)
                 if settings.STREAM_STABILITY:
-                    analysis_jobs.check_publication(item, url, data, request.user.get_username())
-                add_source(item, url, request.user.get_username(), matches)
+                    analysis_jobs.check_publication(item, url, data, request.user.get_username(), require_listen=True)
+                elif not heard or data.get("accept_risk") != "yes":
+                    raise ValidationError("Avvia l’ascolto e conferma il rischio di buffering.")
+                add_source(item, url, matches)
         except signing.BadSignature:
-            messages.error(request, "Riapri la scheda e ascolta di nuovo lo stream.")
+            messages.error(request, "Verifica scaduta. Riapri la scheda.")
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
         else:
@@ -413,28 +518,25 @@ def source(request, pk):
         else:
             messages.success(request, "Logo aggiornato in Esplora." if online else "Logo salvato per la pubblicazione.")
             return redirect(here + "#logo-stazione")
-    review_post = data is not None and not logo_post
-    form = DirectoryReviewForm(data if review_post else None, instance=item)
-    if review_post and form.is_valid():
-        if form.cleaned_data["confirm_review"]:
-            item.reviewed_url = item.resolved_url or item.url
-            item.reviewed_by = request.user.get_username()
-            item.reviewed_at = timezone.now()
-        item.save(update_fields=["review", "reviewed_url", "reviewed_by", "reviewed_at"])
-        messages.success(request, "Esito salvato.")
-        return redirect(here)
+    if data is not None and not logo_post:
+        return JsonResponse({}, status=400)
     analyses = {}
     if settings.STREAM_STABILITY:
+        reports = stream_history.summaries([analysis_jobs.fingerprint(u) for u in urls])
         for url in urls:
             analyses[url] = dict(selection=analysis_jobs.fingerprint(url),
-                                 **analysis_jobs.describe(analysis_jobs.latest(item, url)))
+                                 **stream_history.describe(analysis_jobs.latest(item, url), url, urls, reports))
+    # Prefer a current green result, retaining the published URL on ties.
+    ranking = {"excellent": 0, "good": 1}
+    urls.sort(key=lambda u: ranking.get(analyses.get(u, {}).get("grade"), 2))
     response = render(request, "operations/source.html", {
+        "choices": [(u, analysis_jobs.fingerprint(u)) for u in urls],
         "analyses": analyses,
-        "title": item.name, "form": form, "source": item, "back": back, "urls": urls, "here": here,
+        "title": item.name, "source": item, "back": back, "urls": urls, "here": here,
         "logo_form": logo_form if logo_allowed else None, "logo": logo_preview(logo_station),
         "logo_query": logo_query(logo_station.name if logo_station else item.name),
         "logo_name": logo_station.name if logo_station else item.name,
-        "observed": signing.dumps([str(item.pk), item.url, item.resolved_url], salt="directory-listen"),
+        "observed": signing.dumps(observed_state, salt="directory-listen"),
         "matches": matches, "conflict": any(row["id"] != str(item.station_id) for row in matches),
     })
     response["Referrer-Policy"] = "same-origin"
@@ -444,7 +546,7 @@ def source(request, pk):
 @operation("staff", "admin")
 @require_GET
 def publications(request):
-    return listing(request, "Release software", Publication.objects.filter(kind="release").order_by("-pk"),
+    return listing(request, "Aggiornamenti software", Publication.objects.filter(kind="release").order_by("-pk"),
                    lambda row: (f"{row.kind} · {row.version or row.pk}",
                                 f"{row.author} · {'Attiva' if row.active else 'Sospesa'}",
                                 reverse("ops_publication", args=[row.pk])))
@@ -482,7 +584,7 @@ def publication(request, pk):
 @operation("admin")
 @require_GET
 def accounts(request):
-    return listing(request, "Account e ruoli", User.objects.prefetch_related("groups").order_by("username", "pk"),
+    return listing(request, "Account e permessi", User.objects.prefetch_related("groups").order_by("username", "pk"),
                    lambda row: (row.username, f"{assigned_role(row).title()}{'' if row.is_active else ' · Disattivato'}",
                                 reverse("ops_account", args=[row.pk])),
                    create=reverse("ops_account_add"), filter_by="username__icontains")
@@ -635,7 +737,7 @@ def support(request):
         return redirect("ops_support")
     rows = SupportReport.objects.select_related("device").order_by("-requested_at", "-pk")
     return render(request, "operations/support.html", {
-        "title": "Supporto", "page_obj": Paginator(rows, 30).get_page(request.GET.get("page")),
+        "title": "Report tecnici", "page_obj": Paginator(rows, 30).get_page(request.GET.get("page")),
         "device_refs": [(item.pk[:16], item.label)
                         for item in Device.objects.filter(enabled=True).only("name").order_by("name", "pk")],
     })

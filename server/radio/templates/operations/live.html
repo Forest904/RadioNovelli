@@ -3,7 +3,7 @@
 <a href="{% url 'ops_station' station.pk %}">Torna alla scheda</a>
 <form class="ops-card ops-form" method="post">{% csrf_token %}{{ form.as_p }}
 <button class="primary">Salva e verifica</button>
-{% if config %}<button name="delete" value="1" formnovalidate>Rimuovi configurazione</button>{% endif %}</form>
+{% if config %}<button data-confirm="Rimuovere la configurazione? I titoli non saranno più mostrati." name="delete" value="1" formnovalidate>Rimuovi configurazione</button>{% endif %}</form>
 {% if not enabled %}Servizio disattivato.{% elif config %}
 <p id="title-result">{{ config.title|default:"Nessun titolo ricevuto" }} · {{ config.checked|default:"Verifica in attesa" }}</p>
 <a href="">Aggiorna risultato</a>{% endif %}

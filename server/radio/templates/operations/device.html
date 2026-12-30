@@ -31,9 +31,9 @@
   <form method="post">
     {% csrf_token %}
     {% if device.enabled %}
-    <button type="submit" name="enabled" value="0">Disabilita</button>
+    <button type="submit" name="enabled" data-confirm="Disabilitare il dispositivo? Perderà l’accesso ai servizi connessi." value="0">Disabilita</button>
     {% else %}
-    <button type="submit" name="enabled" value="1">Abilita</button>
+    <button type="submit" name="enabled" data-confirm="Riabilitare il dispositivo e ripristinare l’accesso ai servizi connessi?" value="1">Abilita</button>
     {% endif %}
   </form>
   {% endif %}

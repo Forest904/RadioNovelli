@@ -32,14 +32,16 @@ La home pubblica permette di cercare, filtrare e ascoltare le stazioni web
 pubblicate. Il browser apre lo stream della stazione su richiesta dell'utente.
 La compatibilità dipende dal protocollo e dal formato dello stream.
 La navigazione del portale dà accesso a Esplora, Preferiti e Account.
-La sezione Operazioni ha una navigazione dedicata per gli operatori abilitati.
+L’Area staff ha un menu dedicato. Assistenza apre le segnalazioni Web.
+Report dei dispositivi, aggiornamenti software, FM e Catasto AGCOM
+sono nell’Area tecnica. I permessi rimangono distinti per ruolo.
 Su desktop e mobile il player compare quando si sceglie una stazione e
 mantiene a disposizione Riprendi, Stop e Volume.
 La vista Preferiti salva le stazioni sul profilo dopo il login o nel
 browser per i visitatori. Le due liste restano distinte.
 
 Esplora e Preferiti mostrano schede con logo o iniziali, pulsante di ascolto
-e cuore per i preferiti. In Operazioni, Stazioni e Fonti web condividono la
+e cuore per i preferiti. In Area staff, Catalogo radio e Aggiungi stazioni condividono la
 scelta Griglia/Lista, salvata nel browser. Il nome apre la scheda e il menu
 Azioni raccoglie i collegamenti al logo e le eventuali rimozioni da Esplora.
 La ricerca Google del logo aggiunge «radio» se la parola manca nel nome,
@@ -77,7 +79,7 @@ il backup del DB e un upload di prova del Catasto attraverso Caddy.
 
 ### Stato dei dispositivi
 
-Da **Operazioni → Dispositivi** l'Admin può assegnare un nome durante
+Da **Area tecnica → Dispositivi** l'Admin può assegnare un nome durante
 l'emissione del token o cambiarlo in seguito. Il nome è disponibile anche
 nella selezione del supporto. Il token resta associato allo stesso
 dispositivo dopo una rinomina.
@@ -368,11 +370,24 @@ da 256 kbps). Restano disponibili `bitrate_min` e `bitrate_max`.
 I [vocabolari](radio/editorial_v1.py) sono condivisi con il modulo staff.
 Gli URL conservano i filtri. La vista griglia o lista viene salvata nel browser.
 
-In **Stazioni e stream** selezionare **Metadati da completare** per trovare
-schede Web senza regione, lingua, programmazione, atmosfera o attività.
-La copertura indica il pubblico geografico dell'emittente. Lasciare vuoti
-i dati incerti. I campi a selezione multipla accettano solo le opzioni
-proposte. Gli artisti si cercano per nome o alias.
+In **Area staff → Panoramica** le segnalazioni e i problemi di stabilità
+vengono raggruppati per stazione. **Manutenzione → Qualità degli stream**
+ordina le criticità prima degli esiti positivi. Da **Completa in sequenza**
+si possono correggere o saltare schede senza perdere la posizione. La
+selezione resta nella sessione fino all'avvio di un nuovo percorso.
+Le informazioni facoltative includono regione, lingua, genere,
+programmazione, atmosfera e attività. Lasciare vuoti i dati incerti.
+
+La scheda Web gestisce identità, contenuti e streaming. Alias storici,
+copertura, provenienza e diritti vengono conservati internamente. La
+copertura resta disponibile per compatibilità API. Le nuove stazioni
+manuali sono Web e indicano diritti da verificare. Per creare una stazione
+FM usare **Area tecnica → Stazioni FM** oppure il percorso AGCOM.
+La migrazione 0032 identifica i ritiri documentati dalla 0023 ancora
+assenti dal catalogo. Le altre schede mai pubblicate o senza prove di
+ritiro sono elencate fra le bozze. Il ritiro conserva la scheda Web.
+Salvare una scheda fuori catalogo non la pubblica. Usare **Pubblica nel
+catalogo** per confermare separatamente la pubblicazione dei dati salvati.
 
 Al deploy la migrazione 0023 ritira una volta sola i 14 UUID indicati
 [nella migrazione](radio/migrations/0023_retire_web_stations.py), anche
@@ -423,7 +438,7 @@ Gli errori transitori della scansione prevedono un nuovo tentativo dopo
 15 minuti. Controllare il segnale di attività in Panoramica e la data
 dell'ultima scansione completa. Nessun esito cambia il catalogo.
 
-**Gestione rapida** modifica uno o più metadati con un'operazione per
+**Modifiche multiple** modifica uno o più metadati con un'operazione per
 campo. Selezionare le singole righe anche su più pagine oppure tutti
 i risultati filtrati. Verificare l'anteprima, valida 15 minuti. Per i
 campi multipli si possono aggiungere, sostituire o rimuovere valori.
@@ -435,7 +450,7 @@ cambi di indirizzi, vocabolari, loghi o ritiri. In **Generi musicali**
 lo staff gestisce famiglie, nomi, sinonimi e accorpamenti.
 
 La migrazione 0031 porta il vocabolario iniziale a 93 generi in 17 famiglie
-e conserva nomi e sinonimi personalizzati. In **Scheda** e **Gestione rapida**
+e conserva nomi e sinonimi personalizzati. In **Scheda** e **Modifiche multiple**
 cercare un nome, una famiglia o un sinonimo, poi selezionare le caselle.
 Le etichette si rimuovono con ×. Il catalogo conserva il formato testuale
 separato da virgole, con un massimo di 100 caratteri per stazione Web.
@@ -446,7 +461,7 @@ nel vocabolario. La scheda FM continua ad accettare testo libero.
 
 Alla creazione da Radio Browser vengono assegnati solo i generi attivi
 riconosciuti che rientrano nel limite. I tag originali restano consultabili
-in **Fonti web**. Svuotare i generi mantiene la selezione vuota anche alle
+in **Aggiungi stazioni**. Svuotare i generi mantiene la selezione vuota anche alle
 pubblicazioni successive. Per gli import JSON Web usare nomi o sinonimi
 registrati. Un nuovo genere sconosciuto interrompe l'importazione.
 
@@ -499,9 +514,9 @@ eseguire `python manage.py analyze_streams --watch` con PostgreSQL e FFmpeg.
 Senza `--watch` il comando preleva al massimo un lavoro. Per tornare al
 flusso precedente disabilitare il flag sul web e fermare il worker.
 
-La scheda **Fonti web** avvia una prova server anche senza riproduzione
+La scheda **Aggiungi stazioni** avvia una prova server anche senza riproduzione
 nel browser. Il cambio di indirizzo seleziona la relativa misura. L'elenco
-mostra l'indirizzo già revisionato se ancora disponibile, altrimenti quello
+mostra l'indirizzo già pubblicato dalla fonte se ancora disponibile, altrimenti quello
 risolto o originale. Le prove in corso sono condivise, quelle concluse
 valgono 24 ore per impronta dell'URL e versione del simulatore.
 Una misura inconcludente viene riprovata alla riapertura. La prova continua
@@ -512,6 +527,31 @@ La coda ha un limite separato di 24 ore. Un lavoro in esecuzione scaduto
 diagnostici scadono dopo 30 giorni. I log `stream_analysis` riportano ID, esito e durata.
 Verificare coda e distribuzione dei risultati in `StreamAnalysis`, deroghe
 in `StreamAcknowledgment`. Il servizio non archivia audio.
+
+La migrazione 0033 collega l'indirizzo pubblicato alle fonti ancora
+corrispondenti e assegna **Sistema** alle prove automatiche riconoscibili.
+Per le altre misure preesistenti l'origine appare come **Non disponibile**.
+Le nuove prove distinguono **Apertura scheda**, **Staff** (ripetizione,
+analisi estesa e verifiche multiple) e **Sistema** (scansione e ritentativi).
+La priorità può cambiare senza modificare l'origine. Un test condiviso
+compare una sola volta. Un nuovo tentativo dopo un'interruzione mantiene
+visibile il tentativo precedente.
+
+In Fonti Web, nella scheda della stazione pubblicata e nel confronto,
+**Storico Speed Test** mostra i tentativi avviati e conclusi entro la finestra
+di 30 giorni per indirizzo e profilo corrente. Staff e Admin possono espandere
+i cinque più recenti, caricare i dettagli tecnici e vedere gli altri esiti.
+Il grafico omette i risultati senza punteggio. La durata effettiva comprende
+la connessione e la chiusura del processo di misura.
+
+**Qualità degli stream** filtra anche per andamento, ricorrenza, scadenza,
+assenza di prove ed esito incerto. L'andamento usa gli ultimi cinque risultati
+con punteggio da 1 (Instabile) a 4 (Eccellente), passando per A rischio e Buona.
+La media degli ultimi due indica miglioramento o peggioramento se si discosta
+di almeno mezzo punto da quella dei tre precedenti. Tre o più risultati
+Instabile o A rischio su cinque indicano problemi ricorrenti. Il confronto
+suggerisce alternative con esito verde valido superiore. Il cambio resta manuale.
+Durante una nuova prova l'esito precedente è solo informativo.
 
 Il tachimetro **Speed Test Radio** indica la riserva audio ordinaria da 0
 a 6 secondi. Il worker invia circa un campione al secondo, anche durante il
@@ -531,10 +571,9 @@ entrambi i percorsi il verde richiede riserve minime di 500/200 ms
 (ordinaria/con ritardi), 750/400 ms per quattro barre. Due interruzioni
 ordinarie, almeno 3 s di buffering o arresto dello stream danno rosso.
 Margine scarso o fallimento della sola simulazione degradata danno arancio.
-Cambiare la versione in caso di modifica delle soglie. Il controllo
-tecnico non sostituisce l'ascolto. Senza verde, per aggiungere o aggiornare
-occorre anche selezionare la casella rossa. Un cambio di esito richiede
-una nuova presa visione.
+Cambiare la versione in caso di modifica delle soglie. Il confronto
+degli stream alternativi continua a richiedere l'ascolto prima della
+sostituzione, anche con una misura verde.
 
 Per il collaudo del portale con PostgreSQL di prova, Playwright e Chromium locali
 usare `RADIO_PORTAL_BROWSER_TESTS=1 python manage.py test radio.test_portal_journeys`.
@@ -554,17 +593,31 @@ zero falsi verdi anche su un secondo campione indipendente dopo taratura.
 Il percorso di rete, il decoder e la temporizzazione della radio possono
 differire da quelli del server.
 
+### Collaudo dei percorsi staff
+
+Il collaudo locale del 30 dicembre 2026 con PostgreSQL e Chromium
+ha superato 107 test, inclusi storico e andamento degli Speed Test,
+accessi e scadenze, pubblicazione con misura positiva,
+conferma dopo Stop, cambio di stream, ritiro e ripubblicazione, modifiche
+concorrenti, completamento sequenziale e gestione di una segnalazione.
+La riproduzione e i risultati del test nel browser sono simulati. Verificate
+le larghezze 375, 768 e 1280 px sulle viste principali. Restano da osservare
+il primo utilizzo da parte di un operatore nuovo e il confronto tra
+scheda pubblicata e catalogo ricevuto dalla radio dopo la sincronizzazione.
+
 ### Revisione della fonte
 
-In **Fonti web**, aprire la scheda del candidato e usare **Ascolta**.
-Dopo l'avvio dello stream, **Conferma ascolto e aggiungi a Esplora**
-aggiorna subito il catalogo comune. La scheda mostra le stazioni già
-presenti e consente di scegliere l'URL originale o quello risolto.
-Nell’elenco e nella scheda della fonte, **In Esplora · Rimuovi** ritira
-la voce dal catalogo comune conservando la fonte e la scheda della
-stazione. In **Altre azioni**, una nuova verifica propone **Fluido** e seleziona
-**Registra esito per questo URL**. Il salvataggio richiede la conferma
-dell’operatore. La scheda fonte permette di cercare il logo su Google e
+In **Aggiungi stazioni** una misura valida Buona o Eccellente permette
+di pubblicare senza ascolto e senza registrare un ascolto manuale.
+Altrimenti avviare l'audio e confermare il rischio, anche a test spento.
+Stop conserva l'ascolto nella scheda. Cambiare indirizzo lo azzera.
+Il browser attesta l'avvio della riproduzione, senza prova dell'ascolto
+umano. Il server ricontrolla la sessione, la fonte, l'indirizzo e la revisione
+della misura prima della pubblicazione. Un nuovo esito richiede una nuova
+verifica. **Ritira dal catalogo** richiede conferma e conserva l'identità
+della stazione. Gli esiti manuali preesistenti restano nel database.
+Il portale ha dismesso la registrazione manuale e la pubblicazione
+salva separatamente l'indirizzo scelto. La scheda fonte permette di cercare il logo su Google e
 caricarlo prima o dopo la pubblicazione. Staff e Admin possono anche
 aprire il caricamento dalla scheda della stazione in Esplora.
 
@@ -649,7 +702,10 @@ dispositivo. La richiesta identifica un report e il POST riceve al massimo
 48 KiB. Un reinvio identico è idempotente. Il client raccoglie soltanto
 fonti predefinite, senza esecuzione di comandi o percorsi scelti dal server.
 
-In **Stazioni** aprire **Rivedi catalogo FM** o **Rivedi catalogo Web**. L'anteprima confronta lo snapshot preparato con l'ultimo pubblicato e segnala alias condivisi, loghi assenti e stream irraggiungibili con data del controllo. La conferma pubblica quei byte anche se una bozza viene modificata nel frattempo. Una pubblicazione concorrente richiede una nuova revisione. In **Publications** selezionare una revisione e usare **Riattiva la revisione catalogo selezionata** per pubblicare di nuovo lo stesso hash. La revisione riporta autore e data. Per il primo caricamento italiano usare `python manage.py import_stations staging/stations-it.json`. Il file riporta le fonti delle emittenti per nomi, frequenze e link. I casi di omonimia, PI e loghi nei test sono sintetici.
+Le modifiche alle stazioni pubblicate aggiornano il catalogo comune.
+La cronologia Web permette di ripristinare i dati editoriali compatibili.
+Per FM usare il percorso dedicato nell’Area tecnica.
+Per il primo caricamento italiano usare `python manage.py import_stations staging/stations-it.json`. Il file riporta le fonti delle emittenti per nomi, frequenze e link. I casi di omonimia, PI e loghi nei test sono sintetici.
 
 La migrazione 0005 segnala eventuali duplicati modello/versione da risolvere prima del vincolo di unicità. In sync, una release fuori rollout lascia disponibile quella precedente compatibile. La ripubblicazione dello stesso manifesto mantiene il rollout corrente. I nuovi bundle risiedono in `$RADIONOVELLI_BUILD_ROOT/server/bundles/`. Per spostare anche un bundle storico usare gli stessi tre file firmati con publish_release. Gli artefatti storici in PostgreSQL restano leggibili nel frattempo.
 

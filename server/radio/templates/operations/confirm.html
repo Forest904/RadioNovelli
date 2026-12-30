@@ -1,13 +1,15 @@
 {% extends "operations/base.html" %}
 {% block operation %}
 <section class="ops-card">
-<h2>Anteprima · {{ count }} stazion{{ count|pluralize:"e,i" }}</h2>
+<h2>{% if title != "Ripristino" %}3 · {% endif %}Anteprima · {{ count }} stazion{{ count|pluralize:"e,i" }}</h2>
 <p>Invariate o escluse {{ unchanged }} · Campi in conflitto {{ conflicts }}</p>
 {% if conflicts %}<p>Le modifiche successive e le stazioni ritirate sono escluse dal ripristino.</p>{% endif %}
-{% for name,fields in preview %}<p><strong>{{ name }}</strong>
-{% for field,old,new in fields %}<br>{{ field }} · {{ old|default:"—" }} → {{ new|default:"—" }}{% endfor %}</p>{% endfor %}
-<form class="actions" method="post" action="{% url 'ops_quick' %}">{% csrf_token %}
-<a href="{% url 'ops_quick' %}">Annulla</a>
+<div class="table-scroll"><table class="station-table"><thead><tr><th>Stazione</th><th>Campo</th><th>Attuale</th><th>Dopo la modifica</th></tr></thead><tbody>
+{% for name,fields in preview %}{% for field,old,new in fields %}<tr><td>{{ name }}</td><td data-label="Campo">{{ field }}</td><td data-label="Attuale">{{ old|default:"—" }}</td><td data-label="Dopo"><strong>{{ new|default:"—" }}</strong></td></tr>{% endfor %}{% endfor %}
+</tbody></table></div>
+<p>La conferma aggiorna subito il sito e le radio alla prossima sincronizzazione. Puoi ripristinare i campi non modificati nel frattempo dalla cronologia per 30 giorni.</p>
+<form class="actions" method="post" action="{% url 'ops_quick' %}?{{ request.GET.urlencode }}">{% csrf_token %}
+<a href="{{ request.get_full_path }}">Annulla</a>
 {% if count %}<input type="hidden" name="token" value="{{ token }}"><button class="primary">Conferma modifiche</button>{% endif %}
 </form></section>
 {% endblock %}

@@ -3,9 +3,27 @@
 {% block head %}{{ block.super }}{% if streams %}<script defer src="{% static 'portal/genre-picker.js' %}"></script><script defer src="{% static 'portal/station-form.js' %}"></script>{% endif %}{% endblock %}
 {% block operation %}
 <p class="back"><a href="{{ back }}">Torna all’elenco</a></p>
-{% if web_station %}<div class="actions"><a class="button" href="{% url 'ops_compare' web_station.pk %}">Confronta stream</a>
-<a class="button" href="{% url 'ops_metadata' web_station.pk %}">Metadati in diretta</a></div>{% endif %}
-{% if logo_form %}{% include "operations/logo_upload.html" %}{% endif %}
+{% if step %}<section class="ops-card task-progress">
+<strong>{{ step.task }} · {{ step.number }} di {{ step.total }}</strong>
+<progress value="{{ step.number }}" max="{{ step.total }}"></progress>
+{% if step.missing %}<p>Da completare · {{ step.missing|join:", " }}</p>{% endif %}
+<a href="{{ step.next }}">Salta questa stazione →</a></section>{% endif %}
+{% if web_station %}
+<section class="ops-card station-head">
+{% if logo %}<img width="72" height="72" src="data:image/png;base64,{{ logo }}" alt="">{% endif %}
+<div><strong>{% if online %}● Pubblicata{% elif web_station.withdrawn %}Ritirata{% else %}Bozza{% endif %}</strong>
+{% if stream %}<p data-grade="{{ quality.grade }}">{% include "operations/bars.html" %} {{ quality.label }} · {{ stream.codec }} {% if stream.bitrate %}{{ stream.bitrate }} kbps{% endif %}</p>{% endif %}</div>
+{% if stream %}<audio controls preload="none" src="{{ stream.url }}"></audio>{% endif %}
+</section>
+{% if quality_key %}
+<p>{{ quality.report.direction }}{% include "operations/last_test.html" with grade=quality.grade label=quality.label origin=quality.origin last=quality.report.last %}
+{% if quality.report.recurring %} · Problemi ricorrenti{% endif %}</p>
+<a class="button" href="{% url 'ops_compare' web_station.pk %}">{% if quality.alternative %}Confronta con uno stream migliore{% else %}{{ quality.report.action }}{% endif %} →</a>
+{% include "operations/stream_history.html" with kind="station" pk=web_station.pk %}
+{% endif %}
+<details class="ops-card" {% if logo_form.errors or step.task == "Senza logo" %}open{% endif %}><summary>{% if logo %}Cambia{% else %}Aggiungi{% endif %} logo</summary>
+{% include "operations/logo_upload.html" %}</details>
+{% endif %}
 {% if transmitter %}
 <section class="ops-card">
   <h2>Impianto AGCOM {{ transmitter.plant_id }}</h2>
@@ -13,36 +31,60 @@
   <p>Verifica il nome editoriale. Il nome proposto proviene dall’emittente o dal bouquet AGCOM. Inserisci il PI e gli alias RDS solo se verificati.</p>
 </section>
 {% endif %}
-<form method="post" class="ops-card ops-form"{% if streams %} enctype="multipart/form-data"{% endif %}>
+<form method="post" class="ops-card ops-form"{% if streams %} id="station-editor" enctype="multipart/form-data"{% endif %}>
   {% csrf_token %}
   {% if logo and not logo_form %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo della stazione">{% endif %}
   {% if streams %}
+  <input type="hidden" name="version" value="{{ version }}">
   {{ form.non_field_errors }}
-  {{ genre_options|json_script:"genre-options" }}
-  {% for title, fields, web in form.sections %}
-  <fieldset class="station-section"{% if web %} data-web{% elif title == "Radio FM" %} data-fm{% endif %}>
+  {{ form.kind }}
+  {% if is_web %}<datalist id="regions">{% for name in regions %}<option value="{{ name }}">{% endfor %}</datalist>{% endif %}
+  {% if is_web %}{{ genre_options|json_script:"genre-options" }}{{ languages|json_script:"language-options" }}{% endif %}
+  {% for title, fields in form.sections %}
+  <fieldset class="station-section">
     <legend>{{ title }}</legend>
     {% for field in fields %}{{ field.as_field_group }}{% endfor %}
   </fieldset>
   {% endfor %}
-  <h2>Stream</h2>
   {{ streams.management_form }}
   {{ streams.non_form_errors }}
+  {% if is_web %}
+  <fieldset class="station-section"><legend>Streaming</legend>
+  {% if web_station %}<div class="actions">
+  <a class="button" href="{% url 'ops_compare' web_station.pk %}">Speed Test e stream alternativi</a>
+  <a href="{% url 'ops_metadata' web_station.pk %}">Configura brano in riproduzione</a></div>{% endif %}
+  <details {% if not web_station or streams.total_error_count or not online %}open{% endif %}>
+  <summary>Indirizzi audio e dettagli tecnici</summary>
   <div class="stream-forms">
     {% for stream in streams %}
-    <fieldset><legend>{% if stream.instance.pk %}Stream {{ forloop.counter }}{% else %}Nuovo stream{% endif %}</legend>{{ stream.as_p }}</fieldset>
+    <fieldset><legend>{% if stream.instance.pk %}Stream {{ forloop.counter }}{% else %}Nuovo stream{% endif %}</legend>
+    {{ stream.id }}{{ stream.id.errors }}{{ stream.station }}{{ stream.non_field_errors }}{{ stream.url.as_field_group }}
+    {{ stream.priority.as_hidden }}{{ stream.priority.errors }}
+    <details {% if stream.errors %}open{% endif %}><summary>Formato e bitrate</summary>{{ stream.codec.as_field_group }}{{ stream.bitrate.as_field_group }}</details>
+    {% if stream.instance.pk %}{{ stream.DELETE.as_field_group }}{% endif %}
+    </fieldset>
     {% endfor %}
-  </div>
-  <fieldset class="station-section"><legend>Informazioni editoriali</legend>
-    {{ form.source.as_field_group }}{{ form.rights.as_field_group }}
-  </fieldset>
+  </div></details></fieldset>
+  {% else %}{{ form.source.as_field_group }}{{ form.rights.as_field_group }}
+  {% for stream in streams %}<div hidden>{{ stream.as_p }}</div>{% endfor %}
+  {% endif %}
   {% else %}{{ form.as_p }}{% endif %}
-  <button class="primary icon-action" type="submit"><span class="icon icon-check" aria-hidden="true"></span>{% if streams %}Salva nel catalogo{% else %}Salva{% endif %}</button>
+  <div {% if streams %}class="actions save-bar"{% else %}data-confirm="Salvare le credenziali e i permessi indicati per questo account?"{% endif %}>
+    {% if streams %}<span role="status" id="dirty-state"></span><a href="{{ request.get_full_path }}" id="discard" hidden>Annulla modifiche</a>{% endif %}
+    {% if is_web and not web_station %}<p>Salvando, pubblichi subito la stazione in Esplora e sulle radio alla prossima sincronizzazione.</p>{% endif %}
+    <button class="primary" type="submit">{% if not streams %}Salva{% elif web_station and not online %}Salva senza pubblicare{% elif online %}Salva modifiche{% else %}Salva nel catalogo{% endif %}</button>
+    {% if step %}<button name="advance" value="1">Salva e continua →</button>{% endif %}
+  </div>
 </form>
 {% if delete %}
-<details class="ops-card"><summary>Rimuovi dal catalogo</summary>
-  <p>La stazione verrà rimossa dal catalogo del sito e dal prossimo aggiornamento della radio.</p>
-  <form method="post">{% csrf_token %}<button type="submit" name="action" value="delete">Conferma rimozione</button></form>
-</details>
-{% endif %}
+{% if web_station and not online %}
+<details class="ops-card"><summary>Pubblica nel catalogo</summary>
+<p>La scheda salvata sarà subito visibile in Esplora e sulle radio alla prossima sincronizzazione.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ version }}"><input type="hidden" name="confirm" value="yes"><button class="primary" name="action" value="publish">Conferma pubblicazione di {{ title }}</button></form></details>
+{% else %}
+<details class="ops-card"><summary>{% if is_web %}Ritira dal catalogo{% else %}Elimina stazione FM{% endif %}</summary>
+<p>{% if is_web %}{{ title }} sparirà da Esplora e dalle radio alla prossima sincronizzazione. La scheda e gli indirizzi saranno conservati.{% else %}La scheda FM verrà eliminata definitivamente.{% endif %}</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ version }}"><input type="hidden" name="confirm" value="yes">
+<button type="submit" class="danger" name="action" value="delete">{% if is_web %}Conferma ritiro{% else %}Conferma eliminazione{% endif %}</button></form></details>
+{% endif %}{% endif %}
 {% endblock %}

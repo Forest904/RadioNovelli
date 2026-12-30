@@ -2,6 +2,7 @@
 {% load static %}
 {% block head %}{{ block.super }}<script defer src="{% static 'portal/genre-picker.js' %}"></script><script defer src="{% static 'portal/quick.js' %}"></script>{% endblock %}
 {% block operation %}
+{% if group == "missing" or group == "unknown_genre" or group == "logo" %}<a class="button" href="{% url 'ops_complete' %}?group={{ group }}">Completa una scheda alla volta →</a>{% endif %}
 <form class="actions" method="get">
 <input name="q" value="{{ query }}" placeholder="Cerca stazione" aria-label="Stazione">
 <select name="group" aria-label="Filtro">{% for key,name in groups %}<option value="{{ key }}" {% if group == key %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
@@ -10,25 +11,28 @@
 {{ vocab|json_script:"quick-values" }}
 <form method="post" id="bulk" data-operator="{{ user.pk }}">{% csrf_token %}
 <section class="ops-card">
-<p>Seleziona le stazioni e un campo. Per le lingue separa i valori con una virgola.</p>
+<h2>1 · Seleziona le stazioni</h2>
 <label><input name="all" type="checkbox"> Tutti i risultati ({{ page_obj.paginator.count }})</label>
 <span id="selected-total" role="status"></span> <button type="button" id="unselect">Deseleziona</button>
+</section>
+<section class="ops-card" id="bulk-options" hidden><h2>2 · Scegli la modifica</h2>
 <div class="actions">
 <select name="field" aria-label="Campo">{% for key,name in fields %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
 <select name="mode" aria-label="Operazione"></select>
 <input name="value" aria-label="Valore" placeholder="Valore">
 <select id="choice" hidden aria-label="Valore"></select>
 {{ genre_options|json_script:"genre-options" }}
-<button name="action" value="preview" class="primary">Anteprima</button>
+<button name="action" value="preview" class="primary">Controlla anteprima →</button>
 {% if enabled %}<button name="action" value="test">Verifica stream</button>{% endif %}
 </div></section>
 <div class="table-scroll"><table class="station-table"><thead><tr><th>Stazione</th><th>Regione</th><th>Genere</th><th>Atmosfera</th><th>Stabilità</th></tr></thead>
 <tbody>{% for row in page_obj %}<tr>
-<td data-label="Stazione"><label><input type="checkbox" name="ids" value="{{ row.id }}"> {{ row.name }}</label><br><a href="{% url 'ops_station' row.id %}">Scheda</a> · <a href="{% url 'ops_compare' row.id %}">Stream</a></td>
+<td data-label="Stazione"><label><input type="checkbox" name="ids" value="{{ row.id }}"> {{ row.name }}</label><br><a href="{% url 'ops_station' row.id %}">Scheda</a> · <a href="{% url 'ops_compare' row.id %}">Verifica stream</a></td>
 <td data-label="Regione">{{ row.region|default:"—" }}</td><td data-label="Genere">{{ row.genre|default:"—" }}</td>
 <td data-label="Atmosfera">{% for key,name in vocab.mood.items %}{% if key in row.mood %}{{ name }} {% endif %}{% endfor %}</td>
-<td data-label="Stabilità" data-grade="{{ row.stability }}">{% include "operations/bars.html" %} {{ row.label }}</td>
+<td data-label="Stabilità" data-grade="{{ row.stability }}">{% include "operations/bars.html" %} {{ row.label }}{% include "operations/last_test.html" with grade=row.stability label=row.label origin=row.report.origin last=row.report.last %}</td>
 </tr>{% empty %}<tr><td colspan="5">Nessun risultato.</td></tr>{% endfor %}</tbody></table></div>
+<a id="bulk-jump" href="#bulk-options" class="button" hidden>Vai alla modifica ↑</a>
 </form>
 {% include "operations/pagination.html" %}
 {% endblock %}

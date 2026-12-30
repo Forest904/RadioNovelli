@@ -11,7 +11,7 @@
       <option value="">Seleziona</option>
       {% for reference, label in device_refs %}<option value="{{ reference }}">{{ label }}{% if label != reference %} · {{ reference }}{% endif %}</option>{% endfor %}
     </select>
-    <button class="primary" type="submit">Richiedi report</button>
+    <button class="primary" data-confirm="Richiedere un report tecnico al dispositivo selezionato?" type="submit">Richiedi report</button>
   </form>
   {% else %}<p>Nessun dispositivo abilitato.</p>{% endif %}
 </section>

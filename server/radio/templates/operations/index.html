@@ -1,48 +1,36 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+{% if task_count %}<p>{{ task_count }} stazion{{ task_count|pluralize:"e,i" }} da controllare o completare</p>{% endif %}
+<div class="actions"><a class="button primary" href="{% url 'ops_sources' %}">＋ Aggiungi stazione</a>
+<a class="button" href="{% url 'ops_stations' %}?state=online">Apri catalogo</a></div>
 <section aria-label="Salute del catalogo Web">
-<h2>Salute del catalogo Web</h2>
-<p>Analisi · {{ worker }} {% if scanning %} · Scansione in corso{% endif %}</p>
-<p>Ultima scansione completa · {{ scan.finished|date:"d/m/Y H:i"|default:"Nessuna" }}</p>
+<h2>Salute del catalogo</h2>
 <div class="health-grid health-results">
-{% for key,name,number in health_cards %}<a href="{% url 'ops_quick' %}?group={{ key }}" class="{{ key }}"><strong>{{ number }}</strong>{{ name }}</a>{% endfor %}
+{% for key,name,number in health_cards %}<a href="{% url 'ops_quality' %}?group={{ key }}" class="{{ key }}"><strong>{{ number }}</strong>{{ name }}</a>{% endfor %}
 </div>
-<p>Copertura {{ checked }} di {{ total }} · Stabili {% if checked %}{{ percent }}% delle verificate{% else %}—{% endif %}</p>
+<p>Verificate {{ checked }} di {{ total }} {% if checked %}· Stabili {{ percent }}% delle verificate{% endif %}</p>
 <progress aria-label="Copertura delle verifiche" value="{{ checked }}" max="{{ total|default:1 }}"></progress>
-<h3>Qualità dei dati e assistenza</h3>
-<div class="health-grid">
-{% for key,name,number in data_cards %}<a href="{% url 'ops_quick' %}?group={{ key }}" class="{{ key }}"><strong>{{ number }}</strong>{{ name }}</a>{% endfor %}
-<a href="{% url 'ops_pairs' %}"><strong>{{ duplicates }}</strong>Possibili duplicati</a>
-<a href="{% url 'ops_inbox' %}"><strong>{{ open_issues|default:0 }}</strong>Segnalazioni aperte</a>
-</div>
-{% if alerts or issues %}<h2>Richiedono attenzione</h2><ul class="ops-list">
-{% for row in alerts %}<li><a href="{% url 'ops_compare' row.id %}">{{ row.name }}</a> · {{ row.label }}</li>{% endfor %}
-{% for issue in issues %}<li><a href="{% url 'ops_inbox' %}">{{ issue.name }}</a> · {{ issue.get_category_display }}</li>{% endfor %}
-</ul>{% endif %}
+<p class="muted">Analisi · {{ worker }} {% if scanning %} · Scansione in corso{% endif %} · Ultima scansione completa {{ scan.finished|date:"d/m/Y H:i"|default:"non disponibile" }}</p>
 </section>
-
-<section aria-labelledby="editorial">
-  <h2 id="editorial">Redazione</h2>
-  <ul class="task-links">
-    <li><a href="{% url 'ops_quick' %}">Gestione rapida</a></li>
-    <li><a href="{% url 'ops_pairs' %}">Duplicati</a></li>
-    <li><a href="{% url 'ops_genres' %}">Generi musicali</a></li>
-    <li><a href="{% url 'ops_history' %}">Cronologia</a></li>
-    <li><a href="{% url 'ops_stations' %}">Stazioni e stream</a></li>
-    <li><a href="{% url 'ops_sources' %}">Fonti web</a></li>
-  </ul>
-</section>
-<section aria-labelledby="support">
-  <h2 id="support">Assistenza</h2>
-  <ul class="task-links"><li><a href="{% url 'ops_support' %}">Richieste e report tecnici</a></li></ul>
-</section>
-<section aria-labelledby="administration">
-  <h2 id="administration">Dispositivi, release e Catasto</h2>
-  <ul class="task-links">
-    <li><a href="{% url 'ops_publications' %}">Release software</a></li>
-    {% if portal_role == "admin" %}<li><a href="{% url 'ops_accounts' %}">Account e ruoli</a></li>{% endif %}
-    <li><a href="{% url 'ops_devices' %}">Dispositivi</a></li>
-    <li><a href="{% url 'ops_agcom' %}">Catasto FM AGCOM</a></li>
-  </ul>
-</section>
+{% for task in tasks %}
+{% ifchanged task.level %}
+{% if task.level == 0 %}<h2 class="urgent">Da risolvere</h2>
+{% elif task.level == 1 %}<h2 class="attention">Da controllare</h2>
+{% endif %}
+{% endifchanged %}
+{% if task.level < 2 %}
+<div class="task-row"><div><strong>{{ task.name }}</strong><p>{{ task.reasons|join:" · " }}</p></div><a class="button" href="{{ task.url }}">{{ task.action }}</a></div>
+{% endif %}
+{% endfor %}
+{% if duplicates %}<div class="task-row"><strong>Possibili duplicati · {{ duplicates }}</strong><a class="button" href="{% url 'ops_pairs' %}">Confronta</a></div>{% endif %}
+{% if not tasks and not duplicates %}<p>Nessun intervento in sospeso.</p>{% endif %}
+<h2>Completa il catalogo</h2>
+{% for key,name,number in data_cards %}{% if number %}<div class="task-row"><strong>{{ name }} · {{ number }}</strong>
+<div><a href="{% url 'ops_quick' %}?group={{ key }}">Elenco</a> <a class="button" href="{% url 'ops_complete' %}?group={{ key }}">Completa in sequenza →</a></div></div>{% endif %}{% endfor %}
+{% if has_incomplete %}<details class="ops-card"><summary>Schede da completare per stazione</summary>
+{% for task in tasks %}{% if task.level == 2 %}<div class="task-row"><div>{{ task.name }} · {{ task.reasons|join:" · " }}</div><a href="{{ task.url }}">{{ task.action }}</a></div>{% endif %}{% endfor %}
+</details>{% endif %}
+<h2>Modifiche recenti</h2>
+{% for event in recent %}<div class="task-row">{{ event.created|date:"d/m H:i" }} · {{ event.action }} · {{ event.changes|length }} stazion{{ event.changes|length|pluralize:"e,i" }}</div>{% empty %}<p>Nessuna modifica recente.</p>{% endfor %}
+<a href="{% url 'ops_history' %}">Apri cronologia modifiche →</a>
 {% endblock %}

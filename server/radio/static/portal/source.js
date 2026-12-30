@@ -13,10 +13,24 @@ if (sourceForm) {
 
     const panel = document.querySelector("#stability");
     const risk = sourceForm.elements.accept_risk;
-    let approved = !panel;
+    const directory = sourceForm.hasAttribute("data-directory");
+    const hint = document.querySelector("#publish-hint");
+    const notice = document.querySelector("#risk-notice");
+    let approved = !panel && !directory;
+    let submitting = false;
 
     function updateButton() {
-        if (add) add.disabled = heard !== url.value || !(approved || risk?.checked);
+        if (!add) return;
+        const listened = heard === url.value;
+        if (sourceForm.elements.heard) sourceForm.elements.heard.value = listened ? url.selectedOptions[0].dataset.key : "";
+        add.disabled = submitting || !(approved && (directory || listened) || listened && risk?.checked);
+        if (!directory) return;
+        notice.hidden = approved || !listened;
+        add.classList.toggle("with-risk", !approved && listened);
+        hint.textContent = risk?.checked && listened && !approved ? "Rischio confermato. Puoi procedere." :
+            approved ? "✓ Test positivo. Puoi pubblicare anche senza ascoltare." :
+            listened ? "Conferma il rischio per procedere senza un test positivo." :
+            panel ? "Avvia l’ascolto oppure attendi una stabilità Buona o Eccellente." : "Speed Test disattivato. Avvia l’ascolto.";
     }
 
     function stopPlayback() {
@@ -29,7 +43,8 @@ if (sourceForm) {
 
     function fail() {
         heard = "";
-        if (add) add.disabled = true;
+        if (risk) risk.checked = false;
+        updateButton();
         stopPlayback();
         status.textContent = "Stream non riproducibile nel browser.";
     }
@@ -39,7 +54,8 @@ if (sourceForm) {
         const current = attempt;
         const selected = url.value;
         heard = "";
-        if (add) add.disabled = true;
+        if (risk) risk.checked = false;
+        updateButton();
         audio.src = selected;
         stop.disabled = false;
         status.textContent = "Connessione alla stazione…";
@@ -47,7 +63,6 @@ if (sourceForm) {
             await audio.play();
             if (current !== attempt) return;
             heard = selected;
-            if (sourceForm.elements.heard) sourceForm.elements.heard.value = url.selectedOptions[0].dataset.key;
             updateButton();
             status.textContent = "In ascolto";
         } catch {
@@ -56,24 +71,32 @@ if (sourceForm) {
     });
     stop.addEventListener("click", () => {
         stopPlayback();
-        status.textContent = heard ? "Ascolto interrotto. Puoi confermare l’indirizzo ascoltato." : "Riproduzione interrotta.";
+        status.textContent = heard ? "Ascolto effettuato." : "Riproduzione interrotta.";
     });
     url.addEventListener("change", () => {
         stopPlayback();
         heard = "";
-        if (add) add.disabled = true;
+        if (risk) risk.checked = false;
+        updateButton();
         status.textContent = "";
     });
     audio.addEventListener("error", () => {
         if (audio.hasAttribute("src")) fail();
     });
     sourceForm.addEventListener("submit", event => {
-        if (!heard || heard !== url.value || add?.disabled) event.preventDefault();
+        if (!add || add.disabled || submitting) return event.preventDefault();
+        submitting = true;
+        add.setAttribute("aria-busy", "true");
     });
 
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) location.reload();
+    });
+    risk?.addEventListener("change", updateButton);
+    updateButton();
     if (panel) {
         const records = JSON.parse(document.querySelector("#analysis-data").textContent);
-        const notice = document.querySelector("#risk-notice");
+
         const progress = panel.querySelector("progress");
         const actions = panel.querySelector(".actions");
         const measurement = panel.querySelector("#measurement");
@@ -146,21 +169,26 @@ if (sourceForm) {
             }
         }
 
-        function updateComparison(data) {
+        function updateComparison(data, target = data.selection) {
             const key = url.selectedOptions[0]?.dataset.key;
             if (!key) return;
             for (const row of document.querySelectorAll("tr[data-stream]")) {
                 const selected = row.dataset.stream === key;
                 row.classList.toggle("selected-stream", selected);
-                if (!selected) continue;
+                if (target === key) row.classList.toggle("better-stream", row.dataset.stream === data.alternative);
+                if (row.dataset.stream !== target) continue;
                 const cell = row.querySelector("[data-grade]");
                 cell.dataset.grade = data.grade;
+                const last = data.report.last;
+                const previous = data.active && last ? "Ultimo esito " + last.label + " · " + last.origin : "";
+                cell.querySelector("small").textContent = [data.origin, data.report.direction, previous,
+                    data.report.recurring ? "Problemi ricorrenti" : ""].filter(Boolean).join(" · ");
                 cell.querySelector("span").textContent = data.label;
                 for (const metric of row.querySelectorAll("[data-metric]")) {
                     const name = metric.dataset.metric;
                     const value = data.metrics.normal?.[name];
                     if (name === "finished") {
-                        metric.textContent = data.finished ? new Date(data.finished).toLocaleString("it-IT", {
+                        metric.textContent = last ? new Date(last.finished).toLocaleString("it-IT", {
                             day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
                         }) : "—";
                     } else {
@@ -174,10 +202,36 @@ if (sourceForm) {
         function display(data) {
             updateComparison(data);
             const { grade, green, active, duration, metrics } = data;
+            const history = document.querySelector("#stream-history");
+            if (history.dataset.selection !== data.selection || history.dataset.revision !== data.revision) {
+                history.dataset.selection = data.selection;
+                history.dataset.revision = data.revision;
+                history.dispatchEvent(new Event("streamchange"));
+            }
+            const {last, direction, problems, action} = data.report;
+            const summary = [data.origin, direction];
+            if (problems >= 3) summary.push("Problemi ricorrenti (" + problems + "/5)");
+            if ((active || grade === "expired") && last) summary.push("Ultimo esito " + last.label + " · " + last.origin + " · " +
+                new Date(last.finished).toLocaleString("it-IT"));
+            const alternative = Array.from(url.options).find(o => o.dataset.key === data.alternative);
+            const better = panel.querySelector("#better-stream");
+            better.hidden = !alternative || active;
+            if (alternative) {
+                better.textContent = "Esamina lo stream migliore · " + (alternative.index + 1);
+                better.onclick = () => { url.value = alternative.value; url.dispatchEvent(new Event("change")); };
+            } else if (!active && action !== "Dettagli") {
+                summary.push("Consiglio · " + (["unstable", "unsupported"].includes(grade) && url.options.length < 2 ?
+                    "Cerca un altro indirizzo" : action === "Approfondisci" ? "Analisi di 5 minuti" : action));
+            }
+            panel.querySelector("#stream-summary").textContent = summary.filter(Boolean).join(" · ");
             gauge(metrics.live, active, grade);
             panel.dataset.grade = grade;
             panel.querySelector("#grade").textContent = data.label;
             actions.hidden = active;
+            const deep = grade === "risk" || action === "Approfondisci";
+            actions.querySelector('[data-mode="deep"]').classList.toggle("primary", deep && !alternative);
+            actions.querySelector('[data-mode="repeat"]').classList.toggle("primary",
+                ["missing", "unknown", "expired"].includes(grade) && !alternative);
             progress.hidden = !active;
             progress.max = duration;
             progress.value = data.progress;
@@ -223,7 +277,7 @@ if (sourceForm) {
             const current = ++generation;
             const record = records[url.value];
             const selection = record.selection;
-            if (mode && mode !== "auto") {
+            if (mode && (mode !== "auto" || !record.green)) {
                 if (risk) risk.checked = false;
                 approved = false;
                 updateButton();
@@ -251,12 +305,40 @@ if (sourceForm) {
             }
         }
 
+        // Keep the other rows current after “Verifica tutti” without starting new tests.
+        async function monitorOthers() {
+            const pending = Object.values(records).filter(item => item.active && item !== records[url.value]);
+            if (!pending.length) return;
+            let changed = false;
+            for (const item of pending) {
+                const revision = item.revision;
+                try {
+                    const response = await fetch(panel.dataset.endpoint + "?selection=" + item.selection,
+                        {signal: AbortSignal.timeout(8000)});
+                    if (!response.ok) continue;
+                    const data = await response.json();
+                    if (item === records[url.value] || item.revision !== revision) continue;
+                    Object.assign(item, data);
+                    updateComparison(item);
+                    changed ||= !item.active;
+                } catch { /* Retry on the next pass. */ }
+            }
+            if (changed && !records[url.value].active && !actions.hidden) refresh();
+            scheduleOthers();
+        }
+        let otherTimer;
+        function scheduleOthers() {
+            clearTimeout(otherTimer);
+            if (document.querySelector("tr[data-stream]")) otherTimer = setTimeout(monitorOthers, 4000);
+        }
+
         function selectStream() {
+            scheduleOthers();
             if (risk) risk.checked = false;
             display(records[url.value]);
             refresh("auto");
         }
-        risk?.addEventListener("change", updateButton);
+
         url.addEventListener("change", selectStream);
         actions.querySelectorAll("button").forEach(button =>
             button.addEventListener("click", () => refresh(button.dataset.mode)));

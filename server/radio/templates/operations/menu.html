@@ -1,0 +1,12 @@
+<details class="staff-menu" open>
+  <summary>Area staff</summary>
+  <nav aria-label="Area staff">
+    {% for group,entries,selected in staff_menu %}
+    {% if group %}<details {% if selected or group == "Catalogo radio" %}open{% endif %}><summary>{{ group }}</summary>{% endif %}
+    {% for label,url,active in entries %}
+      <a href="{{ url }}"{% if active %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+    {% if group %}</details>{% endif %}
+    {% endfor %}
+  </nav>
+</details>

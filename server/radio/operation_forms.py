@@ -8,7 +8,7 @@ from PIL import Image
 from . import editorial
 from .access import validate_for_role
 from .editorial_v1 import VOCAB
-from .models import DirectoryStation, Station, Stream
+from .models import Station, Stream
 from .roles import assigned_role
 
 
@@ -60,21 +60,35 @@ class StationForm(forms.ModelForm):
             "frequencies_khz": "Elenco JSON, per esempio [101500].",
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, fixed_kind=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if fixed_kind:
+            self.fields["kind"].disabled = True
+            self.initial["kind"] = fixed_kind
+            self.fields["kind"].widget = forms.HiddenInput()
+            if fixed_kind == "web":
+                self.fields["country"].help_text = "Codice di due lettere, ad esempio IT per Italia."
+                self.fields["region"].widget.attrs["list"] = "regions"
+                for key in ("source", "rights", "aliases", "coverage", "frequencies_khz", "pi"):
+                    del self.fields[key]
         if self["kind"].value() != "fm":
             self.fields["genre"].widget.attrs["hidden"] = True
 
     def sections(self):
-        for title, keys, web in [
-            ("Identità", ("kind", "name", "thumbnail", "website", "aliases"), False),
-            ("Provenienza", ("country", "region", "city", "language"), False),
-            ("Copertura e programmazione", ("coverage", "program_type", "decade"), True),
-            ("Esperienza di ascolto", ("mood", "activity"), True),
-            ("Genere", ("genre",), False),
-            ("Radio FM", ("frequencies_khz", "pi"), False),
-        ]:
-            yield title, [self[key] for key in keys if key in self.fields], web
+        if self["kind"].value() == "web":
+            sections = [
+                ("Identità", ("name", "thumbnail", "website", "country", "region", "city")),
+                ("Contenuti", ("genre", "language", "program_type", "decade", "mood", "activity")),
+            ]
+        else:
+            sections = [
+                ("Identità", ("name", "thumbnail", "website", "aliases")),
+                ("Provenienza", ("country", "region", "city", "language")),
+                ("Genere", ("genre",)),
+                ("Radio FM", ("frequencies_khz", "pi")),
+            ]
+        for title, keys in sections:
+            yield title, [self[key] for key in keys if key in self.fields]
 
     def clean(self):
         data = super().clean()
@@ -82,6 +96,14 @@ class StationForm(forms.ModelForm):
             for key in VOCAB:
                 data[key] = getattr(self.instance, key)
         return data
+
+    def clean_country(self):
+        country = self.cleaned_data["country"]
+        if self.cleaned_data.get("kind") == "web":
+            if len(country) != 2 or not country.isascii() or not country.isalpha():
+                raise forms.ValidationError("Indica il codice del Paese, ad esempio IT.")
+            return country.upper()
+        return country
 
     def clean_genre(self):
         value = self.cleaned_data["genre"]
@@ -97,6 +119,15 @@ class StationForm(forms.ModelForm):
 
 
 class StreamFormSet(forms.BaseInlineFormSet):
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        if self.instance.kind == "web":
+            form.fields["priority"].disabled = True
+            if not form.instance.pk:
+                last = (self.instance.streams.order_by("-priority").values_list("priority", flat=True).first()
+                        if self.instance.pk else None)
+                form.initial["priority"] = 0 if last is None else last + 1
+
     def save_existing(self, form, instance, commit=True):
         if "url" in form.changed_data:
             instance.resolved_url = ""
@@ -110,34 +141,6 @@ StreamsForm = forms.inlineformset_factory(
     Station, Stream, fields=("url", "priority", "codec", "bitrate"),
     labels={"priority": "Priorità"}, formset=StreamFormSet, extra=1, validate_max=True,
 )
-
-
-class DirectoryReviewForm(forms.ModelForm):
-    observed_url = forms.URLField(widget=forms.HiddenInput, required=False, max_length=2048)
-    confirm_review = forms.BooleanField(required=False, label="Registra esito per questo URL")
-
-    class Meta:
-        model = DirectoryStation
-        fields = ("review",)
-        labels = {"review": "Esito"}
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        current_url = self.instance.resolved_url or self.instance.url
-        self.initial["observed_url"] = current_url
-        self.initial["confirm_review"] = True
-        if not self.instance.review or self.instance.reviewed_url != current_url:
-            self.initial["review"] = "fluid"
-
-    def clean(self):
-        data = super().clean()
-        if data.get("confirm_review"):
-            current_url = self.instance.resolved_url or self.instance.url
-            if data.get("observed_url") != current_url or not data.get("review"):
-                raise forms.ValidationError("Lo stream è cambiato o manca l’esito. Ripeti la verifica.")
-        elif "review" in self.changed_data:
-            raise forms.ValidationError("Conferma la registrazione dell’esito.")
-        return data
 
 
 class AccountForm(forms.Form):

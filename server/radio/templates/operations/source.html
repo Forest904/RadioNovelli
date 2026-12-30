@@ -2,13 +2,15 @@
 {% load static %}
 {% block head %}<script defer src="{% static 'portal/source.js' %}"></script>{% endblock %}
 {% block operation %}
-<p class="back"><a href="{{ back }}">Torna alle fonti</a></p>
+<p class="back"><a href="{{ back }}">Torna ai risultati</a></p>
 <section class="ops-card">
+  <p class="station-summary">{{ source.country }} · {{ source.region|default:"Regione non indicata" }} · {{ source.metadata.codec }} {{ source.metadata.bitrate|default:"" }}</p>
   {% if matches %}
   <ul class="source-publications">
     {% for match in matches %}
     <li>
       <a href="{% url 'ops_station' match.id %}">{{ match.name }}</a> è già in Esplora.
+      <div class="actions"><a href="{% url 'ops_station' match.id %}">Completa scheda</a><a href="{{ back }}">Continua ad aggiungere</a></div>
       {% include "operations/remove_source_badge.html" with action_url=here return_to="detail" %}
     </li>
     {% endfor %}
@@ -18,13 +20,17 @@
   <p>{{ source.metadata.tags|join:", " }}</p>
   <p>Solo i generi riconosciuti vengono assegnati alla creazione della stazione.</p></details>{% endif %}
   {% if urls %}
-  <form id="source-listen" method="post" class="ops-form">
+  <form id="source-listen" data-directory method="post" class="ops-form">
     {% csrf_token %}
     <input type="hidden" name="observed" value="{{ observed }}">
-    <label for="source-url">Indirizzo dello stream</label>
+    <h2>1 · Verifica la stazione</h2>
+    {% if not conflict and analyses %}<p>Puoi ascoltare mentre il test è in corso. Con stabilità Buona o Eccellente puoi pubblicare direttamente.</p>{% endif %}
+    <input type="hidden" name="heard">
+    <details {% if urls|length > 1 %}open{% endif %}><summary>Indirizzi audio</summary>
+    <label for="source-url">Scegli lo stream</label>
     <select id="source-url" name="stream_url">
-      {% for url in urls %}<option value="{{ url }}">{{ url }}</option>{% endfor %}
-    </select>
+      {% for url,key in choices %}<option data-key="{{ key }}" value="{{ url }}">{% if forloop.first and urls|length > 1 %}Consigliato · {% endif %}{{ url }}</option>{% endfor %}
+    </select></details>
     <div class="actions">
       <button type="button" id="source-play">Ascolta</button>
       <button type="button" id="source-stop" disabled>Stop</button>
@@ -32,10 +38,16 @@
     <audio preload="none"></audio>
     <p role="status" id="source-status"></p>
     {% if analyses %}{% include "operations/stability.html" %}{% endif %}
+    {% if not conflict %}
+    <h2>2 · Pubblica la stazione</h2>
+    <p>Visibile subito in Esplora e sulle radio alla prossima sincronizzazione.</p>
+    {% if not analyses %}<div id="risk-notice" hidden><label><input type="checkbox" name="accept_risk" value="yes"> Ho ascoltato la stazione e accetto il rischio di buffering senza Speed Test.</label></div>{% endif %}
+    <p id="publish-hint" role="status">Avvia l’ascolto oppure attendi un test positivo.</p>
+    {% endif %}
     <div class="actions">
       {% if not conflict %}
-      <button type="submit" name="action" value="add" id="source-add" class="primary" disabled>
-        {% if matches %}Conferma ascolto e aggiorna in Esplora{% else %}Conferma ascolto e aggiungi a Esplora{% endif %}
+      <button type="submit" name="action" value="add" id="source-add" aria-describedby="publish-hint" class="primary" disabled>
+        {% if matches %}Aggiorna nel catalogo{% else %}Aggiungi al catalogo{% endif %}
       </button>
       {% endif %}
     </div>
@@ -43,16 +55,10 @@
   {% else %}<p>La fonte non ha un indirizzo audio utilizzabile.</p>{% endif %}
 </section>
 {% if logo_form %}{% include "operations/logo_upload.html" %}{% endif %}
-<details class="ops-card"{% if form.errors %} open{% endif %}>
-  <summary>Altre azioni</summary>
-  <dl><dt>Area</dt><dd>{{ source.country }} {{ source.region }}</dd>
-    {% if source.reviewed_at %}<dt>Ultimo ascolto o esito</dt><dd>{{ source.reviewed_at }} · {{ source.reviewed_by }} · {{ source.reviewed_url }}</dd>{% endif %}
-  </dl>
-  {% if source.probe %}<details><summary>Controllo automatico</summary><pre>{{ source.probe }}</pre></details>{% endif %}
-  <form method="post" class="ops-form">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Salva esito</button>
-  </form>
+<details class="ops-card">
+  <summary>Dettagli tecnici</summary>
+  <dl><dt>Formato dichiarato</dt><dd>{{ source.metadata.codec|default:"Non disponibile" }}</dd>
+  <dt>Ultima importazione</dt><dd>{{ source.imported_at|date:"d/m/Y H:i" }}</dd></dl>
+  {% if source.probe %}<details><summary>Diagnostica di connessione</summary><pre>{{ source.probe }}</pre></details>{% endif %}
 </details>
 {% endblock %}

@@ -17,7 +17,7 @@ from .editorial_v1 import VOCAB
 def home(request, favorites_view=False):
     groups = [
         ("Provenienza", [("country", "Paese"), ("region", "Regione"), ("city", "Città"),
-                         ("language", "Lingua"), ("coverage", "Copertura")]),
+                         ("language", "Lingua")]),
         ("Programmazione", [("program_type", "Tipologia"), ("genre", "Genere"), ("decade", "Decennio")]),
         ("Esperienza di ascolto", [("mood", "Atmosfera"), ("activity", "Attività")]),
         ("Caratteristiche tecniche", [("codec", "Formato"), ("bitrate_band", "Bitrate dichiarato")]),

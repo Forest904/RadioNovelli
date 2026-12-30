@@ -102,7 +102,7 @@ class ExploreTests(TestCase):
         self.client.force_login(self.editor)
         path = reverse("ops_station_add")
         form = dict(kind="web", name="Prova", country="IT", region="Lazio", language="Italiano",
-                    source="Test", rights="Test", coverage="regional", mood=["happy", "calm"],
+                    source="Test", rights="Test", genre="Pop", coverage="regional", mood=["happy", "calm"],
                     program_type=["music"], activity=["study"], decade=["1980", "1990"])
         form.update({"streams-TOTAL_FORMS": 1, "streams-INITIAL_FORMS": 0,
                      "streams-0-url": "https://example.test/live", "streams-0-priority": 0})
@@ -111,8 +111,12 @@ class ExploreTests(TestCase):
         response = self.client.post(path, form)
         self.assertEqual(response.status_code, 302)
         edit = self.client.get(response.url)
-        self.assertContains(edit, "Esperienza di ascolto")
-        self.assertEqual(self.search(coverage="regional", activity="study", program_type="music")["count"], 1)
+        self.assertContains(edit, "Contenuti")
+        for field in ("aliases", "source", "rights", "pi", "frequencies_khz", "coverage"):
+            self.assertNotContains(edit, f'name="{field}"')
+        self.assertNotContains(self.client.get("/"), 'data-filter="coverage"')
+        self.assertFalse(Station.objects.get(name="Prova").coverage)
+        self.assertEqual(self.search(region="Lazio", activity="study", program_type="music")["count"], 1)
         self.station("Incomplete")
         listing = self.client.get(reverse("ops_stations"), {"completion": "missing"})
         self.assertContains(listing, "Incomplete")
@@ -187,3 +191,17 @@ class ExploreTests(TestCase):
         update_catalog([item])
         self.assertEqual(live_rows("web")[1][0]["genre"], "")
         self.assertIn("sconosciuto", self.source.metadata["tags"])
+
+    def test_withdrawal_migration_excludes_republished_stations_and_drafts(self):
+        migration = import_module("radio.migrations.0032_station_withdrawn")
+        first, second = sorted(retirement.RETIRED)[:2]
+        online = self.station("Online", pk=first)
+        retired = self.station("Ritirata", pk=second)
+        draft = self.station("Bozza")
+        update_catalog([online])
+        revision = live_rows("web")[0]
+        migration.existing_withdrawals(apps, SimpleNamespace(connection=connection))
+        self.assertEqual(list(Station.objects.filter(withdrawn=True).values_list("name", flat=True)), [retired.name])
+        self.assertEqual(live_rows("web")[0], revision)
+        self.client.force_login(self.editor)
+        self.assertContains(self.client.get(reverse("ops_stations"), {"state": "draft"}), draft.name)

@@ -113,7 +113,7 @@ class AnalysisTests(TestCase):
         self.assertContains(page, 'name="accept_risk"')
         self.url = self.source.resolved_url
         self.selection = page.context["analyses"][self.url]["selection"]
-        self.form = dict(action="add", observed=page.context["observed"], stream_url=self.url)
+        self.form = dict(action="add", heard=self.selection, observed=page.context["observed"], stream_url=self.url)
 
     def start(self, mode="auto"):
         return self.client.post(self.endpoint, dict(selection=self.selection, mode=mode)).json()
@@ -136,7 +136,81 @@ class AnalysisTests(TestCase):
         self.source.refresh_from_db()
         self.assertTrue(self.source.station_id)
 
+    def test_no_listen_requires_green(self):
+        for heard in ("", "wrong"):
+            self.client.post(self.path, dict(self.form, heard=heard, accept_risk="yes", analysis_revision="0-missing"))
+        self.source.refresh_from_db()
+        self.assertIsNone(self.source.station_id)
+        self.assertFalse(StreamAcknowledgment.objects.exists())
+
+    def test_history_scope_age_and_details(self):
+        path = reverse("ops_stream_history", args=["source", self.source.pk])
+        params = dict(selection=self.selection)
+        self.assertEqual(self.start()["origin"], "Apertura scheda")
+        with patch("radio.management.commands.analyze_streams.run_measurement",
+                   return_value={"grade": "good", "normal": {"gaps": 0}, "chart": [[1, 2]]}):
+            work()
+        job = latest(self.source, self.url)
+        response = self.client.get(path, params)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        record, = response.json()["records"]
+        self.assertEqual(record["id"], job.pk)
+        self.assertNotIn("normal", record)
+        params["detail"] = job.pk
+        self.assertEqual(self.client.get(path, params).json(), {"normal": {"gaps": 0}})
+        self.assertEqual(self.client.get(path, dict(params, selection="x")).status_code, 404)
+        self.assertEqual(self.start()["origin"], "Apertura scheda")
+        self.assertEqual(StreamAnalysis.objects.count(), 1)
+        active = self.start("deep")
+        self.assertEqual(active["origin"], "Staff")
+        self.assertFalse(active["green"])
+        self.assertEqual(active["report"]["last"]["label"], "Buona")
+        StreamAnalysis.objects.filter(pk=job.pk).update(finished=timezone.now() - timedelta(days=31))
+        self.assertEqual(self.client.get(path, params).status_code, 404)
+        self.assertEqual(self.client.get(path, {"selection": self.selection}).json()["records"], [])
+        self.client.force_login(self.listener)
+        self.assertEqual(self.client.get(path, params).status_code, 403)
+
+    def test_trend_excludes_inconclusive_and_different_profiles(self):
+        from . import stream_history
+        from .stability import PROFILE
+
+        now = timezone.now()
+        def add(grade, profile=PROFILE):
+            return StreamAnalysis.objects.create(fingerprint=self.selection, profile=profile, grade=grade,
+                started=now - timedelta(minutes=1), finished=now, deadline=now + timedelta(hours=24))
+
+        def report():
+            return stream_history.summaries([self.selection])[self.selection]
+
+        for grade in ("excellent", "good", "risk", "unsupported", "unknown", "unstable"):
+            add(grade)
+        add("good", "previous")
+        self.assertEqual(report()["trend"], "")
+        add("risk")
+        self.assertEqual(report()["trend"], "down")
+        self.assertTrue(report()["recurring"])
+        add("excellent")
+        add("excellent")
+        self.assertEqual(report()["trend"], "up")
+        for _ in range(3):
+            add("excellent")
+        self.assertEqual(report()["trend"], "flat")
+        self.assertFalse(report()["recurring"])
+        StreamAnalysis.objects.update(deadline=now)
+        self.assertEqual(report()["grade"], "expired")
+
+    def test_only_fresh_better_alternative_is_suggested(self):
+        from .analysis_jobs import enqueue
+
+        other = enqueue(self.source, self.source.url, "repeat")
+        StreamAnalysis.objects.filter(pk=other.pk).update(grade="good", started=timezone.now(), finished=timezone.now())
+        self.assertEqual(self.start()["alternative"], other.fingerprint)
+        StreamAnalysis.objects.filter(pk=other.pk).update(deadline=timezone.now())
+        self.assertIsNone(self.start()["alternative"])
+
     def test_green_and_listing(self):
+        self.form.pop("heard")
         self.start()
         with patch("radio.management.commands.analyze_streams.run_measurement",
                    return_value={"grade": "good"}):
@@ -150,6 +224,8 @@ class AnalysisTests(TestCase):
         self.source.refresh_from_db()
         self.assertTrue(self.source.station_id)
         self.assertFalse(StreamAcknowledgment.objects.exists())
+        self.assertFalse(self.source.reviewed_at)
+        self.assertFalse(self.source.review)
         self.assertEqual(self.start("deep")["duration"], 300)
 
     def test_expired_and_unavailable(self):
@@ -182,7 +258,7 @@ class AnalysisTests(TestCase):
         self.client.post(self.path, dict(self.form, stream_url=self.source.url,
                                          analysis_revision=data["revision"], accept_risk="yes"))
         self.source.refresh_from_db()
-        self.assertEqual(self.source.reviewed_url, self.url)
+        self.assertEqual(self.source.published_url, self.url)
 
     def test_expired_green_restarts(self):
         self.start()
@@ -201,3 +277,22 @@ class AnalysisTests(TestCase):
         response = self.client.get(self.endpoint, {"selection": self.selection}).json()
         self.assertEqual(response["metrics"], {})
         self.assertTrue(response["active"])
+
+    def test_source_green_is_bound_to_session_stream_and_revision(self):
+        self.start()
+        StreamAnalysis.objects.update(grade="excellent", finished=timezone.now())
+        data = self.start()
+        form = dict(self.form, heard="", analysis_revision=data["revision"])
+        self.client.post(self.path, dict(form, stream_url=self.source.url))
+        self.source.refresh_from_db()
+        self.assertIsNone(self.source.station_id)
+        self.client.logout()
+        self.client.force_login(self.editor)
+        self.client.post(self.path, form)
+        self.source.refresh_from_db()
+        self.assertIsNone(self.source.station_id)
+        form["observed"] = self.client.get(self.path).context["observed"]
+        StreamAnalysis.objects.update(deadline=timezone.now() - timedelta(seconds=1))
+        self.client.post(self.path, form)
+        self.source.refresh_from_db()
+        self.assertIsNone(self.source.station_id)
