@@ -75,7 +75,8 @@ class PortalJourneys(StaticLiveServerTestCase):
             page.goto(self.live_server_url + reverse("ops_index"))
             page.click(".health-grid .stable")
             page.wait_for_selector(".task-row a:has-text('Dettagli')")
-            page.goto(self.live_server_url + reverse("ops_complete"))
+            page.goto(self.live_server_url + reverse("ops_index"))
+            page.locator("form[action*='group=missing'] button").first.click()
             page.wait_for_selector(".task-progress")
             page.set_viewport_size({"width": 375, "height": 850})
             search = page.locator(".genre-picker:not(.language-picker) input[type=search]")
@@ -107,7 +108,7 @@ class PortalJourneys(StaticLiveServerTestCase):
             page.wait_for_selector("#bulk")
             page.goto(self.live_server_url + reverse("ops_history"))
             page.locator("[name=event]").first.click()
-            page.click("button:has-text('Conferma modifiche')")
+            page.click("button:has-text('Conferma ripristino')")
             page.wait_for_selector("#bulk")
         self.assertEqual(EditorialEvent.objects.count(), 4)
         self.assertEqual(live_rows("web")[1][0]["genre"], "Synth Pop,Rock")
@@ -185,3 +186,59 @@ class PortalJourneys(StaticLiveServerTestCase):
         self.source.refresh_from_db()
         self.assertTrue(self.source.station.withdrawn)
         self.assertEqual(self.source.published_url, self.source.url)
+
+    def test_editor_preview_and_return(self):
+        from .catalog import update_catalog
+        from .models import Station
+
+        Group.objects.get_or_create(name=STAFF_GROUP)
+        test_live_catalog.LiveCatalogTests.setUpTestData.__func__(type(self))
+        station = Station.objects.create(name="Prova locale", kind="web", country="IT")
+        Stream.objects.create(station=station, url="https://example.test/stream")
+        update_catalog([station])
+        with self.browser(self.editor, 1280) as page:
+            listing = self.live_server_url + reverse("ops_stations") + "?q=Prova&state=online"
+            page.goto(listing)
+            page.click(".open-card")
+            page.wait_for_selector("#completion:has-text('50%')")
+            self.assertFalse(page.is_visible(".save-bar"))
+            page.fill("#id_name", "Nome provvisorio")
+            page.wait_for_selector("#station-preview h3:has-text('Nome provvisorio')")
+            self.assertIn("Nome", page.inner_text("#dirty-state"))
+            page.fill("#id_name", "Prova locale")
+            self.assertFalse(page.is_visible(".save-bar"))
+            for width in (1280, 1024, 768, 375):
+                page.set_viewport_size({"width":width,"height":850})
+                self.fits(page)
+            page.click('[data-check=language] button')
+            self.assertTrue(page.locator(".language-picker input[type=search]").evaluate("el=>el===document.activeElement"))
+            page.click(".back a")
+            page.wait_for_selector(".returned")
+            self.assertEqual(page.url, listing)
+            page.goto(self.live_server_url + "/?station=" + str(station.pk))
+            page.wait_for_selector("#back-to-catalog")
+            self.assertEqual(page.locator("#stations .tile").count(), 1)
+            self.assertIn("Prova locale", page.inner_text("#stations"))
+
+    def test_staff_confirmation_cancel_and_accept(self):
+        from .catalog import update_catalog
+        from .models import Station
+
+        Group.objects.get_or_create(name=STAFF_GROUP)
+        test_live_catalog.LiveCatalogTests.setUpTestData.__func__(type(self))
+        stations = [Station.objects.create(name="Radio coppia", kind="web") for _ in range(2)]
+        for station in stations:
+            Stream.objects.create(station=station, url=f"https://example.test/{station.pk}")
+        update_catalog(stations)
+        with self.browser(self.editor, 375) as page:
+            page.goto(self.live_server_url + reverse("ops_pairs"))
+            page.click("button[value=ignore]")
+            page.wait_for_selector("dialog[open]")
+            self.fits(page)
+            page.keyboard.press("Escape")
+            self.assertTrue(page.is_visible("button[value=ignore]"))
+            page.click("button[value=ignore]")
+            page.click("dialog button[value=confirm]")
+            page.wait_for_selector("text=Nessuna corrispondenza da verificare")
+            page.wait_for_selector(".staff-notices .success")
+        self.assertEqual(len(live_rows("web")[1]), 2)

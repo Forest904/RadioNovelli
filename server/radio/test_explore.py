@@ -120,7 +120,9 @@ class ExploreTests(TestCase):
         self.station("Incomplete")
         listing = self.client.get(reverse("ops_stations"), {"completion": "missing"})
         self.assertContains(listing, "Incomplete")
-        self.assertNotContains(listing, "Prova")
+        self.assertContains(listing, "Prova")  # Logo mancante
+        Station.objects.filter(name="Prova").update(logo=b"logo")
+        self.assertNotContains(self.client.get(reverse("ops_stations"), {"completion": "missing"}), "Prova")
 
     def test_source_seed_preserves_metadata_and_manual_edits(self):
         from .operations import source_station

@@ -1,13 +1,14 @@
 {% extends "portal/base.html" %}
 {% block title %}{{ title|default:"Area staff" }} · Radio4G{% endblock %}
 {% block content %}
-<div class="operations">
+<div class="operations" data-route="{{ request.resolver_match.url_name }}" data-owner="{{ user.pk }}">
   <nav class="crumbs" aria-label="Percorso">
     <a href="{% url 'ops_index' %}">Area staff</a>
     {% if area %} / {{ area }}{% endif %}
     {% if crumb and crumb != title %} / <a href="{{ crumb_url }}">{{ crumb }}</a>{% endif %}
   </nav>
   <h1>{{ title|default:"Area staff" }}</h1>
+  {% if step.job %}{% include "operations/work.html" %}{% endif %}
   {% block operation %}{% endblock %}
 </div>
 {% endblock %}

@@ -37,8 +37,8 @@ function createGenrePicker(input, options = JSON.parse(document.querySelector("#
             chip.setAttribute("aria-label", "Rimuovi " + name);
             chip.onclick = () => {
                 selected.delete(name);
-                input.dispatchEvent(new Event("change", {bubbles:true}));
                 draw();
+                input.dispatchEvent(new Event("change", {bubbles:true}));
                 search.focus();
             };
             chips.append(chip);

@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from .analysis_jobs import enqueue, fingerprint
 from .catalog import catalog_lock, live_rows, stream_row
-from .models import CatalogScan, EditorialEvent, IssueNote, Station, Stream, StreamAnalysis, WebIssue
+from .models import StaffWorkSession, CatalogScan, EditorialEvent, IssueNote, Station, Stream, StreamAnalysis, WebIssue
 from .stability import ACTIVE
 
 
@@ -75,6 +75,7 @@ def reconcile(now):
 
 def cleanup(now):
     cutoff = now - timedelta(days=30)
+    StaffWorkSession.objects.filter(updated__lt=cutoff).delete()
     CatalogScan.objects.filter(day__lt=cutoff.date()).delete()
     StreamAnalysis.objects.filter(finished__lt=cutoff).delete()
     EditorialEvent.objects.filter(created__lt=cutoff).delete()

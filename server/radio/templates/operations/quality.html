@@ -1,5 +1,6 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+{% if not step %}{% include "operations/work.html" with kind="quality" %}{% endif %}
 <form class="actions" role="search">
   <input type="search" name="q" maxlength="180" aria-label="Stazione" placeholder="Cerca stazione" value="{{ query }}">
   <select name="group" aria-label="Stabilità">{% for key,name,count in groups %}<option value="{{ key }}"{% if group == key %} selected{% endif %}>{{ name }} · {{ count }}</option>{% endfor %}</select>
@@ -8,7 +9,7 @@
 <p class="muted">Prima le criticità. La stabilità è una stima dello Speed Test sullo stream principale.</p>
 {% for row in page_obj %}
 <section class="task-row"><div>
-  <strong>{{ row.name }}</strong>
+  <strong>{{ row.name }}</strong> <small> · Completezza {{ row.completeness }}%</small>
   <p data-grade="{{ row.stability }}">{% include "operations/bars.html" %} {{ row.label }}{% include "operations/last_test.html" with grade=row.stability label=row.label origin=row.report.origin last=row.report.last %} · {{ row.report.direction }}
   {% if row.report.recurring %} · Problemi ricorrenti ({{ row.report.problems }}/5){% endif %}</p>
 </div>

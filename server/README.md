@@ -372,11 +372,29 @@ Gli URL conservano i filtri. La vista griglia o lista viene salvata nel browser.
 
 In **Area staff → Panoramica** le segnalazioni e i problemi di stabilità
 vengono raggruppati per stazione. **Manutenzione → Qualità degli stream**
-ordina le criticità prima degli esiti positivi. Da **Completa in sequenza**
-si possono correggere o saltare schede senza perdere la posizione. La
-selezione resta nella sessione fino all'avvio di un nuovo percorso.
-Le informazioni facoltative includono regione, lingua, genere,
-programmazione, atmosfera e attività. Lasciare vuoti i dati incerti.
+ordina le criticità prima degli esiti positivi.
+
+**Lavora in sequenza** include tutte le pagine della selezione iniziale in
+Catalogo, Modifiche multiple, Qualità, Duplicati e Assistenza. Dalla
+Panoramica usare anche **Completa in sequenza** per dati mancanti, loghi o
+generi. **Salva e continua** applica la modifica e passa alla scheda seguente.
+**Verificato** registra il progresso, **Salta** lascia la voce da controllare.
+Nessuno dei due pulsanti pubblica dati o chiude segnalazioni.
+**Interrompi** permette di riprendere dalla Panoramica anche su un altro
+dispositivo con lo stesso account. La ripresa e gli spostamenti ricontrollano
+la selezione e saltano gli elementi usciti dal filtro. La migrazione 0034
+aggiunge i percorsi personali, eliminati da `catalog_services` dopo 30 giorni
+di inattività. Il progresso non conserva bozze dei campi modificati.
+
+La **completezza** assegna lo stesso peso a nome, logo, Paese, lingua,
+genere e presenza di uno stream. La percentuale è indicativa, indipendente
+dallo Speed Test e dalle regole di pubblicazione. Regione, città, decennio,
+programmazione, atmosfera e attività sono facoltativi. Lasciare vuoti i dati
+incerti. La scheda aggiorna l'anteprima locale e segnala le modifiche prima
+del salvataggio. Sulle schede esistenti logo e metadati si salvano separatamente.
+**Visualizza sul sito** apre la versione pubblicata in Esplora tramite
+`?station=<UUID>`. In caso di conflitto confrontare i dati e copiare i valori
+da conservare prima di ricaricare.
 
 La scheda Web gestisce identità, contenuti e streaming. Alias storici,
 copertura, provenienza e diritti vengono conservati internamente. La
@@ -596,12 +614,14 @@ differire da quelli del server.
 ### Collaudo dei percorsi staff
 
 Il collaudo locale del 30 dicembre 2026 con PostgreSQL e Chromium
-ha superato 107 test, inclusi storico e andamento degli Speed Test,
+ha superato 113 test, inclusi storico e andamento degli Speed Test,
 accessi e scadenze, pubblicazione con misura positiva,
 conferma dopo Stop, cambio di stream, ritiro e ripubblicazione, modifiche
-concorrenti, completamento sequenziale e gestione di una segnalazione.
+concorrenti, anteprima, ritorno ai risultati e gestione di una segnalazione.
+Verificati anche isolamento e scadenza dei percorsi personali, ripresa dopo
+logout, selezioni su più pagine e annullamento della conferma in Chromium.
 La riproduzione e i risultati del test nel browser sono simulati. Verificate
-le larghezze 375, 768 e 1280 px sulle viste principali. Restano da osservare
+le larghezze 375, 768, 1024 e 1280 px sulle viste principali. Restano da osservare
 il primo utilizzo da parte di un operatore nuovo e il confronto tra
 scheda pubblicata e catalogo ricevuto dalla radio dopo la sincronizzazione.
 

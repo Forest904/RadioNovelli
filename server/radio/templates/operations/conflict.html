@@ -1,0 +1,8 @@
+{% extends "operations/base.html" %}
+{% block operation %}
+<p role="alert">La scheda è cambiata. Nessun dato è stato sovrascritto. Copia i valori da conservare prima di ricaricare.</p>
+<div class="table-scroll"><table class="station-table"><thead><tr><th>Campo</th><th>Salvato</th><th>La tua proposta</th></tr></thead>
+<tbody>{% for field,current,proposed in differences %}<tr><td>{{ field }}</td><td data-label="Salvato">{{ current|default:"—" }}</td><td data-label="Proposta">{{ proposed|join:", "|default:"—" }}</td></tr>
+{% empty %}<tr><td colspan="3">Il logo o lo stato della pubblicazione è cambiato.</td></tr>{% endfor %}</tbody></table></div>
+<a class="button" href="{{ request.get_full_path }}">Ricarica la scheda aggiornata</a>
+{% endblock %}

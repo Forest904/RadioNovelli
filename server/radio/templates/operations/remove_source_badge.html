@@ -1,5 +1,5 @@
 <details class="withdraw"><summary>Ritira dal catalogo{% if match_count > 1 %} · {{ match.name }}{% endif %}</summary>
-<p>{{ match.name }} sparirà da Esplora e dalle radio alla prossima sincronizzazione. La scheda sarà conservata.</p>
+<p>{{ match.name }} sparirà da Esplora e dalle radio alla prossima sincronizzazione. Scheda, logo e indirizzi resteranno disponibili per la ripubblicazione. Lo storico copre gli ultimi 30 giorni.</p>
 <form method="post" action="{{ action_url }}" class="source-remove">
   {% csrf_token %}
   <input type="hidden" name="station_id" value="{{ match.id }}">

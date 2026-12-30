@@ -20,6 +20,6 @@
 <div class="actions"><button type="button" id="source-play">Ascolta</button><button type="button" id="source-stop" disabled>Stop</button></div>
 <audio preload="none"></audio><p role="status" id="source-status"></p>
 {% if analyses %}{% include "operations/stability.html" %}{% endif %}
-{% if not conflict %}<button class="primary" id="source-add" disabled aria-describedby="compare-hint">Conferma ascolto e rendi principale</button><p id="compare-hint">Ascolta prima lo stream selezionato. Il cambio aggiorna il catalogo pubblico.</p>{% endif %}
+{% if not conflict %}<button class="primary" id="source-add" disabled aria-describedby="compare-hint">Conferma ascolto e rendi principale</button><p id="compare-hint">Ascolta prima lo stream selezionato. Il cambio sostituisce lo stream principale in Esplora e sulle radio alla prossima sincronizzazione. Gli altri indirizzi restano disponibili.</p>{% endif %}
 </form>{% else %}Nessuno stream disponibile.{% endif %}
 {% endblock %}

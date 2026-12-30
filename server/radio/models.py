@@ -390,3 +390,15 @@ class IssueNote(models.Model):
     user = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
     description = models.CharField(max_length=500, blank=True)
     created = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
+class StaffWorkSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey("auth.User", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=16)
+    title = models.CharField(max_length=120)
+    filters = models.JSONField(default=dict)
+    items = models.JSONField()
+    position = models.PositiveIntegerField(default=0)
+    outcomes = models.JSONField(default=dict)
+    updated = models.DateTimeField(auto_now=True, db_index=True)

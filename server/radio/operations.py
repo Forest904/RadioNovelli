@@ -18,7 +18,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import analysis_jobs, editorial, maintenance, stream_history
+from . import analysis_jobs, editorial, maintenance, stream_history, workflows
 from .access import OPERATORS, confirm_operator_password, operation, password_pending
 from .agcom.pipeline import read_export
 from .agcom.selection import station_fields, transmitter_reference
@@ -37,7 +37,7 @@ from .support import request_report
 @operation("staff", "admin")
 @require_GET
 def index(request):
-    return render(request, "operations/index.html", maintenance.dashboard())
+    return render(request, "operations/index.html", dict(maintenance.dashboard(), pending_work=list(workflows.dashboard(request.user))))
 
 
 def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=(), cards=False):
@@ -75,6 +75,8 @@ def stations(request, fm=False):
     def entry(row):
         report = reports.get(keys.get(str(row.pk)), {})
         return {
+            "completeness": maintenance.completeness(dict(name=row.name, logo=row.logo, country=row.country,
+                language=row.language, genre=row.genre, streams=row.has_audio)) if not fm else None,
             "stability": report.get("grade"), "quality_label": report.get("label"),
             "origin": report.get("origin"), "last": report.get("last"),
             "name": row.name, "url": reverse("ops_station", args=[row.pk]) + suffix,
@@ -83,18 +85,24 @@ def stations(request, fm=False):
             "published": str(row.pk) in published, "withdrawn": row.withdrawn, "station": True,
         }
 
-    missing = (Q(region="") | Q(genre="") | Q(language="") | Q(program_type=[]) | Q(mood=[]) | Q(activity=[]))
+    rows = catalog_rows(fm, published)
+    return listing(request, "Stazioni FM" if fm else "Catalogo radio", rows, entry, cards=True,
+                   create=reverse("ops_fm_add" if fm else "ops_station_add"), filter_by="name__icontains",
+                   filters=() if fm else (("state", "Stato", [("online", "Pubblicate"), ("withdrawn", "Ritirate"), ("draft", "Bozze")]),
+                                             ("completion", "Scheda", [("missing", "Da completare")])) )
+
+
+def catalog_rows(fm, published):
+    from django.db.models import Exists, OuterRef
+    missing = Q(name="") | Q(logo=b"") | Q(country="") | Q(language="") | Q(genre="") | Q(has_audio=False)
     rows = Station.objects.filter(kind="fm" if fm else "web")
-    rows = rows.annotate(state=Case(
+    rows = rows.annotate(has_audio=Exists(Stream.objects.filter(station=OuterRef("pk"))), state=Case(
         When(pk__in=published, then=Value("online")), When(withdrawn=True, then=Value("withdrawn")),
         default=Value("draft"), output_field=CharField()))
     rows = rows.annotate(completion=Case(
         When(missing, kind="web", then=Value("missing")), default=Value(""), output_field=CharField()
     )).order_by("name", "pk")
-    return listing(request, "Stazioni FM" if fm else "Catalogo radio", rows, entry, cards=True,
-                   create=reverse("ops_fm_add" if fm else "ops_station_add"), filter_by="name__icontains",
-                   filters=() if fm else (("state", "Stato", [("online", "Pubblicate"), ("withdrawn", "Ritirate"), ("draft", "Bozze")]),
-                                             ("completion", "Scheda", [("missing", "Da completare")])) )
+    return rows
 
 
 def station_query(request):
@@ -160,40 +168,6 @@ def language_options(current):
 
 
 @operation("staff", "admin")
-@require_GET
-def complete(request):
-    group = request.GET.get("group", "missing")
-    if group not in ("missing", "logo", "unknown_genre"):
-        raise Http404
-    items, _ = maintenance.summary(maintenance.published())
-    ids = [row["id"] for row in sorted(items, key=lambda x: x["name"].casefold()) if group in row["groups"]]
-    request.session["completion"] = {"ids": ids, "group": group}
-    return redirect(next_station(ids, 0))
-
-
-def next_station(ids, start):
-    eligible = maintenance.published()
-    for i in range(start, len(ids)):
-        if ids[i] in eligible:
-            return reverse("ops_station", args=[ids[i]]) + f"?step={i}"
-    return reverse("ops_index")
-
-
-def completion_step(request, pk):
-    queue = request.session.get("completion", {})
-    ids = queue.get("ids", [])
-    try:
-        index = int(request.GET.get("step", ""))
-    except ValueError:
-        return None
-    if not 0 <= index < len(ids) or ids[index] != str(pk):
-        return None
-    row = maintenance.published().get(str(pk))
-    return dict(number=index + 1, total=len(ids), next=next_station(ids, index + 1),
-                task=maintenance.GROUPS[queue["group"]], missing=maintenance.missing_fields(row or {}))
-
-
-@operation("staff", "admin")
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def station(request, pk=None, fm=False):
@@ -210,10 +184,27 @@ def station(request, pk=None, fm=False):
     web = item.kind == "web"
     request.staff_fm = not web
     listing_name = "ops_stations" if web else "ops_fm"
+    step = workflows.step(request, pk)
     before = maintenance.published().get(str(pk)) if web and pk else None
     request.staff_state = "online" if before else "withdrawn" if item.withdrawn else "draft"
     version = station_version(item, before) if web and pk else ""
     if data is not None and version and data.get("version") != version:
+        if "streams-TOTAL_FORMS" in data:
+            saved = StationForm(instance=item, fixed_kind=item.kind)
+            rows = [(field.label, field.value(), data.getlist(field.name)) for field in saved
+                    if field.name not in ("kind", "thumbnail") and
+                    [str(v) for v in (field.value() if isinstance(field.value(), list) else [field.value() or ""])]
+                    != data.getlist(field.name)]
+            for form in StreamsForm(instance=item):
+                for field in form.visible_fields():
+                    if field.field.disabled:
+                        continue
+                    value = str(field.value() or "")
+                    if data.get(field.html_name, "") != value:
+                        number = int(form.prefix.split("-")[-1]) + 1
+                        rows.append((f"Stream {number} · {field.label}", value, data.getlist(field.html_name)))
+            return render(request, "operations/conflict.html", dict(title="Scheda aggiornata da un altro operatore",
+                          differences=rows), status=409)
         messages.error(request, "La scheda è cambiata. Verifica i dati aggiornati prima di salvare.")
         return redirect(request.get_full_path())
     if data is not None and data.get("action") == "delete":
@@ -225,6 +216,8 @@ def station(request, pk=None, fm=False):
         if not web:
             item.delete()
         messages.success(request, "Stazione ritirata. La scheda è conservata." if web else "Stazione FM eliminata.")
+        if step:
+            return workflows.move(request, step["job"], "done")
         return redirect(reverse(listing_name) + station_query(request))
     if web and pk and data is not None and data.get("action") == "publish":
         if before or data.get("confirm") != "yes":
@@ -236,8 +229,7 @@ def station(request, pk=None, fm=False):
             messages.error(request, exc.messages[0])
         else:
             messages.success(request, "Stazione pubblicata in Esplora e nel catalogo della radio.")
-        return redirect("ops_station", pk)
-    step = completion_step(request, pk) if web and pk else None
+        return redirect(request.get_full_path())
     supports_logo = bool(pk) and item.kind == "web"
     logo_post = data is not None and data.get("action") == "logo"
     if logo_post and not supports_logo:
@@ -251,7 +243,7 @@ def station(request, pk=None, fm=False):
             item.refresh_from_db(fields=["logo"])
         else:
             messages.success(request, "Logo aggiornato in Esplora." if online else "Logo salvato per la pubblicazione.")
-            return redirect(reverse("ops_station", args=[pk]) + ("?step=" + request.GET["step"] if step else station_query(request)) + "#logo-stazione")
+            return redirect(request.get_full_path() + "#logo-stazione")
     changes = None if logo_post else data
     form = StationForm(changes, request.FILES if changes is not None else None, instance=item, initial=initial, fixed_kind=item.kind)
     if supports_logo:
@@ -284,9 +276,10 @@ def station(request, pk=None, fm=False):
         else:
             messages.success(request, "Scheda salvata senza pubblicare." if web and pk and not before else "Catalogo aggiornato.")
             if step and data.get("advance"):
-                return redirect(step["next"])
-            return redirect(reverse("ops_station", args=[item.pk]) + ("?step=" + request.GET["step"] if step else station_query(request)))
+                return workflows.move(request, step["job"], "done")
+            return redirect(reverse("ops_station", args=[item.pk]) + ("?" + request.GET.urlencode() if step else station_query(request)))
     return render(request, "operations/edit.html", {
+        "essential": maintenance.ESSENTIAL,
         "title": item.name if pk else "Nuova stazione", "form": form, "streams": streams,
         "logo": logo_preview(item), "logo_form": logo_form if supports_logo else None,
         "logo_name": item.name, "logo_query": logo_query(item.name),
@@ -494,7 +487,7 @@ def source(request, pk):
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
         else:
-            messages.success(request, "Stazione disponibile in Esplora e nel catalogo della radio.")
+            messages.success(request, "Stazione disponibile in Esplora e nel catalogo della radio.", extra_tags="public-link")
         return redirect(here)
     logo_station = item.station
     if len(matches) == 1 and str(item.station_id) != matches[0]["id"]:

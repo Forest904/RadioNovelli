@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth
 from django.urls import path, re_path, reverse_lazy
 
-from . import directory, favorites, listeners, maintenance, operations as ops, portal, views
+from . import directory, favorites, listeners, maintenance, operations as ops, portal, views, workflows
 from .agcom import views as agcom
 
 urlpatterns = [
@@ -35,7 +35,9 @@ urlpatterns = [
     path("operazioni/", ops.index, name="ops_index"),
     path("operazioni/fm/", ops.stations, {"fm": True}, name="ops_fm"),
     path("operazioni/fm/nuova/", ops.station, {"fm": True}, name="ops_fm_add"),
-    path("operazioni/completa/", ops.complete, name="ops_complete"),
+    path("operazioni/completa/", workflows.start, name="ops_complete"),
+    path("operazioni/percorso/avvia/<str:kind>/", workflows.start, name="ops_start"),
+    path("operazioni/percorso/<uuid:pk>/", workflows.navigate, name="ops_move"),
     path("operazioni/stazioni/", ops.stations, name="ops_stations"),
     path("operazioni/stazioni/nuova/", ops.station, name="ops_station_add"),
     path("operazioni/stazioni/<uuid:pk>/", ops.station, name="ops_station"),

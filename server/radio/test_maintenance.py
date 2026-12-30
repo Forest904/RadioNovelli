@@ -320,12 +320,78 @@ class MaintenanceTests(TestCase):
         self.assertEqual(len(tasks), 2)
         self.assertEqual(tasks[0]["level"], 0)
         self.assertEqual(len(self.client.get(tasks[0]["url"]).context["page_obj"]), 2)
-        first = self.client.get(reverse("ops_complete"), follow=True)
+        first = self.client.post(reverse("ops_complete"), follow=True)
         self.assertEqual(first.context["step"]["total"], 2)
         self.assertEqual(first.context["step"]["number"], 1)
-        second = self.client.get(first.context["step"]["next"])
+        job = first.context["step"]["job"]
+        path = reverse("ops_move", args=[job.pk])
+        second = self.client.post(path, {"position": 0, "move": "skip"}, follow=True)
         self.assertEqual(second.context["step"]["number"], 2)
-        self.assertEqual(second.context["step"]["next"], reverse("ops_index"))
+        self.assertContains(self.client.get(reverse("ops_index")), "Riprendi")
+        self.assertRedirects(self.client.post(path, {"position": 1, "move": "done"}), reverse("ops_index"))
         self.assertNotEqual(first.context["web_station"].pk, second.context["web_station"].pk)
         self.client.force_login(self.listener)
         self.assertEqual(self.client.get(reverse("ops_complete")).status_code, 403)
+
+    def test_work_sessions_are_private_expire_and_skip_withdrawals(self):
+        from .models import StaffWorkSession
+        path = reverse("ops_start", args=["stations"]) + "?state=online&q=Alpha&page=2"
+        first = self.client.post(path, follow=True)
+        job = first.context["step"]["job"]
+        self.assertEqual(len(job.items), 2)
+        move = reverse("ops_move", args=[job.pk])
+        self.client.post(move, {"position": 0, "move": "pause"})
+        self.client.logout()
+        self.client.force_login(self.editor)
+        update_catalog(remove=[("web", job.items[0])])
+        resumed = self.client.post(move, {"position": 0, "move": "resume"}, follow=True)
+        self.assertEqual(resumed.context["step"]["number"], 2)
+        self.client.post(move, {"position": 0, "move": "done"})
+        job.refresh_from_db()
+        self.assertEqual(job.outcomes, {job.items[0]: "gone"})
+        StaffWorkSession.objects.filter(pk=job.pk).update(owner=self.listener)
+        self.assertEqual(self.client.post(move, {"position": 1, "move": "resume"}).status_code, 404)
+        StaffWorkSession.objects.filter(pk=job.pk).update(owner=self.editor, updated=timezone.now()-timedelta(days=31))
+        self.assertEqual(self.client.post(move, {"position": 1, "move": "resume"}).status_code, 404)
+        scans.cleanup(timezone.now())
+        self.assertFalse(StaffWorkSession.objects.exists())
+
+    def test_work_routes_and_no_implicit_actions(self):
+        self.client.post(reverse("web_issue", args=[self.a.pk]), dict(category="buffer"))
+        for kind, view in (("quick", "ops_station"), ("quality", "ops_compare"),
+                           ("inbox", "ops_inbox"), ("pairs", "ops_pairs")):
+            response = self.client.post(reverse("ops_start", args=[kind]), follow=True)
+            self.assertEqual(response.resolver_match.url_name, view)
+            job = response.context["step"]["job"]
+            self.assertContains(response, "Verificato, continua")
+            self.client.post(reverse("ops_move", args=[job.pk]), {"position": 0, "move": "skip"})
+        self.assertEqual(len(maintenance.published()), 2)
+        self.assertIsNone(WebIssue.objects.get().closed)
+
+    def test_essential_fields_and_conflict_preview(self):
+        row = dict(name="Test", logo=True, country="IT", language="Italiano", genre="Rock", streams=[{}])
+        self.assertEqual(maintenance.completeness(row), 100)
+        self.assertEqual(maintenance.completeness(dict(row, genre="")), 83)
+        path = reverse("ops_station", args=[self.a.pk])
+        version = self.client.get(path).context["version"]
+        self.a.name = "Aggiornamento concorrente"
+        self.a.save()
+        response = self.client.post(path, {"name":"Mia proposta", "version":version, "streams-TOTAL_FORMS":1})
+        self.assertContains(response, "Aggiornamento concorrente", status_code=409)
+        self.assertContains(response, "Mia proposta", status_code=409)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.name, "Aggiornamento concorrente")
+
+    def test_queue_includes_all_pages_and_preserves_return_filters(self):
+        items = [Station(kind="web", name=f"Sessione {i:02}") for i in range(31)]
+        Station.objects.bulk_create(items)
+        page = self.client.post(reverse("ops_start", args=["stations"]) +
+                                "?q=Sessione&state=draft&page=2", follow=True)
+        step = page.context["step"]
+        self.assertEqual(step["total"], 31)
+        self.assertEqual(step["job"].items[-1], str(items[-1].pk))
+        self.assertIn("page=2", step["back"])
+        path = reverse("ops_move", args=[step["job"].pk])
+        self.client.post(path, {"position": 0, "move": "skip"})
+        previous = self.client.post(path, {"position": 1, "move": "previous"}, follow=True)
+        self.assertEqual(previous.context["step"]["key"], str(items[0].pk))

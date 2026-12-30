@@ -37,9 +37,21 @@ def published():
     return {r["id"]: r for r in live_rows("web")[1]}
 
 
+ESSENTIAL = {"name": "Nome", "logo": "Logo", "country": "Paese",
+             "language": "Lingua", "genre": "Genere", "streams": "Stream"}
+
+
 def missing_fields(row):
-    return [edits.FIELDS[k] for k in ("region", "language", "genre", "program_type", "mood", "activity")
-            if not row.get(k)]
+    return [label for key, label in ESSENTIAL.items() if not row.get(key)]
+
+
+def completeness(row):
+    return round(100 * (1 - len(missing_fields(row)) / len(ESSENTIAL)))
+
+
+def quality_order(row):
+    order = {"unstable": 0, "unsupported": 0, "risk": 1, "good": 3, "excellent": 4}
+    return order.get(row["stability"], 2), row["name"].casefold()
 
 
 def summary(rows):
@@ -68,7 +80,7 @@ def summary(rows):
             groups.add("unknown_genre")
         counts.update(groups)
         items.append(dict(row, groups=groups, stability=grade, label=jobs.LABELS[grade],
-                          report=report, checked=report["last"]["finished"] if report["last"] else None))
+                          report=report, completeness=completeness(row)))
     return items, counts
 
 
@@ -185,8 +197,7 @@ def quality(request):
         raise Http404
     query = request.GET.get("q", "").strip()[:180]
     results = [r for r in items if group in r["groups"] and query.casefold() in r["name"].casefold()]
-    order = {"unstable": 0, "unsupported": 0, "risk": 1, "good": 3, "excellent": 4}
-    results.sort(key=lambda r: (order.get(r["stability"], 2), r["name"].casefold()))
+    results.sort(key=quality_order)
     params = request.GET.copy()
     params.pop("page", None)
     return render(request, "operations/quality.html", dict(
@@ -225,7 +236,7 @@ def quick(request):
         try:
             if "token" in data:
                 edits.apply(request.user, data["token"])
-                messages.success(request, "Modifiche pubblicate.")
+                messages.success(request, "Modifiche pubblicate.", extra_tags="history-link")
                 return redirect(request.get_full_path())
             selected = {i["id"] for i in items} if data.get("all") else set(data.getlist("ids"))
             if not selected or not selected <= rows.keys():
@@ -272,6 +283,10 @@ def history(request):
 @staff
 @require_http_methods(["GET", "POST"])
 def pairs(request):
+    from . import workflows
+    step = workflows.step(request)
+    if step and request.method == "POST" and request.POST.get("signature") != step["key"]:
+        raise Http404
     if request.method == "POST":
         try:
             with transaction.atomic():
@@ -302,13 +317,13 @@ def pairs(request):
             messages.success(request, "Operazione completata.")
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
-        return redirect("ops_pairs")
-    entries = list(duplicates(published()))
+        return redirect(request.get_full_path())
+    entries = [p for p in duplicates(published()) if not step or p["signature"] == step["key"]]
     for entry in entries:
         for row in entry["pair"]:
             for stream in row["streams"]:
                 stream["key"] = jobs.fingerprint(stream["url"])
-    return render(request, "operations/pairs.html", {"title": "Possibili duplicati", "entries": entries})
+    return render(request, "operations/pairs.html", {"title": "Possibili duplicati", "entries": entries, "step": step})
 
 
 def add_alternative(item, stream):
@@ -390,6 +405,8 @@ def genres(request):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def compare(request, pk):
+    from . import workflows
+    step = workflows.step(request, pk)
     from django.core import signing
     from django.http import JsonResponse
     from .catalog import active_heads, save_catalog_changes
@@ -456,7 +473,7 @@ def compare(request, pk):
         if settings.STREAM_STABILITY:
             analyses[url] = dict(info, selection=stream["key"])
     return render(request, "operations/compare.html", dict(
-        title=item.name, source=item, endpoints=options, analyses=analyses, conflict=not online,
+        title=item.name, step=step, source=item, endpoints=options, analyses=analyses, conflict=not online,
         endpoint=reverse("ops_compare", args=[pk]), observed=signed))
 
 

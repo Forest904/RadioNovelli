@@ -141,11 +141,7 @@ function renderStation(station) {
     const metadata = document.createElement("p");
     const button = document.createElement("button");
     name.textContent = station.name;
-    metadata.textContent = [station.city || station.region, station.country,
-        Array.isArray(station.genre) ? station.genre.slice(0, 2).join(", ") :
-            station.genre?.split(",").slice(0, 2).join(", "),
-        station.decade?.length ? label("decade", station.decade[0]) : ""]
-        .filter(Boolean).join(" · ");
+    metadata.textContent = stationCaption(station, station.decade?.length ? label("decade", station.decade[0]) : "");
     content.append(name);
     if (metadata.textContent) content.append(metadata);
     button.type = "button";
@@ -199,14 +195,17 @@ function renderStation(station) {
 }
 
 async function load(append = false) {
-    document.querySelector("#reset-search").hidden = !filters.size;
+    const stationId = new URLSearchParams(location.search).get("station");
+    document.querySelector("#reset-search").hidden = !filters.size && !stationId;
     const count = Array.from(filters.keys()).filter(key => fields.has(key)).length;
     document.querySelector("#filter-count").textContent = count ? `(${count})` : "";
+    document.querySelector("#back-to-catalog")?.remove();
     request?.abort();
     const controller = new AbortController();
     request = controller;
     if (!append) {
-        preparePick();
+        discover.hidden = !!stationId;
+        if (!stationId) preparePick();
         showRecent();
     }
     const selection = new URLSearchParams(filters);
@@ -231,14 +230,31 @@ async function load(append = false) {
         }
         if (!response.ok) throw new Error("Catalogo indisponibile");
         const data = await response.json();
+        if (stationId && !append) {
+            const result = await fetch("/preferiti/stazioni/?id=" + encodeURIComponent(stationId), {signal: controller.signal});
+            if (!result.ok) throw new Error();
+            data.stations = (await result.json()).stations;
+            data.count = data.stations.length;
+            data.cursor = null;
+        }
         if (request !== controller) return;
         show.textContent = data.count === 1 ? "Mostra 1 stazione" : "Mostra " + data.count + " stazioni";
         if (!append) renderFacets(data.facets || {}, selection);
         data.stations.forEach(renderStation);
+        if (stationId) {
+            const back = document.createElement("a");
+            back.href = "/";
+            back.textContent = "Torna a Esplora";
+            list.before(back);
+            back.id = "back-to-catalog";
+            catalog.scrollIntoView();
+        }
         cursor = data.cursor;
         more.hidden = !cursor;
         if (data.count) {
             statusLine.textContent = data.count === 1 ? "1 stazione" : `${list.children.length} di ${data.count} stazioni`;
+        } else if (stationId) {
+            statusLine.textContent = "Stazione non più pubblicata.";
         } else if (data.status === "pending") {
             statusLine.textContent = "Catalogo del paese in aggiornamento. Riprova tra poco.";
         } else if (data.status === "unavailable") {

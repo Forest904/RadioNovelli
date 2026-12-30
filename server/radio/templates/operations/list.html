@@ -1,5 +1,6 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+{% if title == "Catalogo radio" %}{% include "operations/work.html" with kind="stations" %}{% endif %}
 <div class="actions">
   {% if search %}
   <form method="get" class="searchline" role="search">
@@ -38,6 +39,7 @@
     </a>
     <div class="tags">
       {% if entry.published %}<span class="fluid">Pubblicata</span>{% elif entry.station %}<span>{% if entry.withdrawn %}Ritirata{% else %}Bozza{% endif %}</span>{% endif %}
+      {% if entry.completeness != None %}<span>Completezza {{ entry.completeness }}%</span>{% endif %}
       {% if entry.stability %}
       <span data-grade="{{ entry.stability }}" tabindex="0" title="Stabilità stimata · {{ entry.quality_label }}">
         {% include "operations/bars.html" %} {{ entry.quality_label }}

@@ -1,5 +1,6 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+{% if not step %}{% include "operations/work.html" with kind="pairs" %}{% endif %}
 {% for entry in entries %}<section class="ops-card">
 <h2>{{ entry.reason }}</h2><div class="stream-forms">
 {% for row in entry.pair %}<section class="ops-card"><h3>{{ row.name }}</h3>
@@ -7,9 +8,9 @@
 <a href="{% url 'ops_compare' row.id %}">Confronta e ascolta</a>
 <form method="post">{% csrf_token %}<input type="hidden" name="signature" value="{{ entry.signature }}"><input type="hidden" name="source" value="{{ row.id }}">
 {% for s in row.streams %}<p><label><input type="radio" name="key" value="{{ s.key }}" {% if forloop.first %}checked{% endif %}> {{ s.codec }} {{ s.bitrate|default:"—" }} kbps</label></p>{% endfor %}
-<button name="action" value="copy">Copia nell’altra scheda</button>
-<p><label><input type="checkbox" name="confirm"> Confermo il ritiro di {{ row.name }}</label></p>
-<button name="action" class="danger" data-confirm="La stazione sparirà da Esplora e dalle radio alla prossima sincronizzazione. Conservare la scheda e ritirarla?" value="retire">Ritira questa voce</button></form></section>{% endfor %}</div>
-<form method="post">{% csrf_token %}<input type="hidden" name="signature" value="{{ entry.signature }}"><button name="action" value="ignore">Non sono duplicati</button></form></section>
+<button name="action" value="copy" data-confirm="Copiare lo stream nella scheda alternativa? Lo stream principale pubblicato resterà invariato.">Copia nell’altra scheda</button>
+<p><label><input type="checkbox" name="confirm"> Ritira {{ row.name }} da Esplora e dalle radio alla prossima sincronizzazione. La scheda resterà disponibile.</label></p>
+<button name="action" class="danger" value="retire">Ritira questa voce</button></form></section>{% endfor %}</div>
+<form method="post">{% csrf_token %}<input type="hidden" name="signature" value="{{ entry.signature }}"><button name="action" value="ignore" data-confirm="Escludere questa coppia dai duplicati? Entrambe le stazioni resteranno pubblicate.">Non sono duplicati</button></form></section>
 {% empty %}Nessuna corrispondenza da verificare.{% endfor %}
 {% endblock %}

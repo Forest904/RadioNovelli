@@ -559,3 +559,35 @@ button.with-risk:enabled { color: #261700; background: #ffbf64; }
 .test-plot i { position: absolute; width: .65rem; height: .65rem; border-radius: 50%; transform: translate(-50%,50%); }
 [data-stream] small { display: block; }
 [data-stream].better-stream { box-shadow: inset 4px 0 #36ba83; }
+
+.editor-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0,1fr); align-items: start; }
+.editor-layout > *, .edit-field, .editor-layout fieldset { min-width: 0; }
+.edit-field { padding-block: .45rem; }
+.edit-field > label { display: block; }
+#station-editor .modified { border-inline-start: .22rem solid #ffbd62; padding-left: .55rem; }
+.station-preview .collection { grid-template-columns: minmax(0,1fr); }
+.station-preview .cover { max-width: 10rem; margin-inline: auto; }
+.station-preview .cover .art { width: 100%; aspect-ratio: 1; }
+.station-preview h2 { font-size: 1.08rem; }
+.station-preview progress { width: 100%; }
+.check-row { display: flex; align-items: center; gap: .4rem; min-height: 2rem; }
+.check-row::before { content: "○"; color: #ffbd62; }
+.check-row.complete::before { content: "✓"; color: var(--accent); }
+.check-row button { margin-left: auto; font-size: .88rem; padding: .3rem .6rem; }
+@media (min-width: 62rem) {
+    .editor-layout { grid-template-columns: minmax(0,1fr) minmax(15rem, 30%); }
+    .station-preview { grid-column: 2; grid-row: 1; position: sticky; top: 1rem; max-height: 93vh; overflow: auto; }
+    .editor-layout > form { grid-column: 1; grid-row: 1; }
+}
+.operations .save-bar.dirty { max-height: 35vh; overflow: auto; }
+.operations .returned { outline: .18rem solid var(--accent); outline-offset: -.15rem; }
+.staff-notices li { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; border-left: .2rem solid; padding: .5rem; }
+.staff-notices .success { color: #86efac; }
+.staff-notices .warning { color: #ffcb82; }
+.staff-notices .info, .operations [aria-busy=true] { color: #9dcaff; }
+.staff-notices button { margin-left: auto; padding: .3rem .6rem; }
+.operations button[aria-busy=true]::after { content: " · Attendi…"; }
+.operations button:disabled:not([aria-busy]) { color: #c6c6c6; background: #414141; cursor: not-allowed; }
+dialog.staff-confirm { position: fixed; margin: auto; max-width: min(30rem, 92vw); color: inherit; }
+.staff-confirm::backdrop { background: #000a; }
+.staff-confirm p { white-space: pre-line; overflow-wrap: anywhere; }

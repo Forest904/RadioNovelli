@@ -23,7 +23,7 @@ for (const art of document.querySelectorAll(".art[data-name]")) decorateArt(art,
 const viewSwitch = document.querySelector("#view-switch");
 if (viewSwitch) {
     const staff = document.querySelector("#staff-stations");
-    const key = staff ? "radio4g.staff-view" : "radio4g.web-view";
+    const key = staff ? "radio4g.staff-view:" + document.querySelector(".operations").dataset.owner : "radio4g.web-view";
     const collection = staff || document.querySelector("#stations");
     function setMode(mode) {
         collection.classList.toggle("compact", mode === "list");
@@ -41,4 +41,10 @@ if (viewSwitch) {
         });
     }
     viewSwitch.hidden = false;
+}
+
+function stationCaption(station, decade) {
+    const genres = Array.isArray(station.genre) ? station.genre : station.genre?.split(",");
+    return [station.city || station.region, station.country, genres?.slice(0, 2).join(", "), decade]
+        .filter(Boolean).join(" · ");
 }

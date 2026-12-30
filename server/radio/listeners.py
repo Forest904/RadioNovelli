@@ -51,6 +51,10 @@ def report_issue(request, pk):
 @operation("staff", "admin")
 @require_http_methods(["GET", "POST"])
 def inbox(request):
+    from . import workflows
+    step = workflows.step(request)
+    if step and request.method == "POST" and request.POST.get("issue") != step["key"]:
+        raise Http404
     if request.method == "POST":
         state = request.POST.get("state")
         if state not in WebIssue.STATES:
@@ -72,7 +76,7 @@ def inbox(request):
             issue.save()
         messages.success(request, f"{issue.name} · {issue.get_state_display()}")
         return redirect(request.get_full_path())
-    issues = WebIssue.objects.annotate(users=Count("notes__user", distinct=True)).order_by("-created")
+    issues = WebIssue.objects.annotate(users=Count("notes__user", distinct=True)).order_by("-created", "-pk")
     state = request.GET.get("state", "")
     rows = issues.filter(state=state) if state in WebIssue.STATES else issues.filter(closed=None)
     station = request.GET.get("station", "")
@@ -81,6 +85,8 @@ def inbox(request):
             rows = rows.filter(station_id=UUID(station))
         except ValueError:
             return HttpResponse(status=400)
+    if step:
+        rows = issues.filter(pk=step["key"])
     params = request.GET.copy()
     params.pop("page", None)
     page = Paginator(rows.prefetch_related("notes"), 30).get_page(request.GET.get("page"))
@@ -92,7 +98,7 @@ def inbox(request):
         issue.audio = row["url"] if row else ""
         issue.changed = row and fingerprint(row["url"]) != issue.fingerprint
     return render(request, "operations/inbox.html", dict(
-        title="Assistenza", page_obj=page, page_params=params.urlencode(),
+        title="Assistenza", step=step, page_obj=page, page_params=params.urlencode(),
         states=WebIssue.STATES.items(), totals=[(k, name, issues.filter(state=k).count())
                                                for k, name in WebIssue.STATES.items()]))
 

@@ -2,12 +2,7 @@
 {% load static %}
 {% block head %}{{ block.super }}{% if streams %}<script defer src="{% static 'portal/genre-picker.js' %}"></script><script defer src="{% static 'portal/station-form.js' %}"></script>{% endif %}{% endblock %}
 {% block operation %}
-<p class="back"><a href="{{ back }}">Torna all’elenco</a></p>
-{% if step %}<section class="ops-card task-progress">
-<strong>{{ step.task }} · {{ step.number }} di {{ step.total }}</strong>
-<progress value="{{ step.number }}" max="{{ step.total }}"></progress>
-{% if step.missing %}<p>Da completare · {{ step.missing|join:", " }}</p>{% endif %}
-<a href="{{ step.next }}">Salta questa stazione →</a></section>{% endif %}
+{% if not step %}<p class="back"><a href="{{ back }}">Torna all’elenco</a></p>{% endif %}
 {% if web_station %}
 <section class="ops-card station-head">
 {% if logo %}<img width="72" height="72" src="data:image/png;base64,{{ logo }}" alt="">{% endif %}
@@ -21,7 +16,7 @@
 <a class="button" href="{% url 'ops_compare' web_station.pk %}">{% if quality.alternative %}Confronta con uno stream migliore{% else %}{{ quality.report.action }}{% endif %} →</a>
 {% include "operations/stream_history.html" with kind="station" pk=web_station.pk %}
 {% endif %}
-<details class="ops-card" {% if logo_form.errors or step.task == "Senza logo" %}open{% endif %}><summary>{% if logo %}Cambia{% else %}Aggiungi{% endif %} logo</summary>
+<details class="ops-card" {% if logo_form.errors or step.job.filters.group == "logo" %}open{% endif %}><summary>{% if logo %}Cambia{% else %}Aggiungi{% endif %} logo</summary>
 {% include "operations/logo_upload.html" %}</details>
 {% endif %}
 {% if transmitter %}
@@ -31,7 +26,8 @@
   <p>Verifica il nome editoriale. Il nome proposto proviene dall’emittente o dal bouquet AGCOM. Inserisci il PI e gli alias RDS solo se verificati.</p>
 </section>
 {% endif %}
-<form method="post" class="ops-card ops-form"{% if streams %} id="station-editor" enctype="multipart/form-data"{% endif %}>
+{% if is_web %}<div class="editor-layout">{% include "operations/preview.html" %}{% endif %}
+<form method="post" class="ops-card ops-form"{% if streams %} id="station-editor" data-existing="{{ delete|yesno:'1,0' }}" data-invalid="{% if form.errors or streams.total_error_count or transmitter %}1{% endif %}" enctype="multipart/form-data"{% endif %}>
   {% csrf_token %}
   {% if logo and not logo_form %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo della stazione">{% endif %}
   {% if streams %}
@@ -43,7 +39,7 @@
   {% for title, fields in form.sections %}
   <fieldset class="station-section">
     <legend>{{ title }}</legend>
-    {% for field in fields %}{{ field.as_field_group }}{% endfor %}
+    {% for field in fields %}<div class="edit-field" data-field="{{ field.name }}" data-label="{{ field.label }}">{{ field.as_field_group }}</div>{% endfor %}
   </fieldset>
   {% endfor %}
   {{ streams.management_form }}
@@ -76,6 +72,7 @@
     {% if step %}<button name="advance" value="1">Salva e continua →</button>{% endif %}
   </div>
 </form>
+{% if is_web %}</div>{% endif %}
 {% if delete %}
 {% if web_station and not online %}
 <details class="ops-card"><summary>Pubblica nel catalogo</summary>
@@ -83,7 +80,7 @@
 <form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ version }}"><input type="hidden" name="confirm" value="yes"><button class="primary" name="action" value="publish">Conferma pubblicazione di {{ title }}</button></form></details>
 {% else %}
 <details class="ops-card"><summary>{% if is_web %}Ritira dal catalogo{% else %}Elimina stazione FM{% endif %}</summary>
-<p>{% if is_web %}{{ title }} sparirà da Esplora e dalle radio alla prossima sincronizzazione. La scheda e gli indirizzi saranno conservati.{% else %}La scheda FM verrà eliminata definitivamente.{% endif %}</p>
+<p>{% if is_web %}{{ title }} sparirà da Esplora e dalle radio alla prossima sincronizzazione. Conserverai scheda, logo e indirizzi. Lo storico resta disponibile per 30 giorni dalla misura. Potrai ripubblicare la stazione.{% else %}La scheda FM verrà eliminata definitivamente.{% endif %}</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ version }}"><input type="hidden" name="confirm" value="yes">
 <button type="submit" class="danger" name="action" value="delete">{% if is_web %}Conferma ritiro{% else %}Conferma eliminazione{% endif %}</button></form></details>
 {% endif %}{% endif %}

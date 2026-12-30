@@ -1,0 +1,17 @@
+{% if step %}
+<section class="ops-card task-progress">
+<strong>{{ step.task }} · {{ step.number }} di {{ step.total }}</strong>
+<progress aria-label="Posizione nel percorso" value="{{ step.number }}" max="{{ step.total }}"></progress>
+<form class="actions" method="post" action="{% url 'ops_move' step.job.pk %}">{% csrf_token %}
+<input type="hidden" name="position" value="{{ step.job.position }}">
+{% if step.job.position %}<button name="move" value="previous">← Precedente</button>{% endif %}
+<button name="move" value="pause">Interrompi</button>
+<button name="move" value="skip">Salta →</button>
+<button name="move" value="done">Verificato, continua →</button>
+</form>
+<a href="{{ step.back }}">Torna alla selezione</a> · <small>“Verificato” aggiorna solo il percorso. Salva le modifiche prima di avanzare.</small>
+</section>
+{% elif kind %}
+<form method="post" action="{% url 'ops_start' kind %}?{{ request.GET.urlencode }}">{% csrf_token %}
+<button>Lavora in sequenza →</button></form>
+{% endif %}

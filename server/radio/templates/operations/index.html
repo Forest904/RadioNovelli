@@ -1,5 +1,11 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+{% for job in pending_work %}
+<form class="task-row" method="post" action="{% url 'ops_move' job.pk %}">{% csrf_token %}
+<input type="hidden" name="position" value="{{ job.position }}">
+<span>{{ job.title }} · {{ job.position|add:1 }} di {{ job.items|length }} · {{ job.updated|date:"d/m H:i" }}</span>
+<button name="move" value="resume">Riprendi →</button></form>
+{% endfor %}
 {% if task_count %}<p>{{ task_count }} stazion{{ task_count|pluralize:"e,i" }} da controllare o completare</p>{% endif %}
 <div class="actions"><a class="button primary" href="{% url 'ops_sources' %}">＋ Aggiungi stazione</a>
 <a class="button" href="{% url 'ops_stations' %}?state=online">Apri catalogo</a></div>
@@ -26,7 +32,7 @@
 {% if not tasks and not duplicates %}<p>Nessun intervento in sospeso.</p>{% endif %}
 <h2>Completa il catalogo</h2>
 {% for key,name,number in data_cards %}{% if number %}<div class="task-row"><strong>{{ name }} · {{ number }}</strong>
-<div><a href="{% url 'ops_quick' %}?group={{ key }}">Elenco</a> <a class="button" href="{% url 'ops_complete' %}?group={{ key }}">Completa in sequenza →</a></div></div>{% endif %}{% endfor %}
+<div><a href="{% url 'ops_quick' %}?group={{ key }}">Elenco</a> <form method="post" action="{% url 'ops_complete' %}?group={{ key }}">{% csrf_token %}<button>Completa in sequenza →</button></form></div></div>{% endif %}{% endfor %}
 {% if has_incomplete %}<details class="ops-card"><summary>Schede da completare per stazione</summary>
 {% for task in tasks %}{% if task.level == 2 %}<div class="task-row"><div>{{ task.name }} · {{ task.reasons|join:" · " }}</div><a href="{{ task.url }}">{{ task.action }}</a></div>{% endif %}{% endfor %}
 </details>{% endif %}

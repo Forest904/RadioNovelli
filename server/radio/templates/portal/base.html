@@ -35,7 +35,7 @@
     </div>
   </header>
   <main class="wrap" id="main" tabindex="-1">
-    {% if messages %}<ul class="notices" role="status">{% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}</ul>{% endif %}
+    {% if messages %}<ul class="notices" role="status">{% for message in messages %}<li class="{{ message.tags }}">{{ message }}{% if staff_menu and "history-link" in message.tags %} <a href="{% url 'ops_history' %}">Cronologia e ripristino</a>{% elif staff_menu and "public-link" in message.tags and matches %} <a href="{% url 'portal_home' %}?station={{ matches.0.id }}">Visualizza sul sito</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer class="site-footer">

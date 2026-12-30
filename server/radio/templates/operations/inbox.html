@@ -1,5 +1,6 @@
 {% extends "operations/base.html" %}
 {% block operation %}
+{% if not step %}{% include "operations/work.html" with kind="inbox" %}{% endif %}
 <p>Segnalazioni degli ascoltatori</p>
 {% if request.GET.station or request.GET.state %}<a href="{% url 'ops_inbox' %}">Tutte le segnalazioni aperte</a>{% endif %}
 <nav class="actions">{% for key,name,count in totals %}<a class="button" href="?state={{ key }}"{% if request.GET.state == key %} aria-current="page"{% endif %}>{% if key == 'new' %}Da gestire{% elif key == 'working' %}In lavorazione{% elif key == 'resolved' %}Risolte{% else %}Archiviate{% endif %} · {{ count }}</a>{% endfor %}</nav>
