@@ -1,0 +1,10 @@
+{% if alerts %}<section class="ops-card guidance"><strong>Da verificare</strong>
+{% for flag in alerts %}<p><strong>{% if flag.level == 0 %}Critica{% elif flag.level == 1 %}Da controllare{% else %}Informazione{% endif %}</strong> · {{ flag.text }}
+{% if flag.kind == 'alternative' or flag.kind == 'format' or flag.kind == 'rate' %}<a target="_top" href="{% url 'ops_compare' web_station.pk %}">Confronta stream</a>{% endif %}
+<button type="button" data-ignore="{{ flag.key }}">Mantieni</button></p>{% endfor %}</section>{% endif %}
+{% if suggestions %}{{ suggestions|json_script:"proposals" }}
+<section class="ops-card guidance" id="suggestions"><strong>Informazioni suggerite</strong>
+{% for s in suggestions %}<div><label><input type="checkbox" value="{{ forloop.counter0 }}" {% if s.certain %}checked{% endif %}>
+{{ s.title }} · {{ s.label }} <small>({{ s.reason }}{% if not s.certain %} · da verificare{% endif %})</small></label>
+<button type="button" data-ignore="{{ s.key }}">Ignora</button></div>{% endfor %}
+<button type="button" data-apply>Applica selezionati</button><p role="status"></p></section>{% endif %}

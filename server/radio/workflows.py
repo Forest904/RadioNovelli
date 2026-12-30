@@ -14,9 +14,9 @@ from django.views.decorators.http import require_POST
 from . import maintenance
 from .models import StaffWorkSession, WebIssue
 
-ROUTES = {"stations": "ops_station", "quick": "ops_station", "quality": "ops_compare",
+ROUTES = {"sources":"ops_source", "stations": "ops_station", "quick": "ops_station", "quality": "ops_compare",
           "pairs": "ops_pairs", "inbox": "ops_inbox"}
-TITLES = {"stations": "Catalogo radio", "quick": "Modifiche multiple", "quality": "Qualità degli stream",
+TITLES = {"sources":"Fonti Web", "stations": "Catalogo radio", "quick": "Modifiche multiple", "quality": "Qualità degli stream",
           "pairs": "Possibili duplicati", "inbox": "Assistenza"}
 
 
@@ -30,14 +30,11 @@ def dashboard(user):
             yield job
 
 
-def snapshot(kind, filters):
-    if kind == "stations":
-        from .operations import catalog_rows
-        rows = catalog_rows(False, maintenance.published())
-        for field in ("state", "completion"):
-            if filters.get(field):
-                rows = rows.filter(**{field: filters[field]})
-        return [str(pk) for pk in rows.filter(name__icontains=filters.get("q", "")).values_list("pk", flat=True)]
+def snapshot(kind, filters, user):
+    if kind in ("stations", "sources"):
+        from .workspace import table_rows
+        rows = table_rows(kind, filters, user, maintenance.published())
+        return [str(pk) for pk in rows.values_list("pk",flat=True)]
     if kind == "inbox":
         state = filters.get("state")
         rows = WebIssue.objects.order_by("-created", "-pk")
@@ -67,7 +64,7 @@ def target(job):
     if not key:
         return reverse("ops_index")
     route = ROUTES[job.kind]
-    args = [key] if route in ("ops_station", "ops_compare") else []
+    args = [key] if route in ("ops_station", "ops_compare", "ops_source") else []
     return reverse(route, args=args) + f"?work={job.pk}&step={job.position}"
 
 
@@ -101,7 +98,7 @@ def move(request, job, action):
     direction = -1 if action == "previous" else 1
     if action in ("done", "skip"):
         job.outcomes[current(job)] = action
-    eligible = set(snapshot(job.kind, job.filters))
+    eligible = set(snapshot(job.kind, job.filters, request.user))
     index = job.position if action == "resume" else job.position + direction
     while 0 <= index < len(job.items) and job.items[index] not in eligible:
         job.outcomes.setdefault(job.items[index], "gone")
@@ -123,15 +120,15 @@ def move(request, job, action):
 @maintenance.staff
 @require_POST
 @transaction.atomic
-def start(request, kind="quick"):
+def start(request, kind="quick", selected=None):
     if kind not in ROUTES:
         raise Http404
-    allowed = {"stations": ("q", "state", "completion"), "quick": ("q", "group"),
+    allowed = {"stations": ("q","state","completion","country","order","alert","level","size"), "sources":("q","country","order","stability","size"), "quick": ("q", "group"),
                "quality": ("q", "group"), "pairs": (), "inbox": ("state", "station")}
     filters = {k: request.GET[k].strip()[:180] for k in (*allowed[kind], "page") if request.GET.get(k)}
     if request.resolver_match.url_name == "ops_complete":
         filters.setdefault("group", "missing")
-    ids = snapshot(kind, filters)
+    ids = snapshot(kind, filters, request.user) if selected is None else selected
     if not ids:
         messages.info(request, "Nessun elemento in questa selezione.")
         return redirect("ops_index")

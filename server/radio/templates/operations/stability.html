@@ -31,7 +31,7 @@
     <button type="button" data-mode="deep">Analisi di 5 minuti</button>
   </div>
 </section>
-{% if endpoint %}{% include "operations/stream_history.html" with kind="station" pk=source.pk %}
+{% if endpoint and not directory %}{% include "operations/stream_history.html" with kind="station" pk=source.pk %}
 {% else %}{% include "operations/stream_history.html" with kind="source" pk=source.pk %}{% endif %}
 {% if not conflict %}
 <input type="hidden" name="analysis_revision">

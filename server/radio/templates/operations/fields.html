@@ -1,0 +1,17 @@
+  {% for title, fields in form.sections %}
+  <fieldset class="station-section">
+    <legend>{{ title }}</legend>
+    {% for field in fields %}
+      {% if field.name == "thumbnail" and is_web or field.name == "thumbnail" and editable %}
+        {% include "operations/logo_tool.html" %}
+      {% else %}
+        <div class="edit-field" data-field="{{ field.name }}" data-label="{{ field.label }}">
+          {{ field.as_field_group }}
+          {% if directory and not source.station_id and field.value and not form.is_bound %}
+            <small>Precompilato da Radio Browser</small>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </fieldset>
+  {% endfor %}

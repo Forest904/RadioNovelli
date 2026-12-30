@@ -16,8 +16,7 @@
 <a class="button" href="{% url 'ops_compare' web_station.pk %}">{% if quality.alternative %}Confronta con uno stream migliore{% else %}{{ quality.report.action }}{% endif %} →</a>
 {% include "operations/stream_history.html" with kind="station" pk=web_station.pk %}
 {% endif %}
-<details class="ops-card" {% if logo_form.errors or step.job.filters.group == "logo" %}open{% endif %}><summary>{% if logo %}Cambia{% else %}Aggiungi{% endif %} logo</summary>
-{% include "operations/logo_upload.html" %}</details>
+{{ logo_form.errors }}
 {% endif %}
 {% if transmitter %}
 <section class="ops-card">
@@ -36,12 +35,8 @@
   {{ form.kind }}
   {% if is_web %}<datalist id="regions">{% for name in regions %}<option value="{{ name }}">{% endfor %}</datalist>{% endif %}
   {% if is_web %}{{ genre_options|json_script:"genre-options" }}{{ languages|json_script:"language-options" }}{% endif %}
-  {% for title, fields in form.sections %}
-  <fieldset class="station-section">
-    <legend>{{ title }}</legend>
-    {% for field in fields %}<div class="edit-field" data-field="{{ field.name }}" data-label="{{ field.label }}">{{ field.as_field_group }}</div>{% endfor %}
-  </fieldset>
-  {% endfor %}
+  {% if is_web %}{% include "operations/advice.html" %}{% endif %}
+  {% include "operations/fields.html" %}
   {{ streams.management_form }}
   {{ streams.non_form_errors }}
   {% if is_web %}

@@ -30,6 +30,7 @@
 {% endfor %}
 {% if duplicates %}<div class="task-row"><strong>Possibili duplicati · {{ duplicates }}</strong><a class="button" href="{% url 'ops_pairs' %}">Confronta</a></div>{% endif %}
 {% if not tasks and not duplicates %}<p>Nessun intervento in sospeso.</p>{% endif %}
+{% if alert_count %}<a class="button" href="{% url 'ops_stations' %}?alert=all">Anomalie · {{ alert_count }} stazioni</a>{% endif %}
 <h2>Completa il catalogo</h2>
 {% for key,name,number in data_cards %}{% if number %}<div class="task-row"><strong>{{ name }} · {{ number }}</strong>
 <div><a href="{% url 'ops_quick' %}?group={{ key }}">Elenco</a> <form method="post" action="{% url 'ops_complete' %}?group={{ key }}">{% csrf_token %}<button>Completa in sequenza →</button></form></div></div>{% endif %}{% endfor %}

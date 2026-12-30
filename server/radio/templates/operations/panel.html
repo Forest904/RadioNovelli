@@ -1,0 +1,35 @@
+{% load static %}
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title><link rel="stylesheet" href="{% static 'portal/portal.css' %}">
+<script defer src="{% static 'portal/cards.js' %}"></script>
+<script defer src="{% static 'portal/genre-picker.js' %}"></script>
+<script defer src="{% static 'portal/station-form.js' %}"></script>
+<script defer src="{% static 'portal/tools.js' %}"></script>
+<script defer src="{% static 'portal/stream-history.js' %}"></script>
+<script defer src="{% static 'portal/source.js' %}"></script>
+</head><body><main class="operations compact-editor">
+<h2>{{ title }}</h2>
+<p>{% if online %}Pubblicata · Le modifiche salvate aggiornano subito Esplora.{% elif not directory %}Fuori catalogo · Salvi solo la scheda.{% endif %}</p>
+{% if request.GET.saved and not form.errors %}<p class="saved-panel" role="status">✓ Modifiche salvate</p>{% endif %}
+{% if directory %}<a target="_top" href="{% url 'ops_source' source.pk %}">Apri fonte completa</a>{% endif %}
+{% if matches %}{% for match in matches %}<p>Già pubblicata · <a target="_top" href="{% url 'ops_station' match.id %}">{{ match.name }}</a></p>{% endfor %}{% endif %}
+{% if choices %}
+<form id="source-listen" class="ops-form">{% csrf_token %}
+<label>Stream<select id="source-url">{% for u,key in choices %}<option data-key="{{ key }}" value="{{ u }}">{{ u }}</option>{% endfor %}</select></label>
+<div class="actions"><button type="button" id="source-play">Ascolta</button><button type="button" id="source-stop" disabled>Stop</button></div>
+<audio preload="none"></audio><p id="source-status" role="status"></p>
+{% if analyses %}{% include "operations/stability.html" %}{% endif %}</form>
+{% else %}<p>Nessun indirizzo disponibile.</p>{% endif %}
+{% if editable %}
+{% if directory %}<p>Salva una bozza. Potrai pubblicarla dalla scheda completa. Paese, regione e tag riconosciuti provengono da Radio Browser.</p>{% endif %}
+{% include "operations/preview.html" %}
+<form id="station-editor" class="ops-form" method="post" action="{{ request.path }}" enctype="multipart/form-data" data-existing="{{ directory|yesno:'0,1' }}" data-invalid="{% if form.errors %}1{% endif %}">
+{% csrf_token %}<input name="version" type="hidden" value="{{ version }}">{{ form.non_field_errors }}{{ form.kind }}
+{{ genre_options|json_script:"genre-options" }}{{ languages|json_script:"language-options" }}
+{% include "operations/advice.html" %}
+{% include "operations/fields.html" %}
+<div class="actions save-bar"><span id="dirty-state" role="status"></span><a id="discard" href="{{ request.path }}">Annulla</a>
+<button class="primary">{% if directory %}Salva bozza{% else %}Salva modifiche{% endif %}</button></div>
+</form>
+{% endif %}
+</main></body></html>

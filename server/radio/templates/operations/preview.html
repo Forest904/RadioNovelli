@@ -6,6 +6,6 @@
 </details>
 <h2>Completezza <output id="completion"></output></h2>
 <progress max="100" aria-label="Completezza scheda"></progress>
-{% for key,label in essential.items %}<div class="check-row" data-check="{{ key }}"><span>{{ label }}</span><button type="button" aria-label="Completa {{ label }}">Completa</button></div>{% endfor %}
+{% for key,label in essential.items %}<div class="check-row" data-check="{{ key }}"><span>{{ label }}</span><button type="button" {% if key == 'streams' and editable %}disabled title="Gestisci gli indirizzi dalla scheda completa"{% endif %} aria-label="Completa {{ label }}">Completa</button></div>{% endfor %}
 <small>Regione, città, programma, decennio, atmosfera e attività sono facoltativi. La completezza non misura la stabilità.</small>
 </aside>

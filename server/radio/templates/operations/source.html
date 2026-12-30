@@ -16,6 +16,7 @@
     {% endfor %}
   </ul>
   {% endif %}
+  {% if not matches %}<p><a class="button" href="{% url 'ops_panel' 'sources' source.pk %}">Prepara dati e logo</a> · Salva una bozza prima di pubblicare.</p>{% endif %}
   {% if source.metadata.tags %}<details><summary>Tag originali di Radio Browser</summary>
   <p>{{ source.metadata.tags|join:", " }}</p>
   <p>Solo i generi riconosciuti vengono assegnati alla creazione della stazione.</p></details>{% endif %}

@@ -18,7 +18,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from . import analysis_jobs as jobs, editorial as edits, stream_history
+from . import analysis_jobs as jobs, editorial as edits, stream_history, guidance
 from .access import form_id, operation
 from .catalog import catalog_lock, live_rows, stream_row, update_catalog
 from .editorial_v1 import VOCAB, split
@@ -138,11 +138,12 @@ def duplicates(rows):
                 yield {"signature": signature, "pair": [a, b], "reason": reason}
 
 
-def dashboard():
+def dashboard(user=None):
     rows = published()
     items, counts = summary(rows)
     heartbeat = MaintenanceClock.objects.filter(pk="analysis").first()
     online = heartbeat and heartbeat.heartbeat > timezone.now() - timedelta(seconds=90)
+    alerts = guidance.checks(rows,user)
     checked = counts["all"] - counts["pending"]
     reports = Counter()
     for pk, count in WebIssue.objects.filter(closed=None).annotate(total=Count("notes")).values_list("station_id", "total"):
@@ -157,6 +158,8 @@ def dashboard():
             reasons.insert(0, row["label"])
         if total:
             reasons.insert(0, f"Segnalazioni ricevute · {total}")
+        flags = alerts.get(pk, [])
+        reasons.extend(f["text"] for f in flags if f["kind"] != "format")
         if not reasons:
             continue
         if total:
@@ -166,6 +169,10 @@ def dashboard():
         else:
             url, action = reverse("ops_station", args=[pk]), "Completa"
         level = 0 if "critical" in groups or total > 1 else 1 if total or groups & {"risk", "worse", "recurring"} else 2
+        if flags:
+            level = min(level, 1)
+            if not total and action == "Completa":
+                action = "Verifica scheda"
         tasks.append(dict(name=row["name"], level=level, reasons=reasons, url=url, action=action))
     for pk in reports:
         tasks.append(dict(name="Stazione ritirata", level=1, reasons=["Segnalazioni aperte"],
@@ -175,7 +182,7 @@ def dashboard():
     def cards(*keys):
         return [(key, GROUPS[key], counts[key]) for key in keys]
 
-    return dict(title="Panoramica",
+    return dict(title="Panoramica", alert_count=len(alerts),
                 health_cards=cards("all", "stable", "risk", "critical", "pending", "worse"),
                 data_cards=cards("missing", "logo", "unknown_genre"),
                 stable=counts["stable"], checked=checked, total=len(rows),
@@ -226,6 +233,11 @@ def confirmation(request, changes, action, rows, selected, conflicts=0):
 @require_http_methods(["GET", "POST"])
 def quick(request):
     rows = published()
+    if request.GET.get("selection"):
+        key, ids = request.session.get("bulk_selection", ("", []))
+        if key != request.GET["selection"]:
+            raise Http404
+        rows = {pk: rows[pk] for pk in ids if pk in rows}
     items, counts = summary(rows)
     group = request.GET.get("group", "all")
     query = request.GET.get("q", "").strip()

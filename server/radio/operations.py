@@ -14,18 +14,17 @@ from django.db.models import Case, CharField, Q, Value, When
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import NoReverseMatch, reverse
-from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import analysis_jobs, editorial, maintenance, stream_history, workflows
+from . import analysis_jobs, editorial, maintenance, stream_history, workflows, workspace, guidance
 from .access import OPERATORS, confirm_operator_password, operation, password_pending
 from .agcom.pipeline import read_export
 from .agcom.selection import station_fields, transmitter_reference
 from .agcom.workbook import InvalidExport
 from .catalog import catalog_lock, live_rows, station_row, update_catalog, update_web_logo
 from .catalog_payload import stream_url_valid
-from .editorial_v1 import VOCAB, normalize, split
+from .editorial_v1 import split
 from .directory import REGIONS
 from .devices import issue_device, release_offer
 from .models import AgcomExport, Device, DirectoryStation, OperatorPassword, Publication, Station, Stream, StreamAnalysis, SupportReport
@@ -37,25 +36,26 @@ from .support import request_report
 @operation("staff", "admin")
 @require_GET
 def index(request):
-    return render(request, "operations/index.html", dict(maintenance.dashboard(), pending_work=list(workflows.dashboard(request.user))))
+    return render(request, "operations/index.html", dict(maintenance.dashboard(request.user), pending_work=list(workflows.dashboard(request.user))))
 
 
-def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=(), cards=False):
+def listing(request, title, rows, entry, *, create=None, filter_by=None, filters=(), cards=False, kind=None):
     query = request.GET.get("q", "").strip()[:180]
-    if filter_by and query:
+    if filter_by and query and not kind:
         lookups = (filter_by,) if isinstance(filter_by, str) else filter_by
         rows = rows.filter(Q(*[Q(**{lookup: query}) for lookup in lookups], _connector=Q.OR))
     fields = []
     for name, label, options in filters:
         value = request.GET.get(name, "")
-        if value and value in dict(options):
+        if not kind and value and value in dict(options):
             rows = rows.filter(**{name: value})
         fields.append((name, label, options, value))
-    page = Paginator(rows, 30).get_page(request.GET.get("page"))
+    table = workspace.options(request,kind) if kind else {}
+    page = Paginator(rows, table.get("size",30)).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
     return render(request, "operations/list.html", {
-        "title": title, "cards": cards, "entries": [entry(row) for row in page], "page_obj": page,
+        "categories":guidance.CATEGORIES, "table": table, "title": title, "cards": cards, "entries": [entry(row) for row in page], "page_obj": page,
         "create": create, "search": filter_by, "query": query, "filters": fields,
         "page_params": query_params.urlencode(),
     })
@@ -75,6 +75,8 @@ def stations(request, fm=False):
     def entry(row):
         report = reports.get(keys.get(str(row.pk)), {})
         return {
+            "pk":row.pk, "country":row.country, "region":row.region, "genre":row.genre,
+            "state":dict(online="Pubblicata", draft="Bozza", withdrawn="Ritirata")[row.state],
             "completeness": maintenance.completeness(dict(name=row.name, logo=row.logo, country=row.country,
                 language=row.language, genre=row.genre, streams=row.has_audio)) if not fm else None,
             "stability": report.get("grade"), "quality_label": report.get("label"),
@@ -85,10 +87,11 @@ def stations(request, fm=False):
             "published": str(row.pk) in published, "withdrawn": row.withdrawn, "station": True,
         }
 
-    rows = catalog_rows(fm, published)
+    rows = catalog_rows(True, published) if fm else workspace.table_rows("stations", request.GET, request.user, {r["id"]:r for r in online})
     return listing(request, "Stazioni FM" if fm else "Catalogo radio", rows, entry, cards=True,
-                   create=reverse("ops_fm_add" if fm else "ops_station_add"), filter_by="name__icontains",
-                   filters=() if fm else (("state", "Stato", [("online", "Pubblicate"), ("withdrawn", "Ritirate"), ("draft", "Bozze")]),
+                   kind=None if fm else "stations", create=reverse("ops_fm_add" if fm else "ops_station_add"), filter_by="name__icontains",
+                   filters=() if fm else (("country", "Paese", [(c,c) for c in guidance.COUNTRIES]),
+                                             ("state", "Stato", [("online", "Pubblicate"), ("withdrawn", "Ritirate"), ("draft", "Bozze")]),
                                              ("completion", "Scheda", [("missing", "Da completare")])) )
 
 
@@ -108,7 +111,7 @@ def catalog_rows(fm, published):
 def station_query(request):
     params = request.GET.copy()
     for key in list(params):
-        if key not in ("q", "page", "completion", "state"):
+        if key not in ("q", "page", "completion", "state", "order", "size", "country", "alert", "level"):
             del params[key]
     return "?" + params.urlencode() if params else ""
 
@@ -164,7 +167,7 @@ def language_options(current):
              "Ucraino", "Albanese", "Catalano", "Croato", "Sloveno", "Svedese", "Hindi"}
     for value in Station.objects.filter(kind="web").values_list("language", flat=True).distinct():
         names.update(split(value))
-    return sorted(names.union(split(current)), key=str.casefold)
+    return sorted(names.union(split(current), guidance.LANG.values()), key=str.casefold)
 
 
 @operation("staff", "admin")
@@ -246,8 +249,6 @@ def station(request, pk=None, fm=False):
             return redirect(request.get_full_path() + "#logo-stazione")
     changes = None if logo_post else data
     form = StationForm(changes, request.FILES if changes is not None else None, instance=item, initial=initial, fixed_kind=item.kind)
-    if supports_logo:
-        form.fields.pop("thumbnail")
     streams = StreamsForm(changes, instance=item)
     if changes is not None and form.is_valid() and streams.is_valid():
         try:
@@ -279,6 +280,7 @@ def station(request, pk=None, fm=False):
                 return workflows.move(request, step["job"], "done")
             return redirect(reverse("ops_station", args=[item.pk]) + ("?" + request.GET.urlencode() if step else station_query(request)))
     return render(request, "operations/edit.html", {
+        **(workspace.advice(request,item) if web else {}),
         "essential": maintenance.ESSENTIAL,
         "title": item.name if pk else "Nuova stazione", "form": form, "streams": streams,
         "logo": logo_preview(item), "logo_form": logo_form if supports_logo else None,
@@ -309,6 +311,8 @@ def directory(request):
         single = matches[0] if len(matches) == 1 else None
         linked = row.station if not matches or (single and single["id"] == str(row.station_id)) else None
         return {
+            "pk": row.pk, "country": row.country, "region": row.region, "codec":row.metadata.get("codec"),
+            "bitrate":row.metadata.get("bitrate"), "state":"Presente" if matches else "Assente",
             "name": row.name, "url": href, "matches": matches, "published": bool(matches),
             "stability": getattr(row, "stability", ""),
             "last": dict(label=analysis_jobs.LABELS.get(getattr(row, "prior_grade", None)),
@@ -322,14 +326,13 @@ def directory(request):
             "editable_logo": len(matches) <= 1 and (not linked or linked.kind == "web"),
         }
 
-    rows = DirectoryStation.objects.select_related("station").order_by("name", "pk")
+    rows = workspace.table_rows("sources",request.GET,request.user,public[0])
     filters = [
         ("country", "Paese", [(country, country) for country in countries]),
     ]
     if settings.STREAM_STABILITY:
-        rows = analysis_jobs.with_stability(rows)
         filters.append(("stability", "Stabilità", list(analysis_jobs.LABELS.items())))
-    return listing(request, "Aggiungi stazioni", rows, entry, cards=True, filter_by="name__icontains", filters=filters)
+    return listing(request, "Aggiungi stazioni", rows, entry, kind="sources", cards=True, filter_by="name__icontains", filters=filters)
 
 
 def source_urls(item):
@@ -389,23 +392,9 @@ def source_matches(item, public):
 def source_station(candidate):
     if candidate.station_id is None:
         # Seed editable fields once. Keep the full source metadata on DirectoryStation.
-        seed = normalize(dict(name=candidate.name, genre=candidate.metadata.get("tags", []),
-                              language=candidate.metadata.get("languages", [])))
-        mapping = editorial.genres()
-        selected = []
-        for term in split(editorial.canonical(seed["genre"], mapping)):
-            if term.casefold() in mapping and len(",".join([*selected, term])) <= 100:
-                selected.append(term)
-        seed["genre"] = ",".join(selected)
-        fields = {key: seed[key] for key in (*VOCAB, "aliases", "language", "genre") if key in seed}
-        if len(fields["language"]) > Station._meta.get_field("language").max_length:
-            del fields["language"]
         candidate.station = Station.objects.create(
-            **fields,
-            kind="web", name=candidate.name, country=candidate.country,
-            region=candidate.region, website=candidate.metadata.get("homepage", ""),
-            directory_only=True, source="Radio Browser", rights="Logo soggetto a revisione",
-        )
+            **guidance.seed(candidate), kind="web", directory_only=True, source="Radio Browser",
+            rights="Logo soggetto a revisione")
         candidate.save(update_fields=["station"])
     if candidate.station.kind != "web":
         raise ValidationError("La fonte è associata a una stazione FM.")
@@ -447,6 +436,7 @@ def source(request, pk):
         catalog_lock()
     rows = DirectoryStation.objects.select_for_update() if data is not None else DirectoryStation.objects
     item = get_object_or_404(rows, pk=pk)
+    step = workflows.step(request, pk)
     urls = source_urls(item)
     matches = source_matches(item, public_web_index())
     query = request.GET.urlencode()
@@ -523,6 +513,7 @@ def source(request, pk):
     ranking = {"excellent": 0, "good": 1}
     urls.sort(key=lambda u: ranking.get(analyses.get(u, {}).get("grade"), 2))
     response = render(request, "operations/source.html", {
+        "step":step, "favicon":item.pk if item.metadata.get("favicon") else None,
         "choices": [(u, analysis_jobs.fingerprint(u)) for u in urls],
         "analyses": analyses,
         "title": item.name, "source": item, "back": back, "urls": urls, "here": here,

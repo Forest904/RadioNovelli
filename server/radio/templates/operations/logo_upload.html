@@ -1,11 +1,7 @@
-<section class="ops-card" id="logo-stazione">
-  <h2>Logo della stazione</h2>
-  {% if logo %}<img width="96" height="96" src="data:image/png;base64,{{ logo }}" alt="Logo di {{ logo_name }}">{% endif %}
-  <p><a href="https://www.google.com/search?q={{ logo_query|urlencode:'' }}"
-        target="_blank" rel="noopener noreferrer">Cerca logo su Google</a></p>
+<section class="ops-card">
   <form method="post" enctype="multipart/form-data" class="ops-form">
     {% csrf_token %}{% if version %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
-    {{ logo_form.as_p }}
+    {% include "operations/logo_tool.html" with field=logo_form.thumbnail %}
     <button type="submit" name="action" value="logo">Salva logo</button>
   </form>
 </section>

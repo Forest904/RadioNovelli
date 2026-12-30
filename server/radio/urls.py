@@ -1,10 +1,16 @@
 from django.contrib.auth import views as auth
 from django.urls import path, re_path, reverse_lazy
 
-from . import directory, favorites, listeners, maintenance, operations as ops, portal, views, workflows
+from . import directory, favorites, listeners, maintenance, operations as ops, portal, views, workflows, guidance, workspace
 from .agcom import views as agcom
 
 urlpatterns = [
+    path("operazioni/localita/", guidance.geography, name="ops_geo"),
+    path("operazioni/ignora/", guidance.dismiss, name="ops_dismiss"),
+    path("operazioni/logo/<uuid:pk>/", workspace.remote_logo, name="ops_logo_preview"),
+    path("operazioni/pannello/<str:kind>/<uuid:pk>/", workspace.panel, name="ops_panel"),
+    path("operazioni/preferenze/<str:kind>/", workspace.preferences, name="ops_preferences"),
+    path("operazioni/selezione/<str:kind>/", workspace.batch, name="ops_batch"),
     path("operazioni/qualita/", maintenance.quality, name="ops_quality"),
     path("operazioni/rapida/", maintenance.quick, name="ops_quick"),
     path("operazioni/generi/", maintenance.genres, name="ops_genres"),

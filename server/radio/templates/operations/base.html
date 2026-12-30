@@ -1,4 +1,6 @@
 {% extends "portal/base.html" %}
+{% load static %}
+{% block footer %}<script defer src="{% static 'portal/tools.js' %}"></script>{% endblock %}
 {% block title %}{{ title|default:"Area staff" }} · Radio4G{% endblock %}
 {% block content %}
 <div class="operations" data-route="{{ request.resolver_match.url_name }}" data-owner="{{ user.pk }}">

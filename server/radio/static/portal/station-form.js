@@ -39,7 +39,7 @@ if (editor) {
         for (const row of preview.querySelectorAll("[data-check]")) {
             row.querySelector("button").onclick = () => {
                 const key = row.dataset.check;
-                const target = key === "logo" ? logo : key === "streams" ? editor.querySelector('[name$="-url"]') :
+                const target = key === "logo" ? logo : key === "streams" ? editor.querySelector('[name$="-url"]') || document.querySelector("#source-url") :
                     editor.querySelector('[data-field="' + key + '"] input:not([hidden]):not([type=hidden])');
                 if (!target) return;
                 for (let node = target; node; node = node.parentElement) if (node.tagName === "DETAILS") node.open = true;
@@ -66,7 +66,7 @@ if (editor) {
         preview.querySelector("p").textContent = stationCaption({
             city:value("city"), region:value("region"), country:value("country").toUpperCase(), genre:value("genre")
         }, decade);
-        const streams = [...editor.querySelectorAll('[name$="-url"]')].some(el => el.value.trim() &&
+        const streams = Boolean(document.querySelector("#source-url")) || [...editor.querySelectorAll('[name$="-url"]')].some(el => el.value.trim() &&
             !editor.elements.namedItem(el.name.replace(/url$/, "DELETE"))?.checked);
         const rows = preview.querySelectorAll("[data-check]");
         let count = 0;
@@ -129,6 +129,7 @@ if (editor) {
         sending = true;
     });
     window.addEventListener("pageshow", () => { sending = false; update(); });
+    document.addEventListener("panel-discard",()=>{ sending=true; });
     window.addEventListener("beforeunload", e => {
         if (!sending && (dirty || externalLogo && logo.files.length)) { e.preventDefault(); e.returnValue = true; }
     });

@@ -242,3 +242,71 @@ class PortalJourneys(StaticLiveServerTestCase):
             page.wait_for_selector("text=Nessuna corrispondenza da verificare")
             page.wait_for_selector(".staff-notices .success")
         self.assertEqual(len(live_rows("web")[1]), 2)
+
+    def test_staff_table_panel_and_logo(self):
+        from io import BytesIO
+        from PIL import Image
+        from .catalog import update_catalog
+        from .models import Station
+
+        Group.objects.get_or_create(name=STAFF_GROUP)
+        test_live_catalog.LiveCatalogTests.setUpTestData.__func__(type(self))
+        station = Station.objects.create(name="Radio test", kind="web", country="IT")
+        Stream.objects.create(station=station, url="https://example.test/stream")
+        update_catalog([station])
+        image = BytesIO()
+        Image.new("RGB", (380, 240), "blue").save(image, "PNG")
+        with self.browser(self.editor, 1280) as page:
+            page.goto(self.live_server_url + reverse("ops_stations"))
+            page.click("button[data-mode=table]")
+            page.click(".directory-table [data-open]")
+            frame = page.frame_locator("#drawer iframe")
+            frame.locator("#id_name").fill("Test modificato")
+            frame.locator("#id_city").fill("Milano")
+            frame.get_by_role("button", name="Usa Lombardia").click()
+            self.assertEqual(frame.locator("#id_region").input_value(), "Lombardia")
+            frame.locator("#id_thumbnail").set_input_files(dict(name="test.png", mimeType="image/png", buffer=image.getvalue()))
+            frame.locator("[data-fill]").click()
+            frame.locator("[data-use]").click()
+            frame.locator(".save-bar button.primary").click()
+            frame.locator(".saved-panel").wait_for()
+            self.assertEqual(frame.locator("#source-add").count(), 0)
+            page.click("[data-close]")
+            page.wait_for_selector("#drawer",state="hidden")
+            page.wait_for_selector(".directory-table button:has-text('Test modificato')")
+            for width in (1920,1280,1024,768,375):
+                page.set_viewport_size({"width":width,"height":850})
+                self.fits(page)
+            page.goto(self.live_server_url + reverse("ops_sources"))
+            page.click(".tile [data-open]")
+            frame.locator("#source-play").wait_for()
+            self.assertEqual(frame.locator("#source-add").count(), 0)
+            self.assertTrue(frame.locator("body").evaluate("el=>el.scrollWidth<=innerWidth"))
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#drawer",state="hidden")
+        station.refresh_from_db()
+        self.assertEqual(station.region, "Lombardia")
+        self.assertEqual(Image.open(BytesIO(bytes(station.logo))).size, (192,192))
+
+    def test_table_cross_page_navigation(self):
+        from .models import Station
+
+        Group.objects.get_or_create(name=STAFF_GROUP)
+        test_live_catalog.LiveCatalogTests.setUpTestData.__func__(type(self))
+        Station.objects.bulk_create([Station(name=f"Demo {i:02}",kind="web") for i in range(26)])
+        with self.browser(self.editor, 1024) as page:
+            page.goto(self.live_server_url+reverse("ops_stations")+"?state=draft&size=25")
+            page.click("button[data-mode=table]")
+            page.locator("tbody input[type=checkbox]").first.check()
+            page.locator(".directory-table [data-open]").last.click()
+            frame=page.frame_locator("#drawer iframe")
+            frame.locator("h2:has-text('Demo 24')").wait_for()
+            page.click("[data-next]")
+            frame.locator("h2:has-text('Demo 25')").wait_for()
+            self.assertTrue(page.is_disabled("[data-next]"))
+            page.click("[data-prev]")
+            frame.locator("h2:has-text('Demo 24')").wait_for()
+            page.go_back()
+            page.wait_for_selector("#drawer",state="hidden")
+            page.goto(self.live_server_url+reverse("ops_stations")+"?state=draft&size=25&page=2")
+            page.wait_for_selector("#table-selection [role=status]:has-text('1 selezionata')")

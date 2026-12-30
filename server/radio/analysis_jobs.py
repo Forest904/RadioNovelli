@@ -111,3 +111,26 @@ def with_stability(rows):
         prior_origin=Subquery(completed.values("origin")[:1]),
         prior_grade=Subquery(completed.values("grade")[:1]),
         prior_time=Subquery(completed.values("finished")[:1]))
+
+
+@transaction.atomic
+def enqueue_many(items):
+    """Manual repeat for a filtered selection, sharing active leases by URL."""
+    catalog_lock()
+    requests = {fingerprint(url): item for item, url in items}
+    now = timezone.now()
+    active = StreamAnalysis.objects.filter(profile=PROFILE, fingerprint__in=requests,
+                                            grade__in=ACTIVE)
+    active.filter(deadline__lte=now).update(grade="unknown", finished=now, metrics={"reason": "superseded"})
+    active.filter(grade="queued", automatic=True).update(automatic=False, available=now)
+    running = set(active.select_for_update().values_list("fingerprint", flat=True))
+    pending = []
+    for key, item in requests.items():
+        if key in running:
+            continue
+        source = item if isinstance(item, DirectoryStation) else None
+        pending.append(StreamAnalysis(
+            source=source, station_id=source.station_id if source else item.pk, fingerprint=key,
+            profile=PROFILE, origin="staff", duration=60, available=now, deadline=now+timedelta(days=1)))
+    StreamAnalysis.objects.bulk_create(pending, batch_size=500)
+    return len(requests)

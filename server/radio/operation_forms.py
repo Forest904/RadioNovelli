@@ -67,7 +67,7 @@ class StationForm(forms.ModelForm):
             self.initial["kind"] = fixed_kind
             self.fields["kind"].widget = forms.HiddenInput()
             if fixed_kind == "web":
-                self.fields["country"].help_text = "Codice di due lettere, ad esempio IT per Italia."
+                self.fields["country"].help_text = "Cerca il nome del Paese o il codice di due lettere, ad esempio IT."
                 self.fields["region"].widget.attrs["list"] = "regions"
                 for key in ("source", "rights", "aliases", "coverage", "frequencies_khz", "pi"):
                     del self.fields[key]

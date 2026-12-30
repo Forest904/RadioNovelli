@@ -1,4 +1,6 @@
 {% extends "operations/base.html" %}
+{% load static %}
+{% block head %}{% if table %}<script defer src="{% static 'portal/tables.js' %}"></script>{% endif %}{% endblock %}
 {% block operation %}
 {% if title == "Catalogo radio" %}{% include "operations/work.html" with kind="stations" %}{% endif %}
 <div class="actions">
@@ -13,6 +15,11 @@
       {% for value, description in options %}<option value="{{ value }}"{% if selected == value %} selected{% endif %}>{{ description }}</option>{% endfor %}
     </select>
     {% endfor %}
+    {% if table.kind == "stations" %}
+    <label>Anomalia<select name="alert"><option value="">Qualsiasi</option><option value="all" {% if request.GET.alert == "all" %}selected{% endif %}>Con anomalie</option>{% for k,v in categories.items %}<option value="{{ k }}" {% if request.GET.alert == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Priorità<select name="level"><option value="">Tutte</option><option value="0" {% if request.GET.level == "0" %}selected{% endif %}>Critica</option><option value="1" {% if request.GET.level == "1" %}selected{% endif %}>Alta</option><option value="2" {% if request.GET.level == "2" %}selected{% endif %}>Informativa</option></select></label>
+    {% endif %}
+    {% if table and request.GET.order %}<input type="hidden" name="order" value="{{ request.GET.order }}">{% endif %}
     <button type="submit" class="search-button"><span class="icon icon-search" aria-hidden="true"></span>Cerca</button>
     {% if request.GET %}<a href="{{ request.path }}">Azzera</a>{% endif %}
   </form>
@@ -22,14 +29,17 @@
 {% if cards %}
 <div class="collection-bar">
   <span>{{ page_obj.paginator.count }} risultat{{ page_obj.paginator.count|pluralize:"o,i" }}</span>
-  <div id="view-switch" role="group" aria-label="Visualizzazione" hidden>
+  <div id="view-switch" data-kind="{{ table.kind }}" data-mode="{{ table.prefs.mode }}" role="group" aria-label="Visualizzazione" hidden>
     <button type="button" aria-pressed="true" data-mode="grid">Griglia</button>
     <button type="button" aria-pressed="false" data-mode="list">Lista</button>
+    {% if table %}<button type="button" data-mode="table">Tabella</button>{% endif %}
   </div>
 </div>
-<ul class="collection" id="staff-stations">
+{% if table %}<div id="directory-view" hidden>{% include "operations/table.html" %}</div>{% include "operations/drawer.html" %}{% endif %}
+<ul class="collection" id="staff-stations" data-start="{{ page_obj.start_index }}" data-total="{{ page_obj.paginator.count }}">
   {% for entry in entries %}
-  <li class="tile">
+  <li class="tile" data-row="{{ entry.pk }}" {% if table %}data-panel="{% url 'ops_panel' table.kind entry.pk %}"{% endif %}>
+    {% if table %}<button type="button" data-open="{{ entry.pk }}">Modifica rapida</button>{% endif %}
     <a class="open-card" href="{{ entry.url }}">
       <span class="art" data-name="{{ entry.name }}">
         {% if entry.logo %}<img loading="lazy" alt="" src="data:image/png;base64,{{ entry.logo }}">

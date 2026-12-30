@@ -21,7 +21,7 @@ function decorateArt(art, name) {
 for (const art of document.querySelectorAll(".art[data-name]")) decorateArt(art, art.dataset.name);
 
 const viewSwitch = document.querySelector("#view-switch");
-if (viewSwitch) {
+if (viewSwitch && !viewSwitch.dataset.kind) {
     const staff = document.querySelector("#staff-stations");
     const key = staff ? "radio4g.staff-view:" + document.querySelector(".operations").dataset.owner : "radio4g.web-view";
     const collection = staff || document.querySelector("#stations");

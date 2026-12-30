@@ -1,0 +1,24 @@
+<form id="table-options" class="actions" method="post" action="{% url 'ops_preferences' table.kind %}">
+{% csrf_token %}
+<label>Per pagina <select name="size">{% for size in table.sizes %}<option {% if size == table.size %}selected{% endif %}>{{ size }}</option>{% endfor %}</select></label>
+<label><input name="compact" type="checkbox" {% if table.prefs.compact %}checked{% endif %}> Compatta</label>
+<details><summary>Colonne</summary>{% for key,label,query,direction in table.columns %}{% if key != "name" %}<label><input type="checkbox" value="{{ key }}" name="column" {% if key not in table.prefs.hidden %}checked{% endif %}> {{ label }}</label>{% endif %}{% endfor %}</details>
+</form>
+<form id="table-selection" method="post" action="{% url 'ops_batch' table.kind %}?{{ request.GET.urlencode }}">
+{% csrf_token %}<input type="hidden" name="selection">
+<div class="actions"><label><input name="all" type="checkbox"> Tutti i risultati ({{ page_obj.paginator.count }})</label>
+<span role="status"></span><button type="button" data-clear>Deseleziona</button>
+<button name="action" value="review">Revisione sequenziale</button>
+{% if table.tests %}<button name="action" value="test">Speed Test</button>{% endif %}
+{% if table.kind == "stations" %}<button name="action" value="edit">Modifica pubblicate</button>{% endif %}</div>
+<div class="table-scroll directory-scroll"><table class="directory-table"><thead><tr><th>Sel.</th>
+{% for key,label,query,direction in table.columns %}<th data-col="{{ key }}" aria-sort="{{ direction }}"><a href="?{{ query }}">{{ label }} {% if direction == "ascending" %}↑{% elif direction == "descending" %}↓{% else %}↕{% endif %}</a></th>{% endfor %}</tr></thead>
+<tbody>{% for e in entries %}<tr data-row="{{ e.pk }}">
+<td><input type="checkbox" aria-label="Seleziona {{ e.name }}" value="{{ e.pk }}"></td>
+<td data-col="name"><button type="button" data-open="{{ e.pk }}">{{ e.name }}</button></td>
+<td data-col="country">{{ e.country }}</td><td data-col="region">{{ e.region|default:"—" }}</td>
+<td data-col="stability" data-grade="{{ e.stability }}">{% include "operations/bars.html" %} {{ e.quality_label|default:"—" }}</td>
+<td data-col="state">{{ e.state }}</td>
+{% if e.station %}<td data-col="genre">{{ e.genre|default:"—" }}</td><td data-col="completeness">{{ e.completeness }}%</td>
+{% else %}<td data-col="codec">{{ e.codec|default:"—" }}</td><td data-col="bitrate">{{ e.bitrate|default:"—" }}</td>{% endif %}
+</tr>{% empty %}<tr><td colspan="8">Nessun risultato. <a href="{{ request.path }}">Azzera filtri</a></td></tr>{% endfor %}</tbody></table></div></form>

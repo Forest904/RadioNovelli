@@ -1,0 +1,20 @@
+<div id="logo-stazione" class="edit-field logo-tool" data-field="thumbnail" data-label="Logo">
+<strong>Logo della stazione</strong>
+<div class="logo-samples">
+{% if logo %}<figure><img width="80" height="80" src="data:image/png;base64,{{ logo }}" alt="Logo attuale"><figcaption>Attuale</figcaption></figure>{% endif %}
+<canvas hidden width="192" height="192" aria-label="Anteprima su fondo chiaro"></canvas>
+<canvas hidden width="192" height="192" aria-label="Anteprima su fondo scuro"></canvas>
+</div>
+{{ field.as_field_group }}
+<p>Trascina qui un’immagine o usa Ctrl + V.</p>
+<div class="actions">
+<button type="button" data-paste>Incolla</button>
+{% if favicon %}<button type="button" data-fetch="{% url 'ops_logo_preview' favicon %}">Recupera dalla fonte</button>{% endif %}
+{% if logo_query %}<a target="_blank" rel="noopener" href="https://www.google.com/search?q={{ logo_query|urlencode:'' }}">Cerca logo su Google</a>{% endif %}
+</div>
+<div data-crop hidden>
+<label>Zoom <input type="range" min="1" max="5" step=".01" value="1"></label>
+<div class="actions"><button type="button" data-fit>Adatta</button><button type="button" data-fill>Ritaglia</button>
+<button type="button" data-use>Usa questo logo</button><button type="button" data-revert>Ripristina</button></div>
+<small>Sposta l’immagine con il dito, il mouse o i tasti freccia. Conferma di poter utilizzare il logo.</small></div>
+<p role="status"></p></div>

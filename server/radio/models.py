@@ -402,3 +402,13 @@ class StaffWorkSession(models.Model):
     position = models.PositiveIntegerField(default=0)
     outcomes = models.JSONField(default=dict)
     updated = models.DateTimeField(auto_now=True, db_index=True)
+
+
+class StaffWorkspace(models.Model):
+    owner = models.ForeignKey("auth.User", on_delete=models.CASCADE)
+    section = models.CharField(max_length=16)
+    preferences = models.JSONField(default=dict)
+    dismissed = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "section"], name="staff_workspace_unique")]

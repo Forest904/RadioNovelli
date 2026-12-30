@@ -2,8 +2,10 @@
 {% load static %}
 {% block head %}{{ block.super }}<script defer src="{% static 'portal/genre-picker.js' %}"></script><script defer src="{% static 'portal/quick.js' %}"></script>{% endblock %}
 {% block operation %}
-{% if not step %}{% include "operations/work.html" with kind="quick" %}{% endif %}
+{% if request.GET.selection %}<p>Stazioni pubblicate nella selezione · {{ page_obj.paginator.count }}</p>
+{% elif not step %}{% include "operations/work.html" with kind="quick" %}{% endif %}
 <form class="actions" method="get">
+{% if request.GET.selection %}<input type="hidden" name="selection" value="{{ request.GET.selection }}">{% endif %}
 <input name="q" value="{{ query }}" placeholder="Cerca stazione" aria-label="Stazione">
 <select name="group" aria-label="Filtro">{% for key,name in groups %}<option value="{{ key }}" {% if group == key %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
 <button>Cerca</button><a href="{% url 'ops_quick' %}">Azzera</a>
@@ -12,7 +14,7 @@
 <form method="post" id="bulk" data-operator="{{ user.pk }}">{% csrf_token %}
 <section class="ops-card">
 <h2>1 · Seleziona le stazioni</h2>
-<label><input name="all" type="checkbox"> Tutti i risultati ({{ page_obj.paginator.count }})</label>
+<label><input name="all" type="checkbox" {% if request.GET.selection %}checked{% endif %}> Tutti i risultati ({{ page_obj.paginator.count }})</label>
 <span id="selected-total" role="status"></span> <button type="button" id="unselect">Deseleziona</button>
 </section>
 <section class="ops-card" id="bulk-options" hidden><h2>2 · Scegli la modifica</h2>

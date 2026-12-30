@@ -375,7 +375,7 @@ vengono raggruppati per stazione. **Manutenzione → Qualità degli stream**
 ordina le criticità prima degli esiti positivi.
 
 **Lavora in sequenza** include tutte le pagine della selezione iniziale in
-Catalogo, Modifiche multiple, Qualità, Duplicati e Assistenza. Dalla
+Catalogo, Fonti Web, Modifiche multiple, Qualità, Duplicati e Assistenza. Dalla
 Panoramica usare anche **Completa in sequenza** per dati mancanti, loghi o
 generi. **Salva e continua** applica la modifica e passa alla scheda seguente.
 **Verificato** registra il progresso, **Salta** lascia la voce da controllare.
@@ -391,10 +391,40 @@ genere e presenza di uno stream. La percentuale è indicativa, indipendente
 dallo Speed Test e dalle regole di pubblicazione. Regione, città, decennio,
 programmazione, atmosfera e attività sono facoltativi. Lasciare vuoti i dati
 incerti. La scheda aggiorna l'anteprima locale e segnala le modifiche prima
-del salvataggio. Sulle schede esistenti logo e metadati si salvano separatamente.
+del salvataggio. Nella scheda Web logo e metadati si salvano insieme.
 **Visualizza sul sito** apre la versione pubblicata in Esplora tramite
 `?station=<UUID>`. In caso di conflitto confrontare i dati e copiare i valori
 da conservare prima di ricaricare.
+
+La migrazione 0035 aggiunge le preferenze per operatore e sezione.
+**Tabella** offre ordinamento su tutti i risultati, colonne configurabili,
+densità compatta e pagine da 25, 50 o 100 voci. La selezione esplicita dura
+nella scheda del browser per gli stessi filtri. **Tutti i risultati** applica
+i filtri al momento della richiesta. Su entrambe le tabelle sono disponibili
+Speed Test e revisione sequenziale. **Modifica pubblicate** apre l'editor
+multiplo limitato alle stazioni pubblicate della selezione.
+
+**Modifica rapida** apre il pannello laterale. Le frecce seguono i risultati
+anche oltre la pagina corrente. La chiusura interrompe l'audio, mentre i
+test proseguono. Da Fonti Web si può preparare una bozza. Pubblicazione,
+ritiro e cambio del principale richiedono le procedure complete.
+Ctrl+S o Cmd+S salva le modifiche della scheda esistente. Esc chiude il pannello.
+
+**Logo** accetta immagini locali anche tramite trascinamento o incolla.
+Il recupero remoto usa solo la favicon registrata per la fonte e i controlli
+di rete dello Speed Test. Il limite remoto è 4 MiB e 12 megapixel.
+Controllare l'anteprima e i diritti, scegliere **Usa questo logo** e salvare.
+Il server normalizza il PNG entro 192 × 192 pixel. La cronologia editoriale
+continua a coprire solo i metadati.
+
+I suggerimenti usano i dati della fonte, il vocabolario dello staff e le
+[anagrafiche locali](radio/data/README.md). Le proposte compilano soltanto
+campi vuoti. La Panoramica raggruppa le anomalie del catalogo pubblicato.
+Il controllo del bitrate confronta le ultime due misure complete valutabili
+nei 30 giorni del profilo corrente. Entrambe devono discostarsi di oltre il
+25% dal dato dichiarato. I loghi con la stessa impronta sono segnalati come
+informazione. Gli avvisi non modificano le stazioni. Ignora e Mantieni
+ricordano fino a 2.000 decisioni per operatore legate ai dati esaminati.
 
 La scheda Web gestisce identità, contenuti e streaming. Alias storici,
 copertura, provenienza e diritti vengono conservati internamente. La
@@ -614,14 +644,25 @@ differire da quelli del server.
 ### Collaudo dei percorsi staff
 
 Il collaudo locale del 30 dicembre 2026 con PostgreSQL e Chromium
-ha superato 113 test, inclusi storico e andamento degli Speed Test,
+ha superato 122 test, inclusi storico e andamento degli Speed Test,
 accessi e scadenze, pubblicazione con misura positiva,
 conferma dopo Stop, cambio di stream, ritiro e ripubblicazione, modifiche
 concorrenti, anteprima, ritorno ai risultati e gestione di una segnalazione.
 Verificati anche isolamento e scadenza dei percorsi personali, ripresa dopo
 logout, selezioni su più pagine e annullamento della conferma in Chromium.
 La riproduzione e i risultati del test nel browser sono simulati. Verificate
-le larghezze 375, 768, 1024 e 1280 px sulle viste principali. Restano da osservare
+le larghezze 375, 768, 1024 e 1280 px sulle viste principali e 1920 px
+sulla tabella. Verificati in Chromium il passaggio fra pagine dal pannello,
+la selezione persistente e il salvataggio coordinato di località e logo.
+Il recupero remoto delle immagini è stato simulato. Su SQLite isolato
+superati i sette test di `radio.test_workspace` e la sequenza di migrazione
+0034 → 0035 → 0034 → 0035. Tornare a 0034 elimina le preferenze e gli avvisi ignorati.
+
+In una prova separata su PostgreSQL con 1.000 e 10.000 stazioni sintetiche
+e snapshot simulato in memoria, la seconda pagina da 100 risultati ha
+richiesto 11–12 query per vista. Provati nome, completezza e stabilità del
+catalogo, nome, bitrate e presenza in catalogo delle fonti. Le misure
+escludono la lettura dello snapshot reale e i tempi di rete. Restano da osservare
 il primo utilizzo da parte di un operatore nuovo e il confronto tra
 scheda pubblicata e catalogo ricevuto dalla radio dopo la sincronizzazione.
 
